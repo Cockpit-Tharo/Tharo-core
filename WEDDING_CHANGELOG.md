@@ -1630,3 +1630,27 @@
      - Added `runPlannerMemberIdMaskAndOcr` wired into `POST /planner/weddings/:weddingId/households/:householdId/members/:memberId/id-proof` so Planner-uploaded Guest ID Proofs are masked in memory with solid black redaction boxes, saved to a new masked R2 key, have their temporary raw R2 object immediately deleted, and persist `idMaskedOnServer: true` + `idMaskedLast4` + `idHolderName`.
   2. **Planner Households Inspector Feedback (`web/src/components/weds/planner/PlannerHouseholdsTab.tsx`):** Updated upload status banners to display whether the uploaded ticket was **auto-filled** or **queued in Needs Review**, and confirm **Masked & saved Guest ID Proof (`XXXX-...`)**.
   3. **Suite `20v` Regression (`kernel-os/src/wedding/scripts/testPhase8bOcrAndHotelPack.ts`):** Added check 7 verifying Planner ticket upload auto-fill and Planner ID upload server-side masking + temporary raw key deletion.
+
+---
+
+## Entry 041 — 2026-12-23 — Smart Multi-Document OCR (`gemini-3.1-flash-lite`), `bus` Mode, Multi-Page Family ID Split & Households Batch Upload
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (13 code/test files + `WEDDING_CHANGELOG.md` — strictly Zone 3, `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Native `bus` Travel Mode & Destination Field (`Household.ts`, `TravelBatch.ts`, `pickupClusterService.ts`, `householdImportExportService.ts`):**
+     - Extended `ITravelLeg.mode` and `TravelBatch.mode` from `'flight' | 'train' | 'road'` to `'flight' | 'train' | 'bus' | 'road'` (keeping intercity Bus/Volvo ticket arrivals separate from self-drive `Car / Road` for Bus Stand pickup clustering) and added optional `destinationCity` on `ITravelLeg`.
+  2. **Multi-Document Gemini 3.1 Flash-Lite Schema & Prompt (`WeddingOcrAdapter.ts`):**
+     - Upgraded `WeddingOcrResultSchema` and `GEMINI_OCR_RESPONSE_SCHEMA` to support `documentClass: 'travel_ticket' | 'id_doc' | 'mixed' | 'other'` plus `tickets[]` (round-trip Arrival + optional Departure, multi-flight/train/bus PDFs, `isFinalLegToDestination`) and `idProofs[]` (multi-page combined family ID PDFs with 1-based `pageIndex`).
+     - Bumped `maxOutputTokens` from `1024` → `2048` on `gemini-3.1-flash-lite`, added strict prompt instructions for connecting legs (final arriving leg reaching Venue City; first departing leg leaving Venue City), kept strict 4-char `last4Digits` defense-in-depth across `idProofs[]`, and expanded `MockWeddingOcrAdapter` with UTF-16BE PDF title decoding + deterministic `ROUNDTRIP`, `BUS`, `CONNECTING`, and `MULTI_ID` fixtures.
+  3. **Multi-Ticket Partial Match, Duplicate Upsert, Multi-Page ID Splitter & Batch Upload Endpoint (`weddingOcrService.ts`, `plannerRoutes.ts`):**
+     - Added `applyOrStageMultiTicketOcrOnHousehold` with partial-match support (auto-applies matched family members at `>= 0.90` confidence while queuing ONLY unmatched passenger names in `Needs Review`) and duplicate-leg protection (`upsertTravelLegOnMember` updates matching travel legs in place within a 15-min window instead of duplicating).
+     - Added `splitAndMaskIdProofsInMemory` using `pdf-lib` to split multi-page combined family ID PDFs in memory into individual single-page masked PDFs (metadata scrubbed, solid black redaction boxes burned, raw buffer zeroed in `finally`).
+     - Added `GET /api/wedding/planner/weddings/:weddingId/ocr-status` (`gemini` vs `mock`, model name, never exposes API key) and `POST /api/wedding/planner/weddings/:weddingId/households/:householdId/ocr-upload` (`multer` `memoryStorage`, up to 10 mixed PDFs/images, `<= 10 MB` each, `403 AUDIO_DOWNLOAD_FORBIDDEN` for audio files).
+  4. **Households View/Edit Discipline, Multi-Leg Member Cards & Portal Parity (`PlannerHouseholdsTab.tsx`, `WeddingOcrReviewPanel.tsx`, `GuestMyInfoSheet.tsx`, `en.json`, `hi.json`):**
+     - Preserved strict **View vs. Edit** discipline in Households Inspector: **View mode** now renders each member's **Masked ID badge (`Masked ID · XXXX-4829` or `ID Pending`)** and **ALL travel legs** (both **Arrival** and optional **Departure** with mode chip `Flight` / `Train` / `Bus` / `Car / Road`, carrier, and venue-local time); **Edit mode** houses the new **Smart Document Upload & Scan** multi-file uploader (`1–10` PDFs/images) with live engine status badge and inline per-file scan summary.
+     - Updated `WeddingOcrReviewPanel.tsx` to highlight `unmatchedNames` on partial-match items and support `Bus` alongside `Flight`, `Train`, and `Car / Road`.
+     - Updated `GuestMyInfoSheet.tsx` and `en.json` / `hi.json` (`572` keys, 1:1 parity) to support `Bus` + `Car / Road` and pre-fill both Arrival & Optional Departure from round-trip OCR previews.
+- **Verification Results (Observed 2026-12-23):**
+  - `kernel-os`: `npx tsc --noEmit`, `npm run build`, Suite `20v` (`testPhase8bOcrAndHotelPack.ts`, 8/8 checks), Suite `18v` (`testSlice42LiveControl.ts`), Suite `19v` (`testPhase5CrewPwa.ts`), Suites `1–17.12v` (`stressTestWeddingBackend.ts`), and `testP2ScaleAndWeddingBridge.ts` — **ALL PASSED (`exit 0`)**.
+  - `web`: `npx next typegen`, `npx tsc --noEmit`, and `en.json`/`hi.json` 572-key 1:1 parity — **PASSED (`exit 0`)** (`next build` skipped while `next dev` daemon holds port `3000`).
+  - Isolation check: **`0` Zone 1 or Zone 2 edits**; committed locally on `develop` (**NO `git push`**).

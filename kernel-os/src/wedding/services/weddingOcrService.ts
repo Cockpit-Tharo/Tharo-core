@@ -9,6 +9,8 @@ import getMessageJobModel from '../models/MessageJob';
 import getPendingMediaUploadModel from '../models/PendingMediaUpload';
 import { getOcrAdapter, getStorageAdapter, resolveMessagingAdapter } from '../adapters';
 import {
+  OcrIdProofExtract,
+  OcrTicketExtract,
   WEDDING_OCR_MAX_BYTES,
   WeddingOcrResult,
 } from '../adapters/WeddingOcrAdapter';
@@ -312,6 +314,182 @@ export async function maskGovernmentIdBufferInMemory(input: {
   }
 }
 
+export function getWeddingOcrEngineStatus(wedding?: { aiOcrEnabled?: boolean } | null): {
+  enabled: boolean;
+  engine: 'gemini' | 'mock';
+  adapterName: string;
+  model: string;
+  geminiConfigured: boolean;
+} {
+  const adapter = getOcrAdapter();
+  const isGemini = adapter.adapterName === 'gemini_multimodal_wedding_ocr';
+  return {
+    enabled: wedding?.aiOcrEnabled !== false,
+    engine: isGemini ? 'gemini' : 'mock',
+    adapterName: adapter.adapterName,
+    model: (process.env.WEDDING_OCR_MODEL || 'gemini-3.1-flash-lite').trim(),
+    geminiConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+  };
+}
+
+function buildDefensiveIdRedactionBoxes(idProof: OcrIdProofExtract) {
+  const boxes = Array.isArray(idProof.sensitiveRegions) ? [...idProof.sensitiveRegions] : [];
+  if (!idProof.isAlreadyMasked) {
+    if (!boxes.some((b) => b.label === 'id_number')) {
+      boxes.push({ xPct: 16, yPct: 56, wPct: 48, hPct: 15, label: 'id_number' });
+    }
+    if (!boxes.some((b) => b.label === 'qr_code')) {
+      boxes.push({ xPct: 68, yPct: 28, wPct: 27, hPct: 46, label: 'qr_code' });
+    }
+    if (idProof.idType === 'passport' && !boxes.some((b) => b.label === 'mrz')) {
+      boxes.push({ xPct: 3, yPct: 76, wPct: 94, hPct: 21, label: 'mrz' });
+    }
+  }
+  return boxes;
+}
+
+function drawRedactionBoxesOnPdfPage(
+  page: any,
+  boxes: Array<{ xPct: number; yPct: number; wPct: number; hPct: number }>
+): void {
+  const { width, height } = page.getSize();
+  for (const box of boxes) {
+    const rectW = Math.max(8, (Math.min(100, Math.max(0, box.wPct)) / 100) * width);
+    const rectH = Math.max(8, (Math.min(100, Math.max(0, box.hPct)) / 100) * height);
+    const rectX = (Math.min(100, Math.max(0, box.xPct)) / 100) * width;
+    const rectY = height - (Math.min(100, Math.max(0, box.yPct + box.hPct)) / 100) * height;
+    page.drawRectangle({
+      x: rectX,
+      y: Math.max(0, rectY),
+      width: rectW,
+      height: rectH,
+      color: rgb(0, 0, 0),
+      opacity: 1,
+    });
+  }
+}
+
+function scrubPdfMetadata(pdfDoc: PDFDocument): void {
+  pdfDoc.setTitle('');
+  pdfDoc.setAuthor('');
+  pdfDoc.setSubject('');
+  pdfDoc.setKeywords([]);
+  pdfDoc.setCreator('');
+  pdfDoc.setProducer('');
+}
+
+/**
+ * Splits a multi-page combined family ID PDF (e.g., 4 Aadhaar cards across 4 pages) IN MEMORY
+ * into individual single-page masked PDFs, scrubbing metadata and burning solid `#000000`
+ * redaction boxes on every page. Always zeroes `rawBuffer` in `finally`.
+ */
+export async function splitAndMaskIdProofsInMemory(input: {
+  rawBuffer: Buffer;
+  mimeType: string;
+  idProofs: OcrIdProofExtract[];
+  zeroRawBuffer?: boolean;
+}): Promise<
+  Array<{
+    idProof: OcrIdProofExtract;
+    maskedBuffer: Buffer;
+    outMimeType: 'image/png' | 'application/pdf';
+    maskedOnServer: boolean;
+    maskedLast4?: string;
+    pageIndex: number;
+  }>
+> {
+  const { rawBuffer, mimeType, idProofs, zeroRawBuffer = true } = input;
+  const list = Array.isArray(idProofs) && idProofs.length > 0 ? idProofs : [];
+  if (list.length === 0) {
+    if (zeroRawBuffer) rawBuffer.fill(0);
+    return [];
+  }
+
+  const looksLikePdf =
+    String(mimeType || '').toLowerCase().includes('pdf') ||
+    rawBuffer.subarray(0, 5).toString('ascii') === '%PDF-';
+
+  try {
+    if (list.length === 1) {
+      const singleCopy = Buffer.from(rawBuffer);
+      const masked = await maskGovernmentIdBufferInMemory({
+        rawBuffer: singleCopy,
+        mimeType,
+        idProof: list[0],
+      });
+      return [
+        {
+          idProof: list[0],
+          maskedBuffer: masked.maskedBuffer,
+          outMimeType: masked.outMimeType,
+          maskedOnServer: masked.maskedOnServer,
+          maskedLast4: masked.maskedLast4,
+          pageIndex: list[0].pageIndex || 1,
+        },
+      ];
+    }
+
+    if (looksLikePdf) {
+      const srcDoc = await PDFDocument.load(rawBuffer, { ignoreEncryption: true });
+      const totalPages = Math.max(1, srcDoc.getPageCount());
+      const outputs: Array<{
+        idProof: OcrIdProofExtract;
+        maskedBuffer: Buffer;
+        outMimeType: 'image/png' | 'application/pdf';
+        maskedOnServer: boolean;
+        maskedLast4?: string;
+        pageIndex: number;
+      }> = [];
+
+      for (let idx = 0; idx < list.length; idx++) {
+        const entry = list[idx];
+        const requestedPage = entry.pageIndex && entry.pageIndex >= 1 ? entry.pageIndex : idx + 1;
+        const pageZeroIdx = Math.min(totalPages - 1, Math.max(0, requestedPage - 1));
+        const outDoc = await PDFDocument.create();
+        scrubPdfMetadata(outDoc);
+        const [copiedPage] = await outDoc.copyPages(srcDoc, [pageZeroIdx]);
+        outDoc.addPage(copiedPage);
+        if (!entry.isAlreadyMasked) {
+          drawRedactionBoxesOnPdfPage(copiedPage, buildDefensiveIdRedactionBoxes(entry));
+        }
+        const outBytes = await outDoc.save();
+        outputs.push({
+          idProof: entry,
+          maskedBuffer: Buffer.from(outBytes),
+          outMimeType: 'application/pdf',
+          maskedOnServer: true,
+          maskedLast4: entry.last4Digits ? String(entry.last4Digits).slice(-4) : undefined,
+          pageIndex: pageZeroIdx + 1,
+        });
+      }
+      return outputs;
+    }
+
+    // Multi-card single image fallback: combine all sensitive boxes onto one masked PNG
+    const combinedBoxes = list.flatMap((entry) => buildDefensiveIdRedactionBoxes(entry));
+    const singleCopy = Buffer.from(rawBuffer);
+    const masked = await maskGovernmentIdBufferInMemory({
+      rawBuffer: singleCopy,
+      mimeType,
+      idProof: {
+        ...list[0],
+        isAlreadyMasked: list.every((e) => e.isAlreadyMasked),
+        sensitiveRegions: combinedBoxes.slice(0, 12),
+      },
+    });
+    return list.map((entry, idx) => ({
+      idProof: entry,
+      maskedBuffer: masked.maskedBuffer,
+      outMimeType: masked.outMimeType,
+      maskedOnServer: true,
+      maskedLast4: entry.last4Digits ? String(entry.last4Digits).slice(-4) : undefined,
+      pageIndex: entry.pageIndex || idx + 1,
+    }));
+  } finally {
+    if (zeroRawBuffer) rawBuffer.fill(0);
+  }
+}
+
 function capOcrReviewQueue(household: any): void {
   if (!Array.isArray(household.ocrReviewQueue)) return;
   if (household.ocrReviewQueue.length > MAX_OCR_REVIEW_QUEUE) {
@@ -319,14 +497,354 @@ function capOcrReviewQueue(household: any): void {
   }
 }
 
-function mapOcrModeToLegMode(mode?: string): 'flight' | 'train' | 'road' {
+function mapOcrModeToLegMode(mode?: string): 'flight' | 'train' | 'bus' | 'road' {
   if (mode === 'train') return 'train';
-  if (mode === 'bus' || mode === 'other') return 'road';
+  if (mode === 'bus') return 'bus';
+  if (mode === 'road' || mode === 'other') return 'road';
   return 'flight';
 }
 
 function buildCarrierCode(carrier?: string, num?: string): string {
   return [carrier, num].filter(Boolean).join(' ').trim().slice(0, 80);
+}
+
+function normalizeCarrierCompare(code?: string): string {
+  return String(code || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+const DUPLICATE_LEG_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * Duplicate-leg protection: updates an existing matching travel leg on the member in place
+ * (same direction + same mode + matching carrier or timestamp within 15 min) instead of appending a duplicate.
+ */
+function upsertTravelLegOnMember(member: any, newLeg: ITravelLeg): { legId: Types.ObjectId; updatedInPlace: boolean } {
+  if (!Array.isArray(member.travelLegs)) member.travelLegs = [];
+  const targetTime =
+    newLeg.direction === 'departure'
+      ? newLeg.departureTime || newLeg.arrivalTime
+      : newLeg.arrivalTime || newLeg.departureTime;
+  const newCarrierNorm = normalizeCarrierCompare(newLeg.carrierCode);
+
+  const existing = member.travelLegs.find((leg: any) => {
+    if (leg.direction !== newLeg.direction) return false;
+    const legTime =
+      leg.direction === 'departure'
+        ? leg.departureTime || leg.arrivalTime
+        : leg.arrivalTime || leg.departureTime;
+    const legCarrierNorm = normalizeCarrierCompare(leg.carrierCode);
+    const sameCarrier = Boolean(newCarrierNorm && legCarrierNorm && (legCarrierNorm === newCarrierNorm || legCarrierNorm.includes(newCarrierNorm) || newCarrierNorm.includes(legCarrierNorm)));
+    const withinWindow =
+      targetTime && legTime
+        ? Math.abs(new Date(targetTime).getTime() - new Date(legTime).getTime()) <= DUPLICATE_LEG_WINDOW_MS
+        : false;
+    if (sameCarrier && (!targetTime || !legTime || withinWindow)) return true;
+    if (leg.mode === newLeg.mode && withinWindow) return true;
+    return false;
+  });
+
+  if (existing) {
+    existing.mode = newLeg.mode;
+    if (newLeg.carrierCode) existing.carrierCode = newLeg.carrierCode;
+    if (newLeg.arrivalTime) existing.arrivalTime = newLeg.arrivalTime;
+    if (newLeg.departureTime) existing.departureTime = newLeg.departureTime;
+    if (newLeg.originCity) existing.originCity = newLeg.originCity;
+    if (newLeg.destinationCity) existing.destinationCity = newLeg.destinationCity;
+    if (newLeg.terminalOrStation) existing.terminalOrStation = newLeg.terminalOrStation;
+    if (newLeg.ticketStorageKey) existing.ticketStorageKey = newLeg.ticketStorageKey;
+    existing.ocrMeta = newLeg.ocrMeta;
+    return { legId: existing._id as Types.ObjectId, updatedInPlace: true };
+  }
+
+  member.travelLegs.push(newLeg);
+  return { legId: newLeg._id as Types.ObjectId, updatedInPlace: false };
+}
+
+export interface MultiTicketApplySummary {
+  status: 'auto_applied' | 'needs_review';
+  partialApplied: boolean;
+  reviewItem: IOcrReviewItem;
+  reviewItems: IOcrReviewItem[];
+  appliedLegsCount: number;
+  updatedInPlaceCount: number;
+  needsReviewCount: number;
+  matchedMemberIds: Types.ObjectId[];
+  unmatchedNames: string[];
+  directions: Array<'arrival' | 'departure'>;
+  legsSummary: string[];
+  summaryText: string;
+}
+
+/**
+ * Multi-ticket OCR applicator:
+ * - Processes 1..N extracted legs (`ocr.tickets[]` or legacy `ocr.ticket`), including round-trip PDFs
+ *   (Arrival + Optional Departure) and multi-flight family PDFs.
+ * - Partial-match policy: auto-applies matched family members (`>= 0.90` confidence) immediately
+ *   and queues ONLY unmatched passenger names in `Needs Review` for manual planner review.
+ * - Re-upload duplicate protection: updates matching travel legs in place instead of duplicating.
+ */
+export function applyOrStageMultiTicketOcrOnHousehold(input: {
+  household: any;
+  wedding: any;
+  ocr: WeddingOcrResult;
+  storageKey: string;
+  fileName: string;
+  mimeType: string;
+  sourceChannel: 'whatsapp' | 'portal' | 'planner';
+  sourceAttachmentId?: Types.ObjectId | null;
+  fallbackMemberIds?: string[];
+}): MultiTicketApplySummary {
+  const {
+    household,
+    wedding,
+    ocr,
+    storageKey,
+    fileName,
+    mimeType,
+    sourceChannel,
+    sourceAttachmentId,
+    fallbackMemberIds,
+  } = input;
+
+  const ticketList: OcrTicketExtract[] =
+    Array.isArray(ocr.tickets) && ocr.tickets.length > 0
+      ? ocr.tickets
+      : ocr.ticket
+      ? [ocr.ticket]
+      : [];
+
+  const venueTz = resolveSafeTimeZone(wedding.venueTimezone);
+  const extractedAt = new Date();
+  const reviewItems: IOcrReviewItem[] = [];
+  const allMatchedMemberIdSet = new Set<string>();
+  const allUnmatchedSet = new Set<string>();
+  const directionsSet = new Set<'arrival' | 'departure'>();
+  const legsSummary: string[] = [];
+  let appliedLegsCount = 0;
+  let updatedInPlaceCount = 0;
+  let needsReviewCount = 0;
+
+  if (!Array.isArray(household.ocrReviewQueue)) household.ocrReviewQueue = [];
+
+  for (const ticket of ticketList) {
+    const legConf =
+      typeof ticket.confidence === 'number' && Number.isFinite(ticket.confidence)
+        ? ticket.confidence
+        : ocr.confidence;
+    const arrivalAt = localDateTimeToUtcInTimeZone(ticket.localArrivalIso, venueTz);
+    const departureAt = localDateTimeToUtcInTimeZone(ticket.localDepartureIso, venueTz);
+
+    const passengerNames = ticket.passengerNames || [];
+    let { matchedMemberIds, unmatchedNames } = matchPassengerNamesToMembers(
+      passengerNames,
+      household.members || []
+    );
+
+    if (passengerNames.length === 0) {
+      if ((household.members || []).length === 1) {
+        matchedMemberIds = [String(household.members[0]._id)];
+      } else if (Array.isArray(fallbackMemberIds) && fallbackMemberIds.length > 0) {
+        const validSet = new Set((household.members || []).map((m: any) => String(m._id)));
+        matchedMemberIds = fallbackMemberIds.filter((id) => validSet.has(String(id)));
+      }
+    }
+
+    for (const mid of matchedMemberIds) allMatchedMemberIdSet.add(mid);
+    for (const u of unmatchedNames) allUnmatchedSet.add(u);
+
+    const legMode = mapOcrModeToLegMode(ticket.mode);
+    const legDirection: 'arrival' | 'departure' =
+      ticket.direction === 'departure' ? 'departure' : 'arrival';
+    directionsSet.add(legDirection);
+
+    const carrierCode = buildCarrierCode(ticket.carrier, ticket.flightOrTrainNumber);
+    const hasTimestamp = Boolean(arrivalAt || departureAt);
+    const hasCarrierAndNum = Boolean(ticket.flightOrTrainNumber || ticket.carrier);
+    const canAutoApplyMatched =
+      legConf >= AUTO_APPLY_CONFIDENCE_THRESHOLD &&
+      hasCarrierAndNum &&
+      hasTimestamp &&
+      matchedMemberIds.length > 0;
+
+    const extractedTicket = {
+      mode: legMode,
+      direction: legDirection as 'arrival' | 'departure' | 'roundtrip',
+      carrier: ticket.carrier,
+      flightOrTrainNumber: ticket.flightOrTrainNumber,
+      originCity: ticket.originCity,
+      destinationCity: ticket.destinationCity,
+      terminalOrStation: ticket.terminalOrStation,
+      departureAtUtc: departureAt ? departureAt.toISOString() : null,
+      arrivalAtUtc: arrivalAt ? arrivalAt.toISOString() : null,
+      passengerNames,
+      ...(unmatchedNames.length > 0 ? { unmatchedNames } : {}),
+    };
+
+    const dispTime = formatTimeInVenueZone(
+      legDirection === 'departure' ? departureAt || arrivalAt : arrivalAt || departureAt,
+      venueTz
+    );
+    const modeTitle = legMode === 'bus' ? 'Bus' : legMode === 'train' ? 'Train' : legMode === 'road' ? 'Car/Road' : 'Flight';
+    const dirTitle = legDirection === 'departure' ? 'Departure' : 'Arrival';
+    const legLabel = `${dirTitle} · ${modeTitle}${carrierCode ? ` ${carrierCode}` : ''}${dispTime ? ` · ${dispTime}` : ''}`;
+
+    if (canAutoApplyMatched) {
+      const appliedLegIds: Types.ObjectId[] = [];
+      const previousLegsSnapshot: Array<{ memberId: string; legs: any[] }> = [];
+
+      for (const memberIdStr of matchedMemberIds) {
+        const member = (household.members || []).find((m: any) => String(m._id) === memberIdStr);
+        if (!member) continue;
+        previousLegsSnapshot.push({
+          memberId: memberIdStr,
+          legs: JSON.parse(JSON.stringify(member.travelLegs || [])),
+        });
+        const candidateLeg: ITravelLeg = {
+          _id: new Types.ObjectId(),
+          direction: legDirection,
+          mode: legMode,
+          carrierCode: carrierCode || undefined,
+          arrivalTime: legDirection === 'arrival' ? arrivalAt || departureAt || undefined : undefined,
+          departureTime:
+            legDirection === 'departure'
+              ? departureAt || arrivalAt || undefined
+              : departureAt || undefined,
+          originCity: ticket.originCity || undefined,
+          destinationCity: ticket.destinationCity || undefined,
+          terminalOrStation: ticket.terminalOrStation || undefined,
+          ticketStorageKey: storageKey,
+          batchId: null,
+          pickupStatus: 'pending',
+          ocrMeta: {
+            status: 'auto_applied',
+            confidence: legConf,
+            extractedAt,
+            sourceChannel,
+            sourceAttachmentId: sourceAttachmentId || null,
+          },
+        };
+        const { legId, updatedInPlace } = upsertTravelLegOnMember(member, candidateLeg);
+        appliedLegIds.push(legId);
+        appliedLegsCount += 1;
+        if (updatedInPlace) updatedInPlaceCount += 1;
+      }
+
+      if (household.needsPickup === 'unknown' || !household.needsPickup) {
+        household.needsPickup = 'yes';
+      }
+
+      const appliedItem: IOcrReviewItem = {
+        _id: new Types.ObjectId(),
+        kind: 'travel_ticket',
+        status: 'auto_applied',
+        confidence: legConf,
+        sourceChannel,
+        storageKey,
+        fileName,
+        mimeType,
+        matchedMemberIds: matchedMemberIds.map((id) => new Types.ObjectId(id)),
+        appliedLegIds,
+        previousLegsSnapshot,
+        extractedTicket,
+        createdAt: extractedAt,
+      };
+      household.ocrReviewQueue.push(appliedItem);
+      reviewItems.push(appliedItem);
+      legsSummary.push(`${legLabel} (${matchedMemberIds.length} matched)`);
+
+      // Partial match: unmatched passenger name(s) queued separately for manual review
+      if (unmatchedNames.length > 0) {
+        const unmatchedItem: IOcrReviewItem = {
+          _id: new Types.ObjectId(),
+          kind: 'travel_ticket',
+          status: 'needs_review',
+          confidence: legConf,
+          sourceChannel,
+          storageKey,
+          fileName,
+          mimeType,
+          matchedMemberIds: [],
+          appliedLegIds: [],
+          extractedTicket: {
+            ...extractedTicket,
+            passengerNames: unmatchedNames,
+            unmatchedNames,
+          },
+          createdAt: extractedAt,
+        };
+        household.ocrReviewQueue.push(unmatchedItem);
+        reviewItems.push(unmatchedItem);
+        needsReviewCount += 1;
+      }
+    } else {
+      const reviewItem: IOcrReviewItem = {
+        _id: new Types.ObjectId(),
+        kind: 'travel_ticket',
+        status: 'needs_review',
+        confidence: legConf,
+        sourceChannel,
+        storageKey,
+        fileName,
+        mimeType,
+        matchedMemberIds: matchedMemberIds.map((id) => new Types.ObjectId(id)),
+        appliedLegIds: [],
+        extractedTicket,
+        createdAt: extractedAt,
+      };
+      household.ocrReviewQueue.push(reviewItem);
+      reviewItems.push(reviewItem);
+      needsReviewCount += 1;
+      legsSummary.push(`${legLabel} (needs review)`);
+    }
+  }
+
+  capOcrReviewQueue(household);
+
+  const primaryReviewItem =
+    reviewItems.find((i) => i.status === 'auto_applied') ||
+    reviewItems[0] || {
+      _id: new Types.ObjectId(),
+      kind: 'travel_ticket',
+      status: 'needs_review',
+      confidence: ocr.confidence,
+      sourceChannel,
+      storageKey,
+      fileName,
+      mimeType,
+      matchedMemberIds: [],
+      appliedLegIds: [],
+      createdAt: extractedAt,
+    };
+
+  const overallStatus: 'auto_applied' | 'needs_review' =
+    appliedLegsCount > 0 && needsReviewCount === 0 ? 'auto_applied' : 'needs_review';
+  const partialApplied = appliedLegsCount > 0 && needsReviewCount > 0;
+  const unmatchedNames = Array.from(allUnmatchedSet);
+  const matchedMemberIds = Array.from(allMatchedMemberIdSet).map((id) => new Types.ObjectId(id));
+  const directions = Array.from(directionsSet);
+
+  const summaryText = partialApplied
+    ? `Auto-saved ${legsSummary.join('; ')} · Unmatched passenger(s) (${unmatchedNames.join(', ')}) queued for review`
+    : overallStatus === 'auto_applied'
+    ? `Ticket auto-saved: ${legsSummary.join('; ')}`
+    : `Ticket queued for review: ${legsSummary.join('; ') || fileName} (${Math.round(ocr.confidence * 100)}% confidence)`;
+
+  return {
+    status: overallStatus,
+    partialApplied,
+    reviewItem: primaryReviewItem,
+    reviewItems,
+    appliedLegsCount,
+    updatedInPlaceCount,
+    needsReviewCount,
+    matchedMemberIds,
+    unmatchedNames,
+    directions,
+    legsSummary,
+    summaryText,
+  };
 }
 
 /**
@@ -348,133 +866,168 @@ export function applyOrStageTicketOcrOnHousehold(input: {
   appliedLegsCount: number;
   summaryText: string;
 } {
-  const { household, wedding, ocr, storageKey, fileName, mimeType, sourceChannel, sourceAttachmentId } = input;
-  const ticket = ocr.ticket;
-  const venueTz = resolveSafeTimeZone(wedding.venueTimezone);
-  const arrivalAt = localDateTimeToUtcInTimeZone(ticket?.localArrivalIso, venueTz);
-  const departureAt = localDateTimeToUtcInTimeZone(ticket?.localDepartureIso, venueTz);
-
-  const passengerNames = ticket?.passengerNames || [];
-  let { matchedMemberIds, unmatchedNames } = matchPassengerNamesToMembers(
-    passengerNames,
-    household.members || []
-  );
-
-  // If no passenger names printed on ticket and household has only 1 member, match primary member
-  const singleMemberDefault =
-    passengerNames.length === 0 && (household.members || []).length === 1;
-  if (singleMemberDefault) {
-    matchedMemberIds = [String(household.members[0]._id)];
-  }
-
-  const legMode = mapOcrModeToLegMode(ticket?.mode);
-  const carrierCode = buildCarrierCode(ticket?.carrier, ticket?.flightOrTrainNumber);
-  const hasTimestamp = Boolean(arrivalAt || departureAt);
-  const hasCarrierAndNum = Boolean(ticket?.flightOrTrainNumber || ticket?.carrier);
-  const shouldAutoApply =
-    ocr.confidence >= AUTO_APPLY_CONFIDENCE_THRESHOLD &&
-    hasCarrierAndNum &&
-    hasTimestamp &&
-    matchedMemberIds.length > 0 &&
-    unmatchedNames.length === 0;
-
-  const extractedTicket = {
-    mode: legMode,
-    direction: (ticket?.direction || 'arrival') as 'arrival' | 'departure' | 'roundtrip',
-    carrier: ticket?.carrier,
-    flightOrTrainNumber: ticket?.flightOrTrainNumber,
-    originCity: ticket?.originCity,
-    destinationCity: ticket?.destinationCity,
-    terminalOrStation: ticket?.terminalOrStation,
-    departureAtUtc: departureAt ? departureAt.toISOString() : null,
-    arrivalAtUtc: arrivalAt ? arrivalAt.toISOString() : null,
-    passengerNames,
+  const res = applyOrStageMultiTicketOcrOnHousehold(input);
+  return {
+    status: res.status,
+    reviewItem: res.reviewItem,
+    appliedLegsCount: res.appliedLegsCount,
+    summaryText: res.summaryText,
   };
+}
 
-  const reviewItemId = new Types.ObjectId();
-  const appliedLegIds: Types.ObjectId[] = [];
-  const previousLegsSnapshot: Array<{ memberId: string; legs: any[] }> = [];
-  const extractedAt = new Date();
-
-  if (shouldAutoApply) {
-    for (const memberIdStr of matchedMemberIds) {
-      const member = household.members.find((m: any) => String(m._id) === memberIdStr);
-      if (!member) continue;
-      previousLegsSnapshot.push({
-        memberId: memberIdStr,
-        legs: JSON.parse(JSON.stringify(member.travelLegs || [])),
-      });
-      if (!Array.isArray(member.travelLegs)) member.travelLegs = [];
-
-      const legDirection: 'arrival' | 'departure' =
-        extractedTicket.direction === 'departure' ? 'departure' : 'arrival';
-      const newLegId = new Types.ObjectId();
-      const newLeg: ITravelLeg = {
-        _id: newLegId,
-        direction: legDirection,
-        mode: legMode,
-        carrierCode: carrierCode || undefined,
-        arrivalTime: legDirection === 'arrival' ? arrivalAt || departureAt || undefined : undefined,
-        departureTime:
-          legDirection === 'departure'
-            ? departureAt || arrivalAt || undefined
-            : departureAt || undefined,
-        originCity: ticket?.originCity || undefined,
-        terminalOrStation: ticket?.terminalOrStation || undefined,
-        ticketStorageKey: storageKey,
-        batchId: null,
-        pickupStatus: 'pending',
-        ocrMeta: {
-          status: 'auto_applied',
-          confidence: ocr.confidence,
-          extractedAt,
-          sourceChannel,
-          sourceAttachmentId: sourceAttachmentId || null,
-        },
-      };
-      member.travelLegs.push(newLeg);
-      appliedLegIds.push(newLegId);
-    }
-
-    if (household.needsPickup === 'unknown' || !household.needsPickup) {
-      household.needsPickup = 'yes';
-    }
-  }
-
-  const reviewItem: IOcrReviewItem = {
-    _id: reviewItemId,
-    kind: 'travel_ticket',
-    status: shouldAutoApply ? 'auto_applied' : 'needs_review',
-    confidence: ocr.confidence,
-    sourceChannel,
-    storageKey,
-    fileName,
+async function applyOrStageMultiIdOcrOnHousehold(input: {
+  household: any;
+  wedding: any;
+  rawBuffer: Buffer;
+  mimeType: string;
+  safeFileName: string;
+  idProofs: OcrIdProofExtract[];
+  overallConfidence: number;
+  sourceChannel: 'whatsapp' | 'portal' | 'planner';
+  zeroRawBuffer?: boolean;
+}): Promise<{
+  status: 'auto_applied' | 'needs_review';
+  partialApplied: boolean;
+  autoAppliedCount: number;
+  needsReviewCount: number;
+  reviewItems: IOcrReviewItem[];
+  matchedMemberIds: Types.ObjectId[];
+  idsSummary: string[];
+  last4List: string[];
+}> {
+  const {
+    household,
+    wedding,
+    rawBuffer,
     mimeType,
-    matchedMemberIds: matchedMemberIds.map((id) => new Types.ObjectId(id)),
-    appliedLegIds,
-    previousLegsSnapshot: shouldAutoApply ? previousLegsSnapshot : undefined,
-    extractedTicket,
-    createdAt: extractedAt,
-  };
+    safeFileName,
+    idProofs,
+    overallConfidence,
+    sourceChannel,
+    zeroRawBuffer = true,
+  } = input;
+
+  const maskedEntries = await splitAndMaskIdProofsInMemory({
+    rawBuffer,
+    mimeType,
+    idProofs,
+    zeroRawBuffer,
+  });
+
+  const storage = getStorageAdapter();
+  const baseName = safeFileName.replace(/\.[a-zA-Z0-9]+$/, '') || 'guest-id';
+  const reviewItems: IOcrReviewItem[] = [];
+  const matchedMemberIdSet = new Set<string>();
+  const idsSummary: string[] = [];
+  const last4List: string[] = [];
+  let autoAppliedCount = 0;
+  let needsReviewCount = 0;
 
   if (!Array.isArray(household.ocrReviewQueue)) household.ocrReviewQueue = [];
-  household.ocrReviewQueue.push(reviewItem);
+
+  for (const entry of maskedEntries) {
+    const ext = entry.outMimeType === 'application/pdf' ? '.pdf' : '.png';
+    const pageTag = maskedEntries.length > 1 ? `-p${entry.pageIndex}` : '';
+    const maskedFileName = `masked-${baseName}${pageTag}${ext}`;
+    const maskedKey = `wedding/${String(wedding.agencyId)}/${String(
+      wedding._id
+    )}/private-sensitive/id_doc/${Date.now()}-${generateUrlToken(4)}-${maskedFileName}`;
+
+    await storage.putBuffer(maskedKey, entry.maskedBuffer, entry.outMimeType);
+
+    const { matchedMemberIds } = matchPassengerNamesToMembers(
+      entry.idProof.holderName ? [entry.idProof.holderName] : [],
+      household.members || []
+    );
+    if (matchedMemberIds.length === 0 && (household.members || []).length === 1 && maskedEntries.length === 1) {
+      matchedMemberIds.push(String(household.members[0]._id));
+    }
+
+    const idConf =
+      typeof entry.idProof.confidence === 'number' && Number.isFinite(entry.idProof.confidence)
+        ? entry.idProof.confidence
+        : overallConfidence;
+    const idDocType: IdDocumentType = entry.idProof.idType || 'aadhaar_masked';
+    const autoAttachId = idConf >= AUTO_APPLY_CONFIDENCE_THRESHOLD && matchedMemberIds.length === 1;
+    const reviewItemId = new Types.ObjectId();
+
+    let matchedName = entry.idProof.holderName || 'Unmatched guest';
+    if (autoAttachId) {
+      const targetMember = (household.members || []).find(
+        (m: any) => String(m._id) === matchedMemberIds[0]
+      );
+      if (targetMember) {
+        if (targetMember.idDocKey && targetMember.idDocKey !== maskedKey) {
+          await storage.deleteObject(targetMember.idDocKey).catch(() => {});
+        }
+        targetMember.idDocKey = maskedKey;
+        targetMember.idDocUploadedAt = new Date();
+        targetMember.idDocumentType = idDocType;
+        targetMember.idHolderName = entry.idProof.holderName || targetMember.fullName;
+        targetMember.idMaskedLast4 = entry.maskedLast4;
+        targetMember.idMaskedOnServer = true;
+        targetMember.idOcrConfidence = idConf;
+        targetMember.idConsentAcceptedAt = new Date();
+        targetMember.idConsentVersion =
+          sourceChannel === 'planner' ? 'planner-auto-mask-v1' : 'wa-auto-mask-v1';
+        targetMember.idConsentPurpose = 'hotel_checkin';
+        matchedName = targetMember.fullName;
+        matchedMemberIdSet.add(String(targetMember._id));
+        autoAppliedCount += 1;
+      }
+    } else {
+      needsReviewCount += 1;
+    }
+
+    if (entry.maskedLast4) last4List.push(entry.maskedLast4);
+    const idLabel =
+      idDocType === 'passport'
+        ? 'Passport'
+        : idDocType === 'driving_license'
+        ? 'Driving Licence'
+        : idDocType === 'voter_id'
+        ? 'Voter ID'
+        : 'Masked Aadhaar';
+    idsSummary.push(
+      `${idLabel}${entry.maskedLast4 ? ` · XXXX-${entry.maskedLast4}` : ''} · ${matchedName}${
+        autoAttachId ? '' : ' (needs review)'
+      }`
+    );
+
+    const reviewItem: IOcrReviewItem = {
+      _id: reviewItemId,
+      kind: 'id_doc',
+      status: autoAttachId ? 'auto_applied' : 'needs_review',
+      confidence: idConf,
+      sourceChannel,
+      storageKey: maskedKey,
+      fileName: maskedFileName,
+      mimeType: entry.outMimeType,
+      matchedMemberIds: matchedMemberIds.map((id) => new Types.ObjectId(id)),
+      appliedLegIds: [],
+      extractedId: {
+        idDocType,
+        holderName: entry.idProof.holderName,
+        maskedLast4: entry.maskedLast4,
+        maskedOnServer: true,
+      },
+      createdAt: new Date(),
+    };
+    household.ocrReviewQueue.push(reviewItem);
+    reviewItems.push(reviewItem);
+  }
+
   capOcrReviewQueue(household);
 
-  const timeLabel = formatTimeInVenueZone(
-    extractedTicket.direction === 'departure' ? departureAt || arrivalAt : arrivalAt || departureAt,
-    venueTz
-  );
-  const label = carrierCode || fileName;
-  const summaryText = shouldAutoApply
-    ? `Ticket auto-saved: ${label}${timeLabel ? ` (${timeLabel} ${venueTz})` : ''}`
-    : `Ticket queued for review: ${label} (${Math.round(ocr.confidence * 100)}% confidence)`;
-
   return {
-    status: shouldAutoApply ? 'auto_applied' : 'needs_review',
-    reviewItem,
-    appliedLegsCount: appliedLegIds.length,
-    summaryText,
+    status: autoAppliedCount > 0 && needsReviewCount === 0 ? 'auto_applied' : 'needs_review',
+    partialApplied: autoAppliedCount > 0 && needsReviewCount > 0,
+    autoAppliedCount,
+    needsReviewCount,
+    reviewItems,
+    matchedMemberIds: Array.from(matchedMemberIdSet).map((id) => new Types.ObjectId(id)),
+    idsSummary,
+    last4List,
   };
 }
 
@@ -687,12 +1240,25 @@ export async function processWhatsAppInboundMediaOcr(input: {
       resolvedMime === 'application/pdf' ? 'whatsapp-doc.pdf' : 'whatsapp-image.jpg'
     );
 
-    if (ocr.documentClass === 'travel_ticket' && ocr.ticket) {
+    const ocrTickets =
+      Array.isArray(ocr.tickets) && ocr.tickets.length > 0
+        ? ocr.tickets
+        : ocr.ticket
+        ? [ocr.ticket]
+        : [];
+    const ocrIdProofs =
+      Array.isArray(ocr.idProofs) && ocr.idProofs.length > 0
+        ? ocr.idProofs
+        : ocr.idProof
+        ? [ocr.idProof]
+        : [];
+
+    if ((ocr.documentClass === 'travel_ticket' || ocr.documentClass === 'mixed') && ocrTickets.length > 0) {
       const ticketKey = `wedding/${String(wedding.agencyId)}/${String(wedding._id)}/private-sensitive/travel_ticket/${Date.now()}-${generateUrlToken(4)}-${safeFileName}`;
       await getStorageAdapter().putBuffer(ticketKey, rawBuffer, resolvedMime);
 
       const attId = new Types.ObjectId();
-      const applyRes = applyOrStageTicketOcrOnHousehold({
+      const applyRes = applyOrStageMultiTicketOcrOnHousehold({
         household,
         wedding,
         ocr,
@@ -703,14 +1269,19 @@ export async function processWhatsAppInboundMediaOcr(input: {
         sourceAttachmentId: attId,
       });
 
+      const resolvedDir: 'arrival' | 'departure' | 'roundtrip' =
+        applyRes.directions.length > 1
+          ? 'roundtrip'
+          : applyRes.directions[0] || ocrTickets[0].direction || 'arrival';
+
       if (!Array.isArray(household.ticketAttachments)) household.ticketAttachments = [];
       household.ticketAttachments.push({
         _id: attId,
         storageKey: ticketKey,
         fileName: safeFileName,
         mimeType: resolvedMime,
-        direction: ocr.ticket.direction || 'arrival',
-        appliesToMemberIds: applyRes.reviewItem.matchedMemberIds,
+        direction: resolvedDir,
+        appliesToMemberIds: applyRes.matchedMemberIds,
         uploadedAt: new Date(),
         uploadedByRole: 'guest',
         sourceChannel: 'whatsapp',
@@ -778,7 +1349,7 @@ export async function processWhatsAppInboundMediaOcr(input: {
           : applyRes.reviewItem.extractedTicket?.arrivalAtUtc || applyRes.reviewItem.extractedTicket?.departureAtUtc,
         venueTz
       );
-      const label = buildCarrierCode(ocr.ticket.carrier, ocr.ticket.flightOrTrainNumber) || 'Travel ticket';
+      const label = buildCarrierCode(ocrTickets[0].carrier, ocrTickets[0].flightOrTrainNumber) || 'Travel ticket';
       const replyText =
         applyRes.status === 'auto_applied'
           ? `Received your ticket (${label}${dispTime ? `, ${dispTime} ${venueTz}` : ''}) and saved it to your travel schedule. Tap here anytime to review or adjust: ${portalUrl}`
@@ -795,90 +1366,39 @@ export async function processWhatsAppInboundMediaOcr(input: {
         messagingAdapter,
       });
 
-      return {
-        status: applyRes.status,
-        classification: 'travel_ticket',
-        reviewItemId: String(applyRes.reviewItem._id),
-      };
+      if (ocr.documentClass !== 'mixed' || ocrIdProofs.length === 0) {
+        return {
+          status: applyRes.status,
+          classification: 'travel_ticket',
+          reviewItemId: String(applyRes.reviewItem._id),
+        };
+      }
     }
 
-    if (ocr.documentClass === 'id_doc' && ocr.idProof) {
-      // Mask sensitive regions & QR IN MEMORY and zero rawBuffer immediately inside finally
-      const masked = await maskGovernmentIdBufferInMemory({
+    if ((ocr.documentClass === 'id_doc' || ocr.documentClass === 'mixed') && ocrIdProofs.length > 0) {
+      const idRes = await applyOrStageMultiIdOcrOnHousehold({
+        household,
+        wedding,
         rawBuffer,
         mimeType: resolvedMime,
-        idProof: ocr.idProof,
-      });
-      rawBuffer = null; // already zeroed
-
-      const ext = masked.outMimeType === 'application/pdf' ? '.pdf' : '.png';
-      const maskedBaseName = safeFileName.replace(/\.[a-zA-Z0-9]+$/, '') || 'guest-id';
-      const maskedFileName = `masked-${maskedBaseName}${ext}`;
-      const maskedKey = `wedding/${String(wedding.agencyId)}/${String(wedding._id)}/private-sensitive/id_doc/${Date.now()}-${generateUrlToken(4)}-${maskedFileName}`;
-
-      await getStorageAdapter().putBuffer(maskedKey, masked.maskedBuffer, masked.outMimeType);
-
-      const { matchedMemberIds } = matchPassengerNamesToMembers(
-        ocr.idProof.holderName ? [ocr.idProof.holderName] : [],
-        household.members || []
-      );
-      if (matchedMemberIds.length === 0 && (household.members || []).length === 1) {
-        matchedMemberIds.push(String(household.members[0]._id));
-      }
-
-      const idDocType: IdDocumentType = ocr.idProof.idType || 'aadhaar_masked';
-      const autoAttachId = ocr.confidence >= AUTO_APPLY_CONFIDENCE_THRESHOLD && matchedMemberIds.length === 1;
-      const reviewItemId = new Types.ObjectId();
-
-      if (autoAttachId) {
-        const targetMember = household.members.find((m: any) => String(m._id) === matchedMemberIds[0]);
-        if (targetMember) {
-          if (targetMember.idDocKey && targetMember.idDocKey !== maskedKey) {
-            await getStorageAdapter().deleteObject(targetMember.idDocKey).catch(() => {});
-          }
-          targetMember.idDocKey = maskedKey;
-          targetMember.idDocUploadedAt = new Date();
-          targetMember.idDocumentType = idDocType;
-          targetMember.idHolderName = ocr.idProof.holderName;
-          targetMember.idMaskedLast4 = masked.maskedLast4;
-          targetMember.idMaskedOnServer = true;
-          targetMember.idOcrConfidence = ocr.confidence;
-          targetMember.idConsentAcceptedAt = new Date();
-          targetMember.idConsentVersion = 'wa-auto-mask-v1';
-          targetMember.idConsentPurpose = 'hotel_checkin';
-        }
-      }
-
-      const reviewItem: IOcrReviewItem = {
-        _id: reviewItemId,
-        kind: 'id_doc',
-        status: autoAttachId ? 'auto_applied' : 'needs_review',
-        confidence: ocr.confidence,
+        safeFileName,
+        idProofs: ocrIdProofs,
+        overallConfidence: ocr.confidence,
         sourceChannel: 'whatsapp',
-        storageKey: maskedKey,
-        fileName: maskedFileName,
-        mimeType: masked.outMimeType,
-        matchedMemberIds: matchedMemberIds.map((id) => new Types.ObjectId(id)),
-        appliedLegIds: [],
-        extractedId: {
-          idDocType,
-          holderName: ocr.idProof.holderName,
-          maskedLast4: masked.maskedLast4,
-          maskedOnServer: true,
-        },
-        createdAt: new Date(),
-      };
+        zeroRawBuffer: true,
+      });
+      rawBuffer = null;
 
-      if (!Array.isArray(household.ocrReviewQueue)) household.ocrReviewQueue = [];
-      household.ocrReviewQueue.push(reviewItem);
-      capOcrReviewQueue(household);
       household.markModified('members');
       household.markModified('ocrReviewQueue');
       await household.save();
 
-      const summaryText = autoAttachId
-        ? `Masked Guest ID Proof saved${masked.maskedLast4 ? ` (ending ${masked.maskedLast4})` : ''}`
-        : `Masked Guest ID Proof queued for member matching`;
+      const firstLast4 = idRes.last4List[0];
+      const firstReviewId = idRes.reviewItems[0]?._id;
+      const summaryText =
+        idRes.status === 'auto_applied'
+          ? `Masked Guest ID Proof saved${firstLast4 ? ` (ending ${firstLast4})` : ''}`
+          : `Masked Guest ID Proof queued for member matching`;
 
       await InboundReply.updateOne(
         { _id: input.replyId },
@@ -886,11 +1406,11 @@ export async function processWhatsAppInboundMediaOcr(input: {
           $set: {
             textBody: '[Masked Guest ID Proof received]',
             ocrSummary: {
-              status: autoAttachId ? 'auto_applied' : 'needs_review',
+              status: idRes.status,
               classification: 'id_doc',
               confidence: ocr.confidence,
               summaryText,
-              reviewItemId,
+              reviewItemId: firstReviewId,
             },
           },
         }
@@ -903,8 +1423,8 @@ export async function processWhatsAppInboundMediaOcr(input: {
         audience: 'planner',
         data: {
           householdId: String(household._id),
-          action: autoAttachId ? 'ocr_id_masked_saved' : 'ocr_id_needs_review',
-          reviewItemId: String(reviewItemId),
+          action: idRes.status === 'auto_applied' ? 'ocr_id_masked_saved' : 'ocr_id_needs_review',
+          reviewItemId: firstReviewId ? String(firstReviewId) : undefined,
         },
       }).catch(() => null);
 
@@ -921,7 +1441,7 @@ export async function processWhatsAppInboundMediaOcr(input: {
       }).catch(() => null);
 
       const retentionDays = Number(wedding.idRetentionDays || 10);
-      const replyText = `Thank you! Your masked Guest ID Proof${masked.maskedLast4 ? ` (ending ${masked.maskedLast4})` : ''} has been securely saved for hotel check-in. Original unmasked digits are never stored, and all ID proofs auto-delete ${retentionDays} days after the wedding. Manage anytime: ${portalUrl}`;
+      const replyText = `Thank you! Your masked Guest ID Proof${firstLast4 ? ` (ending ${firstLast4})` : ''} has been securely saved for hotel check-in. Original unmasked digits are never stored, and all ID proofs auto-delete ${retentionDays} days after the wedding. Manage anytime: ${portalUrl}`;
 
       await sendAndRecordOcr24hReply({
         wedding,
@@ -935,9 +1455,9 @@ export async function processWhatsAppInboundMediaOcr(input: {
       });
 
       return {
-        status: autoAttachId ? 'auto_applied' : 'needs_review',
+        status: idRes.status,
         classification: 'id_doc',
-        reviewItemId: String(reviewItemId),
+        reviewItemId: firstReviewId ? String(firstReviewId) : undefined,
       };
     }
 
@@ -959,6 +1479,344 @@ export async function processWhatsAppInboundMediaOcr(input: {
   } finally {
     if (rawBuffer) rawBuffer.fill(0);
   }
+}
+
+export interface PlannerBatchOcrFileResult {
+  fileName: string;
+  mimeType: string;
+  documentClass: 'travel_ticket' | 'id_doc' | 'mixed' | 'other' | 'error';
+  status: 'auto_applied' | 'partial' | 'needs_review' | 'ignored' | 'failed';
+  confidence: number;
+  matchedMemberNames: string[];
+  unmatchedNames: string[];
+  legsSummary: string[];
+  idsSummary: string[];
+  message: string;
+}
+
+/**
+ * Planner Smart Multi-File Document Upload & OCR (`POST /planner/.../households/:id/ocr-upload`):
+ * - Accepts 1..10 mixed PDFs/images directly in memory (zero disk writes, zero audio).
+ * - Auto-classifies every file (Personal Gov ID, Arrival Flight/Train/Bus, Optional Departure, Round-trip, or Mixed).
+ * - Multi-page combined family ID PDFs are split & masked IN MEMORY before uploading individual per-member masked PDFs to R2.
+ * - Partial matches auto-apply matched members (`>= 0.90`) and queue ONLY unmatched names in `Needs Review`.
+ * - Re-uploading an existing ticket updates the matching travel leg in place instead of creating duplicates.
+ */
+export async function processPlannerHouseholdDocumentBatch(input: {
+  wedding: any;
+  household: any;
+  files: Array<{ originalname: string; mimetype: string; buffer: Buffer; size?: number }>;
+}): Promise<{
+  household: any;
+  engine: 'gemini' | 'mock';
+  model: string;
+  geminiConfigured: boolean;
+  summary: {
+    totalFiles: number;
+    autoAppliedLegs: number;
+    autoAppliedIds: number;
+    needsReviewCount: number;
+    ignoredCount: number;
+    failedCount: number;
+  };
+  results: PlannerBatchOcrFileResult[];
+}> {
+  const { wedding, household, files } = input;
+  const engineStatus = getWeddingOcrEngineStatus(wedding);
+  if (!Array.isArray(files) || files.length === 0) {
+    const err: any = new Error('Please choose at least one PDF or image file to scan.');
+    err.status = 400;
+    throw err;
+  }
+  if (files.length > 10) {
+    const err: any = new Error('You can upload up to 10 documents per batch.');
+    err.status = 400;
+    throw err;
+  }
+
+  const memberNameMap = new Map<string, string>(
+    (household.members || []).map((m: any) => [String(m._id), String(m.fullName || '')])
+  );
+  const results: PlannerBatchOcrFileResult[] = [];
+  let autoAppliedLegs = 0;
+  let autoAppliedIds = 0;
+  let needsReviewCount = 0;
+  let ignoredCount = 0;
+  let failedCount = 0;
+  let householdMutated = false;
+
+  for (const file of files) {
+    const rawMime = String(file.mimetype || '').trim().toLowerCase();
+    const safeFileName = sanitizeWeddingUploadFileName(
+      file.originalname || (rawMime === 'application/pdf' ? 'document.pdf' : 'document.jpg'),
+      rawMime === 'application/pdf' ? 'document.pdf' : 'document.jpg'
+    );
+    const workBuf = Buffer.isBuffer(file.buffer) ? file.buffer : Buffer.alloc(0);
+
+    try {
+      if (rawMime.startsWith('audio/')) {
+        const err: any = new Error('Audio files are strictly excluded from document scanning.');
+        err.status = 403;
+        err.code = 'AUDIO_DOWNLOAD_FORBIDDEN';
+        throw err;
+      }
+      const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+      if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(normalizedMime)) {
+        failedCount += 1;
+        results.push({
+          fileName: safeFileName,
+          mimeType: rawMime,
+          documentClass: 'error',
+          status: 'failed',
+          confidence: 0,
+          matchedMemberNames: [],
+          unmatchedNames: [],
+          legsSummary: [],
+          idsSummary: [],
+          message: 'Unsupported file type. Please upload PDF, JPG, PNG, or WebP.',
+        });
+        continue;
+      }
+      if (workBuf.length === 0 || workBuf.length > WEDDING_OCR_MAX_BYTES) {
+        failedCount += 1;
+        results.push({
+          fileName: safeFileName,
+          mimeType: normalizedMime,
+          documentClass: 'error',
+          status: 'failed',
+          confidence: 0,
+          matchedMemberNames: [],
+          unmatchedNames: [],
+          legsSummary: [],
+          idsSummary: [],
+          message:
+            workBuf.length === 0
+              ? 'File is empty.'
+              : 'File exceeds the 10 MB document scan limit.',
+        });
+        continue;
+      }
+
+      if (wedding.aiOcrEnabled === false) {
+        ignoredCount += 1;
+        results.push({
+          fileName: safeFileName,
+          mimeType: normalizedMime,
+          documentClass: 'other',
+          status: 'ignored',
+          confidence: 0,
+          matchedMemberNames: [],
+          unmatchedNames: [],
+          legsSummary: [],
+          idsSummary: [],
+          message: 'AI document scanning is turned off in Wedding Setup -> Details & Privacy.',
+        });
+        continue;
+      }
+
+      const ocr = await getOcrAdapter().classifyAndExtract({
+        buffer: workBuf,
+        mimeType: normalizedMime,
+        fileName: safeFileName,
+        venueCity: wedding.venueCity,
+        venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
+      });
+
+      const ocrTickets =
+        Array.isArray(ocr.tickets) && ocr.tickets.length > 0
+          ? ocr.tickets
+          : ocr.ticket
+          ? [ocr.ticket]
+          : [];
+      const ocrIdProofs =
+        Array.isArray(ocr.idProofs) && ocr.idProofs.length > 0
+          ? ocr.idProofs
+          : ocr.idProof
+          ? [ocr.idProof]
+          : [];
+
+      if (ocr.documentClass === 'other' || (ocrTickets.length === 0 && ocrIdProofs.length === 0)) {
+        ignoredCount += 1;
+        results.push({
+          fileName: safeFileName,
+          mimeType: normalizedMime,
+          documentClass: 'other',
+          status: 'ignored',
+          confidence: ocr.confidence,
+          matchedMemberNames: [],
+          unmatchedNames: [],
+          legsSummary: [],
+          idsSummary: [],
+          message: 'No travel ticket or Government ID Proof detected in this file.',
+        });
+        continue;
+      }
+
+      const matchedNamesSet = new Set<string>();
+      const unmatchedNamesSet = new Set<string>();
+      const fileLegsSummary: string[] = [];
+      const fileIdsSummary: string[] = [];
+      let fileAppliedCount = 0;
+      let fileReviewCount = 0;
+
+      if ((ocr.documentClass === 'travel_ticket' || ocr.documentClass === 'mixed') && ocrTickets.length > 0) {
+        const ticketKey = `wedding/${String(wedding.agencyId)}/${String(
+          wedding._id
+        )}/private-sensitive/travel_ticket/${Date.now()}-${generateUrlToken(4)}-${safeFileName}`;
+        await getStorageAdapter().putBuffer(ticketKey, workBuf, normalizedMime);
+
+        const attId = new Types.ObjectId();
+        const ticketRes = applyOrStageMultiTicketOcrOnHousehold({
+          household,
+          wedding,
+          ocr,
+          storageKey: ticketKey,
+          fileName: safeFileName,
+          mimeType: normalizedMime,
+          sourceChannel: 'planner',
+          sourceAttachmentId: attId,
+        });
+
+        const resolvedDir: 'arrival' | 'departure' | 'roundtrip' =
+          ticketRes.directions.length > 1
+            ? 'roundtrip'
+            : ticketRes.directions[0] || ocrTickets[0].direction || 'arrival';
+
+        if (!Array.isArray(household.ticketAttachments)) household.ticketAttachments = [];
+        household.ticketAttachments.push({
+          _id: attId,
+          storageKey: ticketKey,
+          fileName: safeFileName,
+          mimeType: normalizedMime,
+          direction: resolvedDir,
+          appliesToMemberIds: ticketRes.matchedMemberIds,
+          uploadedAt: new Date(),
+          uploadedByRole: 'planner',
+          sourceChannel: 'planner',
+          ocrStatus: ticketRes.status,
+          ocrConfidence: ocr.confidence,
+          ocrExtracted: ticketRes.reviewItem.extractedTicket,
+        } as any);
+
+        autoAppliedLegs += ticketRes.appliedLegsCount;
+        needsReviewCount += ticketRes.needsReviewCount;
+        fileAppliedCount += ticketRes.appliedLegsCount;
+        fileReviewCount += ticketRes.needsReviewCount;
+        fileLegsSummary.push(...ticketRes.legsSummary);
+        for (const mid of ticketRes.matchedMemberIds) {
+          const nm = memberNameMap.get(String(mid));
+          if (nm) matchedNamesSet.add(nm);
+        }
+        for (const u of ticketRes.unmatchedNames) unmatchedNamesSet.add(u);
+        householdMutated = true;
+      }
+
+      if ((ocr.documentClass === 'id_doc' || ocr.documentClass === 'mixed') && ocrIdProofs.length > 0) {
+        const idRes = await applyOrStageMultiIdOcrOnHousehold({
+          household,
+          wedding,
+          rawBuffer: workBuf,
+          mimeType: normalizedMime,
+          safeFileName,
+          idProofs: ocrIdProofs,
+          overallConfidence: ocr.confidence,
+          sourceChannel: 'planner',
+          zeroRawBuffer: true,
+        });
+        autoAppliedIds += idRes.autoAppliedCount;
+        needsReviewCount += idRes.needsReviewCount;
+        fileAppliedCount += idRes.autoAppliedCount;
+        fileReviewCount += idRes.needsReviewCount;
+        fileIdsSummary.push(...idRes.idsSummary);
+        for (const mid of idRes.matchedMemberIds) {
+          const nm = memberNameMap.get(String(mid));
+          if (nm) matchedNamesSet.add(nm);
+        }
+        householdMutated = true;
+      }
+
+      const fileStatus: PlannerBatchOcrFileResult['status'] =
+        fileAppliedCount > 0 && fileReviewCount > 0
+          ? 'partial'
+          : fileAppliedCount > 0
+          ? 'auto_applied'
+          : 'needs_review';
+
+      const parts = [...fileLegsSummary, ...fileIdsSummary];
+      const unmatchedArr = Array.from(unmatchedNamesSet);
+      results.push({
+        fileName: safeFileName,
+        mimeType: normalizedMime,
+        documentClass: ocr.documentClass,
+        status: fileStatus,
+        confidence: ocr.confidence,
+        matchedMemberNames: Array.from(matchedNamesSet),
+        unmatchedNames: unmatchedArr,
+        legsSummary: fileLegsSummary,
+        idsSummary: fileIdsSummary,
+        message:
+          fileStatus === 'partial'
+            ? `Applied ${parts.join(' · ')} · Manual review needed for: ${unmatchedArr.join(', ')}`
+            : fileStatus === 'auto_applied'
+            ? parts.join(' · ')
+            : `Queued for manual review: ${parts.join(' · ') || safeFileName}`,
+      });
+    } catch (err: any) {
+      if (err?.code === 'AUDIO_DOWNLOAD_FORBIDDEN') throw err;
+      failedCount += 1;
+      results.push({
+        fileName: safeFileName,
+        mimeType: rawMime,
+        documentClass: 'error',
+        status: 'failed',
+        confidence: 0,
+        matchedMemberNames: [],
+        unmatchedNames: [],
+        legsSummary: [],
+        idsSummary: [],
+        message: String(err?.message || 'Document scan failed.').slice(0, 200),
+      });
+    } finally {
+      if (Buffer.isBuffer(file.buffer)) file.buffer.fill(0);
+    }
+  }
+
+  if (householdMutated) {
+    household.markModified('members');
+    household.markModified('ticketAttachments');
+    household.markModified('ocrReviewQueue');
+    await household.save();
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'household.updated',
+      audience: 'planner',
+      data: {
+        householdId: String(household._id),
+        action: 'planner_ocr_batch_uploaded',
+        autoAppliedLegs,
+        autoAppliedIds,
+        needsReviewCount,
+      },
+    }).catch(() => null);
+  }
+
+  return {
+    household,
+    engine: engineStatus.engine,
+    model: engineStatus.model,
+    geminiConfigured: engineStatus.geminiConfigured,
+    summary: {
+      totalFiles: files.length,
+      autoAppliedLegs,
+      autoAppliedIds,
+      needsReviewCount,
+      ignoredCount,
+      failedCount,
+    },
+    results,
+  };
 }
 
 /**
@@ -1028,7 +1886,13 @@ export async function previewPortalTicketOcr(input: {
       venueTimezone: input.wedding.venueTimezone || 'Asia/Kolkata',
     });
 
-    if (ocr.documentClass !== 'travel_ticket' || !ocr.ticket) {
+    const ocrTickets =
+      Array.isArray(ocr.tickets) && ocr.tickets.length > 0
+        ? ocr.tickets
+        : ocr.ticket
+        ? [ocr.ticket]
+        : [];
+    if ((ocr.documentClass !== 'travel_ticket' && ocr.documentClass !== 'mixed') || ocrTickets.length === 0) {
       return {
         detected: false,
         documentClass: ocr.documentClass,
@@ -1038,33 +1902,37 @@ export async function previewPortalTicketOcr(input: {
     }
 
     const venueTz = resolveSafeTimeZone(input.wedding.venueTimezone);
-    const arrivalAt = localDateTimeToUtcInTimeZone(ocr.ticket.localArrivalIso, venueTz);
-    const departureAt = localDateTimeToUtcInTimeZone(ocr.ticket.localDepartureIso, venueTz);
-    const { matchedMemberIds, unmatchedNames } = matchPassengerNamesToMembers(
-      ocr.ticket.passengerNames || [],
-      input.household.members || []
-    );
+    const mappedTickets = ocrTickets.map((tk) => {
+      const arrivalAt = localDateTimeToUtcInTimeZone(tk.localArrivalIso, venueTz);
+      const departureAt = localDateTimeToUtcInTimeZone(tk.localDepartureIso, venueTz);
+      const { matchedMemberIds, unmatchedNames } = matchPassengerNamesToMembers(
+        tk.passengerNames || [],
+        input.household.members || []
+      );
+      return {
+        mode: mapOcrModeToLegMode(tk.mode),
+        direction: tk.direction || 'arrival',
+        carrier: tk.carrier || '',
+        flightOrTrainNumber: tk.flightOrTrainNumber || '',
+        carrierCode: buildCarrierCode(tk.carrier, tk.flightOrTrainNumber),
+        originCity: tk.originCity || '',
+        destinationCity: tk.destinationCity || '',
+        terminalOrStation: tk.terminalOrStation || '',
+        arrivalAtUtc: arrivalAt ? arrivalAt.toISOString() : null,
+        departureAtUtc: departureAt ? departureAt.toISOString() : null,
+        passengerNames: tk.passengerNames || [],
+        matchedMemberIds,
+        unmatchedNames,
+      };
+    });
 
     return {
       detected: true,
       documentClass: 'travel_ticket',
       confidence: ocr.confidence,
       venueTimezone: venueTz,
-      ticket: {
-        mode: mapOcrModeToLegMode(ocr.ticket.mode),
-        direction: ocr.ticket.direction || 'arrival',
-        carrier: ocr.ticket.carrier || '',
-        flightOrTrainNumber: ocr.ticket.flightOrTrainNumber || '',
-        carrierCode: buildCarrierCode(ocr.ticket.carrier, ocr.ticket.flightOrTrainNumber),
-        originCity: ocr.ticket.originCity || '',
-        destinationCity: ocr.ticket.destinationCity || '',
-        terminalOrStation: ocr.ticket.terminalOrStation || '',
-        arrivalAtUtc: arrivalAt ? arrivalAt.toISOString() : null,
-        departureAtUtc: departureAt ? departureAt.toISOString() : null,
-        passengerNames: ocr.ticket.passengerNames || [],
-        matchedMemberIds,
-        unmatchedNames,
-      },
+      ticket: mappedTickets[0],
+      tickets: mappedTickets,
     };
   } finally {
     buffer.fill(0);
@@ -1079,10 +1947,11 @@ export async function confirmOcrReviewItem(input: {
   actorUserId: string;
   edits?: {
     memberIds?: string[];
-    mode?: 'flight' | 'train' | 'road';
+    mode?: 'flight' | 'train' | 'bus' | 'road';
     direction?: 'arrival' | 'departure';
     carrierCode?: string;
     originCity?: string;
+    destinationCity?: string;
     terminalOrStation?: string;
     arrivalTime?: string | null;
     departureTime?: string | null;
@@ -1153,10 +2022,8 @@ export async function confirmOcrReviewItem(input: {
         memberId: String(member._id),
         legs: JSON.parse(JSON.stringify(member.travelLegs || [])),
       });
-      const newLegId = new Types.ObjectId();
-      if (!Array.isArray(member.travelLegs)) member.travelLegs = [];
-      member.travelLegs.push({
-        _id: newLegId,
+      const candidateLeg: ITravelLeg = {
+        _id: new Types.ObjectId(),
         direction,
         mode,
         carrierCode: carrierCode || undefined,
@@ -1164,6 +2031,7 @@ export async function confirmOcrReviewItem(input: {
         departureTime:
           departureDate && !Number.isNaN(departureDate.getTime()) ? departureDate : undefined,
         originCity: input.edits?.originCity ?? item.extractedTicket?.originCity,
+        destinationCity: input.edits?.destinationCity ?? item.extractedTicket?.destinationCity,
         terminalOrStation: input.edits?.terminalOrStation ?? item.extractedTicket?.terminalOrStation,
         ticketStorageKey: item.storageKey,
         batchId: null,
@@ -1174,8 +2042,9 @@ export async function confirmOcrReviewItem(input: {
           extractedAt: item.createdAt,
           sourceChannel: item.sourceChannel,
         },
-      });
-      appliedLegIds.push(newLegId);
+      };
+      const { legId } = upsertTravelLegOnMember(member, candidateLeg);
+      appliedLegIds.push(legId);
     }
 
     if (household.needsPickup === 'unknown' || !household.needsPickup) {
@@ -1361,9 +2230,17 @@ export async function runPlannerTicketAttachmentOcr(input: {
       venueCity: input.wedding.venueCity,
       venueTimezone: input.wedding.venueTimezone || 'Asia/Kolkata',
     });
-    if (ocr.documentClass !== 'travel_ticket' || !ocr.ticket) return null;
+    const ocrTickets =
+      Array.isArray(ocr.tickets) && ocr.tickets.length > 0
+        ? ocr.tickets
+        : ocr.ticket
+        ? [ocr.ticket]
+        : [];
+    if ((ocr.documentClass !== 'travel_ticket' && ocr.documentClass !== 'mixed') || ocrTickets.length === 0) {
+      return null;
+    }
 
-    const applyRes = applyOrStageTicketOcrOnHousehold({
+    const applyRes = applyOrStageMultiTicketOcrOnHousehold({
       household: input.household,
       wedding: input.wedding,
       ocr,
@@ -1379,7 +2256,7 @@ export async function runPlannerTicketAttachmentOcr(input: {
       status: applyRes.status,
       summaryText: applyRes.summaryText,
       confidence: ocr.confidence,
-      matchedMemberIds: applyRes.reviewItem.matchedMemberIds,
+      matchedMemberIds: applyRes.matchedMemberIds,
       extractedTicket: applyRes.reviewItem.extractedTicket,
     };
   } catch (err: any) {

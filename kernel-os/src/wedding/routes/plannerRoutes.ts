@@ -197,6 +197,8 @@ import {
 import {
   confirmOcrReviewItem,
   discardOcrReviewItem,
+  getWeddingOcrEngineStatus,
+  processPlannerHouseholdDocumentBatch,
   runPlannerMemberIdMaskAndOcr,
   runPlannerTicketAttachmentOcr,
   undoAutoAppliedOcrItem,
@@ -8794,6 +8796,44 @@ router.delete('/weddings/:weddingId/hotel-desk-links/:linkId', async (req: Reque
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
+
+router.get('/weddings/:weddingId/ocr-status', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    return res.json(getWeddingOcrEngineStatus(wedding));
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post(
+  '/weddings/:weddingId/households/:householdId/ocr-upload',
+  upload.array('files', 10),
+  async (req: Request, res: Response) => {
+    try {
+      const wedding = await loadPlannerScopedWedding(req);
+      const Household = getHouseholdModel();
+      const hh = await Household.findOne({
+        _id: req.params.householdId,
+        weddingId: wedding._id,
+        agencyId: wedding.agencyId,
+      });
+      if (!hh) return res.status(404).json({ error: 'Household not found.' });
+
+      const uploadedFiles = Array.isArray((req as any).files)
+        ? ((req as any).files as Array<{ originalname: string; mimetype: string; buffer: Buffer; size?: number }>)
+        : [];
+      const out = await processPlannerHouseholdDocumentBatch({
+        wedding,
+        household: hh,
+        files: uploadedFiles,
+      });
+      return res.status(201).json(out);
+    } catch (err: any) {
+      return res.status(err.status || 400).json({ error: err.message, code: err.code });
+    }
+  }
+);
 
 router.get('/weddings/:weddingId/ocr-review-queue', async (req: Request, res: Response) => {
   try {

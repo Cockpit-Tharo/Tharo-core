@@ -31,7 +31,7 @@ export interface OcrReviewQueueItem {
   hasFile: boolean;
   matchedMemberIds: string[];
   extractedTicket: {
-    mode?: 'flight' | 'train' | 'road';
+    mode?: 'flight' | 'train' | 'bus' | 'road';
     direction?: 'arrival' | 'departure' | 'roundtrip';
     carrier?: string;
     flightOrTrainNumber?: string;
@@ -41,6 +41,7 @@ export interface OcrReviewQueueItem {
     arrivalAtUtc?: string | null;
     departureAtUtc?: string | null;
     passengerNames?: string[];
+    unmatchedNames?: string[];
   } | null;
   extractedId: {
     idDocType?: 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id' | 'other';
@@ -134,7 +135,7 @@ export function WeddingOcrReviewPanel({
       string,
       {
         memberIds: string[];
-        mode: 'flight' | 'train' | 'road';
+        mode: 'flight' | 'train' | 'bus' | 'road';
         direction: 'arrival' | 'departure';
         carrierCode: string;
         terminalOrStation: string;
@@ -408,6 +409,17 @@ export function WeddingOcrReviewPanel({
 
                 {isExpanded && d && (
                   <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/10 space-y-2.5">
+                    {item.kind === 'travel_ticket' &&
+                      Array.isArray(item.extractedTicket?.unmatchedNames) &&
+                      item.extractedTicket!.unmatchedNames!.length > 0 && (
+                        <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-2.5 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+                          Unmatched passenger name(s):{' '}
+                          <span className="font-semibold">
+                            {item.extractedTicket!.unmatchedNames!.join(', ')}
+                          </span>{' '}
+                          — select the matching family member(s) below and confirm.
+                        </div>
+                      )}
                     {/* Member Picker */}
                     <div className="space-y-1">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
@@ -455,14 +467,18 @@ export function WeddingOcrReviewPanel({
                             onChange={(e) =>
                               setDrafts((prev) => ({
                                 ...prev,
-                                [item._id]: { ...d, mode: e.target.value as 'flight' | 'train' | 'road' },
+                                [item._id]: {
+                                  ...d,
+                                  mode: e.target.value as 'flight' | 'train' | 'bus' | 'road',
+                                },
                               }))
                             }
                             className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                           >
                             <option value="flight">Flight</option>
                             <option value="train">Train</option>
-                            <option value="road">Road / Bus</option>
+                            <option value="bus">Bus</option>
+                            <option value="road">Car / Road</option>
                           </SalonSelect>
                         </label>
                         <label className="space-y-1">

@@ -44,7 +44,7 @@ export async function autoClusterArrivalBatches(input: {
     memberId: Types.ObjectId;
     memberName: string;
     travelLegId: Types.ObjectId;
-    mode: 'flight' | 'train' | 'road';
+    mode: 'flight' | 'train' | 'bus' | 'road';
     carrierCode: string;
     scheduledTime: Date;
     terminalOrStation?: string;
@@ -288,7 +288,7 @@ export async function createManualTravelBatch(input: {
   weddingId: string;
   batchLabel?: string;
   direction?: 'arrival' | 'departure';
-  mode?: 'flight' | 'train' | 'road';
+  mode?: 'flight' | 'train' | 'bus' | 'road';
   vehicleType?: TravelVehicleType;
   vehicleLabel: string;
   vehiclePlate?: string;
@@ -305,8 +305,8 @@ export async function createManualTravelBatch(input: {
   const TravelBatch = getTravelBatchModel();
   const Household = getHouseholdModel();
   const direction: 'arrival' | 'departure' = input.direction === 'departure' ? 'departure' : 'arrival';
-  const mode: 'flight' | 'train' | 'road' =
-    input.mode === 'train' || input.mode === 'road' ? input.mode : 'flight';
+  const mode: 'flight' | 'train' | 'bus' | 'road' =
+    input.mode === 'train' || input.mode === 'bus' || input.mode === 'road' ? input.mode : 'flight';
   const vehicleType: TravelVehicleType = [
     'sedan',
     'suv',

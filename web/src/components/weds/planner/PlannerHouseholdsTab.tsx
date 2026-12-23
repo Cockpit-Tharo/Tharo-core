@@ -96,6 +96,31 @@ function computeBillablePhoneCount(hh: any): number {
   return Math.min(8, set.size);
 }
 
+function formatTravelLegTime(iso?: string | Date | null, tz = 'Asia/Kolkata'): string {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: tz,
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(dt);
+  } catch {
+    return '';
+  }
+}
+
+function formatTravelModeLabel(mode?: string): string {
+  if (mode === 'train') return 'Train';
+  if (mode === 'bus') return 'Bus';
+  if (mode === 'road') return 'Car / Road';
+  return 'Flight';
+}
+
 interface PlannerHouseholdsTabProps {
   wedding: any;
   host: string;
@@ -219,6 +244,55 @@ export function PlannerHouseholdsTab({
   const [ticketDirection, setTicketDirection] = useState<'arrival' | 'departure' | 'roundtrip'>('arrival');
   const [ticketMemberIds, setTicketMemberIds] = useState<string[]>([]);
   const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [ocrEngineStatus, setOcrEngineStatus] = useState<{
+    enabled: boolean;
+    engine: 'gemini' | 'mock';
+    model: string;
+    geminiConfigured: boolean;
+  } | null>(null);
+  const [batchScanBusy, setBatchScanBusy] = useState(false);
+  const [lastBatchScan, setLastBatchScan] = useState<{
+    householdId: string;
+    engine: 'gemini' | 'mock';
+    model: string;
+    summary: {
+      totalFiles: number;
+      autoAppliedLegs: number;
+      autoAppliedIds: number;
+      needsReviewCount: number;
+      ignoredCount: number;
+      failedCount: number;
+    };
+    results: Array<{
+      fileName: string;
+      documentClass: string;
+      status: 'auto_applied' | 'partial' | 'needs_review' | 'ignored' | 'failed';
+      confidence: number;
+      matchedMemberNames: string[];
+      unmatchedNames: string[];
+      legsSummary: string[];
+      idsSummary: string[];
+      message: string;
+    }>;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!wedding?._id) return;
+    weddingApiFetch<{
+      enabled: boolean;
+      engine: 'gemini' | 'mock';
+      model: string;
+      geminiConfigured: boolean;
+    }>(`/planner/weddings/${encodeURIComponent(wedding._id)}/ocr-status`)
+      .then((res) => {
+        if (active && res) setOcrEngineStatus(res);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [wedding?._id]);
 
   const pendingHostRequests = useMemo(
     () => guestRequests.filter((r) => r.status === 'pending_review'),
@@ -780,6 +854,62 @@ export function PlannerHouseholdsTab({
       setStatusMsg(err?.message || 'Could not remove family member');
     } finally {
       setActionBusy(false);
+    }
+  };
+
+  const handleBatchSmartOcrUpload = async (householdId: string, files: FileList | File[]) => {
+    const fileArr = Array.from(files || []).slice(0, 10);
+    if (fileArr.length === 0) return;
+    setBatchScanBusy(true);
+    setStatusMsg(null);
+    try {
+      const formData = new FormData();
+      for (const f of fileArr) {
+        formData.append('files', f);
+      }
+      const res = await fetch(
+        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
+          wedding._id
+        )}/households/${encodeURIComponent(householdId)}/ocr-upload`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          body: formData,
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `Smart scan failed (${res.status})`);
+      }
+      setLastBatchScan({
+        householdId,
+        engine: data.engine || 'mock',
+        model: data.model || 'gemini-3.1-flash-lite',
+        summary: data.summary || {
+          totalFiles: fileArr.length,
+          autoAppliedLegs: 0,
+          autoAppliedIds: 0,
+          needsReviewCount: 0,
+          ignoredCount: 0,
+          failedCount: 0,
+        },
+        results: Array.isArray(data.results) ? data.results : [],
+      });
+      const s = data.summary || {};
+      const pieces: string[] = [];
+      if (s.autoAppliedLegs) pieces.push(`${s.autoAppliedLegs} travel leg${s.autoAppliedLegs > 1 ? 's' : ''} saved`);
+      if (s.autoAppliedIds) pieces.push(`${s.autoAppliedIds} masked ID${s.autoAppliedIds > 1 ? 's' : ''} saved`);
+      if (s.needsReviewCount) pieces.push(`${s.needsReviewCount} queued in Needs Review`);
+      setStatusMsg(
+        pieces.length > 0
+          ? `Scanned ${fileArr.length} file${fileArr.length > 1 ? 's' : ''}: ${pieces.join(' · ')}`
+          : `Scanned ${fileArr.length} file${fileArr.length > 1 ? 's' : ''} — check scan summary below.`
+      );
+      await onRefresh();
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Could not scan documents.');
+    } finally {
+      setBatchScanBusy(false);
     }
   };
 
@@ -3590,7 +3720,7 @@ export function PlannerHouseholdsTab({
                                       className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline"
                                     >
                                       <ShieldCheck className="w-3 h-3" />
-                                      Guest ID Proof
+                                      {m.idMaskedLast4 ? `Masked ID · XXXX-${m.idMaskedLast4}` : 'Guest ID Proof'}
                                     </a>
                                     {!isReadOnly && inspectorEditMode && (
                                       <button
@@ -3637,7 +3767,11 @@ export function PlannerHouseholdsTab({
                                       }}
                                     />
                                   </label>
-                                ) : null}
+                                ) : (
+                                  <span className="text-[10px] font-medium text-slate-400 dark:text-zinc-500">
+                                    ID Pending
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </>
@@ -3651,47 +3785,73 @@ export function PlannerHouseholdsTab({
                             : ''}
                         </p>
                         {(m.travelLegs || []).length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-teal-700 dark:text-teal-300 tabular-nums">
-                            <span>
-                              Arrival: {m.travelLegs[0].carrierCode || m.travelLegs[0].mode} (
-                              {m.travelLegs[0].pickupStatus || 'pending'})
-                            </span>
-                            {m.travelLegs[0].ocrMeta?.status === 'auto_applied' &&
-                              !isReadOnly &&
-                              (() => {
-                                const matchedItem = (selectedHousehold.ocrReviewQueue || []).find(
-                                  (q: any) =>
-                                    q.status === 'auto_applied' &&
-                                    q.kind === 'travel_ticket' &&
-                                    (q.appliedLegIds || []).map(String).includes(String(m.travelLegs[0]._id))
-                                );
-                                if (!matchedItem) return null;
-                                return (
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      try {
-                                        await weddingApiFetch(
-                                          `/planner/weddings/${encodeURIComponent(
-                                            wedding._id
-                                          )}/households/${encodeURIComponent(
-                                            String(selectedHousehold._id)
-                                          )}/ocr-review/${encodeURIComponent(String(matchedItem._id))}/undo`,
-                                          { method: 'POST' }
-                                        );
-                                        setStatusMsg('Reverted auto-filled travel leg.');
-                                        await onRefresh();
-                                      } catch (err: any) {
-                                        setStatusMsg(err?.message || 'Could not undo auto-fill.');
-                                      }
-                                    }}
-                                    className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          <div className="space-y-1 pt-0.5">
+                            {(m.travelLegs || []).map((leg: any, legIdx: number) => {
+                              const isDep = leg.direction === 'departure';
+                              const timeStr = formatTravelLegTime(
+                                isDep ? leg.departureTime || leg.arrivalTime : leg.arrivalTime || leg.departureTime,
+                                wedding.venueTimezone || 'Asia/Kolkata'
+                              );
+                              const matchedItem =
+                                leg.ocrMeta?.status === 'auto_applied' && !isReadOnly
+                                  ? (selectedHousehold.ocrReviewQueue || []).find(
+                                      (q: any) =>
+                                        q.status === 'auto_applied' &&
+                                        q.kind === 'travel_ticket' &&
+                                        (q.appliedLegIds || []).map(String).includes(String(leg._id))
+                                    )
+                                  : null;
+                              return (
+                                <div
+                                  key={String(leg._id || legIdx)}
+                                  className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums"
+                                >
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                      isDep
+                                        ? 'bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200'
+                                        : 'bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                                    }`}
                                   >
-                                    <RotateCcw className="w-2.5 h-2.5" />
-                                    <span>Undo Auto-Fill</span>
-                                  </button>
-                                );
-                              })()}
+                                    {isDep ? 'Departure' : 'Arrival'} · {formatTravelModeLabel(leg.mode)}
+                                  </span>
+                                  <span className="text-slate-700 dark:text-zinc-200 font-medium">
+                                    {leg.carrierCode || formatTravelModeLabel(leg.mode)}
+                                    {timeStr ? ` · ${timeStr}` : ''}
+                                  </span>
+                                  {leg.terminalOrStation && (
+                                    <span className="text-[10px] text-slate-500 dark:text-zinc-400">
+                                      ({leg.terminalOrStation})
+                                    </span>
+                                  )}
+                                  {matchedItem && (
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        try {
+                                          await weddingApiFetch(
+                                            `/planner/weddings/${encodeURIComponent(
+                                              wedding._id
+                                            )}/households/${encodeURIComponent(
+                                              String(selectedHousehold._id)
+                                            )}/ocr-review/${encodeURIComponent(String(matchedItem._id))}/undo`,
+                                            { method: 'POST' }
+                                          );
+                                          setStatusMsg('Reverted auto-filled travel leg.');
+                                          await onRefresh();
+                                        } catch (err: any) {
+                                          setStatusMsg(err?.message || 'Could not undo auto-fill.');
+                                        }
+                                      }}
+                                      className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-2.5 h-2.5" />
+                                      <span>Undo Auto-Fill</span>
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -3699,6 +3859,123 @@ export function PlannerHouseholdsTab({
                   })}
                 </div>
               </div>
+
+              {/* Smart Multi-File Document Upload (Edit Mode) & Last Scan Breakdown */}
+              {!isReadOnly && inspectorEditMode && (
+                <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-teal-500/30 dark:border-[#80ef80]/25 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-[#80ef80] shrink-0" />
+                      <span>Smart Document Upload &amp; Scan</span>
+                    </span>
+                    {ocrEngineStatus && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums ${
+                          ocrEngineStatus.engine === 'gemini'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-[#80ef80]'
+                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {ocrEngineStatus.engine === 'gemini'
+                          ? `${ocrEngineStatus.model} · Live`
+                          : 'Demo Mock Mode · Add GEMINI_API_KEY'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10.5px] leading-snug text-slate-500 dark:text-zinc-400">
+                    Select 1 combined PDF or multiple PDFs/images (up to 10 files) — Guest Gov IDs (masked in memory), Arrival (Flight / Train / Bus final leg), and optional Departure. Family names are matched automatically.
+                  </p>
+                  <label className="tahoe-touch-target relative w-full min-h-[44px] px-3 py-2 rounded-xl border border-dashed border-teal-500/45 dark:border-[#80ef80]/35 bg-teal-500/[0.04] dark:bg-[#80ef80]/[0.05] hover:bg-teal-500/[0.08] text-xs font-semibold text-teal-800 dark:text-[#80ef80] inline-flex items-center justify-center gap-2 cursor-pointer transition">
+                    <Upload className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {batchScanBusy
+                        ? 'Scanning & matching documents...'
+                        : 'Upload 1 or Multiple PDFs / Images (ID, Arrival, Departure)'}
+                    </span>
+                    <input
+                      type="file"
+                      multiple
+                      accept=".pdf,image/*"
+                      disabled={batchScanBusy || uploadingAsset}
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          void handleBatchSmartOcrUpload(String(selectedHousehold._id), e.target.files);
+                        }
+                        e.currentTarget.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {lastBatchScan && lastBatchScan.householdId === String(selectedHousehold._id) && (
+                <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-100">
+                      Last Scan Summary ({lastBatchScan.summary.totalFiles} file
+                      {lastBatchScan.summary.totalFiles > 1 ? 's' : ''})
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {lastBatchScan.summary.needsReviewCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveDrawer('ocr_review')}
+                          className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-semibold cursor-pointer"
+                        >
+                          Review ({lastBatchScan.summary.needsReviewCount})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setLastBatchScan(null)}
+                        aria-label="Dismiss scan summary"
+                        className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    {lastBatchScan.results.map((r, idx) => (
+                      <div
+                        key={`${r.fileName}-${idx}`}
+                        className="rounded-lg bg-slate-50 dark:bg-[#14151a] px-2.5 py-2 space-y-1 text-[11px]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                            {r.fileName}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                              r.status === 'auto_applied'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : r.status === 'partial' || r.status === 'needs_review'
+                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                : r.status === 'failed'
+                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {r.status === 'auto_applied'
+                              ? 'Auto-Applied'
+                              : r.status === 'partial'
+                              ? 'Partial · Review Unmatched'
+                              : r.status === 'needs_review'
+                              ? 'Needs Review'
+                              : r.status === 'failed'
+                              ? 'Failed'
+                              : 'Ignored'}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-slate-600 dark:text-zinc-300 leading-snug">
+                          {r.message}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Multi-Ticket PDF Mapping Section */}
               <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">

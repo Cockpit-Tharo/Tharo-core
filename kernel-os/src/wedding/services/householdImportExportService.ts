@@ -786,20 +786,22 @@ export async function submitGuestRsvp(input: {
     rsvpAnswers?: Record<string, string | boolean>;
     travelLeg?: {
       direction: 'arrival' | 'departure';
-      mode: 'flight' | 'train' | 'road';
+      mode: 'flight' | 'train' | 'bus' | 'road';
       carrierCode?: string;
       arrivalTime?: string | Date;
       departureTime?: string | Date;
       originCity?: string;
+      destinationCity?: string;
       terminalOrStation?: string;
     };
     travelLegs?: Array<{
       direction: 'arrival' | 'departure';
-      mode: 'flight' | 'train' | 'road';
+      mode: 'flight' | 'train' | 'bus' | 'road';
       carrierCode?: string;
       arrivalTime?: string | Date;
       departureTime?: string | Date;
       originCity?: string;
+      destinationCity?: string;
       terminalOrStation?: string;
     }>;
   }>;

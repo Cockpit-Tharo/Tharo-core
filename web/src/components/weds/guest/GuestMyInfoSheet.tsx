@@ -201,7 +201,7 @@ export function GuestMyInfoSheet({
   // Travel state
   const [travelTargetMemberId, setTravelTargetMemberId] = useState('');
   const [applyTravelToAll, setApplyTravelToAll] = useState(false);
-  const [arrivalMode, setArrivalMode] = useState<'flight' | 'train' | 'road'>('flight');
+  const [arrivalMode, setArrivalMode] = useState<'flight' | 'train' | 'bus' | 'road'>('flight');
   const [arrivalCode, setArrivalCode] = useState('');
   const [arrivalDateTime, setArrivalDateTime] = useState('');
   const [departureCode, setDepartureCode] = useState('');
@@ -220,7 +220,7 @@ export function GuestMyInfoSheet({
   const initialSnapshotRef = useRef<{
     draftJson: string;
     danceOptIn: boolean;
-    arrivalMode: 'flight' | 'train' | 'road';
+    arrivalMode: 'flight' | 'train' | 'bus' | 'road';
     arrivalCode: string;
     arrivalDateTime: string;
     departureCode: string;
@@ -288,7 +288,7 @@ export function GuestMyInfoSheet({
     const primaryMember = members.find((m) => String(m._id) === validTargetId) || members[0];
     const arrival = (primaryMember?.travelLegs || []).find((l: any) => l.direction !== 'departure');
     const departure = (primaryMember?.travelLegs || []).find((l: any) => l.direction === 'departure');
-    const nextArrivalMode: 'flight' | 'train' | 'road' = arrival?.mode || 'flight';
+    const nextArrivalMode: 'flight' | 'train' | 'bus' | 'road' = arrival?.mode || 'flight';
     const nextArrivalCode = arrival?.carrierCode || '';
     const nextArrivalDateTime = formatDatetimeLocalInTimeZone(arrival?.arrivalTime, venueTz);
     const nextDepartureCode = departure?.carrierCode || '';
@@ -667,34 +667,48 @@ export function GuestMyInfoSheet({
       const res = await weddingApiFetch<{
         detected: boolean;
         ticket?: {
-          mode?: 'flight' | 'train' | 'road';
+          mode?: 'flight' | 'train' | 'bus' | 'road';
           direction?: 'arrival' | 'departure' | 'roundtrip';
           carrierCode?: string;
           arrivalAtUtc?: string | null;
           departureAtUtc?: string | null;
           matchedMemberIds?: string[];
         };
+        tickets?: Array<{
+          mode?: 'flight' | 'train' | 'bus' | 'road';
+          direction?: 'arrival' | 'departure' | 'roundtrip';
+          carrierCode?: string;
+          arrivalAtUtc?: string | null;
+          departureAtUtc?: string | null;
+          matchedMemberIds?: string[];
+        }>;
       }>(`/guest/portal/${encodeURIComponent(slug)}/me/tickets/ocr-preview`, {
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      if (!res?.detected || !res.ticket) {
+      const list = Array.isArray(res?.tickets) && res.tickets.length > 0 ? res.tickets : res?.ticket ? [res.ticket] : [];
+      if (!res?.detected || list.length === 0) {
         setNotice(t('msg_ticket_no_match'));
         return;
       }
-      const tk = res.ticket;
-      if (tk.mode) setArrivalMode(tk.mode);
-      if (tk.direction === 'departure') {
-        if (tk.carrierCode) setDepartureCode(tk.carrierCode);
-        if (tk.departureAtUtc) setDepartureDateTime(formatDatetimeLocalInTimeZone(tk.departureAtUtc, venueTz));
-      } else {
-        if (tk.carrierCode) setArrivalCode(tk.carrierCode);
-        if (tk.arrivalAtUtc) setArrivalDateTime(formatDatetimeLocalInTimeZone(tk.arrivalAtUtc, venueTz));
-        if (tk.departureAtUtc) setDepartureDateTime(formatDatetimeLocalInTimeZone(tk.departureAtUtc, venueTz));
+      const arrTk = list.find((x) => x.direction !== 'departure') || list[0];
+      const depTk = list.find((x) => x.direction === 'departure');
+      if (arrTk?.mode) setArrivalMode(arrTk.mode);
+      if (arrTk && arrTk.direction !== 'departure') {
+        if (arrTk.carrierCode) setArrivalCode(arrTk.carrierCode);
+        if (arrTk.arrivalAtUtc) setArrivalDateTime(formatDatetimeLocalInTimeZone(arrTk.arrivalAtUtc, venueTz));
+        if (!depTk && arrTk.departureAtUtc) {
+          setDepartureDateTime(formatDatetimeLocalInTimeZone(arrTk.departureAtUtc, venueTz));
+        }
       }
-      if (Array.isArray(tk.matchedMemberIds) && tk.matchedMemberIds.length > 0) {
-        setTicketAppliesTo(tk.matchedMemberIds);
-        setTravelTargetMemberId(tk.matchedMemberIds[0]);
+      if (depTk) {
+        if (depTk.carrierCode) setDepartureCode(depTk.carrierCode);
+        if (depTk.departureAtUtc) setDepartureDateTime(formatDatetimeLocalInTimeZone(depTk.departureAtUtc, venueTz));
+      }
+      const matched = arrTk?.matchedMemberIds?.length ? arrTk.matchedMemberIds : depTk?.matchedMemberIds;
+      if (Array.isArray(matched) && matched.length > 0) {
+        setTicketAppliesTo(matched);
+        setTravelTargetMemberId(matched[0]);
       }
       hasUnsavedChangesRef.current = true;
       setNotice(t('msg_ticket_autofilled'));
@@ -806,7 +820,7 @@ export function GuestMyInfoSheet({
     const chosen = members.find((m) => String(m._id) === memberId);
     const arr = (chosen?.travelLegs || []).find((l: any) => l.direction !== 'departure');
     const dep = (chosen?.travelLegs || []).find((l: any) => l.direction === 'departure');
-    const nextMode: 'flight' | 'train' | 'road' = arr?.mode || 'flight';
+    const nextMode: 'flight' | 'train' | 'bus' | 'road' = arr?.mode || 'flight';
     const nextArrCode = arr?.carrierCode || '';
     const nextArrTime = formatDatetimeLocalInTimeZone(arr?.arrivalTime, venueTz);
     const nextDepCode = dep?.carrierCode || '';
@@ -1538,19 +1552,25 @@ export function GuestMyInfoSheet({
                 </div>
               )}
 
-              <div className="inline-flex rounded-full p-0.5 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25">
-                {(['flight', 'train', 'road'] as const).map((m) => (
+              <div className="inline-flex flex-wrap rounded-2xl p-0.5 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25">
+                {(['flight', 'train', 'bus', 'road'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
                     disabled={isReadOnlyPreview}
                     onClick={() => setArrivalMode(m)}
-                    className={`min-h-[44px] px-4 rounded-full text-xs font-semibold capitalize cursor-pointer disabled:opacity-60 ${arrivalMode === m
+                    className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold capitalize cursor-pointer disabled:opacity-60 ${arrivalMode === m
                       ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                       : 'text-[color:var(--wed-muted-ink)]'
                       }`}
                   >
-                    {m === 'flight' ? t('label_flight') : m === 'train' ? t('label_train') : t('label_road')}
+                    {m === 'flight'
+                      ? t('label_flight')
+                      : m === 'train'
+                        ? t('label_train')
+                        : m === 'bus'
+                          ? t('label_bus')
+                          : t('label_road')}
                   </button>
                 ))}
               </div>
@@ -1560,16 +1580,24 @@ export function GuestMyInfoSheet({
                   <span className="text-xs font-medium text-[color:var(--wed-muted-ink)]">
                     {arrivalMode === 'train'
                       ? t('label_arrival_train_no')
-                      : arrivalMode === 'road'
-                        ? t('label_arrival_road_note')
-                        : t('label_arrival_flight_no')}
+                      : arrivalMode === 'bus'
+                        ? t('label_arrival_bus_no')
+                        : arrivalMode === 'road'
+                          ? t('label_arrival_road_note')
+                          : t('label_arrival_flight_no')}
                   </span>
                   <input
                     type="text"
                     disabled={isReadOnlyPreview}
                     value={arrivalCode}
                     onChange={(e) => setArrivalCode(e.target.value)}
-                    placeholder={arrivalMode === 'flight' ? 'e.g. 6E 2142' : 'Details'}
+                    placeholder={
+                      arrivalMode === 'flight'
+                        ? 'e.g. 6E 2142'
+                        : arrivalMode === 'bus'
+                          ? 'e.g. IntrCity Volvo 9400'
+                          : 'Details'
+                    }
                     className="w-full min-h-[44px] rounded-xl px-3 text-base bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
                   />
                 </label>

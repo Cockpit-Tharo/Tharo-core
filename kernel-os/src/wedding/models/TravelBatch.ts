@@ -19,7 +19,7 @@ export interface ITravelBatch extends Document {
   weddingId: Types.ObjectId;
   batchLabel: string;
   direction: 'arrival' | 'departure';
-  mode: 'flight' | 'train' | 'road';
+  mode: 'flight' | 'train' | 'bus' | 'road';
   carrierCode?: string;
   windowStart: Date;
   windowEnd: Date;
@@ -45,7 +45,7 @@ const TravelBatchSchema = new Schema<ITravelBatch>(
     weddingId: { type: Schema.Types.ObjectId, required: true, index: true },
     batchLabel: { type: String, required: true, trim: true },
     direction: { type: String, enum: ['arrival', 'departure'], default: 'arrival' },
-    mode: { type: String, enum: ['flight', 'train', 'road'], default: 'flight' },
+    mode: { type: String, enum: ['flight', 'train', 'bus', 'road'], default: 'flight' },
     carrierCode: { type: String, trim: true },
     windowStart: { type: Date, required: true },
     windowEnd: { type: Date, required: true },

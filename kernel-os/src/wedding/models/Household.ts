@@ -56,7 +56,7 @@ export interface IOcrReviewItem {
   appliedLegIds: Types.ObjectId[];
   previousLegsSnapshot?: Array<{ memberId: string; legs: any[] }>;
   extractedTicket?: {
-    mode?: 'flight' | 'train' | 'road';
+    mode?: 'flight' | 'train' | 'bus' | 'road';
     direction?: 'arrival' | 'departure' | 'roundtrip';
     carrier?: string;
     flightOrTrainNumber?: string;
@@ -66,6 +66,7 @@ export interface IOcrReviewItem {
     departureAtUtc?: string | null;
     arrivalAtUtc?: string | null;
     passengerNames?: string[];
+    unmatchedNames?: string[];
   };
   /**
    * STRICT ZERO-RAW-ID LAW: Never stores full Aadhaar/Passport/Licence numbers.
@@ -84,11 +85,12 @@ export interface IOcrReviewItem {
 export interface ITravelLeg {
   _id: Types.ObjectId;
   direction: 'arrival' | 'departure';
-  mode: 'flight' | 'train' | 'road';
+  mode: 'flight' | 'train' | 'bus' | 'road';
   carrierCode?: string;
   arrivalTime?: Date;
   departureTime?: Date;
   originCity?: string;
+  destinationCity?: string;
   terminalOrStation?: string;
   ticketStorageKey?: string;
   batchId?: Types.ObjectId | null;
@@ -214,11 +216,12 @@ export interface IHousehold extends Document {
 const TravelLegSchema = new Schema<ITravelLeg>(
   {
     direction: { type: String, enum: ['arrival', 'departure'], default: 'arrival' },
-    mode: { type: String, enum: ['flight', 'train', 'road'], default: 'flight' },
+    mode: { type: String, enum: ['flight', 'train', 'bus', 'road'], default: 'flight' },
     carrierCode: { type: String, trim: true },
     arrivalTime: { type: Date },
     departureTime: { type: Date },
     originCity: { type: String, trim: true },
+    destinationCity: { type: String, trim: true },
     terminalOrStation: { type: String, trim: true },
     ticketStorageKey: { type: String },
     batchId: { type: Schema.Types.ObjectId, default: null },

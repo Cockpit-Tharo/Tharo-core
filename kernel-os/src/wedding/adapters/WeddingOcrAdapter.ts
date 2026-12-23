@@ -22,6 +22,8 @@ export const OcrTicketExtractSchema = z.object({
   localDepartureIso: z.string().trim().max(64).optional(),
   localArrivalIso: z.string().trim().max(64).optional(),
   passengerNames: z.array(z.string().trim().max(120)).max(20).default([]),
+  isFinalLegToDestination: z.boolean().optional(),
+  confidence: z.number().min(0).max(1).optional(),
 });
 
 export const OcrIdProofExtractSchema = z.object({
@@ -33,16 +35,22 @@ export const OcrIdProofExtractSchema = z.object({
     .regex(/^[0-9A-Za-z]{4}$/)
     .optional(),
   isAlreadyMasked: z.boolean().default(false),
+  pageIndex: z.number().int().min(1).max(40).optional(),
+  confidence: z.number().min(0).max(1).optional(),
   sensitiveRegions: z.array(OcrSensitiveRegionSchema).max(12).default([]),
 });
 
 export const WeddingOcrResultSchema = z.object({
-  documentClass: z.enum(['travel_ticket', 'id_doc', 'other']),
+  documentClass: z.enum(['travel_ticket', 'id_doc', 'mixed', 'other']),
   confidence: z.number().min(0).max(1),
   ticket: OcrTicketExtractSchema.optional(),
+  tickets: z.array(OcrTicketExtractSchema).max(12).optional(),
   idProof: OcrIdProofExtractSchema.optional(),
+  idProofs: z.array(OcrIdProofExtractSchema).max(12).optional(),
 });
 
+export type OcrTicketExtract = z.infer<typeof OcrTicketExtractSchema>;
+export type OcrIdProofExtract = z.infer<typeof OcrIdProofExtractSchema>;
 export type WeddingOcrResult = z.infer<typeof WeddingOcrResultSchema>;
 
 export interface WeddingOcrClassifyInput {
@@ -59,60 +67,102 @@ export interface IWeddingOcrAdapter {
   classifyAndExtract(input: WeddingOcrClassifyInput): Promise<WeddingOcrResult>;
 }
 
+const GEMINI_TICKET_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    mode: { type: Type.STRING, enum: ['flight', 'train', 'bus', 'other'] },
+    direction: { type: Type.STRING, enum: ['arrival', 'departure', 'roundtrip'] },
+    carrier: { type: Type.STRING },
+    flightOrTrainNumber: { type: Type.STRING },
+    originCity: { type: Type.STRING },
+    destinationCity: { type: Type.STRING },
+    terminalOrStation: { type: Type.STRING },
+    localDepartureIso: { type: Type.STRING },
+    localArrivalIso: { type: Type.STRING },
+    passengerNames: { type: Type.ARRAY, items: { type: Type.STRING } },
+    isFinalLegToDestination: { type: Type.BOOLEAN },
+    confidence: { type: Type.NUMBER },
+  },
+  required: ['mode', 'direction', 'passengerNames'],
+};
+
+const GEMINI_ID_PROOF_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    idType: {
+      type: Type.STRING,
+      enum: ['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other'],
+    },
+    holderName: { type: Type.STRING },
+    last4Digits: { type: Type.STRING },
+    isAlreadyMasked: { type: Type.BOOLEAN },
+    pageIndex: { type: Type.INTEGER },
+    confidence: { type: Type.NUMBER },
+    sensitiveRegions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          xPct: { type: Type.NUMBER },
+          yPct: { type: Type.NUMBER },
+          wPct: { type: Type.NUMBER },
+          hPct: { type: Type.NUMBER },
+          label: { type: Type.STRING, enum: ['id_number', 'qr_code', 'mrz'] },
+        },
+        required: ['xPct', 'yPct', 'wPct', 'hPct', 'label'],
+      },
+    },
+  },
+  required: ['idType', 'isAlreadyMasked', 'sensitiveRegions'],
+};
+
 const GEMINI_OCR_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
     documentClass: {
       type: Type.STRING,
-      enum: ['travel_ticket', 'id_doc', 'other'],
+      enum: ['travel_ticket', 'id_doc', 'mixed', 'other'],
     },
     confidence: { type: Type.NUMBER },
-    ticket: {
-      type: Type.OBJECT,
-      properties: {
-        mode: { type: Type.STRING, enum: ['flight', 'train', 'bus', 'other'] },
-        direction: { type: Type.STRING, enum: ['arrival', 'departure', 'roundtrip'] },
-        carrier: { type: Type.STRING },
-        flightOrTrainNumber: { type: Type.STRING },
-        originCity: { type: Type.STRING },
-        destinationCity: { type: Type.STRING },
-        terminalOrStation: { type: Type.STRING },
-        localDepartureIso: { type: Type.STRING },
-        localArrivalIso: { type: Type.STRING },
-        passengerNames: { type: Type.ARRAY, items: { type: Type.STRING } },
-      },
-      required: ['mode', 'direction', 'passengerNames'],
-    },
-    idProof: {
-      type: Type.OBJECT,
-      properties: {
-        idType: {
-          type: Type.STRING,
-          enum: ['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other'],
-        },
-        holderName: { type: Type.STRING },
-        last4Digits: { type: Type.STRING },
-        isAlreadyMasked: { type: Type.BOOLEAN },
-        sensitiveRegions: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              xPct: { type: Type.NUMBER },
-              yPct: { type: Type.NUMBER },
-              wPct: { type: Type.NUMBER },
-              hPct: { type: Type.NUMBER },
-              label: { type: Type.STRING, enum: ['id_number', 'qr_code', 'mrz'] },
-            },
-            required: ['xPct', 'yPct', 'wPct', 'hPct', 'label'],
-          },
-        },
-      },
-      required: ['idType', 'isAlreadyMasked', 'sensitiveRegions'],
-    },
+    ticket: GEMINI_TICKET_SCHEMA,
+    tickets: { type: Type.ARRAY, items: GEMINI_TICKET_SCHEMA },
+    idProof: GEMINI_ID_PROOF_SCHEMA,
+    idProofs: { type: Type.ARRAY, items: GEMINI_ID_PROOF_SCHEMA },
   },
   required: ['documentClass', 'confidence'],
 };
+
+function sanitizeIdProofLast4(idObj: any): void {
+  if (!idObj || typeof idObj !== 'object') return;
+  if (idObj.last4Digits) {
+    const cleaned = String(idObj.last4Digits).replace(/[^0-9A-Za-z]/g, '');
+    if (cleaned.length >= 4) {
+      idObj.last4Digits = cleaned.slice(-4);
+    } else {
+      delete idObj.last4Digits;
+    }
+  }
+}
+
+function normalizeMultiDocOcrResult(raw: WeddingOcrResult): WeddingOcrResult {
+  const tickets = Array.isArray(raw.tickets) && raw.tickets.length > 0
+    ? raw.tickets
+    : raw.ticket
+    ? [raw.ticket]
+    : [];
+  const idProofs = Array.isArray(raw.idProofs) && raw.idProofs.length > 0
+    ? raw.idProofs
+    : raw.idProof
+    ? [raw.idProof]
+    : [];
+  return {
+    ...raw,
+    ticket: raw.ticket || tickets[0],
+    tickets: tickets.length > 0 ? tickets : undefined,
+    idProof: raw.idProof || idProofs[0],
+    idProofs: idProofs.length > 0 ? idProofs : undefined,
+  };
+}
 
 const MAX_CONCURRENT_OCR_CALLS = 2;
 let activeOcrCalls = 0;
@@ -185,13 +235,22 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
 
     const promptText = [
       'You are a strict document classifier & structured extractor for an Indian destination wedding concierge.',
-      'Classify this document as exactly one of: "travel_ticket", "id_doc", or "other".',
+      'Classify this document as exactly one of: "travel_ticket", "id_doc", "mixed" (if a PDF contains BOTH ticket(s) and government ID(s)), or "other".',
       'PRIVACY RULE: NEVER output any full Aadhaar, Passport, Voter ID, or Driving Licence number! Only output `last4Digits` (exactly 4 trailing chars) if visible.',
       `Venue City: ${input.venueCity || 'India'}. Venue Timezone: ${input.venueTimezone || 'Asia/Kolkata'}.`,
       input.fileName ? `Filename hint: ${input.fileName}` : '',
       input.caption ? `Sender caption: ${input.caption}` : '',
-      'For travel_ticket (IndiGo, Air India, Akasa, Emirates, international airlines, IRCTC train PDF/screenshots): extract mode, direction (arrival/departure/roundtrip relative to Venue City), carrier, flightOrTrainNumber, originCity, destinationCity, terminalOrStation, localDepartureIso (YYYY-MM-DDTHH:mm in venue timezone), localArrivalIso (YYYY-MM-DDTHH:mm in venue timezone), passengerNames[].',
-      'For id_doc (Aadhaar, Passport, Driving Licence, Voter ID): set idType ("aadhaar_masked" for Aadhaar), holderName, last4Digits (4 chars ONLY), isAlreadyMasked (true only if first 8 digits are visibly masked with XXXX), and sensitiveRegions[] as 0-100 percentages covering the first 8 ID digits, QR code, and passport MRZ band.',
+      'TRAVEL TICKET RULES (Flights: IndiGo/Air India/Akasa/Emirates/international; Trains: IRCTC; Buses: RedBus/IntrCity/VRL/Volvo/RSRTC/intercity coach):',
+      '- Populate `tickets[]` with one entry per distinct journey/leg needed for wedding hospitality (and mirror the primary leg in `ticket`).',
+      '- CONNECTING LEGS (Arrival): If a guest has connecting legs (e.g. DEL -> BOM -> Venue City), extract ONLY the FINAL leg that arrives at Venue City (whichever reaches the destination last) and set `isFinalLegToDestination: true`.',
+      '- CONNECTING LEGS (Optional Departure): If a return/departure itinerary is present with connecting legs, extract ONLY the FIRST leg departing from Venue City.',
+      '- ROUND-TRIP PDFs: Emit 2 separate entries in `tickets[]` — one with `direction: "arrival"` and one with `direction: "departure"`.',
+      '- MULTI-PERSON / MULTI-FLIGHT PDFs: List every passenger full name printed on each ticket in `passengerNames[]`. If different family members are on different flights/trains/buses in the same PDF, emit separate entries in `tickets[]` with each leg\'s exact `passengerNames[]`.',
+      '- Format `localDepartureIso` and `localArrivalIso` strictly as YYYY-MM-DDTHH:mm in the Venue Timezone.',
+      'GOVERNMENT ID PROOF RULES (Aadhaar, Passport, Driving Licence, Voter ID):',
+      '- Populate `idProofs[]` with one entry per distinct ID card/person found in the file (and mirror the first in `idProof`).',
+      '- For multi-page PDFs with multiple family members\' IDs, set 1-based `pageIndex` for each ID card so each page can be split and masked separately.',
+      '- Set `idType` ("aadhaar_masked" for Aadhaar), `holderName`, `last4Digits` (4 trailing chars ONLY), `isAlreadyMasked` (true ONLY if first 8 digits are visibly masked with XXXX), and `sensitiveRegions[]` as 0-100 percentages covering the first 8 ID digits, QR code, and passport MRZ band.',
       'For casual photos, memes, selfies, menus, or unrelated PDFs: return documentClass="other".',
       'Set confidence conservatively between 0 and 1.',
     ]
@@ -220,7 +279,7 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
             ],
             config: {
               temperature: 0,
-              maxOutputTokens: 1024,
+              maxOutputTokens: 2048,
               thinkingConfig: { thinkingBudget: 0 },
               responseMimeType: 'application/json',
               responseSchema: GEMINI_OCR_RESPONSE_SCHEMA as any,
@@ -237,15 +296,11 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
           }
           const parsedJson = JSON.parse(rawText);
           // Defense-in-depth: strip anything longer than 4 chars from last4Digits before Zod
-          if (parsedJson?.idProof?.last4Digits) {
-            const cleanedLast4 = String(parsedJson.idProof.last4Digits).replace(/[^0-9A-Za-z]/g, '');
-            if (cleanedLast4.length >= 4) {
-              parsedJson.idProof.last4Digits = cleanedLast4.slice(-4);
-            } else {
-              delete parsedJson.idProof.last4Digits;
-            }
+          sanitizeIdProofLast4(parsedJson?.idProof);
+          if (Array.isArray(parsedJson?.idProofs)) {
+            for (const item of parsedJson.idProofs) sanitizeIdProofLast4(item);
           }
-          return WeddingOcrResultSchema.parse(parsedJson);
+          return normalizeMultiDocOcrResult(WeddingOcrResultSchema.parse(parsedJson));
         } catch (err: any) {
           lastErr = err;
           if (attempt < 2 && isRetryableOcrError(err)) {
@@ -264,14 +319,30 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
  * Deterministic Mock OCR Adapter for CI, stress tests, and local dev without `GEMINI_API_KEY`.
  * Reads hints strictly from `fileName`, `caption`, and bounded ASCII metadata inside `buffer`.
  */
+function decodePdfHexMetadata(rawLatin1: string): string {
+  const parts: string[] = [];
+  const hexRe = /<FEFF([0-9A-Fa-f]{4,2048})>/g;
+  let m: RegExpExecArray | null;
+  while ((m = hexRe.exec(rawLatin1)) !== null) {
+    const hex = m[1];
+    let decoded = '';
+    for (let i = 0; i + 3 < hex.length; i += 4) {
+      const code = parseInt(hex.slice(i, i + 4), 16);
+      if (code >= 32 && code <= 126) decoded += String.fromCharCode(code);
+    }
+    if (decoded) parts.push(decoded);
+  }
+  return parts.join(' ');
+}
+
 export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
   readonly adapterName = 'mock_wedding_ocr';
 
   async classifyAndExtract(input: WeddingOcrClassifyInput): Promise<WeddingOcrResult> {
     assertSupportedOcrInput(input);
-    const sampleText = `${input.fileName || ''} ${input.caption || ''} ${input.buffer
-      .subarray(0, 4096)
-      .toString('latin1')}`.toUpperCase();
+    const rawSample = input.buffer.subarray(0, 8192).toString('latin1');
+    const decodedPdfMeta = decodePdfHexMetadata(rawSample);
+    const sampleText = `${input.fileName || ''} ${input.caption || ''} ${decodedPdfMeta} ${rawSample}`.toUpperCase();
 
     // Casual / unrelated image guard
     if (sampleText.includes('CASUAL') || sampleText.includes('SELFIE') || sampleText.includes('MEME')) {
@@ -279,6 +350,48 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
         documentClass: 'other',
         confidence: 0.94,
       });
+    }
+
+    // Multi-page Family Government ID PDF fixture: MULTI_ID PAGE1:Aarav Mehta:4829|PAGE2:Meera Mehta:9104
+    if (sampleText.includes('MULTI_ID')) {
+      const pageEntries: Array<{
+        idType: 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id';
+        holderName?: string;
+        last4Digits: string;
+        isAlreadyMasked: boolean;
+        pageIndex: number;
+        confidence: number;
+        sensitiveRegions: Array<{ xPct: number; yPct: number; wPct: number; hPct: number; label: 'id_number' | 'qr_code' | 'mrz' }>;
+      }> = [];
+      const pageRegex = /PAGE(\d+)[:=]([A-Z ]{2,40})[:=]([0-9A-Z]{4})/g;
+      let m: RegExpExecArray | null;
+      while ((m = pageRegex.exec(sampleText)) !== null) {
+        pageEntries.push({
+          idType: 'aadhaar_masked',
+          holderName: m[2]
+            .trim()
+            .toLowerCase()
+            .replace(/\b\w/g, (c) => c.toUpperCase()),
+          last4Digits: m[3].slice(-4),
+          isAlreadyMasked: false,
+          pageIndex: Math.max(1, Number(m[1])),
+          confidence: 0.96,
+          sensitiveRegions: [
+            { xPct: 18, yPct: 58, wPct: 48, hPct: 14, label: 'id_number' },
+            { xPct: 68, yPct: 30, wPct: 26, hPct: 44, label: 'qr_code' },
+          ],
+        });
+      }
+      if (pageEntries.length > 0) {
+        return normalizeMultiDocOcrResult(
+          WeddingOcrResultSchema.parse({
+            documentClass: 'id_doc',
+            confidence: 0.96,
+            idProof: pageEntries[0],
+            idProofs: pageEntries,
+          })
+        );
+      }
     }
 
     // Government ID proofs (Aadhaar / Passport / DL / Voter ID)
@@ -315,25 +428,31 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
         : undefined;
 
       const lowConf = sampleText.includes('LOW_CONF') || sampleText.includes('BLURRY');
-      return WeddingOcrResultSchema.parse({
-        documentClass: 'id_doc',
+      const singleId = {
+        idType,
+        holderName,
+        last4Digits,
+        isAlreadyMasked: alreadyMasked,
+        pageIndex: 1,
         confidence: lowConf ? 0.68 : 0.96,
-        idProof: {
-          idType,
-          holderName,
-          last4Digits,
-          isAlreadyMasked: alreadyMasked,
-          sensitiveRegions: alreadyMasked
-            ? []
-            : [
-                { xPct: 18, yPct: 58, wPct: 48, hPct: 14, label: 'id_number' },
-                { xPct: 68, yPct: 30, wPct: 26, hPct: 44, label: 'qr_code' },
-              ],
-        },
-      });
+        sensitiveRegions: alreadyMasked
+          ? []
+          : [
+              { xPct: 18, yPct: 58, wPct: 48, hPct: 14, label: 'id_number' as const },
+              { xPct: 68, yPct: 30, wPct: 26, hPct: 44, label: 'qr_code' as const },
+            ],
+      };
+      return normalizeMultiDocOcrResult(
+        WeddingOcrResultSchema.parse({
+          documentClass: 'id_doc',
+          confidence: lowConf ? 0.68 : 0.96,
+          idProof: singleId,
+          idProofs: [singleId],
+        })
+      );
     }
 
-    // Travel tickets (IndiGo / Air India / Akasa / Emirates / IRCTC train)
+    // Travel tickets (IndiGo / Air India / Akasa / Emirates / IRCTC train / Volvo-RedBus bus)
     if (
       sampleText.includes('INDIGO') ||
       sampleText.includes('6E') ||
@@ -343,18 +462,30 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
       sampleText.includes('EMIRATES') ||
       sampleText.includes('IRCTC') ||
       sampleText.includes('12964') ||
+      sampleText.includes('REDBUS') ||
+      sampleText.includes('VOLVO') ||
+      sampleText.includes('INTRCITY') ||
+      sampleText.includes('BUS') ||
       sampleText.includes('TICKET') ||
       sampleText.includes('BOARDING') ||
       sampleText.includes('FLIGHT') ||
       sampleText.includes('TRAIN')
     ) {
+      const isBus =
+        sampleText.includes('REDBUS') ||
+        sampleText.includes('VOLVO') ||
+        sampleText.includes('INTRCITY') ||
+        sampleText.includes('BUS');
       const isTrain =
-        sampleText.includes('IRCTC') || sampleText.includes('TRAIN') || sampleText.includes('12964');
+        !isBus && (sampleText.includes('IRCTC') || sampleText.includes('TRAIN') || sampleText.includes('12964'));
       const isLowConf = sampleText.includes('LOW_CONF') || sampleText.includes('BLURRY');
-      const isDeparture = sampleText.includes('DEPARTURE') || sampleText.includes('RETURN_LEG');
-      const paxMatch = sampleText.match(/PAX[:=]([A-Z ,]{3,80})/);
+      const isRoundTrip = sampleText.includes('ROUNDTRIP') || sampleText.includes('ROUND_TRIP');
+      const isConnecting = sampleText.includes('CONNECTING') || sampleText.includes('LAYOVER');
+      const isDeparture = !isRoundTrip && (sampleText.includes('DEPARTURE') || sampleText.includes('RETURN_LEG'));
+      const paxMatch = sampleText.match(/PAX[:=]([A-Z .,]{3,120})/);
       const passengerNames = paxMatch
         ? paxMatch[1]
+            .replace(/\b(INDIGO|IRCTC|ROUNDTRIP|CONNECTING|BUS|VOLVO|REDBUS|FLIGHT|TRAIN|DEPARTURE|RETURN_LEG|LOW_CONF)\b.*$/i, '')
             .split(',')
             .map((p) =>
               p
@@ -367,33 +498,119 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
 
       const flightMatch = sampleText.match(/(6E[-\s]?\d{3,4}|AI[-\s]?\d{3,4}|QP[-\s]?\d{3,4}|EK[-\s]?\d{2,4})/);
       const trainMatch = sampleText.match(/\b(12\d{3})\b/);
+      const busMatch = sampleText.match(/(VOLVO[-\s]?\d{3,4}|RB[-\s]?\d{3,5}|IC[-\s]?\d{3,4})/);
 
-      return WeddingOcrResultSchema.parse({
-        documentClass: 'travel_ticket',
-        confidence: isLowConf ? 0.62 : 0.96,
-        ticket: {
-          mode: isTrain ? 'train' : 'flight',
-          direction: isDeparture ? 'departure' : 'arrival',
-          carrier: isTrain
-            ? 'Indian Railways (IRCTC)'
-            : sampleText.includes('EMIRATES')
-            ? 'Emirates'
-            : sampleText.includes('AIR INDIA') || sampleText.includes('AI-')
-            ? 'Air India'
-            : sampleText.includes('AKASA')
-            ? 'Akasa Air'
-            : 'IndiGo',
-          flightOrTrainNumber: isTrain
-            ? trainMatch?.[1] || '12964'
-            : flightMatch?.[1]?.replace(/\s+/g, '-') || '6E-2045',
-          originCity: isTrain ? 'New Delhi' : 'Mumbai',
+      const mode: 'flight' | 'train' | 'bus' = isBus ? 'bus' : isTrain ? 'train' : 'flight';
+      const carrier = isBus
+        ? sampleText.includes('REDBUS')
+          ? 'RedBus Volvo'
+          : 'IntrCity SmartBus'
+        : isTrain
+        ? 'Indian Railways (IRCTC)'
+        : sampleText.includes('EMIRATES')
+        ? 'Emirates'
+        : sampleText.includes('AIR INDIA') || sampleText.includes('AI-')
+        ? 'Air India'
+        : sampleText.includes('AKASA')
+        ? 'Akasa Air'
+        : 'IndiGo';
+      const legNum = isBus
+        ? busMatch?.[1]?.replace(/\s+/g, '-') || 'VOLVO-9400'
+        : isTrain
+        ? trainMatch?.[1] || '12964'
+        : isConnecting
+        ? '6E-5122'
+        : flightMatch?.[1]?.replace(/\s+/g, '-') || '6E-2045';
+
+      if (isRoundTrip) {
+        const arrivalLeg = {
+          mode,
+          direction: 'arrival' as const,
+          carrier,
+          flightOrTrainNumber: legNum,
+          originCity: isBus ? 'Ahmedabad' : isTrain ? 'New Delhi' : 'Mumbai',
           destinationCity: input.venueCity || 'Udaipur',
-          terminalOrStation: isTrain ? 'Udaipur City (UDZ)' : 'Terminal 1',
+          terminalOrStation: isBus
+            ? 'Udaipur Reti Stand'
+            : isTrain
+            ? 'Udaipur City (UDZ)'
+            : 'Terminal 1',
           localDepartureIso: isLowConf ? undefined : '2027-02-10T12:15',
-          localArrivalIso: isLowConf ? undefined : isTrain ? '2027-02-10T19:40' : '2027-02-10T14:30',
+          localArrivalIso: isLowConf ? undefined : '2027-02-10T14:30',
           passengerNames,
-        },
-      });
+          isFinalLegToDestination: true,
+          confidence: isLowConf ? 0.62 : 0.96,
+        };
+        const departureLeg = {
+          mode,
+          direction: 'departure' as const,
+          carrier,
+          flightOrTrainNumber: isBus ? 'VOLVO-9401' : isTrain ? '12963' : '6E-2046',
+          originCity: input.venueCity || 'Udaipur',
+          destinationCity: isBus ? 'Ahmedabad' : isTrain ? 'New Delhi' : 'Mumbai',
+          terminalOrStation: isBus
+            ? 'Udaipur Reti Stand'
+            : isTrain
+            ? 'Udaipur City (UDZ)'
+            : 'Terminal 1',
+          localDepartureIso: isLowConf ? undefined : '2027-02-12T16:45',
+          localArrivalIso: isLowConf ? undefined : '2027-02-12T18:55',
+          passengerNames,
+          isFinalLegToDestination: false,
+          confidence: isLowConf ? 0.62 : 0.96,
+        };
+        return normalizeMultiDocOcrResult(
+          WeddingOcrResultSchema.parse({
+            documentClass: 'travel_ticket',
+            confidence: isLowConf ? 0.62 : 0.96,
+            ticket: arrivalLeg,
+            tickets: [arrivalLeg, departureLeg],
+          })
+        );
+      }
+
+      const singleLeg = {
+        mode,
+        direction: isDeparture ? ('departure' as const) : ('arrival' as const),
+        carrier,
+        flightOrTrainNumber: legNum,
+        originCity: isConnecting
+          ? 'Bengaluru (BLR)'
+          : isBus
+          ? 'Jaipur'
+          : isTrain
+          ? 'New Delhi'
+          : 'Mumbai',
+        destinationCity: input.venueCity || 'Udaipur',
+        terminalOrStation: isBus
+          ? 'Udaipur Bus Stand'
+          : isTrain
+          ? 'Udaipur City (UDZ)'
+          : 'Terminal 1',
+        localDepartureIso: isLowConf ? undefined : isDeparture ? '2027-02-12T16:45' : '2027-02-10T12:15',
+        localArrivalIso: isLowConf
+          ? undefined
+          : isDeparture
+          ? '2027-02-12T18:55'
+          : isBus
+          ? '2027-02-10T17:15'
+          : isTrain
+          ? '2027-02-10T19:40'
+          : isConnecting
+          ? '2027-02-10T18:10'
+          : '2027-02-10T14:30',
+        passengerNames,
+        isFinalLegToDestination: !isDeparture,
+        confidence: isLowConf ? 0.62 : 0.96,
+      };
+      return normalizeMultiDocOcrResult(
+        WeddingOcrResultSchema.parse({
+          documentClass: 'travel_ticket',
+          confidence: isLowConf ? 0.62 : 0.96,
+          ticket: singleLeg,
+          tickets: [singleLeg],
+        })
+      );
     }
 
     return WeddingOcrResultSchema.parse({

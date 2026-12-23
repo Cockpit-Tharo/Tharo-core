@@ -14,6 +14,7 @@ import { applyInternalEntitlementUpdate } from '../services/entitlementService';
 import { requestWeddingOtp, verifyPlannerOrHostOtp } from '../services/authService';
 import { ensureSystemPresetsSeeded } from '../services/demoWeddingSeeder';
 import { processWeddingInboundWebhook } from '../services/inboundReplyService';
+import { autoClusterArrivalBatches } from '../services/pickupClusterService';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import { getWeddingSessionCookieName } from '../middleware/weddingAuth';
 import getHouseholdModel from '../models/Household';
@@ -88,7 +89,7 @@ async function createMinimalPdfBuffer(title?: string): Promise<Buffer> {
   if (title) doc.setTitle(title);
   const page = doc.addPage([400, 260]);
   page.drawText('Wedding OS Test Document', { x: 24, y: 200, size: 14 });
-  return Buffer.from(await doc.save());
+  return Buffer.from(await doc.save({ useObjectStreams: false }));
 }
 
 async function createMinimalPngBuffer(): Promise<Buffer> {
@@ -836,6 +837,167 @@ async function main() {
       assert.notEqual(vikramMasked.idDocKey, pIdSigned.storageKey, 'Raw Planner ID upload key must be replaced by masked key');
       assert.equal(await getStorageAdapter().getObjectStream(pIdSigned.storageKey), null, 'Temp raw ID must be deleted');
       console.log('  7. Planner-side ticket OCR auto-fill & in-memory ID masking passed.');
+
+      // ------------------------------------------------------------------
+      // 8. Multi-Doc Smart Batch Upload: Round-Trip 1-PDF + Partial Match
+      //    + Duplicate Re-Upload Protection + Bus/Connecting + Multi-Page ID Split
+      // ------------------------------------------------------------------
+      const statusRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/ocr-status`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(statusRes.status, 200);
+      const statusJson = (await statusRes.json()) as any;
+      assert.equal(statusJson.enabled, true);
+      assert.equal(statusJson.engine, 'mock');
+      assert.equal(statusJson.model, 'gemini-3.1-flash-lite');
+
+      const hhMulti = await Household.create({
+        agencyId,
+        weddingId,
+        householdName: 'Lalani Parivar',
+        salutation: 'Shri & Smt.',
+        primaryPhoneE164: '+919820880044',
+        side: 'groom',
+        rsvpStatus: 'confirmed',
+        accessToken: `tok_hhMulti_${Date.now()}`,
+        familyInviteCode: 'LALANI-4P',
+        members: [
+          { fullName: 'Vikrant Lalani', ageGroup: 'adult', phoneE164: '+919820880044', isPrimary: true, dietaryTags: ['Veg'] },
+          { fullName: 'Tina Lalani', ageGroup: 'adult', dietaryTags: ['Veg'] },
+          { fullName: 'Himank Lalani', ageGroup: 'adult', dietaryTags: ['Veg'] },
+          { fullName: 'Rudra Lalani', ageGroup: 'adult', dietaryTags: ['Veg'] },
+        ],
+      });
+      const vikrantId = String(hhMulti.members[0]._id);
+      const tinaId = String(hhMulti.members[1]._id);
+      const himankId = String(hhMulti.members[2]._id);
+      const rudraId = String(hhMulti.members[3]._id);
+
+      // 8a. Round-trip 1-PDF with 3 exact matches + 1 unmatched name ("Z. Kothari")
+      const rtPdf = await createMinimalPdfBuffer(
+        'ROUNDTRIP INDIGO 6E-2045 PAX:Vikrant Lalani, Tina Lalani, Himank Lalani, Z. Kothari'
+      );
+      const rtForm = new FormData();
+      rtForm.append('files', new Blob([new Uint8Array(rtPdf)], { type: 'application/pdf' }), 'Family_Roundtrip.pdf');
+      const rtRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhMulti._id)}/ocr-upload`,
+        { method: 'POST', headers: { Cookie: plannerCookie }, body: rtForm }
+      );
+      assert.equal(rtRes.status, 201);
+      const rtJson = (await rtRes.json()) as any;
+      assert.equal(rtJson.summary.autoAppliedLegs, 6, '3 matched members x 2 legs (Arrival + Departure) = 6');
+      assert.equal(rtJson.summary.needsReviewCount, 2, 'Unmatched passenger queued for Arrival & Departure review');
+      assert.equal(rtJson.results[0].status, 'partial');
+      assert.ok(rtJson.results[0].unmatchedNames.includes('Z. Kothari'));
+
+      let freshMulti = await Household.findById(hhMulti._id).lean();
+      for (const mid of [vikrantId, tinaId, himankId]) {
+        const mem = freshMulti!.members.find((m: any) => String(m._id) === mid)!;
+        assert.equal(mem.travelLegs.length, 2, 'Each matched member must get Arrival + Optional Departure');
+        assert.ok(mem.travelLegs.some((l: any) => l.direction === 'arrival' && String(l.carrierCode).includes('6E-2045')));
+        assert.ok(mem.travelLegs.some((l: any) => l.direction === 'departure' && String(l.carrierCode).includes('6E-2046')));
+      }
+      const rudraBefore = freshMulti!.members.find((m: any) => String(m._id) === rudraId)!;
+      assert.equal(rudraBefore.travelLegs.length, 0, 'Unmatched 4th member must stay untouched until manual review');
+
+      // 8b. Re-upload exact same round-trip ticket -> duplicate-leg protection updates in place (still 2 legs each!)
+      const rtFormDup = new FormData();
+      rtFormDup.append('files', new Blob([new Uint8Array(rtPdf)], { type: 'application/pdf' }), 'Family_Roundtrip.pdf');
+      const rtDupRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhMulti._id)}/ocr-upload`,
+        { method: 'POST', headers: { Cookie: plannerCookie }, body: rtFormDup }
+      );
+      assert.equal(rtDupRes.status, 201);
+      freshMulti = await Household.findById(hhMulti._id).lean();
+      for (const mid of [vikrantId, tinaId, himankId]) {
+        const mem = freshMulti!.members.find((m: any) => String(m._id) === mid)!;
+        assert.equal(mem.travelLegs.length, 2, 'Re-uploading same ticket must update in place without duplicates');
+      }
+
+      // 8c. Multi-file batch: 1 Bus Ticket (Rudra) + 1 Connecting Flight (final leg 6E-5122 for Rudra)
+      const busPdf = await createMinimalPdfBuffer('INTRCITY BUS VOLVO-9400 PAX:Rudra Lalani');
+      const connPdf = await createMinimalPdfBuffer('CONNECTING INDIGO PAX:Rudra Lalani');
+      const multiForm = new FormData();
+      multiForm.append('files', new Blob([new Uint8Array(busPdf)], { type: 'application/pdf' }), 'Rudra_Bus.pdf');
+      multiForm.append('files', new Blob([new Uint8Array(connPdf)], { type: 'application/pdf' }), 'Rudra_Connecting.pdf');
+      const multiRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhMulti._id)}/ocr-upload`,
+        { method: 'POST', headers: { Cookie: plannerCookie }, body: multiForm }
+      );
+      assert.equal(multiRes.status, 201);
+      const multiJson = (await multiRes.json()) as any;
+      assert.equal(multiJson.summary.totalFiles, 2);
+      assert.equal(multiJson.summary.autoAppliedLegs, 2);
+
+      freshMulti = await Household.findById(hhMulti._id).lean();
+      const rudraAfter = freshMulti!.members.find((m: any) => String(m._id) === rudraId)!;
+      assert.ok(rudraAfter.travelLegs.some((l: any) => l.mode === 'bus' && String(l.carrierCode).includes('VOLVO-9400')));
+      assert.ok(rudraAfter.travelLegs.some((l: any) => l.mode === 'flight' && String(l.carrierCode).includes('6E-5122')));
+
+      // Verify pickup clusterer handles `bus` mode cleanly
+      const clusterOut = await autoClusterArrivalBatches({
+        agencyId,
+        weddingId,
+        direction: 'arrival',
+      });
+      assert.ok(
+        clusterOut.batches.some((b: any) => b.mode === 'bus'),
+        'autoClusterArrivalBatches must create a dedicated bus TravelBatch'
+      );
+
+      // 8d. Single 2-Page Combined Family Aadhaar PDF -> split & masked in memory into 2 separate 1-page PDFs
+      const multiIdDoc = await PDFDocument.create();
+      multiIdDoc.setTitle('MULTI_ID PAGE1:Vikrant Lalani:5511|PAGE2:Tina Lalani:6622 1122 3344 5511');
+      const p1 = multiIdDoc.addPage([400, 260]);
+      p1.drawText('Page 1 Vikrant Aadhaar', { x: 24, y: 200, size: 14 });
+      const p2 = multiIdDoc.addPage([400, 260]);
+      p2.drawText('Page 2 Tina Aadhaar', { x: 24, y: 200, size: 14 });
+      const multiIdBuf = Buffer.from(await multiIdDoc.save({ useObjectStreams: false }));
+
+      const idBatchForm = new FormData();
+      idBatchForm.append(
+        'files',
+        new Blob([new Uint8Array(multiIdBuf)], { type: 'application/pdf' }),
+        'Lalani_Family_Aadhaar_2Pages.pdf'
+      );
+      const idBatchRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhMulti._id)}/ocr-upload`,
+        { method: 'POST', headers: { Cookie: plannerCookie }, body: idBatchForm }
+      );
+      assert.equal(idBatchRes.status, 201);
+      const idBatchJson = (await idBatchRes.json()) as any;
+      assert.equal(idBatchJson.summary.autoAppliedIds, 2, 'Both pages must be split, masked & attached');
+
+      freshMulti = await Household.findById(hhMulti._id).lean();
+      const vikIdMem = freshMulti!.members.find((m: any) => String(m._id) === vikrantId)!;
+      const tinaIdMem = freshMulti!.members.find((m: any) => String(m._id) === tinaId)!;
+      assert.equal(vikIdMem.idMaskedOnServer, true);
+      assert.equal(vikIdMem.idMaskedLast4, '5511');
+      assert.equal(tinaIdMem.idMaskedOnServer, true);
+      assert.equal(tinaIdMem.idMaskedLast4, '6622');
+      assert.notEqual(vikIdMem.idDocKey, tinaIdMem.idDocKey, 'Each member must get their own split masked PDF key');
+
+      for (const key of [vikIdMem.idDocKey!, tinaIdMem.idDocKey!]) {
+        const st = await getStorageAdapter().getObjectStream(key);
+        assert.ok(st);
+        const chunks: Buffer[] = [];
+        for await (const c of st!) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+        const splitPdfBytes = Buffer.concat(chunks);
+        const loadedSplit = await PDFDocument.load(splitPdfBytes);
+        assert.equal(loadedSplit.getPageCount(), 1, 'Each split masked ID PDF must contain exactly 1 page');
+        assert.ok(!splitPdfBytes.toString('latin1').includes('1122 3344 5511'), 'Raw ID digits must be scrubbed');
+      }
+
+      // 8e. Audio upload strictly blocked (Zero-Audio-Download law)
+      const audioForm = new FormData();
+      audioForm.append('files', new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'audio/ogg' }), 'voice.ogg');
+      const audioRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhMulti._id)}/ocr-upload`,
+        { method: 'POST', headers: { Cookie: plannerCookie }, body: audioForm }
+      );
+      assert.equal(audioRes.status, 403);
+      assert.equal(((await audioRes.json()) as any).code, 'AUDIO_DOWNLOAD_FORBIDDEN');
+      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split & audio block) passed.');
 
       console.log('✅ ALL SUITE 20v PHASE 8B TESTS PASSED SUCCESSFULLY!');
     } finally {
