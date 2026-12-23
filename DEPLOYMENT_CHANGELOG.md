@@ -15,6 +15,30 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.1-dev (23 December 2026)
+
+### Logged-In Guest 5-Slot Dock (`Invite | Schedule | Venue | Memories | Helpdesk`) & Udaipur Heritage Editorial Redesign (`web/src/components/weds/guest/`, `web/src/app/weds/wedding.css`, `web/src/weds/locales/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 23 December 2026
+* **Feature / Modification (10 files in `web/`, strictly isolated to Wedding OS; 0 Salon OS or `kernel-os/` files modified)**:
+  1. **Unified 5-Slot Logged-In Guest Dock (`GuestBottomNavShell.tsx`, `RoyalHaveliStoryExperience.tsx`, `FloatingHud.tsx`, `en.json`, `hi.json`):**
+     - Replaced `Home | Schedule | Helpdesk | Venue | Moments` with **`Invitation | Schedule | Venue | Memories | Helpdesk`** (`Invite | Schedule | Venue | Memories | Helpdesk` on mobile/tablet floating pill dock; couple title links back to `/home`).
+     - Added `dockOnly` + `dockVisible` mode so the full-bleed **Royal Haveli** Invitation shows the floating 5-slot dock only when logged in (`authenticatedDefaultSubpath || portalData?.isVerifiedSession || personalized?.isVerifiedSession`) and only after Beat 0 entrance doors open (`pb-28` footer clearance + `max-h-[58svh]` left side-rail cap). Logged-out guests continue to see only the Invitation and `RSVP` flow.
+     - Moved inline desktop top nav breakpoint to `xl:` (`1280px+`, `max-w-7xl`) so `1440×900` fits on a single line and `1024×768` uses the centered floating pill dock with zero horizontal overflow. Softened the `Helpdesk` dock slot into a calm hairline-ringed crimson accent.
+  2. **Udaipur Heritage Editorial Redesign (`wedding.css`, `GuestHomeView.tsx`, `GuestTimetableView.tsx`, `GuestVenueView.tsx`, `GuestMomentsView.tsx`):**
+     - Introduced `.weds-paper-canvas` subtle cotton-paper grain, `.weds-eyebrow` tracked `Cinzel` micro-labels, `Cormorant Garamond` display headings, hairline stationery `.weds-ornamental-card` styling, and `.weds-story-ring` conic antique-gold/crimson rings.
+     - **Home:** Atmospheric painted courtyard hero (`bg-aangan-mobile.webp` + `toran.webp` veil with extra top clearance and deduplicated city subtitle), embossed **Up Next** event ticket, and flattened single-sheet **Stay & Pickup** card.
+     - **Schedule:** Underline Day Switcher and vertical antique-gold timeline thread with rotated diamond node markers.
+     - **Venue:** Veiled painted mandap courtyard header (`bg-mandap.webp`), underline venue switcher, clean hairline rows, and mobile-stacked `HOSTED HERE` items.
+     - **Memories:** Underline `Feed | Games | Blessings` tabs, conic gold/crimson Instagram Story rings, full-bleed `rounded-[18px]` photo cards, ceremony tags placed on their own sub-line to avoid truncating author names, compact archive countdown strip, and clean `onError` fallbacks to `/themes/royal-haveli/*.webp` for missing demo assets.
+* **Verification**:
+  - `web`: `eslint --quiet` (on updated Royal Haveli files), `npx tsc --noEmit`, and `npm run build` — **all PASS (`exit 0`)**.
+  - Live Browser QA (`demo-4f8c81-0e0a`): Verified `390×844` (`/home`, `/timetable`, `/venue`, `/moments`, `/weds/<slug>?view=invite&replay=1` + `GuestHelpdeskSheet`), `1024×768` (`0` horizontal overflow), and `1440×900` (single-line header). *(Final 3 spacing/scrim/sub-line polish tweaks compiled cleanly with `tsc` + `next build` after the first browser pass.)*
+* **Why Added / Business Necessity**: Replaces generic SaaS-looking post-login cards with cohesive royal Indian wedding stationery matching the illustrated invitation, keeps `Invitation` reachable as a dock tab once logged in, and ensures logged-out guests only see the Invitation + RSVP entry.
+* **Decision Rationale & Architecture**: Reused the existing `GuestBottomNavShell` and `GuestMomentsView` (Stories, caption uploads, Games, Blessings) with `dockOnly` composition and CSS custom-property hairline tokens to avoid duplicating sheets or touching `kernel-os/` routes.
+
+---
+
 ## Release: v3.14.0-dev (23 December 2026)
 
 ### Royal Haveli Baraat Interactive Storybook, Smart Zero-OTP RSVP & Planner Live Preview Studio (`kernel-os/src/wedding/`, `web/src/components/weds/`, `web/public/themes/royal-haveli/`)

@@ -13,7 +13,6 @@ import {
   HeartHandshake,
   MailOpen,
   MapPin,
-  Sparkles,
 } from 'lucide-react';
 import { GuestBottomNavShell } from './GuestBottomNavShell';
 import { useGuestPortalData } from './useGuestPortalData';
@@ -174,47 +173,68 @@ export function GuestHomeView({
         </div>
       ) : (
         <div className="space-y-5">
-          {/* CARD 1: Editorial Welcome Header */}
-          <section className="weds-ornamental-card rounded-[28px] p-6 sm:p-8 text-center space-y-2.5">
-            <div className="flex justify-center">
-              <span className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] weds-tabular">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>{countdownLabel}</span>
-              </span>
-            </div>
+          {/* CARD 1: Atmospheric Painted Courtyard Hero */}
+          <section className="relative overflow-hidden rounded-[22px] border border-[color:var(--wed-accent)]/35 bg-[#FAF5EB] shadow-[0_14px_34px_-24px_rgba(46,20,2,0.45)]">
+            <img
+              src="/themes/royal-haveli/bg-aangan-mobile.webp"
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover object-bottom opacity-35"
+            />
+            <img
+              src="/themes/royal-haveli/toran.webp"
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 inset-x-0 w-full h-14 object-cover object-top opacity-85"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#FFFDF8]/72 via-[#FAF5EB]/86 to-[#FAF5EB]/96"
+            />
 
-            {wedding?.sacredCrest && (
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--wed-accent)] pt-0.5">
-                {wedding.sacredCrest}
+            <div className="relative z-10 px-6 pt-16 pb-7 sm:px-10 sm:pt-18 sm:pb-9 text-center space-y-2.5">
+              <p className="weds-eyebrow !text-[color:var(--wed-primary)] weds-tabular">
+                {countdownLabel}
               </p>
-            )}
 
-            <h1 className="weds-editorial-heading text-3xl sm:text-4xl font-semibold tracking-tight leading-tight">
-              {wedding?.coupleNames?.partner1 || coupleLabel.split('&')[0]?.trim()}{' '}
-              <span className="italic text-[color:var(--wed-accent)]">&amp;</span>{' '}
-              {wedding?.coupleNames?.partner2 || coupleLabel.split('&')[1]?.trim() || ''}
-            </h1>
+              {wedding?.sacredCrest && (
+                <p className="text-[11px] font-medium tracking-[0.16em] text-[color:var(--wed-ink)]/75">
+                  {wedding.sacredCrest}
+                </p>
+              )}
 
-            {parentsLine && (
-              <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)] leading-relaxed max-w-xl mx-auto">
-                {t('label_with_blessings_of')} {parentsLine}
-              </p>
-            )}
+              <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.06] pt-0.5">
+                {wedding?.coupleNames?.partner1 || coupleLabel.split('&')[0]?.trim()}{' '}
+                <span className="italic font-normal text-[color:var(--wed-accent)]">&amp;</span>{' '}
+                {wedding?.coupleNames?.partner2 || coupleLabel.split('&')[1]?.trim() || ''}
+              </h1>
 
-            {wedding?.venueCity && (
-              <p className="text-xs font-medium text-[color:var(--wed-muted-ink)]">
-                {[wedding.venueName, wedding.venueCity].filter(Boolean).join(' · ')}
-              </p>
-            )}
+              <div className="mx-auto w-24 h-px bg-gradient-to-r from-transparent via-[color:var(--wed-accent)]/65 to-transparent" />
 
-            <div className="pt-1.5 flex justify-center">
-              <Link
-                href={buildWeddingHref(host, slug, '?view=invite&replay=1')}
-                className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)]/80 text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[color:var(--wed-primary)]/50 transition-colors"
-              >
-                <MailOpen className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
-                <span>{t('cta_view_invitation_card')}</span>
-              </Link>
+              {parentsLine && (
+                <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)] leading-relaxed max-w-md mx-auto">
+                  {t('label_with_blessings_of')} {parentsLine}
+                </p>
+              )}
+
+              {wedding?.venueCity && (
+                <p className="text-[11px] uppercase tracking-[0.18em] font-medium text-[color:var(--wed-ink)]/70 pt-0.5">
+                  {wedding.venueName &&
+                  wedding.venueName.toLowerCase().includes(String(wedding.venueCity).toLowerCase())
+                    ? wedding.venueName
+                    : [wedding.venueName, wedding.venueCity].filter(Boolean).join(' · ')}
+                </p>
+              )}
+
+              <div className="pt-2.5 flex justify-center">
+                <Link
+                  href={buildWeddingHref(host, slug, '?view=invite&replay=1')}
+                  className="min-h-[40px] px-5 rounded-full border border-[color:var(--wed-accent)]/50 bg-[#FFFDF9]/90 text-[color:var(--wed-ink)] text-xs font-semibold tracking-[0.06em] inline-flex items-center gap-2 hover:border-[color:var(--wed-primary)]/60 transition-colors"
+                >
+                  <MailOpen strokeWidth={1.6} className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
+                  <span>{t('cta_view_invitation_card')}</span>
+                </Link>
+              </div>
             </div>
           </section>
 
@@ -253,10 +273,10 @@ export function GuestHomeView({
             {/* CARD 2: Live / Up Next Hero Card */}
             <div className={!isLocal ? 'lg:col-span-7' : 'lg:col-span-12'}>
               {heroCeremony ? (
-                <section className="weds-ornamental-card rounded-[28px] p-5 sm:p-6 space-y-4">
+                <section className="weds-ornamental-card rounded-[20px] p-5 sm:p-7 space-y-5">
                   {/* Live Delay / Venue Override Alert Banner (strictly when active) */}
                   {heroHasAlert && (
-                    <div className="rounded-2xl px-3.5 py-2.5 bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] border border-[color:var(--wed-badge-warn-ink)]/25 flex items-start gap-2.5 text-xs sm:text-sm">
+                    <div className="rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] border border-[color:var(--wed-badge-warn-ink)]/25 flex items-start gap-2.5 text-xs sm:text-sm">
                       <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                       <div className="leading-snug">
                         <span className="font-semibold">
@@ -271,9 +291,11 @@ export function GuestHomeView({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-[color:var(--wed-accent)]/25">
+                    <span className="inline-flex items-center gap-2 weds-eyebrow !text-[color:var(--wed-primary)]">
+                      {ceremonyView?.ongoingCeremony && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[color:var(--wed-primary)]" />
+                      )}
                       <span>{ceremonyView?.ongoingCeremony ? t('label_happening_now') : t('label_up_next_short')}</span>
                     </span>
                     <div className="flex items-center gap-1.5" aria-label={t('label_dress_code')}>
@@ -281,51 +303,51 @@ export function GuestHomeView({
                         <span
                           key={`${sw.hex}-${idx}`}
                           title={sw.label}
-                          className="w-3.5 h-3.5 rounded-full border border-black/15"
+                          className="w-3 h-3 rounded-full ring-1 ring-inset ring-black/15"
                           style={{ backgroundColor: sw.hex }}
                         />
                       ))}
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <h2 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold leading-snug">
+                  <div className="space-y-2.5">
+                    <h2 className="weds-editorial-heading text-3xl sm:text-[34px] font-semibold leading-[1.12]">
                       {heroCeremony.localizedTitle?.[activeLocale] || heroCeremony.title}
                     </h2>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[color:var(--wed-muted-ink)]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
                       {heroFmt && (
-                        <span className="inline-flex items-center gap-1.5 weds-tabular">
-                          <Clock className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+                        <span className="inline-flex items-center gap-2 weds-tabular">
+                          <Clock strokeWidth={1.6} className="w-4 h-4 text-[color:var(--wed-accent)] shrink-0" />
                           <span>
                             {heroFmt.dayLabel} · {heroFmt.rangeLabel}
                           </span>
                         </span>
                       )}
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-2">
                         {heroCeremony.venueMode === 'in_property' ? (
-                          <Compass className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+                          <Compass strokeWidth={1.6} className="w-4 h-4 text-[color:var(--wed-accent)] shrink-0" />
                         ) : (
-                          <MapPin className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+                          <MapPin strokeWidth={1.6} className="w-4 h-4 text-[color:var(--wed-accent)] shrink-0" />
                         )}
-                        <span>{heroVenueName}</span>
+                        <span className="truncate">{heroVenueName}</span>
                       </span>
                     </div>
                   </div>
 
                   {/* Strictly ONLY Event Details & Location buttons */}
-                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <div className="flex flex-wrap gap-2.5 pt-1">
                     <button
                       type="button"
                       onClick={() => setDetailCeremonyId(heroCeremony?._id ? String(heroCeremony._id) : null)}
-                      className="min-h-[46px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="flex-1 min-w-[132px] min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs tracking-[0.06em] uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-95 transition-opacity"
                     >
                       <span>{t('cta_event_details')}</span>
                     </button>
                     <Link
                       href={venueLinkHref}
-                      className="min-h-[46px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+                      className="flex-1 min-w-[132px] min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/45 bg-[#FFFDF9] text-[color:var(--wed-ink)] text-xs tracking-[0.06em] uppercase font-semibold inline-flex items-center justify-center gap-1.5 hover:border-[color:var(--wed-primary)]/50 transition-colors"
                     >
-                      <MapPin className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+                      <MapPin strokeWidth={1.6} className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
                       <span>{t('cta_location')}</span>
                     </Link>
                   </div>
@@ -342,32 +364,30 @@ export function GuestHomeView({
               )}
             </div>
 
-            {/* CARD 3: Conditional Stay & Pickup Summary (Outstation/NRI Only) */}
+            {/* CARD 3: Conditional Stay & Pickup Stationery Sheet (Outstation/NRI Only — zero nested SaaS boxes!) */}
             {!isLocal && (
-              <div className="lg:col-span-5 space-y-4">
-                <section className="weds-ornamental-card rounded-[26px] p-5 space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="weds-editorial-heading text-lg font-semibold">{t('label_stay_and_pickup')}</h3>
+              <div className="lg:col-span-5">
+                <section className="weds-ornamental-card rounded-[20px] p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-[color:var(--wed-accent)]/25">
+                    <h3 className="weds-eyebrow !text-[color:var(--wed-ink)]">{t('label_stay_and_pickup')}</h3>
                     <button
                       type="button"
                       onClick={() => setOpenInfoSection('stay')}
-                      className="min-h-[44px] px-2.5 text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center gap-0.5 cursor-pointer"
+                      className="min-h-[36px] text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center gap-0.5 cursor-pointer hover:underline"
                     >
                       <span>{t('cta_manage')}</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
+                      <ChevronRight strokeWidth={1.6} className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => setOpenInfoSection('stay')}
-                    className="w-full text-left rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3.5 flex items-center gap-3 cursor-pointer hover:border-[color:var(--wed-accent)]/50 transition-colors"
+                    className="w-full text-left py-4 flex items-center gap-3.5 cursor-pointer group border-b border-[color:var(--wed-accent)]/20"
                   >
-                    <span className="w-10 h-10 rounded-full bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0">
-                      <BedDouble className="w-5 h-5" />
-                    </span>
+                    <BedDouble strokeWidth={1.5} className="w-5 h-5 text-[color:var(--wed-primary)] shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
+                      <p className="weds-editorial-heading text-lg font-semibold leading-tight truncate group-hover:text-[color:var(--wed-primary)] transition-colors">
                         {primaryRoom
                           ? `${formatUnitLabel(primaryRoom)}${primaryRoom.wing ? ` · ${primaryRoom.wing}` : ''}`
                           : t('label_room_assigning_short')}
@@ -376,19 +396,17 @@ export function GuestHomeView({
                         {primaryRoom?.hotelName || wedding?.venueName || t('label_unlocks_checkin_morning')}
                       </p>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-[color:var(--wed-muted-ink)] shrink-0" />
+                    <ChevronRight strokeWidth={1.6} className="w-4 h-4 text-[color:var(--wed-accent)] shrink-0" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setOpenInfoSection('travel')}
-                    className="w-full text-left rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3.5 flex items-center gap-3 cursor-pointer hover:border-[color:var(--wed-accent)]/50 transition-colors"
+                    className="w-full text-left pt-4 pb-1 flex items-center gap-3.5 cursor-pointer group"
                   >
-                    <span className="w-10 h-10 rounded-full bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0">
-                      <Car className="w-5 h-5" />
-                    </span>
+                    <Car strokeWidth={1.5} className="w-5 h-5 text-[color:var(--wed-primary)] shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
+                      <p className="weds-editorial-heading text-lg font-semibold leading-tight truncate group-hover:text-[color:var(--wed-primary)] transition-colors">
                         {pickupBatches.length > 1
                           ? `${pickupBatches.length} ${t('label_family_pickups_assigned')}`
                           : driverBatch?.driverName || t('cta_add_flight_train')}
@@ -406,7 +424,7 @@ export function GuestHomeView({
                           : t('msg_tap_share_arrival')}
                       </p>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-[color:var(--wed-muted-ink)] shrink-0" />
+                    <ChevronRight strokeWidth={1.6} className="w-4 h-4 text-[color:var(--wed-accent)] shrink-0" />
                   </button>
                 </section>
               </div>

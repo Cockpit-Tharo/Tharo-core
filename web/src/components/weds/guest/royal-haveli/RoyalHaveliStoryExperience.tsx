@@ -31,6 +31,7 @@ import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { useWeddingLocale } from '../../WeddingLocaleProvider';
 import { EnterCelebrationLoginCard } from '../EnterCelebrationLoginCard';
+import { GuestBottomNavShell } from '../GuestBottomNavShell';
 import { JAROKHA_BOX_HEIGHT_DVH, JAROKHA_OPENING_BOX, ROYAL_HAVELI_ASSETS } from './assets';
 import {
   ARCH_DEFAULT,
@@ -322,6 +323,10 @@ export function RoyalHaveliStoryExperience({
       identityRejected,
       isPostRsvpAutoGeneral,
     ]
+  );
+
+  const isAuthenticatedGuest = Boolean(
+    authenticatedDefaultSubpath || portalData?.isVerifiedSession || personalized?.isVerifiedSession
   );
 
   // Ambient Wedding Audio (auto-starts on DoorCover Open tap, supports wedding.audioUrl + seamless Raag Bhupali fallback)
@@ -2525,7 +2530,7 @@ export function RoyalHaveliStoryExperience({
           </div>
 
           {/* 4. Heirloom Closing Card, Shower Blessings & Replay (`feet.webp` feathered over cream parchment) */}
-          <footer className="pt-6 text-center space-y-5">
+          <footer className={`pt-6 text-center space-y-5 ${isAuthenticatedGuest ? 'pb-28' : ''}`}>
             <RoyalHaveliClosingHierarchyBlock model={model} />
 
             <div className="relative mx-auto w-56 h-48 flex items-center justify-center">
@@ -2610,6 +2615,24 @@ export function RoyalHaveliStoryExperience({
         onClose={() => setLightboxIdx(null)}
         onChangeIdx={(next) => setLightboxIdx(next)}
       />
+
+      {/* Logged-In Guest Dock: Invitation | Schedule | Venue | Memories | Helpdesk (Hidden when logged out) */}
+      {isAuthenticatedGuest && (
+        <GuestBottomNavShell
+          dockOnly
+          dockVisible={doorOpened}
+          slug={cover.slug}
+          host={host}
+          activeTab="invitation"
+          coupleLabel={`${model.partner1} & ${model.partner2}`}
+          householdName={model.householdGreetingName || undefined}
+          isOffline={false}
+          role={(portalData as { role?: string } | null)?.role}
+          weddingId={cover.weddingId}
+          data={portalData || undefined}
+          reload={reloadPortalPayload}
+        />
+      )}
     </div>
   );
 }

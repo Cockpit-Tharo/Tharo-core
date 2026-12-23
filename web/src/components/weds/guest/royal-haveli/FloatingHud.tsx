@@ -254,7 +254,7 @@ export function FloatingHud({
               </div>
 
               {/* Chapter Index Stack */}
-              <div className="flex flex-col gap-0.5 max-h-[68svh] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex flex-col gap-0.5 max-h-[58svh] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {chapters.map((ch, idx) => {
                   const isActive = ch.id === activeSectionId;
                   const isRsvpEntry =

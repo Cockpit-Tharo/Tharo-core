@@ -8,7 +8,6 @@ import {
   Compass,
   ExternalLink,
   MapPin,
-  Sparkles,
 } from 'lucide-react';
 import { GuestBottomNavShell } from './GuestBottomNavShell';
 import { useGuestPortalData } from './useGuestPortalData';
@@ -183,16 +182,17 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="space-y-1">
-            <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">{t('title_venue_directions')}</h1>
-            <p className="text-sm text-[color:var(--wed-muted-ink)]">
+          <div className="space-y-1 pb-2 border-b border-[color:var(--wed-accent)]/25">
+            <p className="weds-eyebrow">Destination</p>
+            <h1 className="weds-editorial-heading text-3xl sm:text-4xl font-semibold leading-tight">{t('title_venue_directions')}</h1>
+            <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
               {t('msg_venue_subtitle')}
             </p>
           </div>
 
-          {/* Simple Pill Switcher (Only if multiple venues / Outstation hotel exist) */}
+          {/* Underline Switcher */}
           {venueOptions.length > 1 && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+            <div className="flex items-center gap-5 overflow-x-auto border-b border-[color:var(--wed-accent)]/20 pb-0">
               {venueOptions.map((opt) => {
                 const active = opt.id === currentVenue?.id;
                 return (
@@ -200,10 +200,10 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
                     key={opt.id}
                     type="button"
                     onClick={() => setSelectedId(opt.id)}
-                    className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                    className={`min-h-[44px] pb-2.5 text-xs tracking-[0.08em] font-semibold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                        : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                        ? 'border-[color:var(--wed-primary)] text-[color:var(--wed-primary)]'
+                        : 'border-transparent text-[color:var(--wed-muted-ink)] hover:text-[color:var(--wed-ink)]'
                     }`}
                   >
                     {opt.pillLabel}
@@ -214,92 +214,107 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
           )}
 
           {currentVenue && (
-            <section className="weds-ornamental-card rounded-[28px] p-5 sm:p-7 space-y-5">
-              <div className="space-y-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)]">
+            <section className="weds-ornamental-card rounded-[20px] overflow-hidden">
+              <div className="relative h-36 sm:h-44 overflow-hidden bg-[#F5EFE2]">
+                <img
+                  src="/themes/royal-haveli/bg-mandap.webp"
+                  alt=""
+                  aria-hidden="true"
+                  className="w-full h-full object-cover object-center opacity-85"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#FAF5EB] via-[#FAF5EB]/58 to-transparent"
+                />
+                <span className="absolute bottom-3 left-5 inline-flex items-center gap-1.5 weds-eyebrow !text-[color:var(--wed-primary)]">
                   {currentVenue.isStayHotel ? (
-                    <BedDouble className="w-3.5 h-3.5 shrink-0" />
+                    <BedDouble strokeWidth={1.6} className="w-3.5 h-3.5 shrink-0" />
                   ) : currentVenue.venueMode === 'in_property' ? (
-                    <Compass className="w-3.5 h-3.5 shrink-0" />
+                    <Compass strokeWidth={1.6} className="w-3.5 h-3.5 shrink-0" />
                   ) : (
-                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <MapPin strokeWidth={1.6} className="w-3.5 h-3.5 shrink-0" />
                   )}
                   <span>{currentVenue.eyebrow}</span>
                 </span>
-
-                <h2 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold leading-snug">
-                  {currentVenue.venueName}
-                </h2>
-
-                {currentVenue.subtitle && (
-                  <p className="text-sm text-[color:var(--wed-muted-ink)]">{currentVenue.subtitle}</p>
-                )}
               </div>
 
-              {currentVenue.venueMode === 'in_property' ? (
-                <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-4 space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
-                    {t('label_property_wayfinding')}
-                  </p>
-                  <p className="text-sm sm:text-base text-[color:var(--wed-ink)] leading-relaxed">
-                    {currentVenue.wayfindingNote || t('msg_wayfinding_default')}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-4 flex items-center gap-3 text-sm text-[color:var(--wed-muted-ink)]">
-                    <Clock className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-                    <span className="weds-tabular">
-                      {t('msg_transit_buffer_prefix')}{transitBuffer} {t('msg_transit_buffer_suffix')}
-                    </span>
-                  </div>
+              <div className="p-5 sm:p-7 space-y-5">
+                <div className="space-y-1">
+                  <h2 className="weds-editorial-heading text-3xl sm:text-4xl font-semibold leading-tight">
+                    {currentVenue.venueName}
+                  </h2>
 
-                  {currentVenue.mapUrl && (
-                    <a
-                      href={currentVenue.mapUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2"
-                    >
-                      <MapPin className="w-4 h-4 shrink-0" />
-                      <span>{t('cta_open_google_maps')}</span>
-                      <ExternalLink className="w-4 h-4 shrink-0" />
-                    </a>
+                  {currentVenue.subtitle && (
+                    <p className="text-xs sm:text-sm uppercase tracking-[0.14em] text-[color:var(--wed-muted-ink)]">
+                      {currentVenue.subtitle}
+                    </p>
                   )}
                 </div>
-              )}
 
-              {currentVenue.ceremonies.length > 0 && (
-                <div className="pt-2 border-t border-[color:var(--wed-accent)]/20 space-y-2.5">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-muted-ink)] inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[color:var(--wed-accent)]" />
-                    <span>{t('label_hosted_here')}</span>
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {currentVenue.ceremonies.map((c) => {
-                      const fmt = formatCeremonyTimeRange(
-                        c.startTime,
-                        c.endTime,
-                        c.delayMinutes || 0,
-                        venueTz
-                      );
-                      return (
-                        <div
-                          key={String(c._id)}
-                          className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 px-4 py-3 space-y-0.5"
-                        >
-                          <p className="text-sm font-semibold text-[color:var(--wed-ink)]">
-                            {c.localizedTitle?.[activeLocale] || c.title}
-                          </p>
-                          <p className="text-xs text-[color:var(--wed-muted-ink)] weds-tabular">
-                            {fmt.dayLabel} · {fmt.rangeLabel}
-                          </p>
-                        </div>
-                      );
-                    })}
+                {currentVenue.venueMode === 'in_property' ? (
+                  <div className="pt-3 border-t border-[color:var(--wed-accent)]/25 space-y-1.5">
+                    <p className="weds-eyebrow !text-[color:var(--wed-accent)]">
+                      {t('label_property_wayfinding')}
+                    </p>
+                    <p className="text-sm sm:text-base text-[color:var(--wed-ink)] leading-relaxed">
+                      {currentVenue.wayfindingNote || t('msg_wayfinding_default')}
+                    </p>
                   </div>
-                </div>
-              )}
+                ) : (
+                  <div className="space-y-4 pt-3 border-t border-[color:var(--wed-accent)]/25">
+                    <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
+                      <Clock strokeWidth={1.6} className="w-4 h-4 text-[color:var(--wed-accent)] shrink-0" />
+                      <span className="weds-tabular">
+                        {t('msg_transit_buffer_prefix')}{transitBuffer} {t('msg_transit_buffer_suffix')}
+                      </span>
+                    </div>
+
+                    {currentVenue.mapUrl && (
+                      <a
+                        href={currentVenue.mapUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="w-full sm:w-auto min-h-[46px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs tracking-[0.08em] uppercase font-semibold inline-flex items-center justify-center gap-2 hover:opacity-95 transition-opacity"
+                      >
+                        <MapPin strokeWidth={1.6} className="w-4 h-4 shrink-0" />
+                        <span>{t('cta_open_google_maps')}</span>
+                        <ExternalLink strokeWidth={1.6} className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {currentVenue.ceremonies.length > 0 && (
+                  <div className="pt-4 border-t border-[color:var(--wed-accent)]/25 space-y-1">
+                    <p className="weds-eyebrow !text-[color:var(--wed-muted-ink)] pb-1">
+                      {t('label_hosted_here')}
+                    </p>
+                    <div className="divide-y divide-[color:var(--wed-accent)]/20">
+                      {currentVenue.ceremonies.map((c) => {
+                        const fmt = formatCeremonyTimeRange(
+                          c.startTime,
+                          c.endTime,
+                          c.delayMinutes || 0,
+                          venueTz
+                        );
+                        return (
+                          <div
+                            key={String(c._id)}
+                            className="py-2.5 flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-3"
+                          >
+                            <p className="weds-editorial-heading text-lg font-semibold text-[color:var(--wed-ink)]">
+                              {c.localizedTitle?.[activeLocale] || c.title}
+                            </p>
+                            <p className="text-xs text-[color:var(--wed-muted-ink)] weds-tabular shrink-0">
+                              {fmt.dayLabel} · {fmt.rangeLabel}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             </section>
           )}
         </div>

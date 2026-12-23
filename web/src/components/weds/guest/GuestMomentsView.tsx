@@ -510,15 +510,16 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
         </div>
       ) : (
         <div className="space-y-5">
-          {/* Calm Moments Header + 3-Pill Switcher (Feed | Games | Blessings) */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          {/* Calm Moments Header + Editorial Underline Switcher (Feed | Games | Blessings) */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-2 border-b border-[color:var(--wed-accent)]/25">
             <div className="space-y-0.5">
-              <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">{t('title_moments')}</h1>
-              <p className="text-sm text-[color:var(--wed-muted-ink)]">
+              <p className="weds-eyebrow">Shared Album</p>
+              <h1 className="weds-editorial-heading text-3xl sm:text-4xl font-semibold leading-tight">{t('title_moments')}</h1>
+              <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
                 {t('msg_moments_subtitle')}
               </p>
             </div>
-            <div className="inline-flex self-start rounded-full p-1 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
+            <div className="inline-flex self-start items-center gap-5">
               {(
                 [
                   { key: 'feed', label: t('pill_feed') },
@@ -532,10 +533,10 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                     key={pill.key}
                     type="button"
                     onClick={() => setMomentsTab(pill.key)}
-                    className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    className={`min-h-[40px] pb-1.5 text-xs tracking-[0.14em] uppercase font-semibold border-b-2 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                        : 'text-[color:var(--wed-ink)]/80 hover:text-[color:var(--wed-ink)]'
+                        ? 'border-[color:var(--wed-primary)] text-[color:var(--wed-primary)]'
+                        : 'border-transparent text-[color:var(--wed-muted-ink)] hover:text-[color:var(--wed-ink)]'
                     }`}
                   >
                     {pill.label}
@@ -562,35 +563,29 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
            * ================================================================ */}
           {momentsTab === 'feed' && (
             <div className="space-y-5">
-              {/* Official Photographer Album Banner + 45-Day Archive Countdown */}
-              {(wedding?.officialAlbumUrl || archiveDaysLeft !== null) && (
-                <section className="weds-ornamental-card rounded-[26px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              {/* Official Photographer Album Banner OR Compact 45-Day Archive Countdown */}
+              {wedding?.officialAlbumUrl ? (
+                <section className="weds-ornamental-card rounded-[20px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {archiveDaysLeft !== null && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)] weds-tabular">
-                          <Clock className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
-                          <span>
-                            {archiveDaysLeft > 0
-                              ? `${archiveDaysLeft} ${t('label_days_left_memories')}`
-                              : t('label_memories_closing_soon')}
-                          </span>
+                    {archiveDaysLeft !== null && (
+                      <p className="weds-eyebrow !text-[color:var(--wed-muted-ink)] inline-flex items-center gap-1.5 weds-tabular">
+                        <Clock strokeWidth={1.6} className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
+                        <span>
+                          {archiveDaysLeft > 0
+                            ? `${archiveDaysLeft} ${t('label_days_left_memories')}`
+                            : t('label_memories_closing_soon')}
                         </span>
-                      )}
-                    </div>
-                    {wedding?.officialAlbumUrl && (
-                      <>
-                        <h2 className="weds-editorial-heading text-xl font-semibold">
-                          {wedding.officialAlbumLabel || t('label_official_album')}
-                        </h2>
-                        <p className="text-xs text-[color:var(--wed-muted-ink)]">
-                          {t('msg_official_album_desc')}
-                        </p>
-                      </>
+                      </p>
                     )}
+                    <h2 className="weds-editorial-heading text-xl font-semibold">
+                      {wedding.officialAlbumLabel || t('label_official_album')}
+                    </h2>
+                    <p className="text-xs text-[color:var(--wed-muted-ink)]">
+                      {t('msg_official_album_desc')}
+                    </p>
                   </div>
 
-                  {wedding?.officialAlbumUrl && /^https:\/\//i.test(String(wedding.officialAlbumUrl).trim()) && (
+                  {/^https:\/\//i.test(String(wedding.officialAlbumUrl).trim()) && (
                     <a
                       href={String(wedding.officialAlbumUrl).trim()}
                       target="_blank"
@@ -602,7 +597,18 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                     </a>
                   )}
                 </section>
-              )}
+              ) : archiveDaysLeft !== null ? (
+                <div className="px-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[color:var(--wed-muted-ink)] weds-tabular">
+                    <Clock strokeWidth={1.6} className="w-3.5 h-3.5 text-[color:var(--wed-accent)] shrink-0" />
+                    <span>
+                      {archiveDaysLeft > 0
+                        ? `${archiveDaysLeft} ${t('label_days_left_memories')}`
+                        : t('label_memories_closing_soon')}
+                    </span>
+                  </span>
+                </div>
+              ) : null}
 
               {/* Post-Wedding Ceremony ZIP Downloads */}
               {isPostWedding && !isMomentsViewer && visibleCeremonies.length > 0 && (
@@ -631,35 +637,49 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                 </section>
               )}
 
-              {/* Horizontal Snap-Scrolling BTS Stories Strip */}
+              {/* Horizontal Snap-Scrolling BTS Stories Strip — Instagram Luxury Rings */}
               {stories.length > 0 && (
                 <section className="space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] font-semibold text-[color:var(--wed-accent)] px-1">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('label_bts_stories')}</span>
-                  </div>
+                  <p className="weds-eyebrow !text-[color:var(--wed-muted-ink)] px-1">
+                    {t('label_bts_stories')}
+                  </p>
                   <div className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 px-1">
                     {stories.map((s, idx) => {
-                      const previewImg = s.thumbnailSignedUrl || (s.mimeType?.startsWith('image/') ? s.signedUrl : null);
+                      const storyFallbacks = [
+                        '/themes/royal-haveli/bg-aangan-mobile.webp',
+                        '/themes/royal-haveli/bg-haldi-mobile.webp',
+                        '/themes/royal-haveli/bg-sangeet-mobile.webp',
+                        '/themes/royal-haveli/bg-mandap-mobile.webp',
+                      ];
+                      const fallbackImg = storyFallbacks[idx % storyFallbacks.length];
+                      const previewImg =
+                        s.thumbnailSignedUrl ||
+                        (s.mimeType?.startsWith('image/') ? s.signedUrl : null) ||
+                        fallbackImg;
                       return (
                         <button
                           key={String(s._id)}
                           type="button"
                           onClick={() => setActiveStoryIndex(idx)}
-                          className="w-20 shrink-0 snap-start text-center space-y-1.5 cursor-pointer group"
+                          className="w-[74px] shrink-0 snap-start text-center space-y-1.5 cursor-pointer group"
                         >
-                          <div className="w-18 h-18 sm:w-20 sm:h-20 mx-auto rounded-full p-0.5 border-2 border-[color:var(--wed-primary)] overflow-hidden bg-[color:var(--wed-surface)] flex items-center justify-center group-hover:scale-[1.03] transition-transform">
-                            {previewImg ? (
+                          <div className="w-[68px] h-[68px] mx-auto rounded-full p-[2.5px] weds-story-ring group-hover:scale-[1.03] transition-transform">
+                            <div className="w-full h-full rounded-full overflow-hidden bg-[#FAF5EB] p-[2px]">
                               <img
                                 src={previewImg}
-                                alt={s.storyTitle || s.authorName}
+                                alt=""
+                                onError={(e) => {
+                                  const el = e.currentTarget;
+                                  if (el.dataset.fb !== '1') {
+                                    el.dataset.fb = '1';
+                                    el.src = fallbackImg;
+                                  }
+                                }}
                                 className="w-full h-full object-cover rounded-full"
                               />
-                            ) : (
-                              <Camera className="w-6 h-6 text-[color:var(--wed-primary)]" />
-                            )}
+                            </div>
                           </div>
-                          <p className="text-[11px] font-semibold text-[color:var(--wed-ink)] leading-tight line-clamp-2">
+                          <p className="text-[11px] font-medium text-[color:var(--wed-ink)] leading-tight truncate">
                             {s.storyTitle || s.authorName}
                           </p>
                         </button>
@@ -789,26 +809,26 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                     return (
                       <article
                         key={postId}
-                        className={`weds-ornamental-card rounded-[26px] overflow-hidden flex flex-col transition ${
+                        className={`weds-ornamental-card rounded-[18px] overflow-hidden flex flex-col transition ${
                           selectMode && isSelected ? 'ring-2 ring-[color:var(--wed-primary)]' : ''
                         }`}
                       >
-                        {/* Author Header */}
-                        <div className="px-4 py-3 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-8 h-8 rounded-full bg-[color:var(--wed-primary)]/15 text-[color:var(--wed-primary)] text-xs font-bold inline-flex items-center justify-center shrink-0">
-                              {initial}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
-                                {post.authorName}
-                              </p>
-                              <p className="text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular">
-                                {formatShortVenueTime(post.createdAt, venueTz)}
-                              </p>
+                        {/* Author Header — ceremony tag cleanly on its own sub-line so names never truncate */}
+                        <div className="px-4 py-3 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="w-8 h-8 rounded-full bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center justify-center shrink-0">
+                                {initial}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
+                                  {post.authorName}
+                                </p>
+                                <p className="text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular">
+                                  {formatShortVenueTime(post.createdAt, venueTz)}
+                                </p>
+                              </div>
                             </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
                             {selectMode && isDownloadablePhoto && (
                               <button
                                 type="button"
@@ -820,7 +840,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                                 }
                                 aria-pressed={isSelected}
                                 aria-label={isSelected ? 'Deselect photo' : 'Select photo'}
-                                className={`w-11 h-11 rounded-full border inline-flex items-center justify-center cursor-pointer transition ${
+                                className={`w-10 h-10 rounded-full border inline-flex items-center justify-center cursor-pointer transition shrink-0 ${
                                   isSelected
                                     ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                                     : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-muted-ink)] border-[color:var(--wed-accent)]/40'
@@ -829,34 +849,45 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                                 <Check className="w-4 h-4" />
                               </button>
                             )}
-                            {cerName && (
-                              <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)] shrink-0">
-                                {cerName}
-                              </span>
-                            )}
                           </div>
+                          {cerName && (
+                            <p className="weds-eyebrow !text-[9px] !tracking-[0.14em] !text-[color:var(--wed-accent)] pl-[42px] truncate">
+                              {cerName}
+                            </p>
+                          )}
                         </div>
 
-                        {/* Media Surface (Poster-Backed Video with preload="none") */}
-                        <div className="aspect-[4/3] bg-[color:var(--wed-bg)] flex items-center justify-center overflow-hidden">
+                        {/* Media Surface (Poster-Backed Video with preload="none" + clean heritage fallback on 404 demo assets) */}
+                        <div className="aspect-[4/3] bg-[#EFE5D1] flex items-center justify-center overflow-hidden">
                           {post.signedUrl && post.mimeType?.startsWith('image/') ? (
                             <img
                               src={post.signedUrl}
                               alt={post.caption || post.authorName}
                               loading="lazy"
+                              onError={(e) => {
+                                const el = e.currentTarget;
+                                if (el.dataset.fb !== '1') {
+                                  el.dataset.fb = '1';
+                                  el.src = '/themes/royal-haveli/bg-haldi.webp';
+                                }
+                              }}
                               className="w-full h-full object-cover"
                             />
                           ) : post.signedUrl && post.mimeType?.startsWith('video/') ? (
                             <video
                               src={post.signedUrl}
-                              poster={post.thumbnailSignedUrl || undefined}
+                              poster={post.thumbnailSignedUrl || '/themes/royal-haveli/bg-sangeet.webp'}
                               controls
                               playsInline
                               preload="none"
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <Camera className="w-8 h-8 text-[color:var(--wed-muted-ink)]" />
+                            <img
+                              src="/themes/royal-haveli/bg-aangan.webp"
+                              alt=""
+                              className="w-full h-full object-cover opacity-80"
+                            />
                           )}
                         </div>
 

@@ -35,16 +35,41 @@
   color: var(--wed-ink);
 }
 
+.weds-paper-canvas {
+  background-color: var(--wed-bg);
+  background-image:
+    radial-gradient(color-mix(in srgb, var(--wed-accent) 11%, transparent) 0.75px, transparent 0.75px),
+    radial-gradient(color-mix(in srgb, var(--wed-ink) 3.5%, transparent) 0.6px, transparent 0.6px);
+  background-size: 28px 28px, 19px 19px;
+  background-position: 0 0, 9px 11px;
+}
+
 .weds-editorial-heading {
-  font-family: var(--wed-font-serif);
+  font-family: var(--font-rh-cormorant, var(--wed-font-serif)), Georgia, serif;
   letter-spacing: -0.015em;
   color: var(--wed-ink);
 }
 
+.weds-eyebrow {
+  font-family: var(--font-rh-cinzel, var(--wed-font-serif)), Georgia, serif;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--wed-accent);
+}
+
 .weds-ornamental-card {
-  background-color: var(--wed-surface);
-  border: 1px solid color-mix(in srgb, var(--wed-accent) 34%, transparent);
-  box-shadow: 0 12px 34px -18px color-mix(in srgb, var(--wed-ink) 22%, transparent);
+  position: relative;
+  background-color: color-mix(in srgb, var(--wed-surface) 92%, #ffffff 8%);
+  border: 1px solid color-mix(in srgb, var(--wed-accent) 32%, transparent);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.72) inset,
+    0 10px 26px -22px color-mix(in srgb, var(--wed-ink) 28%, transparent);
+}
+
+.weds-story-ring {
+  background: conic-gradient(from 140deg, #8b1e24, #c69749, #e2c278, #8b1e24);
 }
 
 .weds-ornamental-divider {
@@ -108,13 +133,13 @@
 
 /* Floating iOS 26 Capsule Pill Dock strictly on Guest & Host Mobile Chrome */
 .weds-floating-pill-dock {
-  background-color: var(--wed-glass-bg);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  backdrop-filter: blur(28px) saturate(160%);
-  border: 1px solid color-mix(in srgb, var(--wed-accent) 28%, transparent);
+  background-color: color-mix(in srgb, var(--wed-glass-bg) 92%, #fffdf8 8%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid color-mix(in srgb, var(--wed-accent) 32%, transparent);
   box-shadow:
-    0 16px 38px -12px color-mix(in srgb, var(--wed-ink) 28%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    0 14px 34px -14px color-mix(in srgb, var(--wed-ink) 28%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
 }
 
 /* ==========================================================================

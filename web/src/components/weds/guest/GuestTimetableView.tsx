@@ -109,9 +109,10 @@ export function GuestTimetableView({
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="space-y-1">
-            <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">{t('title_schedule')}</h1>
-            <p className="text-sm text-[color:var(--wed-muted-ink)]">
+          <div className="space-y-1 pb-2 border-b border-[color:var(--wed-accent)]/25">
+            <p className="weds-eyebrow">The Celebration</p>
+            <h1 className="weds-editorial-heading text-3xl sm:text-4xl font-semibold leading-tight">{t('title_schedule')}</h1>
+            <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
               {t('msg_schedule_subtitle')}
             </p>
           </div>
@@ -139,9 +140,9 @@ export function GuestTimetableView({
             </button>
           )}
 
-          {/* Simple Top Day Pills (Zero Search / Filter Bars) */}
+          {/* Editorial Underline Day Switcher */}
           {dayGroups.length > 1 && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+            <div className="flex items-center gap-5 overflow-x-auto border-b border-[color:var(--wed-accent)]/20 pb-0">
               {dayGroups.map((g) => {
                 const active = g.dateKey === activeGroup?.dateKey;
                 return (
@@ -149,10 +150,10 @@ export function GuestTimetableView({
                     key={g.dateKey}
                     type="button"
                     onClick={() => setSelectedDayKey(g.dateKey)}
-                    className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer weds-tabular ${
+                    className={`min-h-[44px] pb-2.5 text-xs tracking-[0.14em] uppercase font-semibold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer weds-tabular ${
                       active
-                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                        : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                        ? 'border-[color:var(--wed-primary)] text-[color:var(--wed-primary)]'
+                        : 'border-transparent text-[color:var(--wed-muted-ink)] hover:text-[color:var(--wed-ink)]'
                     }`}
                   >
                     {g.pillLabel}
@@ -162,87 +163,101 @@ export function GuestTimetableView({
             </div>
           )}
 
-          {/* Scannable Ceremony Rows */}
+          {/* Heirloom Printed Wedding Itinerary Timeline */}
           {activeGroup ? (
-            <section className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-muted-ink)] px-1">
+            <section className="space-y-4">
+              <p className="weds-eyebrow !text-[color:var(--wed-muted-ink)] px-1">
                 {activeGroup.fullDateLabel}
               </p>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {activeGroup.ceremonies.map((c) => {
-                  const cid = String(c._id);
-                  const fmt = formatCeremonyTimeRange(
-                    c.startTime,
-                    c.endTime,
-                    c.delayMinutes || 0,
-                    venueTz
-                  );
-                  const swatches = resolveCeremonyDressSwatches(c);
-                  const venueText =
-                    c.usingBackupVenue && c.backupVenueName
-                      ? c.backupVenueName
-                      : c.venueName || wedding?.venueName || t('label_celebration_venue');
-                  const isLive = ongoingId === cid;
-                  const isInProp = c.venueMode === 'in_property';
+              <div className="weds-ornamental-card rounded-[20px] px-4 py-2 sm:px-6 sm:py-3">
+                <div className="relative pl-5 sm:pl-6 border-l border-[color:var(--wed-accent)]/40 space-y-0">
+                  {activeGroup.ceremonies.map((c, cIdx) => {
+                    const cid = String(c._id);
+                    const fmt = formatCeremonyTimeRange(
+                      c.startTime,
+                      c.endTime,
+                      c.delayMinutes || 0,
+                      venueTz
+                    );
+                    const swatches = resolveCeremonyDressSwatches(c);
+                    const venueText =
+                      c.usingBackupVenue && c.backupVenueName
+                        ? c.backupVenueName
+                        : c.venueName || wedding?.venueName || t('label_celebration_venue');
+                    const isLive = ongoingId === cid;
+                    const isInProp = c.venueMode === 'in_property';
+                    const isLast = cIdx === activeGroup.ceremonies.length - 1;
 
-                  return (
-                    <button
-                      key={cid}
-                      type="button"
-                      onClick={() => setDetailCeremonyId(c?._id ? String(c._id) : null)}
-                      className="weds-ornamental-card w-full text-left rounded-[24px] p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
-                    >
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[color:var(--wed-primary)] weds-tabular">
-                            <Clock className="w-3.5 h-3.5 shrink-0" />
-                            <span>{fmt.rangeLabel}</span>
-                          </span>
-                          {isLive && (
-                            <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
-                              {t('badge_live')}
+                    return (
+                      <button
+                        key={cid}
+                        type="button"
+                        onClick={() => setDetailCeremonyId(c?._id ? String(c._id) : null)}
+                        className={`relative w-full text-left py-4 sm:py-5 flex items-start justify-between gap-3 cursor-pointer group transition-colors ${
+                          isLast ? '' : 'border-b border-[color:var(--wed-accent)]/20'
+                        }`}
+                      >
+                        {/* Diamond Node Marker on Antique-Gold Thread */}
+                        <span
+                          aria-hidden="true"
+                          className={`absolute -left-[25px] sm:-left-[29px] top-6 w-2.5 h-2.5 rotate-45 border ${
+                            isLive
+                              ? 'bg-[color:var(--wed-primary)] border-[color:var(--wed-primary)]'
+                              : 'bg-[#FFFDF9] border-[color:var(--wed-accent)]'
+                          }`}
+                        />
+
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em] font-semibold text-[color:var(--wed-primary)] weds-tabular">
+                              <Clock strokeWidth={1.6} className="w-3.5 h-3.5 shrink-0" />
+                              <span>{fmt.rangeLabel}</span>
                             </span>
-                          )}
-                          {(c.delayMinutes > 0 || c.usingBackupVenue) && (
-                            <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]">
-                              {c.usingBackupVenue ? t('badge_venue_updated') : `+${c.delayMinutes}m`}
-                            </span>
-                          )}
-                        </div>
-
-                        <h2 className="weds-editorial-heading text-lg sm:text-xl font-semibold leading-snug text-[color:var(--wed-ink)]">
-                          {c.localizedTitle?.[activeLocale] || c.title}
-                        </h2>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                          <span className="inline-flex items-center gap-1.5 text-xs text-[color:var(--wed-muted-ink)] min-w-0">
-                            {isInProp ? (
-                              <Compass className="w-3.5 h-3.5 shrink-0 text-[color:var(--wed-accent)]" />
-                            ) : (
-                              <MapPin className="w-3.5 h-3.5 shrink-0 text-[color:var(--wed-accent)]" />
+                            {isLive && (
+                              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[color:var(--wed-primary)]">
+                                • {t('badge_live')}
+                              </span>
                             )}
-                            <span className="truncate">{venueText}</span>
-                          </span>
+                            {(c.delayMinutes > 0 || c.usingBackupVenue) && (
+                              <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]">
+                                {c.usingBackupVenue ? t('badge_venue_updated') : `+${c.delayMinutes}m`}
+                              </span>
+                            )}
+                          </div>
 
-                          {/* Dress Code Color Dots */}
-                          <span className="inline-flex items-center gap-1 shrink-0" aria-label={t('label_dress_code')}>
-                            {swatches.slice(0, 4).map((sw, idx) => (
-                              <span
-                                key={`${sw.hex}-${idx}`}
-                                title={sw.label}
-                                className="w-3 h-3 rounded-full border border-black/15"
-                                style={{ backgroundColor: sw.hex }}
-                              />
-                            ))}
-                          </span>
+                          <h2 className="weds-editorial-heading text-2xl font-semibold leading-tight text-[color:var(--wed-ink)] group-hover:text-[color:var(--wed-primary)] transition-colors">
+                            {c.localizedTitle?.[activeLocale] || c.title}
+                          </h2>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                            <span className="inline-flex items-center gap-1.5 text-xs text-[color:var(--wed-muted-ink)] min-w-0">
+                              {isInProp ? (
+                                <Compass strokeWidth={1.6} className="w-3.5 h-3.5 shrink-0 text-[color:var(--wed-accent)]" />
+                              ) : (
+                                <MapPin strokeWidth={1.6} className="w-3.5 h-3.5 shrink-0 text-[color:var(--wed-accent)]" />
+                              )}
+                              <span className="truncate">{venueText}</span>
+                            </span>
+
+                            <span className="inline-flex items-center gap-1 shrink-0" aria-label={t('label_dress_code')}>
+                              {swatches.slice(0, 4).map((sw, idx) => (
+                                <span
+                                  key={`${sw.hex}-${idx}`}
+                                  title={sw.label}
+                                  className="w-3 h-3 rounded-full ring-1 ring-inset ring-black/15"
+                                  style={{ backgroundColor: sw.hex }}
+                                />
+                              ))}
+                            </span>
+                          </div>
                         </div>
-                      </div>
 
-                      <ChevronRight className="w-5 h-5 text-[color:var(--wed-muted-ink)] shrink-0" />
-                    </button>
-                  );
-                })}
+                        <ChevronRight strokeWidth={1.6} className="w-4 h-4 text-[color:var(--wed-accent)] shrink-0 mt-5 group-hover:translate-x-0.5 transition-transform" />
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </section>
           ) : (
