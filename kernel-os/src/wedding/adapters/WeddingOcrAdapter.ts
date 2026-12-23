@@ -124,9 +124,7 @@ const GEMINI_OCR_RESPONSE_SCHEMA = {
       enum: ['travel_ticket', 'id_doc', 'mixed', 'other'],
     },
     confidence: { type: Type.NUMBER },
-    ticket: GEMINI_TICKET_SCHEMA,
     tickets: { type: Type.ARRAY, items: GEMINI_TICKET_SCHEMA },
-    idProof: GEMINI_ID_PROOF_SCHEMA,
     idProofs: { type: Type.ARRAY, items: GEMINI_ID_PROOF_SCHEMA },
   },
   required: ['documentClass', 'confidence'],
@@ -379,6 +377,7 @@ function isRetryableOcrError(err: any): boolean {
     msg.includes('temporar') ||
     msg.includes('overloaded') ||
     msg.includes('recitation') ||
+    msg.includes('max_tokens') ||
     msg.includes('empty ocr')
   );
 }
@@ -435,7 +434,7 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
       input.fileName ? `Filename hint: ${input.fileName}` : '',
       input.caption ? `Sender caption: ${input.caption}` : '',
       'TRAVEL TICKET RULES (Flights: IndiGo/Air India/Akasa/Emirates/international; Trains: IRCTC; Buses: RedBus/IntrCity/VRL/Volvo/RSRTC/intercity coach):',
-      '- Populate `tickets[]` with one entry per distinct journey/leg needed for wedding hospitality (and mirror the primary leg in `ticket`).',
+      '- Populate `tickets[]` concisely with only the distinct journey/leg(s) needed for wedding hospitality (omit `idProofs` for tickets unless `mixed`).',
       '- CONNECTING LEGS (Arrival): If a guest has connecting legs (e.g. DEL -> BOM -> Venue City), extract ONLY the FINAL leg that arrives at Venue City (whichever reaches the destination last) and set `isFinalLegToDestination: true`.',
       '- CONNECTING LEGS (Optional Departure): If a return/departure itinerary is present with connecting legs, extract ONLY the FIRST leg departing from Venue City.',
       '- ROUND-TRIP PDFs: Emit 2 separate entries in `tickets[]` — one with `direction: "arrival"` and one with `direction: "departure"`.',
@@ -444,10 +443,10 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
       '- CARRIER & UNRESERVED TICKETS: For national rail / unreserved rail tickets, set the rail carrier name (e.g. Indian Railways). If a field (like passenger name or train number) is NOT printed on the document, omit that field or return `[]` — never output placeholders like "Not specified", "Unknown", or "N/A".',
       '- TIMESTAMPS: Output `localDepartureIso` and `localArrivalIso` as `YYYY-MM-DDTHH:mm` in the Venue Timezone. If an unreserved rail or bus ticket only prints a ticket issue / journey start date-time, put that date-time into `localDepartureIso`.',
       'GOVERNMENT ID PROOF RULES (Aadhaar, Passport, Driving Licence, Voter ID):',
-      '- Populate `idProofs[]` with one entry per distinct ID card/person found in the file (and mirror the first in `idProof`).',
+      '- Populate `idProofs[]` concisely with one entry per distinct ID card/person found in the file (omit `tickets` for IDs unless `mixed`).',
       '- For multi-page PDFs with multiple family members\' IDs, set 1-based `pageIndex` for each ID card so each page can be split and masked separately.',
       '- Set `idType` ("aadhaar_masked" for Aadhaar), `holderName`, `last4Digits` (4 trailing chars ONLY), `isAlreadyMasked` (true ONLY if first 8 digits are visibly masked with XXXX), and `sensitiveRegions[]` as 0-100 percentages covering the first 8 ID digits, QR code, and passport MRZ band.',
-      'For casual photos, memes, selfies, menus, or unrelated PDFs: return documentClass="other".',
+      'For casual photos, memes, selfies, menus, or unrelated PDFs: return documentClass="other". Keep JSON compact without redundant repetition.',
       'Set confidence conservatively between 0 and 1.',
     ]
       .filter(Boolean)
@@ -475,7 +474,7 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
             ],
             config: {
               temperature: attempt === 0 ? 0 : 0.2,
-              maxOutputTokens: 2048,
+              maxOutputTokens: attempt === 0 ? 4096 : 6144,
               thinkingConfig: { thinkingBudget: 0 },
               responseMimeType: 'application/json',
               responseSchema: GEMINI_OCR_RESPONSE_SCHEMA as any,
@@ -485,10 +484,19 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
           const finishReason = (response as any)?.candidates?.[0]?.finishReason;
           const rawText = String(response.text || '').trim();
           if (finishReason && finishReason !== 'STOP') {
-            if (finishReason === 'RECITATION' && rawText.startsWith('{') && rawText.endsWith('}')) {
+            if (
+              (finishReason === 'RECITATION' || finishReason === 'MAX_TOKENS') &&
+              rawText.startsWith('{') &&
+              rawText.endsWith('}')
+            ) {
               const recovered = normalizeRawGeminiOcrPayload(JSON.parse(rawText));
               return normalizeMultiDocOcrResult(WeddingOcrResultSchema.parse(recovered));
             }
+            console.warn(
+              `[Wedding Gemini OCR Non-STOP] attempt=${attempt + 1} finishReason=${String(
+                finishReason
+              )} chars=${rawText.length}`
+            );
             throw new Error(`OCR response did not finish cleanly (finishReason=${String(finishReason)}).`);
           }
           if (!rawText) {
