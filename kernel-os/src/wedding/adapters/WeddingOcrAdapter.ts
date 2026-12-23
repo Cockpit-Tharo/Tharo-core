@@ -374,7 +374,13 @@ function isRetryableOcrError(err: any): boolean {
   const status = Number(err?.status || err?.response?.status || err?.code || 0);
   if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) return true;
   const msg = String(err?.message || '').toLowerCase();
-  return msg.includes('timeout') || msg.includes('temporar') || msg.includes('overloaded');
+  return (
+    msg.includes('timeout') ||
+    msg.includes('temporar') ||
+    msg.includes('overloaded') ||
+    msg.includes('recitation') ||
+    msg.includes('empty ocr')
+  );
 }
 
 function assertSupportedOcrInput(input: WeddingOcrClassifyInput): string {
@@ -434,9 +440,9 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
       '- CONNECTING LEGS (Optional Departure): If a return/departure itinerary is present with connecting legs, extract ONLY the FIRST leg departing from Venue City.',
       '- ROUND-TRIP PDFs: Emit 2 separate entries in `tickets[]` — one with `direction: "arrival"` and one with `direction: "departure"`.',
       '- MULTI-PERSON / MULTI-FLIGHT PDFs: List every passenger full name printed on each ticket in `passengerNames[]`. If different family members are on different flights/trains/buses in the same PDF, emit separate entries in `tickets[]` with each leg\'s exact `passengerNames[]`.',
-      '- LOCATIONS (CRITICAL): Always populate BOTH `originCity` (source/boarding station, city, or airport, e.g. "Thane", "Mumbai Central (MMCT)", "DEL") AND `destinationCity` (destination/arrival station, city, or airport, e.g. "Seawoods D K", "Udaipur City (UDZ)"). Also set `terminalOrStation` to the arrival station, terminal, or bus stand.',
-      '- CARRIER & UNRESERVED TICKETS: For Indian Railways / UTS / local train tickets, set `carrier: "Indian Railways"`. If a field (like passenger name or train number on an unreserved/UTS ticket) is NOT printed on the ticket, OMIT that field or return `[]` — NEVER write placeholder strings like "Not specified", "Unknown", or "N/A".',
-      '- TIMESTAMPS: Extract `localDepartureIso` and `localArrivalIso` strictly as `YYYY-MM-DDTHH:mm` in the Venue Timezone. If an unreserved train or bus ticket only shows a booking/issue or journey start timestamp (e.g. `19/12/2026 13:49`), put that timestamp into `localDepartureIso` so the journey date & time is preserved.',
+      '- LOCATIONS (CRITICAL): Always populate BOTH `originCity` (source/boarding station, city, or airport printed on the ticket) AND `destinationCity` (destination/arrival station, city, or airport printed on the ticket). Also set `terminalOrStation` to the arrival terminal, railway station, or bus stand.',
+      '- CARRIER & UNRESERVED TICKETS: For national rail / unreserved rail tickets, set the rail carrier name (e.g. Indian Railways). If a field (like passenger name or train number) is NOT printed on the document, omit that field or return `[]` — never output placeholders like "Not specified", "Unknown", or "N/A".',
+      '- TIMESTAMPS: Output `localDepartureIso` and `localArrivalIso` as `YYYY-MM-DDTHH:mm` in the Venue Timezone. If an unreserved rail or bus ticket only prints a ticket issue / journey start date-time, put that date-time into `localDepartureIso`.',
       'GOVERNMENT ID PROOF RULES (Aadhaar, Passport, Driving Licence, Voter ID):',
       '- Populate `idProofs[]` with one entry per distinct ID card/person found in the file (and mirror the first in `idProof`).',
       '- For multi-page PDFs with multiple family members\' IDs, set 1-based `pageIndex` for each ID card so each page can be split and masked separately.',
@@ -468,7 +474,7 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
               },
             ],
             config: {
-              temperature: 0,
+              temperature: attempt === 0 ? 0 : 0.2,
               maxOutputTokens: 2048,
               thinkingConfig: { thinkingBudget: 0 },
               responseMimeType: 'application/json',
@@ -477,10 +483,14 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
           });
 
           const finishReason = (response as any)?.candidates?.[0]?.finishReason;
+          const rawText = String(response.text || '').trim();
           if (finishReason && finishReason !== 'STOP') {
+            if (finishReason === 'RECITATION' && rawText.startsWith('{') && rawText.endsWith('}')) {
+              const recovered = normalizeRawGeminiOcrPayload(JSON.parse(rawText));
+              return normalizeMultiDocOcrResult(WeddingOcrResultSchema.parse(recovered));
+            }
             throw new Error(`OCR response did not finish cleanly (finishReason=${String(finishReason)}).`);
           }
-          const rawText = String(response.text || '').trim();
           if (!rawText) {
             throw new Error('Empty OCR JSON payload returned from model.');
           }
