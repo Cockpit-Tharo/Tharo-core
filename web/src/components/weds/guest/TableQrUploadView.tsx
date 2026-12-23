@@ -34,6 +34,36 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
   const [ceremonyPickerOpen, setCeremonyPickerOpen] = useState(false);
   const [uploadCount, setUploadCount] = useState(0);
   const [successNote, setSuccessNote] = useState<string | null>(null);
+  const [optInPhone, setOptInPhone] = useState('');
+  const [optInSaving, setOptInSaving] = useState(false);
+  const [optInSaved, setOptInSaved] = useState(false);
+  const [optInDismissed, setOptInDismissed] = useState(false);
+  const [optInError, setOptInError] = useState<string | null>(null);
+
+  const handleGalleryOptIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!optInPhone.trim()) {
+      setOptInError(t('msg_gallery_opt_in_invalid'));
+      return;
+    }
+    setOptInSaving(true);
+    setOptInError(null);
+    try {
+      await weddingApiFetch(`/${encodeURIComponent(slug)}/table-qr/gallery-opt-in`, {
+        method: 'POST',
+        body: JSON.stringify({
+          token,
+          phone: optInPhone.trim(),
+          guestName: guestName.trim() || undefined,
+        }),
+      });
+      setOptInSaved(true);
+    } catch (err: any) {
+      setOptInError(err?.message || t('msg_gallery_opt_in_invalid'));
+    } finally {
+      setOptInSaving(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -336,6 +366,57 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
               )}
             </button>
           </form>
+        )}
+
+        {uploadCount > 0 && !optInDismissed && (
+          <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 p-4 space-y-3">
+            {optInSaved ? (
+              <div className="flex items-start gap-2 text-xs font-semibold text-[color:var(--wed-badge-ok-ink)]">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{t('msg_gallery_opt_in_saved')}</span>
+              </div>
+            ) : (
+              <form onSubmit={handleGalleryOptIn} className="space-y-2.5">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold text-[color:var(--wed-ink)]">
+                    {t('title_table_gallery_opt_in')}
+                  </p>
+                  <p className="text-[11px] text-[color:var(--wed-muted-ink)] leading-snug">
+                    {t('subtitle_table_gallery_opt_in')}
+                  </p>
+                </div>
+                {optInError && (
+                  <p className="text-[11px] font-semibold text-[color:var(--wed-badge-danger-ink)]">
+                    {optInError}
+                  </p>
+                )}
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={optInPhone}
+                  onChange={(e) => setOptInPhone(e.target.value)}
+                  placeholder={t('placeholder_whatsapp_phone')}
+                  className="w-full min-h-[48px] px-3.5 rounded-2xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={optInSaving || !optInPhone.trim()}
+                    className="flex-1 min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {t('cta_notify_me_gallery')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOptInDismissed(true)}
+                    className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/30 text-xs font-semibold text-[color:var(--wed-muted-ink)] cursor-pointer"
+                  >
+                    {t('cta_skip_for_now')}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         )}
       </div>
 

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import mongoose, { Types } from 'mongoose';
 import getOtpChallengeModel, { OtpPurpose } from '../models/OtpChallenge';
 import getWeddingUserModel, { WeddingUserRole } from '../models/WeddingUser';
@@ -20,6 +21,8 @@ import {
 } from '../utils/cryptoUtils';
 import { normalizeToE164 } from '../utils/phoneUtils';
 import {
+  getWeddingJwtSecret,
+  normalizeWeddingUserPayload,
   PLANNER_COOKIE_NAME,
   getWeddingSessionCookieName,
   signWeddingUserJwt,
@@ -2072,4 +2075,222 @@ export async function inviteHostToWedding(input: {
   });
 
   return host;
+}
+
+/**
+ * Issues or rotates a revocable, short-lived signed Magic Link for a specific Wedding Host user.
+ * Strictly bound to `role: 'host'` + `weddingId` + `hostSide` + `hostPermissions` (never escalates to Planner).
+ */
+export async function issueHostMagicLink(input: {
+  agencyId: string;
+  weddingId: string;
+  hostUserId: string;
+  ttlHours?: number;
+}) {
+  if (!Types.ObjectId.isValid(input.weddingId) || !Types.ObjectId.isValid(input.hostUserId)) {
+    const err: any = new Error('Invalid weddingId or hostUserId.');
+    err.status = 400;
+    throw err;
+  }
+
+  const Wedding = getWeddingModelDef();
+  const WeddingUser = getWeddingUserModel();
+  const [wedding, hostUser] = await Promise.all([
+    Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId }).lean(),
+    WeddingUser.findOne({
+      _id: input.hostUserId,
+      agencyId: input.agencyId,
+      role: 'host',
+      isActive: { $ne: false },
+    }),
+  ]);
+  if (!wedding) {
+    const err: any = new Error('Wedding not found.');
+    err.status = 404;
+    throw err;
+  }
+  if (!hostUser) {
+    const err: any = new Error('Active Host user not found.');
+    err.status = 404;
+    throw err;
+  }
+  const hasWedding = (hostUser.allowedWeddingIds || []).some(
+    (id) => String(id) === String(wedding._id)
+  );
+  if (!hasWedding) {
+    const err: any = new Error('Host user is not assigned to this wedding.');
+    err.status = 403;
+    throw err;
+  }
+
+  const ttlHours = Math.max(1, Math.min(24 * 14, Number(input.ttlHours || 72) || 72));
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + ttlHours * 3600 * 1000);
+  const rawSecretToken = generateUrlToken(24);
+
+  hostUser.hostMagicTokenHash = hashWeddingSecret(rawSecretToken, 'host_magic_v1');
+  hostUser.hostMagicTokenWeddingId = wedding._id as Types.ObjectId;
+  hostUser.hostMagicTokenIssuedAt = now;
+  hostUser.hostMagicTokenExpiresAt = expiresAt;
+  hostUser.hostMagicTokenRevokedAt = undefined;
+  await hostUser.save();
+
+  const magicToken = jwt.sign(
+    {
+      purpose: 'host_magic_link',
+      uid: String(hostUser._id),
+      wid: String(wedding._id),
+      aid: String(wedding.agencyId),
+      side: hostUser.hostSide === 'bride' || hostUser.hostSide === 'groom' ? hostUser.hostSide : 'both',
+      tok: rawSecretToken,
+    },
+    getWeddingJwtSecret(),
+    { expiresIn: Math.floor(ttlHours * 3600) }
+  );
+
+  return {
+    magicToken,
+    expiresAt,
+    hostPath: `/${wedding.subdomainSlug}/host?magic=${encodeURIComponent(magicToken)}`,
+    hostUser: {
+      userId: String(hostUser._id),
+      name: hostUser.name,
+      hostSide: hostUser.hostSide || 'both',
+      phoneE164: hostUser.phoneE164 || '',
+      email: hostUser.email || '',
+    },
+  };
+}
+
+export async function revokeHostMagicLink(input: {
+  agencyId: string;
+  weddingId: string;
+  hostUserId: string;
+}) {
+  if (!Types.ObjectId.isValid(input.hostUserId)) {
+    const err: any = new Error('Invalid hostUserId.');
+    err.status = 400;
+    throw err;
+  }
+  const WeddingUser = getWeddingUserModel();
+  const hostUser = await WeddingUser.findOne({
+    _id: input.hostUserId,
+    agencyId: input.agencyId,
+    role: 'host',
+  });
+  if (!hostUser) {
+    const err: any = new Error('Host user not found.');
+    err.status = 404;
+    throw err;
+  }
+  hostUser.hostMagicTokenHash = undefined;
+  hostUser.hostMagicTokenRevokedAt = new Date();
+  await hostUser.save();
+  return { revoked: true, hostUserId: String(hostUser._id) };
+}
+
+export async function redeemHostMagicLink(input: {
+  slug: string;
+  magicToken: string;
+  userAgent?: string;
+}) {
+  const cleanSlug = assertValidWeddingSlug(input.slug);
+  let decoded: any;
+  try {
+    decoded = jwt.verify(String(input.magicToken || '').trim(), getWeddingJwtSecret());
+  } catch {
+    const err: any = new Error('This Host magic link has expired or is invalid. Verify via OTP instead.');
+    err.status = 401;
+    err.code = 'HOST_MAGIC_LINK_EXPIRED';
+    throw err;
+  }
+
+  if (!decoded || decoded.purpose !== 'host_magic_link' || !decoded.uid || !decoded.wid || !decoded.tok) {
+    const err: any = new Error('Invalid Host magic link token.');
+    err.status = 401;
+    err.code = 'HOST_MAGIC_LINK_EXPIRED';
+    throw err;
+  }
+
+  const Wedding = getWeddingModelDef();
+  const WeddingUser = getWeddingUserModel();
+  const GuestSession = getGuestSessionModel();
+
+  const wedding = await Wedding.findOne({ subdomainSlug: cleanSlug }).lean();
+  if (!wedding || String(wedding._id) !== String(decoded.wid)) {
+    const err: any = new Error('Magic link does not match this celebration.');
+    err.status = 401;
+    err.code = 'HOST_MAGIC_LINK_EXPIRED';
+    throw err;
+  }
+
+  // Strict RBAC lock: query ONLY `role: 'host'` (never planner) & verify active revocation/rotation hash
+  const hostUser = await WeddingUser.findOne({
+    _id: decoded.uid,
+    agencyId: wedding.agencyId,
+    role: 'host',
+    isActive: { $ne: false },
+  });
+  if (
+    !hostUser ||
+    hostUser.hostMagicTokenRevokedAt ||
+    !hostUser.hostMagicTokenHash ||
+    !hostUser.hostMagicTokenExpiresAt ||
+    hostUser.hostMagicTokenExpiresAt.getTime() < Date.now() ||
+    String(hostUser.hostMagicTokenWeddingId || '') !== String(wedding._id) ||
+    !verifyWeddingSecret(String(decoded.tok), hostUser.hostMagicTokenHash, 'host_magic_v1')
+  ) {
+    const err: any = new Error('This Host magic link has expired or been rotated. Please sign in with OTP.');
+    err.status = 401;
+    err.code = 'HOST_MAGIC_LINK_EXPIRED';
+    throw err;
+  }
+
+  if (!(hostUser.allowedWeddingIds || []).some((id) => String(id) === String(wedding._id))) {
+    const err: any = new Error('Host access is no longer assigned to this wedding.');
+    err.status = 403;
+    throw err;
+  }
+
+  hostUser.lastLoginAt = new Date();
+  await hostUser.save();
+
+  const normalizedPayload = normalizeWeddingUserPayload(hostUser as any);
+  const hostJwt = signWeddingUserJwt(normalizedPayload);
+
+  const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+  const expiresAt = new Date(
+    Math.min(
+      Date.now() + fourteenDaysMs,
+      Math.max(Date.now() + 3600_000, hostUser.hostMagicTokenExpiresAt.getTime() + fourteenDaysMs)
+    )
+  );
+  const rawSessionToken = generateUrlToken(24);
+  const deviceSessionId = `dev_host_${generateUrlToken(8)}`;
+  const verifiedVia: 'phone' | 'email' = hostUser.phoneE164 ? 'phone' : 'email';
+  const verifiedIdentifier = hostUser.phoneE164 || hostUser.email || String(hostUser._id);
+
+  await GuestSession.create({
+    agencyId: wedding.agencyId,
+    weddingId: wedding._id,
+    role: 'HOST',
+    userId: hostUser._id,
+    allowedRoutes: buildRbacRoutesForRole(wedding.subdomainSlug, 'HOST').allowedRoutes,
+    deviceSessionId,
+    tokenHash: hashWeddingSecret(rawSessionToken, 'guest_session_v1'),
+    verifiedVia,
+    verifiedIdentifier,
+    expiresAt,
+    userAgent: input.userAgent,
+  });
+
+  return {
+    user: normalizedPayload,
+    hostJwt,
+    sessionToken: rawSessionToken,
+    expiresAt,
+    weddingId: String(wedding._id),
+    slug: wedding.subdomainSlug,
+    hostSide: normalizedPayload.hostSide || 'both',
+  };
 }

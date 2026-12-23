@@ -13,7 +13,7 @@ import {
 } from '../../core/billing/subscriptionGuard';
 import { resolveWeddingUserFromCoreToken } from '../services/coreBridgeService';
 
-function getWeddingJwtSecret(): string {
+export function getWeddingJwtSecret(): string {
   const configured =
     process.env.WEDDING_JWT_SECRET ||
     process.env.JWT_ACCESS_SECRET ||
@@ -582,6 +582,7 @@ export const requireActiveWeddingBilling = async (
   if (
     path.startsWith('/dev/') ||
     path === '/agency/plan' ||
+    path.startsWith('/billing/') ||
     path.startsWith('/demo')
   ) {
     return next();

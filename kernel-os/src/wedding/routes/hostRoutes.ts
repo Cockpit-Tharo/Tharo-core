@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import multer from 'multer';
 import { Types } from 'mongoose';
 import { assertValidWeddingStorageKey } from '../adapters/storage/PrivateR2WeddingAdapter';
 import {
@@ -33,7 +34,11 @@ import {
 } from '../services/demoWeddingSeeder';
 import { computeWeddingCateringSummary } from '../services/householdImportExportService';
 import { applyPlannerCeremonyOverride, approveHostESignProof } from '../services/ceremonyStateService';
-import { getWeddingReminderSummary, resolveEffectiveWabaForWedding } from '../services/messagingOrchestrator';
+import {
+  computeCoexHeartbeat,
+  getWeddingReminderSummary,
+  resolveEffectiveWabaForWedding,
+} from '../services/messagingOrchestrator';
 import getAgencyModel from '../models/Agency';
 import { assertWeddingPhoneNumberIdAvailable, syncAgencyToCoreTenant } from '../services/coreBridgeService';
 import { connectEmbeddedSignupChannelToTenant } from '../../core/messaging/channelRouter';
@@ -47,6 +52,17 @@ import {
   issuePresignedUploadUrl,
   markPendingUploadsAttached,
 } from '../services/mediaAndArchiveService';
+import { runWeddingPipoCopilotChat } from '../../core/pipo/wedding/weddingPipoCopilotService';
+import {
+  resolveSignedCoupleStory,
+  uploadAndOptimizeStoryPhoto,
+  validateAndBuildUpdatedCoupleStory,
+} from '../services/coupleStoryService';
+
+const hostStoryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
 import {
   emitWeddingDomainEvent,
   replayWeddingSseEvents,
@@ -208,7 +224,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       ];
     }
 
-    const [agency, catering, ceremonies, roomsRaw, batchesRaw, liveFeedRaw, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, totalMediaCount, blessingDocs, totalBlessingsCount, gamesRaw, leaderboardRaw] = await Promise.all([
+    const [agency, catering, ceremonies, roomsRaw, batchesRaw, liveFeedRaw, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, totalMediaCount, blessingDocs, totalBlessingsCount, gamesRaw, leaderboardRaw, signedCoupleStory] = await Promise.all([
       getAgencyModel().findById(wedding.agencyId).lean(),
       computeWeddingCateringSummary(
         String(wedding._id),
@@ -262,6 +278,12 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         .select('type title isEnabled isPausedByHost lockedDuringSolemnRitual questions bingoTiles responses')
         .lean(),
       getUnifiedGamesAndActivityLeaderboard(String(wedding._id)),
+      resolveSignedCoupleStory(wedding, {
+        viewerHostSide:
+          isolateSide && (viewerHostSide === 'bride' || viewerHostSide === 'groom')
+            ? viewerHostSide
+            : null,
+      }),
     ]);
 
     // Strictly sanitize private R2 storage keys before returning households to Host Lounge
@@ -465,6 +487,13 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         idRetentionDays: wedding.idRetentionDays,
         galleryRetentionDays: wedding.galleryRetentionDays,
         hostPermissions: resolveEffectiveHostPermissions(wedding),
+        pipoConfig: wedding.pipoConfig || {
+          conciergeEnabled: false,
+          culturalTone: 'warm_en',
+          allowGuestRsvpUpdates: true,
+          quietHoursEnabled: false,
+        },
+        coupleStory: signedCoupleStory,
         myAccess: getUserWeddingAccessLevel(
           req.weddingUser!,
           String(wedding.agencyId),
@@ -494,10 +523,20 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       automationSummary,
       senderStatus: {
         mode: resolvedSender.mode,
+        senderMode: resolvedSender.senderMode,
         label: resolvedSender.label,
         displayPhoneNumber: resolvedSender.displayPhoneNumber,
         phoneNumberId: resolvedSender.phoneNumberId,
         coExEnabled: resolvedSender.coExEnabled,
+        connectionStatus: resolvedSender.connectionStatus,
+        offboardedAt: resolvedSender.offboardedAt || null,
+        lastCoexActivityAt: resolvedSender.lastCoexActivityAt || null,
+        coexDaysSinceActivity: resolvedSender.coexDaysSinceActivity,
+        coexHeartbeatLevel: resolvedSender.coexHeartbeatLevel,
+        portfolioMessagingLimit: resolvedSender.portfolioMessagingLimit,
+        monthlyServiceReplyMonth: resolvedSender.monthlyServiceReplyMonth,
+        monthlyServiceReplyCount: resolvedSender.monthlyServiceReplyCount,
+        monthlyFreeServiceLimit: resolvedSender.monthlyFreeServiceLimit,
         isHostCustomSender: Boolean(
           wedding.wabaOverride?.useAgencyDefault === false && wedding.wabaOverride?.phoneNumberId
         ),
@@ -575,14 +614,23 @@ router.post('/weddings/:weddingId/embedded-signup', async (req: Request, res: Re
     });
 
     const prevPid = wedding.wabaOverride?.phoneNumberId;
+    const nowHostConnect = new Date();
+    const hostSenderMode = result.detectedMode === 'coex' ? 'host_coex' : 'dedicated_cloud_api';
+    const hostHb =
+      hostSenderMode === 'host_coex'
+        ? computeCoexHeartbeat(nowHostConnect, nowHostConnect)
+        : { coexDaysSinceActivity: null, coexHeartbeatLevel: 'ok' as const };
     wedding.wabaOverride = {
       useAgencyDefault: false,
+      senderMode: hostSenderMode,
       wabaEntryId: result.channel.channelId,
       label: result.channel.label,
       displayPhoneNumber: result.channel.displayPhoneNumber,
       phoneNumberId: result.channel.phoneNumberId,
       wabaId: result.channel.wabaId,
       coExEnabled: result.detectedMode === 'coex',
+      connectionStatus: 'connected',
+      ...(hostSenderMode === 'host_coex' ? { lastCoexActivityAt: nowHostConnect } : {}),
     };
     wedding.markModified('wabaOverride');
     await wedding.save();
@@ -598,10 +646,15 @@ router.post('/weddings/:weddingId/embedded-signup', async (req: Request, res: Re
       detectedMode: result.detectedMode,
       senderStatus: {
         mode: 'wedding_override',
+        senderMode: hostSenderMode,
         label: result.channel.label,
         displayPhoneNumber: result.channel.displayPhoneNumber,
         phoneNumberId: result.channel.phoneNumberId,
         coExEnabled: result.detectedMode === 'coex',
+        connectionStatus: 'connected',
+        coexDaysSinceActivity: hostHb.coexDaysSinceActivity,
+        coexHeartbeatLevel: hostHb.coexHeartbeatLevel,
+        monthlyFreeServiceLimit: 1000,
         isHostCustomSender: true,
       },
     });
@@ -1379,6 +1432,130 @@ router.patch('/weddings/:weddingId/table-qr', async (req: Request, res: Response
       tableQrEnabled: wedding.tableQrEnabled !== false,
       tableQrToken: wedding.tableQrToken,
     });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Read-Only Host Pipo Copilot (`POST /weddings/:weddingId/pipo/chat`)
+ * Strictly enforces `hostSideIsolation` and never allows write drafts or direct mutations.
+ */
+router.post('/weddings/:weddingId/pipo/chat', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    const { viewerHostSide, isolateSide } = getHostSideIsolationContext(req, wedding);
+    const message = String(req.body?.message || '').trim();
+    if (!message) {
+      return res.status(400).json({ error: 'Message is required.' });
+    }
+    const history = Array.isArray(req.body?.history)
+      ? req.body.history
+          .slice(-8)
+          .map((h: any) => ({
+            role: (h?.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+            text: String(h?.text || '').slice(0, 1200),
+          }))
+      : [];
+
+    const out = await runWeddingPipoCopilotChat(
+      {
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        actorUserId: String(req.weddingUser!.userId),
+        actorName: req.weddingUser!.name || 'Family Host',
+        actorRole: 'host',
+        canEdit: false,
+        viewerHostSide:
+          isolateSide && (viewerHostSide === 'bride' || viewerHostSide === 'groom')
+            ? viewerHostSide
+            : null,
+      },
+      message,
+      history
+    );
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Host Couple Story Photo Upload (`POST /weddings/:weddingId/couple-story/upload`)
+ */
+router.post(
+  '/weddings/:weddingId/couple-story/upload',
+  hostStoryUpload.single('file'),
+  async (req: Request, res: Response) => {
+    try {
+      const wedding = await loadHostScopedWedding(req, { requireEdit: true });
+      if (!req.file?.buffer) {
+        return res.status(400).json({ error: 'Attach a JPG, PNG, or WEBP photo file.' });
+      }
+      const kind = req.body?.kind === 'person' ? 'person' : 'milestone';
+      const uploaded = await uploadAndOptimizeStoryPhoto({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        kind,
+        buffer: req.file.buffer,
+        fileName: req.file.originalname || `${kind}.webp`,
+        mimeType: req.file.mimetype || 'image/jpeg',
+      });
+      return res.json(uploaded);
+    } catch (err: any) {
+      return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    }
+  }
+);
+
+/**
+ * Host Couple Story & Family Tree Editor (`PATCH /weddings/:weddingId/couple-story`)
+ * Enforces `myAccess === 'edit'` and `hostSideIsolation` (`bride` or `groom` cannot mutate opposite side).
+ */
+router.patch('/weddings/:weddingId/couple-story', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req, { requireEdit: true });
+    const { viewerHostSide, isolateSide } = getHostSideIsolationContext(req, wedding);
+
+    const nextStory = validateAndBuildUpdatedCoupleStory({
+      existing: wedding.coupleStory,
+      rawBody: req.body || {},
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      isolateSide,
+      viewerHostSide,
+    });
+
+    wedding.coupleStory = nextStory;
+    wedding.markModified('coupleStory');
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => null);
+
+    const signed = await resolveSignedCoupleStory(wedding, {
+      viewerHostSide:
+        isolateSide && (viewerHostSide === 'bride' || viewerHostSide === 'groom')
+          ? viewerHostSide
+          : null,
+    });
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'wedding.updated',
+      audience: 'all',
+      data: { coupleStoryUpdated: true, enabled: Boolean(signed?.enabled) },
+      activity: {
+        actorRole: 'host',
+        actorId: req.weddingUser?.userId,
+        actorName: req.weddingUser?.name || 'Family Host',
+        summary: `${req.weddingUser?.name || 'Family Host'} updated Couple Story & Family Tree`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    }).catch(() => null);
+
+    return res.json({ coupleStory: signed });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }

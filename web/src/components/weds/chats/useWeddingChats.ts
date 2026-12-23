@@ -58,6 +58,9 @@ export interface WeddingChatThread {
   deskTag: string;
   resolved: boolean;
   notes: string;
+  pipoChatMode: 'pipo' | 'human';
+  pipoHandedOffReason?: string | null;
+  pipoHandedOffAt?: string | null;
   unreadCount: number;
   hasVoiceReply: boolean;
   hasUnreviewedInboundReply: boolean;
@@ -168,6 +171,9 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
       deskTag?: string;
       resolved?: boolean;
       notes?: string;
+      pipoChatMode?: 'pipo' | 'human';
+      pipoHandedOffReason?: string;
+      pipoHandedOffAt?: string;
       internalChatNotes?: Array<{ id: string; text: string; authorName?: string; createdAt: string }>;
     }
   > = chatTimeline?.threadMeta && typeof chatTimeline.threadMeta === 'object' ? chatTimeline.threadMeta : {};
@@ -305,6 +311,9 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
         deskTag: meta.deskTag || hh.chatDeskTag || '',
         resolved: Boolean(meta.resolved ?? hh.chatResolved),
         notes: meta.notes ?? hh.internalNotes ?? '',
+        pipoChatMode: ((meta.pipoChatMode || hh.pipoChatMode) === 'human' ? 'human' : 'pipo') as 'pipo' | 'human',
+        pipoHandedOffReason: meta.pipoHandedOffReason || hh.pipoHandedOffReason || null,
+        pipoHandedOffAt: meta.pipoHandedOffAt || hh.pipoHandedOffAt || null,
         unreadCount: unreviewed.length,
         hasVoiceReply: unreviewed.some((r) => r.replyType === 'audio'),
         hasUnreviewedInboundReply: unreviewed.length > 0,
@@ -351,6 +360,9 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
         deskTag: '',
         resolved: isUnlinkedResolved,
         notes: '',
+        pipoChatMode: 'human',
+        pipoHandedOffReason: 'Unlisted sender number',
+        pipoHandedOffAt: null,
         unreadCount: unreviewed.length,
         hasVoiceReply: sorted.some((r) => r.replyType === 'audio'),
         hasUnreviewedInboundReply: unreviewed.length > 0,
@@ -531,6 +543,21 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
     [wedding?._id, silentReload]
   );
 
+  const setHouseholdPipoMode = useCallback(
+    async (householdId: string, mode: 'pipo' | 'human', reason?: string) => {
+      if (!wedding?._id || !householdId) return;
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(householdId)}/pipo-mode`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ mode, ...(reason ? { reason } : {}) }),
+        }
+      );
+      await silentReload();
+    },
+    [wedding?._id, silentReload]
+  );
+
   const applyRsvpStatus = useCallback(
     async (thread: WeddingChatThread, mode: 'attending' | 'maybe' | 'declined', replyId?: string | null) => {
       if (!wedding?._id || !thread.householdId) return;
@@ -629,6 +656,7 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
     reactToMessage,
     markThreadRead,
     updateThreadMeta,
+    setHouseholdPipoMode,
     applyRsvpStatus,
     linkOrCreateHousehold,
     actOnUnlinkedThread,

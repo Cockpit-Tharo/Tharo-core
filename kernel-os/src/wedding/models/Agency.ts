@@ -98,6 +98,9 @@ export interface IAgencyEntitlements {
   updatedAt: Date;
 }
 
+export type WeddingSenderMode = 'agency_default' | 'dedicated_cloud_api' | 'host_coex';
+export type WeddingSenderConnectionStatus = 'connected' | 'offboarded_reconnecting' | 'disconnected';
+
 export interface IAgencyWabaPoolEntry {
   entryId: string;
   label: string;
@@ -107,6 +110,25 @@ export interface IAgencyWabaPoolEntry {
   displayPhoneNumber: string;
   accessToken?: string;
   coExEnabled?: boolean;
+  senderMode?: WeddingSenderMode;
+  portfolioMessagingLimit?: string;
+  portfolioMessagingLimitUpdatedAt?: Date;
+  verifiedName?: string;
+  pendingDisplayName?: string;
+  nameStatus?: string;
+  newNameStatus?: string;
+  displayNameApprovedAt?: Date;
+  connectionStatus?: WeddingSenderConnectionStatus;
+  offboardedAt?: Date;
+  lastCoexActivityAt?: Date;
+  monthlyServiceReplyMonth?: string;
+  monthlyServiceReplyCount?: number;
+  businessProfile?: {
+    about?: string;
+    description?: string;
+    profilePictureUrl?: string;
+    updatedAt?: Date;
+  };
   isDefault?: boolean;
   connectedAt?: Date;
 }
@@ -119,6 +141,16 @@ export interface IAgencyWabaConfig {
   displayPhoneNumber?: string;
   accessToken?: string;
   coExEnabled?: boolean;
+  portfolioMessagingLimit?: string;
+  portfolioMessagingLimitUpdatedAt?: Date;
+  verifiedName?: string;
+  nameStatus?: string;
+  newNameStatus?: string;
+  connectionStatus?: WeddingSenderConnectionStatus;
+  offboardedAt?: Date;
+  lastCoexActivityAt?: Date;
+  monthlyServiceReplyMonth?: string;
+  monthlyServiceReplyCount?: number;
 }
 
 export interface IWeddingAgency extends Document {
@@ -127,6 +159,9 @@ export interface IWeddingAgency extends Document {
   coreTenantId?: Types.ObjectId;
   legalName?: string;
   gstin?: string;
+  billingStateCode?: string;
+  billingStateName?: string;
+  billingAddress?: string;
   brandLogoUrl?: string;
   brandLogoStorageKey?: string;
   brandAccentHex?: string;
@@ -135,6 +170,7 @@ export interface IWeddingAgency extends Document {
   customDomainStatus?: 'unconfigured' | 'pending_dns' | 'verified';
   defaultCountry?: string;
   defaultTimezone?: string;
+  launchpadDismissed?: boolean;
   wabaConfig: IAgencyWabaConfig;
   wabaPool?: IAgencyWabaPoolEntry[];
   governanceDefaults?: IAgencyGovernanceDefaults;
@@ -155,6 +191,9 @@ const AgencySchema = new Schema<IWeddingAgency>(
     coreTenantId: { type: Schema.Types.ObjectId, ref: 'Tenant' },
     legalName: { type: String, trim: true },
     gstin: { type: String, trim: true, uppercase: true },
+    billingStateCode: { type: String, trim: true, maxlength: 4 },
+    billingStateName: { type: String, trim: true, maxlength: 80 },
+    billingAddress: { type: String, trim: true, maxlength: 300 },
     brandLogoUrl: { type: String },
     brandLogoStorageKey: { type: String, trim: true },
     brandAccentHex: { type: String, default: '#B45309' },
@@ -167,6 +206,7 @@ const AgencySchema = new Schema<IWeddingAgency>(
     },
     defaultCountry: { type: String, trim: true, uppercase: true, default: 'IN' },
     defaultTimezone: { type: String, trim: true, default: 'Asia/Kolkata' },
+    launchpadDismissed: { type: Boolean, default: false },
     wabaConfig: {
       mode: { type: String, enum: ['platform_shared', 'agency_waba'], default: 'platform_shared' },
       brandName: { type: String, trim: true },
@@ -175,6 +215,20 @@ const AgencySchema = new Schema<IWeddingAgency>(
       displayPhoneNumber: { type: String },
       accessToken: { type: String },
       coExEnabled: { type: Boolean, default: true },
+      portfolioMessagingLimit: { type: String, trim: true },
+      portfolioMessagingLimitUpdatedAt: { type: Date },
+      verifiedName: { type: String, trim: true },
+      nameStatus: { type: String, trim: true },
+      newNameStatus: { type: String, trim: true },
+      connectionStatus: {
+        type: String,
+        enum: ['connected', 'offboarded_reconnecting', 'disconnected'],
+        default: 'connected',
+      },
+      offboardedAt: { type: Date },
+      lastCoexActivityAt: { type: Date },
+      monthlyServiceReplyMonth: { type: String, trim: true },
+      monthlyServiceReplyCount: { type: Number, default: 0, min: 0 },
     },
     wabaPool: {
       type: [
@@ -188,6 +242,37 @@ const AgencySchema = new Schema<IWeddingAgency>(
           displayPhoneNumber: { type: String, required: true, trim: true },
           accessToken: { type: String },
           coExEnabled: { type: Boolean, default: true },
+          senderMode: {
+            type: String,
+            enum: ['agency_default', 'dedicated_cloud_api', 'host_coex'],
+            default: 'dedicated_cloud_api',
+          },
+          portfolioMessagingLimit: { type: String, trim: true },
+          portfolioMessagingLimitUpdatedAt: { type: Date },
+          verifiedName: { type: String, trim: true },
+          pendingDisplayName: { type: String, trim: true },
+          nameStatus: { type: String, trim: true },
+          newNameStatus: { type: String, trim: true },
+          displayNameApprovedAt: { type: Date },
+          connectionStatus: {
+            type: String,
+            enum: ['connected', 'offboarded_reconnecting', 'disconnected'],
+            default: 'connected',
+          },
+          offboardedAt: { type: Date },
+          lastCoexActivityAt: { type: Date },
+          monthlyServiceReplyMonth: { type: String, trim: true },
+          monthlyServiceReplyCount: { type: Number, default: 0, min: 0 },
+          businessProfile: {
+            type: {
+              _id: false,
+              about: { type: String, trim: true, maxlength: 139 },
+              description: { type: String, trim: true, maxlength: 512 },
+              profilePictureUrl: { type: String, trim: true },
+              updatedAt: { type: Date },
+            },
+            default: undefined,
+          },
           isDefault: { type: Boolean, default: false },
           connectedAt: { type: Date, default: Date.now },
         },

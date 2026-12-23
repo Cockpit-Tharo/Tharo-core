@@ -467,6 +467,7 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
         sseOpenRef.current = false;
       };
       es.addEventListener('chat.message_updated', onUpdate);
+      es.addEventListener('chat.pipo_mode_changed', onUpdate);
       es.addEventListener('chat.status_updated', onUpdate);
       es.addEventListener('chat.meta_updated', onUpdate);
       es.addEventListener('reply.text_received', onUpdate);

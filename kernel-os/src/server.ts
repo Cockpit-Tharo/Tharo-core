@@ -210,7 +210,8 @@ app.use((req, res, next) => {
   if (
     req.path === '/api/webhook' ||
     req.path === '/api/webhooks/whatsapp' ||
-    req.path === '/api/wedding/webhooks/whatsapp'
+    req.path === '/api/wedding/webhooks/whatsapp' ||
+    req.path === '/api/wedding/webhooks/cashfree'
   ) {
     return metaWebhookJsonParser(req, res, next);
   }
@@ -241,6 +242,7 @@ const globalLimiter = rateLimit({
       path.startsWith('/api/webhook') ||
       path.startsWith('/api/webhooks') ||
       path.startsWith('/api/wedding/webhooks/whatsapp') ||
+      path.startsWith('/api/wedding/webhooks/cashfree') ||
       path.startsWith('/api/meta/') ||
       path.startsWith('/api/saas/webhooks') ||
       path.startsWith('/api/payments/cashfree/webhook') ||
@@ -406,7 +408,7 @@ app.use('/api/connectors/ecosystem', tenantApiLimiter, ecosystemConnectorsRouter
 
 // ── 17I. WEDDING OS (ISOLATED LOGICAL DB + BESPOKE ENGINE) ────────────────────
 app.use('/api/wedding', (req, res, next) => {
-  if (req.path === '/webhooks/whatsapp') {
+  if (req.path === '/webhooks/whatsapp' || req.path === '/webhooks/cashfree') {
     return webhookLimiter(req, res, next);
   }
   return tenantApiLimiter(req, res, next);
@@ -2489,7 +2491,9 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         tenant.settings.routingRules = cleanRules as any;
       }
       if (settings.humanTakeoverMuteMinutes !== undefined) {
-        tenant.settings.humanTakeoverMuteMinutes = Math.max(5, Math.min(480, Number(settings.humanTakeoverMuteMinutes) || 45));
+        const parsedMute = Number(settings.humanTakeoverMuteMinutes);
+        tenant.settings.humanTakeoverMuteMinutes =
+          parsedMute === 0 ? 0 : Math.max(5, Math.min(480, parsedMute || 45));
       }
       if (settings.afterHoursAutoReplyEnabled !== undefined) {
         tenant.settings.afterHoursAutoReplyEnabled = Boolean(settings.afterHoursAutoReplyEnabled);
@@ -4214,13 +4218,21 @@ async function bootstrap() {
         const lockToken = await acquireLock('cron:wedding-dispatch', 55);
         try {
           if (!lockToken) return;
-          const [{ dispatchDueWeddingMessageJobs }, { runWeddingRetentionSweep }] = await Promise.all([
+          const [
+            { dispatchDueWeddingMessageJobs },
+            { runWeddingRetentionSweep },
+            { reconcileExpiredWeddingPaymentOrders },
+          ] = await Promise.all([
             import('./wedding/services/messagingOrchestrator'),
             import('./wedding/services/mediaAndArchiveService'),
+            import('./wedding/billing/weddingBillingService'),
           ]);
           await dispatchDueWeddingMessageJobs(50);
           await runWeddingRetentionSweep().catch((retErr: any) => {
             console.warn('[Wedding Retention Sweep Warning]', retErr?.message || retErr);
+          });
+          await reconcileExpiredWeddingPaymentOrders().catch((expErr: any) => {
+            console.warn('[Wedding Billing Expiry Sweep Warning]', expErr?.message || expErr);
           });
         } catch {
           // Non-blocking cron fallback

@@ -343,8 +343,14 @@ router.post('/instagram', async (req: Request, res: Response) => {
             echoCustomer.lastInteraction = now;
             echoCustomer.needsReply = false;
             if (tenant.aiConfig?.humanProxyEnabled !== false) {
-              const muteMins = Math.max(5, Number(tenant.settings?.humanTakeoverMuteMinutes ?? 45));
-              echoCustomer.botMutedUntil = new Date(now.getTime() + muteMins * 60 * 1000);
+              const rawMute = tenant.settings?.humanTakeoverMuteMinutes;
+              if (rawMute === 0) {
+                echoCustomer.botMode = 'human';
+                echoCustomer.botMutedUntil = undefined;
+              } else {
+                const muteMins = Math.max(5, Number(rawMute ?? 45));
+                echoCustomer.botMutedUntil = new Date(now.getTime() + muteMins * 60 * 1000);
+              }
             }
             await echoCustomer.save();
           }
@@ -464,6 +470,8 @@ router.post('/instagram', async (req: Request, res: Response) => {
         // Business-hours / Pipo AI auto-reply for Instagram DM
         const isMuted =
           Boolean(customer.optOut) ||
+          customer.botMode === 'human' ||
+          Boolean(customer.aiAutoReplyDisabled) ||
           (tenant.aiConfig?.humanProxyEnabled !== false &&
             Boolean(customer.botMutedUntil && new Date(customer.botMutedUntil) > now));
         if (!isMuted && !isAckOnly) {

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bot,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -24,6 +25,7 @@ import {
   ShieldCheck,
   Smile,
   Sparkles,
+  UserCheck,
   X,
 } from 'lucide-react';
 import styles from '@/components/chats/ChatsView.module.css';
@@ -118,6 +120,7 @@ export function WeddingChatsView({
     reactToMessage,
     markThreadRead,
     updateThreadMeta,
+    setHouseholdPipoMode,
     applyRsvpStatus,
     linkOrCreateHousehold,
     actOnUnlinkedThread,
@@ -379,6 +382,18 @@ export function WeddingChatsView({
         if (!activeThread.householdId) return;
         await updateThreadMeta(activeThread.householdId, patch);
       }}
+      onTogglePipoMode={
+        activeThread.householdId
+          ? async (mode) => {
+              await setHouseholdPipoMode(activeThread.householdId!, mode);
+              showNotice(
+                mode === 'human'
+                  ? 'Switched to Human mode (Pipo silent)'
+                  : 'Switched to Pipo 24×7 mode'
+              );
+            }
+          : undefined
+      }
       onLinkOrCreate={async (payload) => {
         const createdOrLinked = await linkOrCreateHousehold(payload);
         if (createdOrLinked?._id) {
@@ -611,6 +626,11 @@ export function WeddingChatsView({
                         <span className="truncate">{t.lastSnippet}</span>
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
+                        {!t.isUnlinked && t.pipoChatMode === 'human' && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[9.5px] font-semibold">
+                            Human
+                          </span>
+                        )}
                         {t.needsWeddingTag && (
                           <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-800 dark:text-teal-300 text-[9.5px] font-semibold">
                             Tag
@@ -785,6 +805,47 @@ export function WeddingChatsView({
                     <span className="hidden @[620px]:inline">
                       {activeThread.resolved ? 'Reopen' : 'Resolve'}
                     </span>
+                  </button>
+                )}
+
+                {!activeThread.isUnlinked && activeThread.householdId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextMode = activeThread.pipoChatMode === 'human' ? 'pipo' : 'human';
+                      void setHouseholdPipoMode(activeThread.householdId!, nextMode)
+                        .then(() =>
+                          showNotice(
+                            nextMode === 'human'
+                              ? 'Switched to Human mode (Pipo silent)'
+                              : 'Switched to Pipo 24×7 mode'
+                          )
+                        )
+                        .catch((err: any) => showNotice(err?.message || 'Could not update Pipo mode'));
+                    }}
+                    data-tahoe-tooltip={
+                      activeThread.pipoChatMode === 'human'
+                        ? 'Human handling manually — click to re-enable Pipo 24×7'
+                        : 'Pipo 24×7 Concierge active — click to switch to Human'
+                    }
+                    aria-label="Toggle Pipo 24x7 or Human reply mode"
+                    className={`tahoe-touch-target relative min-h-[34px] sm:min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0 ${
+                      activeThread.pipoChatMode === 'human'
+                        ? 'bg-amber-500/15 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-500/30'
+                        : 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
+                    }`}
+                  >
+                    {activeThread.pipoChatMode === 'human' ? (
+                      <>
+                        <UserCheck className="w-3 h-3 shrink-0" />
+                        <span>Human</span>
+                      </>
+                    ) : (
+                      <>
+                        <Bot className="w-3 h-3 shrink-0" />
+                        <span>Pipo 24×7</span>
+                      </>
+                    )}
                   </button>
                 )}
 

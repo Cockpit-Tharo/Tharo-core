@@ -191,6 +191,32 @@ export interface IHotelDeskLink {
   revokedAt?: Date;
 }
 
+export interface ICoupleStoryMilestone {
+  id: string;
+  title: string;
+  dateLabel: string;
+  description: string;
+  photoStorageKey?: string;
+  sortOrder: number;
+}
+
+export interface ICoupleStoryPerson {
+  id: string;
+  side: 'bride' | 'groom';
+  name: string;
+  relationLabel: string;
+  shortBio?: string;
+  photoStorageKey?: string;
+  sortOrder: number;
+}
+
+export interface IWeddingCoupleStory {
+  enabled: boolean;
+  headline: string;
+  milestones: ICoupleStoryMilestone[];
+  keyPeople: ICoupleStoryPerson[];
+}
+
 export interface IWedding extends Document {
   agencyId: Types.ObjectId;
   title: string;
@@ -253,8 +279,11 @@ export interface IWedding extends Document {
   };
   officialAlbumUrl?: string;
   officialAlbumLabel?: string;
+  wabaAddonUnlocked?: boolean;
+  guestCapBoost?: number;
   wabaOverride?: {
     useAgencyDefault: boolean;
+    senderMode?: 'agency_default' | 'dedicated_cloud_api' | 'host_coex';
     wabaEntryId?: string;
     label?: string;
     brandName?: string;
@@ -263,7 +292,53 @@ export interface IWedding extends Document {
     displayPhoneNumber?: string;
     accessToken?: string;
     coExEnabled?: boolean;
+    connectionStatus?: 'connected' | 'offboarded_reconnecting' | 'disconnected';
+    offboardedAt?: Date;
+    lastCoexActivityAt?: Date;
+    portfolioMessagingLimit?: string;
+    portfolioMessagingLimitUpdatedAt?: Date;
+    verifiedName?: string;
+    pendingDisplayName?: string;
+    nameStatus?: string;
+    newNameStatus?: string;
+    displayNameApprovedAt?: Date;
+    monthlyServiceReplyMonth?: string;
+    monthlyServiceReplyCount?: number;
+    businessProfile?: {
+      about?: string;
+      description?: string;
+      profilePictureUrl?: string;
+      updatedAt?: Date;
+    };
   };
+  dailyHostDigestEnabled?: boolean;
+  dailyHostDigestTime?: string;
+  dailyHostDigestLastSentDateKey?: string;
+  dailyHostDigestLastMetrics?: Record<
+    string,
+    { rsvpYes: number; rsvpDeclined: number; pendingRequests: number; pendingPhotos: number }
+  >;
+  vendorSnapshots?: {
+    catererPhoneE164?: string;
+    catererT24Enabled?: boolean;
+    catererT6Enabled?: boolean;
+    hotelDeskSnapshotsEnabled?: boolean;
+    lastCatererT24SentKey?: string;
+    lastCatererT6SentKey?: string;
+    lastHotelT24SentKey?: string;
+  };
+  pipoConfig?: {
+    conciergeEnabled: boolean;
+    culturalTone: 'warm_en' | 'marwari_en' | 'jain_en' | 'gujarati_en' | 'punjabi_en' | 'hi';
+    allowGuestRsvpUpdates: boolean;
+    quietHoursEnabled: boolean;
+  };
+  coupleStory?: IWeddingCoupleStory;
+  galleryOptInPhones?: Array<{
+    phoneE164: string;
+    guestName?: string;
+    optedInAt: Date;
+  }>;
   isDemo: boolean;
   isPublished: boolean;
   status: WeddingStatus;
@@ -533,8 +608,15 @@ const WeddingSchema = new Schema<IWedding>(
     },
     officialAlbumUrl: { type: String, trim: true },
     officialAlbumLabel: { type: String, trim: true },
+    wabaAddonUnlocked: { type: Boolean, default: false },
+    guestCapBoost: { type: Number, default: 0, min: 0 },
     wabaOverride: {
       useAgencyDefault: { type: Boolean, default: true },
+      senderMode: {
+        type: String,
+        enum: ['agency_default', 'dedicated_cloud_api', 'host_coex'],
+        default: 'agency_default',
+      },
       wabaEntryId: { type: String, trim: true },
       label: { type: String, trim: true },
       brandName: { type: String, trim: true },
@@ -543,6 +625,66 @@ const WeddingSchema = new Schema<IWedding>(
       displayPhoneNumber: { type: String, trim: true },
       accessToken: { type: String },
       coExEnabled: { type: Boolean, default: true },
+      connectionStatus: {
+        type: String,
+        enum: ['connected', 'offboarded_reconnecting', 'disconnected'],
+        default: 'connected',
+      },
+      offboardedAt: { type: Date },
+      lastCoexActivityAt: { type: Date },
+      portfolioMessagingLimit: { type: String, trim: true },
+      portfolioMessagingLimitUpdatedAt: { type: Date },
+      verifiedName: { type: String, trim: true },
+      pendingDisplayName: { type: String, trim: true },
+      nameStatus: { type: String, trim: true },
+      newNameStatus: { type: String, trim: true },
+      displayNameApprovedAt: { type: Date },
+      monthlyServiceReplyMonth: { type: String, trim: true },
+      monthlyServiceReplyCount: { type: Number, default: 0, min: 0 },
+      businessProfile: {
+        type: {
+          _id: false,
+          about: { type: String, trim: true, maxlength: 139 },
+          description: { type: String, trim: true, maxlength: 512 },
+          profilePictureUrl: { type: String, trim: true },
+          updatedAt: { type: Date },
+        },
+        default: undefined,
+      },
+    },
+    dailyHostDigestEnabled: { type: Boolean, default: false },
+    dailyHostDigestTime: { type: String, trim: true, default: '20:00' },
+    dailyHostDigestLastSentDateKey: { type: String, trim: true },
+    dailyHostDigestLastMetrics: { type: Schema.Types.Mixed, default: undefined },
+    vendorSnapshots: {
+      catererPhoneE164: { type: String, trim: true },
+      catererT24Enabled: { type: Boolean, default: false },
+      catererT6Enabled: { type: Boolean, default: false },
+      hotelDeskSnapshotsEnabled: { type: Boolean, default: false },
+      lastCatererT24SentKey: { type: String, trim: true },
+      lastCatererT6SentKey: { type: String, trim: true },
+      lastHotelT24SentKey: { type: String, trim: true },
+    },
+    pipoConfig: {
+      conciergeEnabled: { type: Boolean, default: false },
+      culturalTone: {
+        type: String,
+        enum: ['warm_en', 'marwari_en', 'jain_en', 'gujarati_en', 'punjabi_en', 'hi'],
+        default: 'warm_en',
+      },
+      allowGuestRsvpUpdates: { type: Boolean, default: true },
+      quietHoursEnabled: { type: Boolean, default: false },
+    },
+    galleryOptInPhones: {
+      type: [
+        {
+          _id: false,
+          phoneE164: { type: String, required: true, trim: true },
+          guestName: { type: String, trim: true },
+          optedInAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
     },
     isDemo: { type: Boolean, default: false, index: true },
     isPublished: { type: Boolean, default: false },
@@ -644,6 +786,48 @@ const WeddingSchema = new Schema<IWedding>(
       consentAcceptedAt: { type: Date },
       consentedByUserId: { type: Schema.Types.ObjectId },
       error: { type: String },
+    },
+    coupleStory: {
+      type: {
+        _id: false,
+        enabled: { type: Boolean, default: false },
+        headline: { type: String, trim: true, maxlength: 120, default: '' },
+        milestones: {
+          type: [
+            {
+              _id: false,
+              id: { type: String, required: true, trim: true, maxlength: 64 },
+              title: { type: String, required: true, trim: true, maxlength: 80 },
+              dateLabel: { type: String, trim: true, maxlength: 40, default: '' },
+              description: { type: String, trim: true, maxlength: 300, default: '' },
+              photoStorageKey: { type: String, trim: true, default: '' },
+              sortOrder: { type: Number, default: 0 },
+            },
+          ],
+          default: [],
+        },
+        keyPeople: {
+          type: [
+            {
+              _id: false,
+              id: { type: String, required: true, trim: true, maxlength: 64 },
+              side: { type: String, enum: ['bride', 'groom'], required: true },
+              name: { type: String, required: true, trim: true, maxlength: 80 },
+              relationLabel: { type: String, required: true, trim: true, maxlength: 50 },
+              shortBio: { type: String, trim: true, maxlength: 200, default: '' },
+              photoStorageKey: { type: String, trim: true, default: '' },
+              sortOrder: { type: Number, default: 0 },
+            },
+          ],
+          default: [],
+        },
+      },
+      default: () => ({
+        enabled: false,
+        headline: '',
+        milestones: [],
+        keyPeople: [],
+      }),
     },
   },
   { timestamps: true }

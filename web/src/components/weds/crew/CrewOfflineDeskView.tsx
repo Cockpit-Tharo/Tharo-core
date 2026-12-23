@@ -187,6 +187,17 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
   const ticketPdfDocRef = useRef<any | null>(null);
   const ticketFallbackUrlRef = useRef<string | null>(null);
 
+  const [driverWaitingTarget, setDriverWaitingTarget] = useState<{
+    householdId: string;
+    householdName: string;
+    memberName?: string;
+    driverName: string;
+    vehicleLabel: string;
+    driverPhoneE164: string;
+    gateNote: string;
+  } | null>(null);
+  const [driverWaitingBusy, setDriverWaitingBusy] = useState(false);
+
   useEffect(() => {
     registerWeddingServiceWorker();
   }, []);
@@ -397,6 +408,10 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               targetId: p.targetId,
               expectedVersion: p.expectedVersion,
               clientTimestamp: p.clientTimestamp,
+              ...(p.driverName ? { driverName: p.driverName } : {}),
+              ...(p.vehicleLabel ? { vehicleLabel: p.vehicleLabel } : {}),
+              ...(p.driverPhoneE164 ? { driverPhoneE164: p.driverPhoneE164 } : {}),
+              ...(p.gateNote ? { gateNote: p.gateNote } : {}),
             })),
           }),
         });
@@ -559,6 +574,73 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       setStatusBanner(`Saved offline: "${label}". Auto-syncs as soon as signal returns.`);
     } else {
       await syncPendingActions();
+    }
+  };
+
+  const handleConfirmDriverWaiting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!driverWaitingTarget?.householdId) return;
+    const target = driverWaitingTarget;
+    const clientActionId = `drv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const queueLabel = `Driver Waiting Ping — ${target.householdName}`;
+    setDriverWaitingBusy(true);
+    try {
+      if (!isOffline) {
+        try {
+          const out = await weddingApiFetch<{
+            queued?: boolean;
+            deduped?: boolean;
+            recipientCount?: number;
+          }>(
+            `/crew/${encodeURIComponent(passToken)}/arrivals/${encodeURIComponent(target.householdId)}/driver-waiting`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                pin: effectivePinHeader(unlockedPin),
+                clientActionId,
+                driverName: target.driverName.trim() || undefined,
+                vehicleLabel: target.vehicleLabel.trim() || undefined,
+                driverPhoneE164: target.driverPhoneE164.trim() || undefined,
+                gateNote: target.gateNote.trim() || undefined,
+              }),
+            }
+          );
+          setDriverWaitingTarget(null);
+          setStatusBanner(
+            out?.deduped
+              ? `Driver alert already sent for ${target.householdName}.`
+              : `Driver Waiting WhatsApp alert queued for ${target.householdName} (${out?.recipientCount || 1} phone${(out?.recipientCount || 1) === 1 ? '' : 's'}).`
+          );
+          return;
+        } catch (err: any) {
+          if (err instanceof WeddingApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+            setError(err.message);
+            setDriverWaitingTarget(null);
+            return;
+          }
+          // Network or transient error -> fall back to offline IndexedDB queue
+        }
+      }
+
+      await enqueueCrewAction(passToken, {
+        clientActionId,
+        actionType: 'driver_waiting_ping',
+        targetId: target.householdId,
+        expectedVersion: 1,
+        clientTimestamp: new Date().toISOString(),
+        label: queueLabel,
+        driverName: target.driverName.trim() || undefined,
+        vehicleLabel: target.vehicleLabel.trim() || undefined,
+        driverPhoneE164: target.driverPhoneE164.trim() || undefined,
+        gateNote: target.gateNote.trim() || undefined,
+      });
+      await refreshLocalState();
+      setDriverWaitingTarget(null);
+      setStatusBanner(
+        `Saved offline: "Driver Waiting" alert for ${target.householdName}. Will send automatically when online.`
+      );
+    } finally {
+      setDriverWaitingBusy(false);
     }
   };
 
@@ -1559,6 +1641,27 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                         >
                           <FileText className="w-4 h-4 shrink-0" />
                           <span>View Ticket ({arr.ticketAttachments.length})</span>
+                        </button>
+                      )}
+                    {arr.householdId &&
+                      ['airport_desk', 'hotel_desk', 'family_helper'].includes(String(pass.role || '')) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDriverWaitingTarget({
+                              householdId: String(arr.householdId),
+                              householdName: String(arr.householdName || 'Guest Family'),
+                              memberName: arr.memberName ? String(arr.memberName) : undefined,
+                              driverName: String(arr.driverName || ''),
+                              vehicleLabel: String(arr.vehicleLabel || ''),
+                              driverPhoneE164: String(arr.driverPhoneE164 || ''),
+                              gateNote: '',
+                            })
+                          }
+                          className="w-full min-h-[48px] rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-xs font-bold text-amber-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Car className="w-4 h-4 shrink-0" />
+                          <span>Driver Waiting at Gate</span>
                         </button>
                       )}
                     <div className="grid grid-cols-2 gap-2">
@@ -2580,6 +2683,128 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* 1-Click Driver Waiting at Gate Modal (Solid High-Contrast Dark Slate, >=48px controls, offline-capable) */}
+      {driverWaitingTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Send Driver Waiting at Gate Alert"
+          className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => !driverWaitingBusy && setDriverWaitingTarget(null)}
+        >
+          <form
+            onSubmit={handleConfirmDriverWaiting}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-slate-900 border border-slate-700 p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3.5 text-white"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                  1-Click Arrival Alert
+                </p>
+                <h3 className="text-base font-bold truncate">
+                  {driverWaitingTarget.householdName}
+                </h3>
+                {driverWaitingTarget.memberName && (
+                  <p className="text-xs text-slate-300 truncate">{driverWaitingTarget.memberName}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={driverWaitingBusy}
+                onClick={() => setDriverWaitingTarget(null)}
+                aria-label="Close alert dialog"
+                className="min-h-[48px] min-w-[48px] rounded-xl bg-slate-800 border border-slate-600 text-white inline-flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-200">Driver Name</span>
+                <input
+                  type="text"
+                  value={driverWaitingTarget.driverName}
+                  onChange={(e) =>
+                    setDriverWaitingTarget((prev) => (prev ? { ...prev, driverName: e.target.value } : prev))
+                  }
+                  placeholder="Ramesh Ji"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-800 border border-slate-600 text-base text-white focus:outline-none focus:border-amber-400"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-200">Car / Plate</span>
+                  <input
+                    type="text"
+                    value={driverWaitingTarget.vehicleLabel}
+                    onChange={(e) =>
+                      setDriverWaitingTarget((prev) =>
+                        prev ? { ...prev, vehicleLabel: e.target.value } : prev
+                      )
+                    }
+                    placeholder="Innova #2"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-800 border border-slate-600 text-base text-white focus:outline-none focus:border-amber-400"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-200">Driver Phone</span>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={driverWaitingTarget.driverPhoneE164}
+                    onChange={(e) =>
+                      setDriverWaitingTarget((prev) =>
+                        prev ? { ...prev, driverPhoneE164: e.target.value } : prev
+                      )
+                    }
+                    placeholder="+91 98..."
+                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-800 border border-slate-600 text-base text-white focus:outline-none focus:border-amber-400"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-200">Gate / Meeting Point</span>
+                <input
+                  type="text"
+                  value={driverWaitingTarget.gateNote}
+                  onChange={(e) =>
+                    setDriverWaitingTarget((prev) => (prev ? { ...prev, gateNote: e.target.value } : prev))
+                  }
+                  placeholder="Exit Gate 2 · Pillar 4"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-slate-800 border border-slate-600 text-base text-white focus:outline-none focus:border-amber-400"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={driverWaitingBusy}
+                onClick={() => setDriverWaitingTarget(null)}
+                className="min-h-[48px] rounded-xl bg-slate-800 border border-slate-600 text-sm font-bold text-slate-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={driverWaitingBusy}
+                className="min-h-[48px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                {driverWaitingBusy
+                  ? 'Sending…'
+                  : isOffline
+                  ? 'Queue Offline Ping'
+                  : 'Send WhatsApp Alert'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

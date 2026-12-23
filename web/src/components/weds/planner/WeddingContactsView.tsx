@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   Send,
+  Sparkles,
   Trash2,
   Upload,
   UserPlus,
@@ -125,6 +126,13 @@ export function WeddingContactsView({
   const [importDefaultSide, setImportDefaultSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('bride');
   const [importDefaultOrigin, setImportDefaultOrigin] = useState<'local' | 'outstation' | 'nri'>('outstation');
   const [importFamilyTag, setImportFamilyTag] = useState('');
+
+  // Phase 8.4: Optional AI Fuzzy Contact Cleaner preview state (opt-in before commit)
+  const [aiCleanModalOpen, setAiCleanModalOpen] = useState(false);
+  const [aiCleanPreview, setAiCleanPreview] = useState<any | null>(null);
+  const [aiSelectedIds, setAiSelectedIds] = useState<string[]>([]);
+  const [aiCleanWeddingId, setAiCleanWeddingId] = useState<string>('');
+  const [aiCleanBusy, setAiCleanBusy] = useState(false);
 
   // Promote drawer state
   const [promoteTierId, setPromoteTierId] = useState('');
@@ -404,6 +412,82 @@ export function WeddingContactsView({
       setNotice(err?.message || 'Failed to save contacts.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleRunAiCleanPreview = async () => {
+    if (!stagedImport?.rows || stagedImport.rows.length === 0) return;
+    setAiCleanBusy(true);
+    setNotice(null);
+    try {
+      let targetWid = activeWeddingId;
+      if (!targetWid) {
+        const wedsRes = await weddingApiFetch('/planner/weddings').catch(() => ({ weddings: [] }));
+        targetWid = String(wedsRes?.weddings?.[0]?._id || '');
+      }
+      if (!targetWid) {
+        setNotice('Create or select a wedding first before running AI Contact Cleaner.');
+        return;
+      }
+      const preview = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(targetWid)}/contacts/ai-clean-preview`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ rows: stagedImport.rows }),
+        }
+      );
+      setAiCleanWeddingId(targetWid);
+      setAiCleanPreview(preview);
+      setAiSelectedIds(
+        Array.isArray(preview?.suggestions)
+          ? preview.suggestions.map((s: any) => String(s.id))
+          : []
+      );
+      setAiCleanModalOpen(true);
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to analyze contacts right now.');
+    } finally {
+      setAiCleanBusy(false);
+    }
+  };
+
+  const handleApplyAiClean = async () => {
+    if (!aiCleanPreview?.previewSessionId || !aiCleanWeddingId || !stagedImport?.rows) return;
+    if (aiSelectedIds.length === 0) {
+      setAiCleanModalOpen(false);
+      return;
+    }
+    setAiCleanBusy(true);
+    try {
+      const applied = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(aiCleanWeddingId)}/contacts/ai-clean-apply`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            previewSessionId: aiCleanPreview.previewSessionId,
+            selectedSuggestionIds: aiSelectedIds,
+            rows: stagedImport.rows,
+          }),
+        }
+      );
+      setStagedImport((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              rows: applied.rows,
+              ...(applied.stats || {}),
+            }
+          : prev
+      );
+      setAiCleanModalOpen(false);
+      setAiCleanPreview(null);
+      setNotice(
+        `Applied ${applied.appliedCount || 0} selected cleanup fix(es). Review and save to Phonebook.`
+      );
+    } catch (err: any) {
+      setNotice(err?.message || 'Failed to apply selected contact cleanup fixes.');
+    } finally {
+      setAiCleanBusy(false);
     }
   };
 
@@ -1892,14 +1976,29 @@ export function WeddingContactsView({
                     <div>Existing Duplicates: <strong>{stagedImport.duplicateInContactsCount}</strong></div>
                     <div>Invalid Numbers: <strong>{stagedImport.invalidRows}</strong></div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busy || stagedImport.validRows === 0}
-                    onClick={() => void handleCommitImport()}
-                    className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                  >
-                    Save {pluralize(stagedImport.validRows, 'Contact')} to Phonebook
-                  </button>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      disabled={busy || aiCleanBusy || (stagedImport.rows || []).length === 0}
+                      onClick={() => void handleRunAiCleanPreview()}
+                      className="w-full min-h-[44px] sm:min-h-[36px] px-3 rounded-xl border border-slate-200/85 dark:border-white/15 bg-slate-50 dark:bg-[#14151a] hover:bg-slate-100 dark:hover:bg-white/[0.06] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {aiCleanBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-600" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      )}
+                      <span>{aiCleanBusy ? 'Analyzing Contacts' : 'AI Clean & Group Families'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || stagedImport.validRows === 0}
+                      onClick={() => void handleCommitImport()}
+                      className="w-full min-h-[44px] sm:min-h-[36px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      Save {pluralize(stagedImport.validRows, 'Contact')} to Phonebook
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1945,6 +2044,171 @@ export function WeddingContactsView({
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
       />
+
+      {aiCleanModalOpen && aiCleanPreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4 bg-black/45"
+          role="dialog"
+          aria-modal="true"
+          aria-label="AI Contact Cleaner and Family Grouping Review"
+        >
+          <div className="w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-2xl overflow-hidden bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/[0.12] shadow-2xl">
+            <div className="px-4 py-3.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span>AI Clean &amp; Family Grouping Review</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                  {aiCleanPreview.summary?.duplicatesCount || 0} duplicate(s) ·{' '}
+                  {aiCleanPreview.summary?.familyGroupsCount || 0} family group(s) ·{' '}
+                  {aiCleanPreview.summary?.phoneFixesCount || 0} phone fix(es) — nothing changes until applied.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiCleanModalOpen(false)}
+                aria-label="Close AI cleaner review"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+              {(aiCleanPreview.suggestions || []).length === 0 ? (
+                <div className="rounded-2xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-6 text-center space-y-1">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                    No cleanup suggestions needed
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    All staged phone numbers, names, and family groupings already look clean.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-600 dark:text-zinc-300 tabular-nums">
+                      Selected {aiSelectedIds.length} of {(aiCleanPreview.suggestions || []).length} suggestion(s)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAiSelectedIds(
+                            (aiCleanPreview.suggestions || []).map((s: any) => String(s.id))
+                          )
+                        }
+                        className="min-h-[44px] sm:min-h-[30px] px-2.5 rounded-lg border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                      >
+                        Select All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiSelectedIds([])}
+                        className="min-h-[44px] sm:min-h-[30px] px-2.5 rounded-lg border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  {(['duplicate_merge', 'family_group', 'phone_fix'] as const).map((cat) => {
+                    const items = (aiCleanPreview.suggestions || []).filter(
+                      (s: any) => s.category === cat
+                    );
+                    if (items.length === 0) return null;
+                    const catHeading =
+                      cat === 'duplicate_merge'
+                        ? 'Duplicates to Merge'
+                        : cat === 'family_group'
+                        ? 'Smart Indian Family Groups'
+                        : 'Phone Normalization Fixes';
+                    return (
+                      <section key={cat} className="space-y-2">
+                        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                          {catHeading} ({items.length})
+                        </h4>
+                        <div className="space-y-1.5">
+                          {items.map((sug: any) => {
+                            const checked = aiSelectedIds.includes(String(sug.id));
+                            return (
+                              <button
+                                key={sug.id}
+                                type="button"
+                                onClick={() =>
+                                  setAiSelectedIds((prev) =>
+                                    prev.includes(String(sug.id))
+                                      ? prev.filter((id) => id !== String(sug.id))
+                                      : [...prev, String(sug.id)]
+                                  )
+                                }
+                                aria-pressed={checked}
+                                className={`w-full min-h-[44px] text-left rounded-xl p-3 border flex items-start gap-3 cursor-pointer transition-colors ${
+                                  checked
+                                    ? 'bg-emerald-50/70 dark:bg-[#17181b] border-teal-600/50 dark:border-[#80ef80]/50'
+                                    : 'bg-slate-50/80 dark:bg-[#17181b] border-slate-200/80 dark:border-white/10'
+                                }`}
+                              >
+                                <span
+                                  className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                    checked
+                                      ? 'bg-teal-700 border-teal-700 text-white dark:bg-[#80ef80] dark:border-[#80ef80] dark:text-slate-950'
+                                      : 'border-slate-400 dark:border-zinc-500 bg-white dark:bg-[#14151a]'
+                                  }`}
+                                >
+                                  {checked && <Check className="w-3 h-3" />}
+                                </span>
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold text-slate-900 dark:text-white break-words">
+                                      {sug.title}
+                                    </span>
+                                    <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/5 dark:bg-white/10 text-slate-600 dark:text-zinc-300 tabular-nums shrink-0">
+                                      {Math.round(Number(sug.confidence || 0.9) * 100)}% match
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-snug break-words">
+                                    {sug.description}
+                                  </p>
+                                  {sug.suggestedSide && (
+                                    <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-500/12 text-teal-800 dark:text-teal-300 capitalize">
+                                      Side hint: {sug.suggestedSide}
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-200/75 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#17181b] flex flex-wrap items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAiCleanModalOpen(false)}
+                className="min-h-[44px] sm:min-h-[34px] px-3.5 rounded-xl border border-slate-200/85 dark:border-white/15 bg-white dark:bg-[#14151a] text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={aiCleanBusy || aiSelectedIds.length === 0}
+                onClick={() => void handleApplyAiClean()}
+                className="min-h-[44px] sm:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+              >
+                {aiCleanBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                <span>Apply Selected Fixes ({aiSelectedIds.length})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

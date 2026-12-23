@@ -24,6 +24,7 @@ const EXEMPT_PREFIXES = [
   '/api/webhook',
   '/api/webhooks',
   '/api/wedding/webhooks/whatsapp',
+  '/api/wedding/webhooks/cashfree',
   '/api/meta',
   '/api/saas/webhooks',
   '/api/cron',

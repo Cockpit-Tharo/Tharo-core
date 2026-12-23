@@ -355,7 +355,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                 Inbound messages trigger AI intent classification, customer 24-hour window renewal, SLA tracking, and auto-reply pipelines directly in memory.
               </p>
               <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                {['Meta Graph v21.0', 'HMAC SHA-256', '24h Window', 'SLA Clock'].map((spec, sIdx) => (
+                {[`Meta Graph ${process.env.NEXT_PUBLIC_META_GRAPH_API_VERSION || 'v24.0'}`, 'HMAC SHA-256', '24h Window', 'SLA Clock'].map((spec, sIdx) => (
                   <span
                     key={sIdx}
                     className="px-2.5 py-0.5 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10.5px] font-semibold border border-slate-200/50 dark:border-slate-700/50"

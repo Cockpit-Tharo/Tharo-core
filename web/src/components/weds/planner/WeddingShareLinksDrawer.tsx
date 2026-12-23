@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -41,8 +42,35 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [resettingPassId, setResettingPassId] = useState<string | null>(null);
   const [revealedPins, setRevealedPins] = useState<Record<string, string>>({});
+  const [hosts, setHosts] = useState<any[]>([]);
+  const [hostsLoading, setHostsLoading] = useState(false);
+  const [magicBusyHostId, setMagicBusyHostId] = useState<string | null>(null);
+  const [issuedMagicLinks, setIssuedMagicLinks] = useState<
+    Record<string, { url: string; expiresAt: string }>
+  >({});
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !wedding?._id) return;
+    let active = true;
+    setHostsLoading(true);
+    weddingApiFetch<{ hosts: any[] }>(`/planner/weddings/${encodeURIComponent(wedding._id)}/hosts`)
+      .then((res) => {
+        if (!active) return;
+        setHosts(Array.isArray(res?.hosts) ? res.hosts : []);
+      })
+      .catch(() => {
+        if (!active) return;
+        setHosts([]);
+      })
+      .finally(() => {
+        if (active) setHostsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, wedding?._id]);
 
   if (!wedding) return null;
 
@@ -116,6 +144,71 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
 
   const shareWhatsAppUrl = (text: string) =>
     `https://wa.me/?text=${encodeURIComponent(text)}`;
+
+  const handleIssueMagicLink = async (hostUser: any) => {
+    const uid = String(hostUser.userId || hostUser._id || '');
+    if (!uid) return;
+    setMagicBusyHostId(uid);
+    setNotice(null);
+    try {
+      const res = await weddingApiFetch<{ magicToken: string; expiresAt: string }>(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/hosts/${encodeURIComponent(uid)}/magic-link`,
+        { method: 'POST', body: JSON.stringify({ ttlHours: 72 }) }
+      );
+      const url = buildWeddingAbsoluteUrl(
+        slug,
+        `host?magic=${encodeURIComponent(res.magicToken)}`,
+        host
+      );
+      setIssuedMagicLinks((prev) => ({ ...prev, [uid]: { url, expiresAt: res.expiresAt } }));
+      setHosts((prev) =>
+        prev.map((h) =>
+          String(h.userId || h._id) === uid
+            ? { ...h, hasActiveMagicLink: true, magicLinkExpiresAt: res.expiresAt }
+            : h
+        )
+      );
+      await copyText(`magic_${uid}`, url);
+      setNotice({
+        text: `1-Tap Magic Link issued & copied for ${hostUser.name || 'Host'} (72h expiry).`,
+        tone: 'success',
+      });
+    } catch (err: any) {
+      setNotice({ text: err?.message || 'Unable to issue Host magic link.', tone: 'error' });
+    } finally {
+      setMagicBusyHostId(null);
+    }
+  };
+
+  const handleRevokeMagicLink = async (hostUser: any) => {
+    const uid = String(hostUser.userId || hostUser._id || '');
+    if (!uid) return;
+    setMagicBusyHostId(uid);
+    setNotice(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/hosts/${encodeURIComponent(uid)}/magic-link`,
+        { method: 'DELETE' }
+      );
+      setIssuedMagicLinks((prev) => {
+        const next = { ...prev };
+        delete next[uid];
+        return next;
+      });
+      setHosts((prev) =>
+        prev.map((h) =>
+          String(h.userId || h._id) === uid
+            ? { ...h, hasActiveMagicLink: false, magicLinkExpiresAt: null }
+            : h
+        )
+      );
+      setNotice({ text: `Revoked 1-Tap Magic Link for ${hostUser.name || 'Host'}.`, tone: 'info' });
+    } catch (err: any) {
+      setNotice({ text: err?.message || 'Unable to revoke Host magic link.', tone: 'error' });
+    } finally {
+      setMagicBusyHostId(null);
+    }
+  };
 
   return (
     <SalonSplitInspector
@@ -280,6 +373,95 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
                 <span>Open Host View</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
+            </div>
+
+            {/* 1-Tap Host Magic Links (strictly Host role, no planner elevation, 1-click revoke) */}
+            <div className="pt-2 border-t border-slate-200/75 dark:border-white/10 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                  1-Tap Host Magic Links (No-OTP 72h Login)
+                </span>
+                {hostsLoading && (
+                  <span className="text-[10.5px] text-slate-400">Loading hosts…</span>
+                )}
+              </div>
+              {hosts.length === 0 && !hostsLoading ? (
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Add family hosts inside Team &amp; Hosts to issue personalized 1-tap links.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {hosts.map((h: any) => {
+                    const uid = String(h.userId || h._id);
+                    const issued = issuedMagicLinks[uid];
+                    const busyThis = magicBusyHostId === uid;
+                    return (
+                      <div
+                        key={uid}
+                        className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/85 dark:bg-[#14151a] p-2.5 flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                            <span>{h.name || 'Family Host'}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200/75 dark:bg-white/10 text-[10px] font-medium capitalize text-slate-600 dark:text-zinc-300">
+                              {h.hostSide || 'both'}
+                            </span>
+                            {h.hasActiveMagicLink && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          {h.phoneE164 && (
+                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums">
+                              {h.phoneE164}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busyThis}
+                            onClick={() => void handleIssueMagicLink(h)}
+                            className="tahoe-touch-target relative h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            {copiedKey === `magic_${uid}` ? (
+                              <Check className="w-3 h-3 text-emerald-600" />
+                            ) : (
+                              <KeyRound className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+                            )}
+                            <span>{issued ? 'Re-Issue & Copy' : 'Issue Magic Link'}</span>
+                          </button>
+                          {issued?.url && (
+                            <a
+                              href={shareWhatsAppUrl(
+                                `Namaste ${h.name || ''}, open ${wedding.title} Family Host Lounge directly (valid 72h): ${issued.url}`
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
+                          {h.hasActiveMagicLink && (
+                            <button
+                              type="button"
+                              disabled={busyThis}
+                              onClick={() => void handleRevokeMagicLink(h)}
+                              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-rose-200/80 dark:border-rose-500/30 bg-rose-50/80 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Revoke</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </section>
 

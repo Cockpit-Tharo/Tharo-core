@@ -626,10 +626,10 @@ export function WeddingRetentionArchiveView({
                 <a
                   href={officialAlbumUrl.trim()}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 hover:underline"
                 >
-                  <span>Preview Link</span>
+                  <span>Open Google Photos / Drive Album</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
               )}

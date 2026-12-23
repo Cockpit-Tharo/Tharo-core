@@ -51,6 +51,7 @@ import {
   HostRoomNoteSheet,
   HostThemeConfirmSheet,
 } from './HostConciergeSheets';
+import { HostCoupleStorySheet } from './HostCoupleStorySheet';
 import {
   buildWhatsAppHref,
   formatCeremonyTimeRange,
@@ -102,6 +103,7 @@ export function HostCelebrationView({
   const [selectedDayKey, setSelectedDayKey] = useState<string>('');
 
   const [loading, setLoading] = useState(true);
+  const [coexGuideOpen, setCoexGuideOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [weddingId, setWeddingId] = useState<string | null>(null);
   const [dashboard, setDashboard] = useState<any | null>(null);
@@ -119,6 +121,7 @@ export function HostCelebrationView({
   const [vipRequestOpen, setVipRequestOpen] = useState(false);
   const [vipRequestError, setVipRequestError] = useState<string | null>(null);
   const [themeSheetOpen, setThemeSheetOpen] = useState(false);
+  const [storySheetOpen, setStorySheetOpen] = useState(false);
   const [detailCeremony, setDetailCeremony] = useState<any | null>(null);
   const [roomNoteTarget, setRoomNoteTarget] = useState<{
     roomId?: string;
@@ -785,6 +788,133 @@ export function HostCelebrationView({
                 <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">{parentsLine}</p>
               )}
             </section>
+
+            {/* Our Story & Family Editor / Viewer Launcher */}
+            <button
+              type="button"
+              onClick={() => setStorySheetOpen(true)}
+              className="w-full text-left weds-ornamental-card rounded-[24px] p-4 sm:p-5 flex items-center justify-between gap-3.5 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <span className="w-11 h-11 rounded-2xl bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0">
+                  <HeartHandshake className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
+                      {t('label_our_story_family')}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        wedding?.coupleStory?.enabled
+                          ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                          : 'bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]'
+                      }`}
+                    >
+                      {wedding?.coupleStory?.enabled ? t('badge_active') : t('badge_paused')}
+                    </span>
+                  </div>
+                  <p className="weds-editorial-heading text-lg font-semibold text-[color:var(--wed-ink)] truncate">
+                    {wedding?.coupleStory?.headline?.trim() || coupleTitle}
+                  </p>
+                  <p className="text-xs text-[color:var(--wed-muted-ink)] truncate weds-tabular">
+                    {wedding?.coupleStory?.milestones?.length || 0} {t('tab_our_story')} ·{' '}
+                    {wedding?.coupleStory?.keyPeople?.length || 0} {t('tab_meet_families')}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-[color:var(--wed-muted-ink)] shrink-0" />
+            </button>
+
+            {/* Host Lounge CoEx Companion Card (strictly shown when senderMode === 'host_coex') */}
+            {dashboard?.senderStatus?.senderMode === 'host_coex' && (
+              <section className="weds-ornamental-card rounded-[24px] p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <MessageCircle className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+                      <h2 className="text-sm sm:text-base font-semibold text-[color:var(--wed-ink)]">
+                        {t('title_coex_companion')}
+                      </h2>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          dashboard.senderStatus.connectionStatus === 'offboarded_reconnecting'
+                            ? 'bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)]'
+                            : 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                        }`}
+                      >
+                        {dashboard.senderStatus.connectionStatus === 'offboarded_reconnecting'
+                          ? t('badge_coex_offboarded')
+                          : t('badge_coex_connected')}
+                      </span>
+                      {dashboard.senderStatus.coexHeartbeatLevel === 'urgent' && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)]">
+                          {t('badge_coex_heartbeat_urgent')}
+                        </span>
+                      )}
+                      {dashboard.senderStatus.coexHeartbeatLevel === 'warning' && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]">
+                          {t('badge_coex_heartbeat_warn')}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[color:var(--wed-muted-ink)] leading-relaxed">
+                      {t('subtitle_coex_companion')}
+                      {dashboard.senderStatus.displayPhoneNumber
+                        ? ` (${dashboard.senderStatus.displayPhoneNumber})`
+                        : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCoexGuideOpen((v) => !v)}
+                    className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 hover:border-[color:var(--wed-primary)]"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+                    <span>
+                      {coexGuideOpen ? t('cta_hide_guide') : t('cta_coex_disconnect_guide')}
+                    </span>
+                  </button>
+                </div>
+
+                {(dashboard.senderStatus.coexHeartbeatLevel === 'warning' ||
+                  dashboard.senderStatus.coexHeartbeatLevel === 'urgent' ||
+                  dashboard.senderStatus.connectionStatus === 'offboarded_reconnecting') && (
+                  <div className="rounded-2xl px-3.5 py-2.5 bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] text-xs font-medium flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{t('msg_coex_heartbeat_warning')}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="rounded-2xl border border-[color:var(--wed-accent)]/20 bg-[color:var(--wed-bg)]/60 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <span className="text-xs text-[color:var(--wed-muted-ink)]">
+                      {t('label_coex_last_active')}
+                    </span>
+                    <span className="text-xs font-semibold text-[color:var(--wed-ink)] weds-tabular">
+                      {typeof dashboard.senderStatus.coexDaysSinceActivity === 'number'
+                        ? `${dashboard.senderStatus.coexDaysSinceActivity} ${t('label_coex_days_ago')}`
+                        : t('label_coex_never_synced')}
+                    </span>
+                  </div>
+                  <div className="rounded-2xl border border-[color:var(--wed-accent)]/20 bg-[color:var(--wed-bg)]/60 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <span className="text-xs text-[color:var(--wed-muted-ink)]">
+                      {t('label_coex_free_replies')}
+                    </span>
+                    <span className="text-xs font-semibold text-[color:var(--wed-ink)] weds-tabular">
+                      {Number(dashboard.senderStatus.monthlyServiceReplyCount || 0)} /{' '}
+                      {Number(dashboard.senderStatus.monthlyFreeServiceLimit || 1000)}
+                    </span>
+                  </div>
+                </div>
+
+                {coexGuideOpen && (
+                  <div className="rounded-2xl border border-[color:var(--wed-accent)]/25 bg-[color:var(--wed-bg)] px-3.5 py-3 text-xs text-[color:var(--wed-ink)] leading-relaxed">
+                    {t('msg_coex_disconnect_steps')}
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Glanceable 3-KPI Strip — concise mobile labels so 360px phones & Aa large-text stay crisp */}
             <section className="grid grid-cols-3 gap-2 sm:gap-4">
@@ -1626,15 +1756,17 @@ export function HostCelebrationView({
                         {wedding.officialAlbumLabel || t('label_official_album')}
                       </h2>
                     </div>
+                    {wedding.officialAlbumUrl && /^https:\/\//i.test(String(wedding.officialAlbumUrl).trim()) && (
                     <a
-                      href={wedding.officialAlbumUrl}
+                      href={String(wedding.officialAlbumUrl).trim()}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0"
                     >
                       <span>{t('cta_open_album')}</span>
                       <ExternalLink className="w-4 h-4 shrink-0" />
                     </a>
+                    )}
                   </section>
                 )}
 
@@ -2009,6 +2141,18 @@ export function HostCelebrationView({
         onConfirmTheme={handleConfirmTheme}
         saving={busy}
       />
+
+      {weddingId && (
+        <HostCoupleStorySheet
+          open={storySheetOpen}
+          onClose={() => setStorySheetOpen(false)}
+          weddingId={weddingId}
+          wedding={wedding}
+          coupleLabel={coupleTitle}
+          canEdit={!isViewOnlyHost}
+          onSaved={loadHostDashboard}
+        />
+      )}
 
       <GuestCeremonyDetailSheet
         ceremony={detailCeremony}

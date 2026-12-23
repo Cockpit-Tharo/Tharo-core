@@ -204,6 +204,9 @@ export interface IHousehold extends Document {
     authorName?: string;
     createdAt: Date;
   }>;
+  pipoChatMode?: 'pipo' | 'human';
+  pipoHandedOffReason?: string;
+  pipoHandedOffAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -434,6 +437,14 @@ const HouseholdSchema = new Schema<IHousehold>(
         createdAt: { type: Date, default: Date.now },
       },
     ],
+    pipoChatMode: {
+      type: String,
+      enum: ['pipo', 'human'],
+      default: 'pipo',
+      index: true,
+    },
+    pipoHandedOffReason: { type: String, trim: true, maxlength: 240 },
+    pipoHandedOffAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

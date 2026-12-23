@@ -46,6 +46,7 @@ interface WeddingFamilyDrawerProps {
   }) => Promise<void>;
   onNavigateWeddingSubTab: (subTab: string) => void;
   onToast: (msg: string) => void;
+  onTogglePipoMode?: (mode: 'pipo' | 'human') => Promise<void>;
 }
 
 const DESK_TAGS = [
@@ -65,6 +66,7 @@ export function WeddingFamilyDrawer({
   onLinkOrCreate,
   onNavigateWeddingSubTab,
   onToast,
+  onTogglePipoMode,
 }: WeddingFamilyDrawerProps) {
   const [deskTag, setDeskTag] = useState(thread.deskTag || '');
   const [notes, setNotes] = useState(thread.notes || '');
@@ -388,6 +390,64 @@ export function WeddingFamilyDrawer({
                 </button>
               </div>
             </div>
+
+            {onTogglePipoMode && (
+              <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                    Reply Handling Mode
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                      thread.pipoChatMode === 'human'
+                        ? 'bg-amber-500/15 text-amber-900 dark:text-amber-300'
+                        : 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
+                    }`}
+                  >
+                    {thread.pipoChatMode === 'human' ? 'Human' : 'Pipo 24×7'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy || thread.pipoChatMode !== 'human'}
+                    onClick={() => {
+                      setBusy(true);
+                      void onTogglePipoMode('pipo').finally(() => setBusy(false));
+                    }}
+                    className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                      thread.pipoChatMode !== 'human'
+                        ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
+                        : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-emerald-50 dark:hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <span>Pipo 24×7</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || thread.pipoChatMode === 'human'}
+                    onClick={() => {
+                      setBusy(true);
+                      void onTogglePipoMode('human').finally(() => setBusy(false));
+                    }}
+                    className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                      thread.pipoChatMode === 'human'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-amber-50 dark:hover:bg-amber-500/15'
+                    }`}
+                  >
+                    <span>Human</span>
+                  </button>
+                </div>
+                <p className="text-[10.5px] leading-snug text-slate-500 dark:text-zinc-400">
+                  {thread.pipoChatMode === 'human'
+                    ? thread.pipoHandedOffReason
+                      ? `Human takeover (${thread.pipoHandedOffReason}). Zero auto-resume — switch back manually anytime.`
+                      : 'Human handling manually. Zero auto-resume — switch back manually anytime.'
+                    : 'Pipo replies within 24h windows; sending manually switches to Human permanently.'}
+                </p>
+              </div>
+            )}
 
             {/* 2. Members & Dietary */}
             {(() => {

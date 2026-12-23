@@ -1375,7 +1375,242 @@
 
 ---
 
-## Entry 033 — 2026-12-22 — WhatsApp OCR → Chats Plumbing Polish (24h Window, Auto-Reply Log & Status Badges)
+## Entry 033 — 2026-12-22 — Phase 8.1: Meta 2026 3-Tier WhatsApp Sender, CoEx Resilience & Role Dispatch Polish
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS + test fixture alignment — `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Meta Dec-2026 Compliance, Graph API v24.0 & Embedded Signup v5 (`MetaWhatsAppWeddingAdapter.ts`, `messagingOrchestrator.ts`, `inboundReplyService.ts`):**
+     - Removed hardcoded Graph API `v20.0`/`v22.0` URLs in Wedding OS and standardized on `getWeddingMetaGraphVersion()` (`process.env.META_GRAPH_API_VERSION || 'v24.0'`) and `getWeddingMetaGraphBaseUrl()` (`0` `v21.0`/`v20.0` references in Wedding OS), plus `10s` pair rate-limit backoff for Meta error `131056`.
+     - Upgraded CoEx rate ceiling inside `acquireWeddingMetaPace(..., { isCoex: true })` to `<= 15 mps` (vs `68 mps` Cloud API) and added `fetchWeddingPortfolioMessagingLimit` reading portfolio-level `whatsapp_business_manager_messaging_limit` with 600s Redis caching.
+     - Added CoEx/offboarding lifecycle webhooks in `processWeddingMetaAccountAndCoexChanges`: `ACCOUNT_OFFBOARDED` marks `connectionStatus = 'offboarded_reconnecting'`, pauses queued `MessageJob`s (`status = 'paused_sender_offboarded'`), and notifies Planner + Host; `ACCOUNT_RECONNECTED` restores `'connected'` and resumes eligible queued jobs while excluding completed/ended ceremonies (`state` / `endTime`); added `business_capability_update`, `phone_number_name_update`, `smb_app_state_sync`, and guest-only `smb_message_echoes` / `history` updates bumping `lastCoexActivityAt` without modifying 24h `lastInboundAt` or storing personal non-wedding chats.
+     - Added `computeCoexHeartbeat` (`<11d` ok, `11–12d` warning, `>=13d` urgent) and `incrementWeddingMonthlyServiceReplyCount` tracking per-`phoneNumberId` monthly (`YYYY-MM`) free 24h `service_24h` replies against Meta's `1,000`/month threshold.
+  2. **3-Tier Sender Architecture, Pool Reuse & Planner Controls (`Agency.ts`, `Wedding.ts`, `MessageJob.ts`, `plannerRoutes.ts`, `hostRoutes.ts`, `WeddingInviteConfigPanel.tsx`, `WeddingSenderSetupPanel.tsx`, `WeddingPlannerHubView.tsx`, `WeddingPortfolioView.tsx`):**
+     - Added `WhatsApp Sender` tab inside Setup (`WeddingInviteConfigPanel.tsx` → `WeddingSenderSetupPanel.tsx`) covering Mode 1 (`agency_default`), Mode 2 (`dedicated_cloud_api` with Business Profile DP/About/Description sync, suggested display-name submission, `/register` PIN activation, reusable agency SIM pool & `detachToPool`), and Mode 3 (`host_coex` with Embedded Signup v5 + mandatory 4-checkbox CoEx pre-flight checklist + 13-day heartbeat monitor + `1,000`/month free reply meter), rejecting profile/display-name edits on CoEx numbers with `403`.
+     - Added dismissible **5-Minute Agency Launchpad** (`GET /planner/agency` + `PATCH /planner/agency { launchpadDismissed }`) above `SalonKpiStrip` in `WeddingPortfolioView.tsx`.
+  3. **Host 1-Tap Magic Links, Host Lounge CoEx Companion Card & Daily Digest (`WeddingUser.ts`, `authService.ts`, `routes/index.ts`, `host/page.tsx`, `HostMagicLinkRedeemer.tsx`, `HostCelebrationView.tsx`, `WeddingShareLinksDrawer.tsx`, `webhookRoutes.ts`):**
+     - Added JWT-signed, hash-stored, revocable **Host 1-Tap Magic Links** (`GET /weddings/:wid/hosts`, `POST/DELETE /hosts/:hostUserId/magic-link`, `POST /:slug/host/magic-login`) strictly scoped to `HOST` (`wed_host_sid` cookie, never planner escalation), wired into `WeddingShareLinksDrawer.tsx` and `/weds/[slug]/host?magic=...`.
+     - Removed shadowed duplicate `GET /weddings/:weddingId/hosts` route in `plannerRoutes.ts` so `hasActiveMagicLink` metadata returns cleanly.
+     - Added theme-matched **Host Lounge CoEx Companion Card** (`Home` tab when `senderMode === 'host_coex'`) with live heartbeat status, monthly free counter, and expandable disconnect instructions.
+     - Added `runDailyHostDigestSweep` (`POST /cron/tick`, `PATCH /host-digest`, `POST /host-digest/send-now`) with `hostSideIsolation` filtering and zero-delta skip.
+  4. **Zero-PII Vendor Snapshots, Crew Pass Briefing, Crew "Driver Waiting" & Table QR Gallery Opt-In (`CrewSyncReceipt.ts`, `pickupClusterService.ts`, `crewOfflineRoutes.ts`, `WeddingPickupsView.tsx`, `crewOfflineVault.ts`, `CrewOfflineDeskView.tsx`, `TableQrUploadView.tsx`, `en.json`, `hi.json`):**
+     - Added Zero-PII Caterer (T-24h/T-6h) & Hotel Desk (T-24h) aggregate snapshots (`triggerVendorSnapshotDispatch`, `PATCH /vendor-snapshots/config`, `POST /vendor-snapshots/send`).
+     - Added **Send Pass on WhatsApp** briefing dispatch (`POST /crew-passes/:passId/send-briefing`) on `lastIssuedPass`, Crew table rows, and Crew grid cards.
+     - Added role- & scope-enforced **Driver Waiting at Gate** 1-click alert (`POST /crew/:passToken/arrivals/:householdId/driver-waiting` + offline IndexedDB `driver_waiting_ping` queue/sync & `CrewSyncReceipt` enum) with solid dark-slate `48px`-target modal in `CrewOfflineDeskView.tsx`.
+     - Added skippable post-upload **Shared Album Opt-In** panel (`POST /:slug/table-qr/gallery-opt-in`) in `TableQrUploadView.tsx` and updated `en.json` / `hi.json` to **`539/539`** exact 1:1 locale parity.
+  5. **Verification Suite (`kernel-os/src/wedding/scripts/testPhase81MetaSenderAndFlows.ts` — Suite `21v`) & Pre-Existing Fixture Alignment:**
+     - Added Suite `21v` covering Graph API version guard, Mode 2/Mode 3 guards & `15 mps` ceiling, `ACCOUNT_OFFBOARDED`/`ACCOUNT_RECONNECTED` pause/resume, `smb_message_echoes` guest-only + personal-chat isolation, CoEx heartbeat thresholds, portfolio & name-update webhooks, detach-to-pool, monthly 1,000 free reply rollover, Host Magic Link RBAC/revoke, side-isolated zero-delta Host Digest, Zero-PII Vendor Snapshots, Crew Pass briefing, Crew "Driver Waiting" online + offline sync dedup + scope `403`, and Table QR gallery opt-in.
+     - Updated `testMultiNumberInvitesAndCoexOnboarding.ts` Host test fixture with explicit `hostPermissions.canSendBroadcasts: true` and `edit` `weddingPermissions` matching Phase 1 `B-05` security hardening.
+- **Verification Results:**
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testMultiNumberInvitesAndCoexOnboarding.ts` — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` — **PASS (`exit 0`)**; locale parity **`539/539`**.
+  - Isolation & Meta version checks: **`0` Zone 1 files modified**, **`0` `v21.0`/`v20.0` matches in Wedding OS**; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Entry 034 — 2026-12-22 — Phase 8.2: Wedding `Automate` Section (1:1 Salon OS UI/UX Parity + Wedding Automation Engine)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS — `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Isolated Wedding Automation Schema & Execution Logs (`WeddingAutomationRule.ts`, `WeddingAutomationRunLog.ts`, `MessageJob.ts`, `models/index.ts`):**
+     - Added `WeddingAutomationRule` (scoped strictly by `{ agencyId, weddingId }`, unique `{ agencyId, weddingId, ruleKey }`, scheduled query index `{ agencyId, weddingId, enabled, nextRunAt }`) supporting built-in blueprints and custom scheduled rules, audience filters (`rsvpStatus`, `side`, `ceremonyId`, `vipOnly`, `outstationOnly`, `missingTravel`, `missingId`), `venueTimezone` quiet hours, and immutable opt-out/private-venue/room-visibility flags.
+     - Added `WeddingAutomationRunLog` (90-day TTL retention, sorted `{ triggeredAt: -1, _id: -1 }`) recording targeted, sent, skipped, failed counts and structured skip reasons (`opted_out`, `quiet_hours`, `already_sent_idempotent`, `sender_offboarded`, `room_visibility_off`, `uninvited_ceremony`, `missing_album_url`, `zero_delta`), plus `'automation_rule'` `MessageJobAutoStage`.
+  2. **Deterministic Wedding Automation Engine & Cron Sweep (`weddingAutomationService.ts`, `webhookRoutes.ts`):**
+     - Auto-seeds all **8 Indian Wedding Blueprints** (`rsvp_gentle_chaser`, `ceremony_briefing`, `missing_travel_nudge`, `masked_id_proof_reminder`, `room_assignment_reveal`, `daily_host_digest`, `vendor_manifest_snapshots`, `post_wedding_album_blast`) safely via `$setOnInsert` without cross-wedding leakage or silent overwrites.
+     - Implemented timezone-aware `isWithinQuietHours` & `computeNextRunAt` in `wedding.venueTimezone`, bidirectional `syncRuleChangesToWeddingConfig` / `syncWeddingConfigToAutomationRules` sync with `Wedding.rsvpConfig` / `dailyHostDigestEnabled` / `vendorSnapshots`, read-only `previewWeddingAutomationAudience`, `sendWeddingAutomationTestPreview`, and Redis-locked `runWeddingAutomationSweep` (hooked into `POST /cron/tick` returning `automationStats`).
+     - Enforces explicit per-`(ruleId, householdId, phoneE164, runWindowKey)` idempotency (`MessageJob.exists` + unique index), `paused_sender_offboarded` skip protection, CoEx `<= 15 mps` throttle, private ceremony address masking, hidden room suppression (`visibility === 'draft_assigned'`), and blank album URL skip protection.
+  3. **Planner Automation REST APIs (`plannerRoutes.ts`):**
+     - Added RBAC-protected, wedding-scoped `GET /automations`, `POST /automations/sync`, `POST /automations`, `PATCH /automations/:ruleId`, `DELETE /automations/:ruleId` (`403 SYSTEM_BLUEPRINT_PROTECTED` on built-in blueprints), `GET /automations/:ruleId/audience-preview`, `POST /automations/:ruleId/test-send`, and paginated `GET /automations/:ruleId/logs` while preserving existing `/reminders/*` endpoints intact.
+  4. **1:1 Salon OS Responsive Wedding Automate UI (`WeddingAutomateView.tsx`, `WeddingAutomateRuleInspector.tsx`, `WeddingTopBarViews.tsx`):**
+     - Replaced legacy `WeddingAutomationsView` body by delegating cleanly to `WeddingAutomateView` (preserving Desktop Top-Bar `Automate` + Mobile Dock/Drawer entrypoints with zero shell edits).
+     - Implemented 4-card `SalonKpiStrip`, `SalonAdaptiveFilterDrawer`, horizontal-scroll category filter chips (`All`, `RSVP`, `Ceremonies`, `Logistics`, `Hosts & Vendors`, `Post-Wedding`), `SalonToolbarSearch`, opaque dark Obsidian (`#14151a` / `#17181b`) rule cards with `>= 44px` inline `WeddingTahoeToggle` switches, and `SalonSplitInspector` (desktop docked split pane, laptop floating overlay, swipe-to-dismiss mobile sheet with sticky footer) featuring live audience preview, quiet hours, template variable chips, 1-click Test Send, and paginated Execution Ledger with zero Salon copy or banned jargon.
+  5. **Automated Verification Suite (`testPhase82WeddingAutomate.ts` — Suite `22v`):**
+     - Verifies `isWithinQuietHours` across IST overnight windows, 8-blueprint seeding & cross-wedding `404` isolation, read-only audience preview zero-mutation math, private ceremony venue masking, hidden draft-room suppression & published-room unlock, blank album URL guard, quiet-hours & offboarded-sender skip logs, idempotent duplicate sweep (`0` extra sends), test-send preview dispatch, `403 SYSTEM_BLUEPRINT_PROTECTED`, bidirectional `dailyHostDigestEnabled` sync, custom rule CRUD, and paginated run logs.
+- **Verification Results:**
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testMultiNumberInvitesAndCoexOnboarding.ts` — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1 or Zone 2 files modified**; **`0` user-visible Salon domain copy terms**; committed locally on `develop` (**NO `git push`**).
+
+
+
+
+
+
+---
+
+## Entry 035 — 2026-12-22 — Phase 8.3: Dual-Mode Pipo AI (Manual `Pipo 24×7` ↔ `Human`, Planner Copilot & Guest Concierge)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS + additive Zone 2 `wedding_os` shell branch — `0` Zone 1 edits):**
+  1. **Schema Extensions (`Wedding.ts`, `Household.ts`, `MessageJob.ts`):**
+     - Added `Wedding.pipoConfig` (`conciergeEnabled`, `culturalTone` preset enum `warm_en | marwari_en | jain_en | gujarati_en | punjabi_en | hi`, `allowGuestRsvpUpdates`, `quietHoursEnabled`).
+     - Added **100% manual** chat mode fields on `Household` (`pipoChatMode: 'pipo' | 'human'` defaulting to `'pipo'`, `pipoHandedOffReason`, `pipoHandedOffAt`) with zero cooldown timer and zero auto-resume logic.
+     - Extended `MessageJobAutoStage` with `'pipo_concierge'`.
+  2. **Isolated Wedding Pipo Backend (`kernel-os/src/core/pipo/wedding/`):**
+     - **`weddingPipoTools.ts`:** Implemented 7 scoped read tools (`getRsvpAndCateringSummary`, `listPendingHouseholds`, `listUnassignedArrivals`, `listUnassignedRooms`, `getCeremonySchedule`, `getAutomationsStatus`, `getHouseholdDetails`), 3 preview-only draft write tools (`draftTargetedReminder`, `draftHouseholdNoteUpdate`, `draftPickupAssignmentSuggestion`) generating lock-protected, single-use 15-minute `confirmToken`s bound strictly to `{ agencyId, weddingId, actorUserId }`, and `confirmWeddingPipoAction` for atomic execution.
+     - **`weddingPipoCopilotService.ts`:** Implemented `MockWeddingPipoProvider` (deterministic tool router for `WEDDING_FORCE_MOCK_PIPO=true` / offline fallback) and `GeminiWeddingPipoProvider` (`@google/genai` function calling with strict domain prompt and read-only enforcement for Host/view-only roles).
+     - **`weddingGuestConciergeService.ts`:** Implemented `handOffHouseholdToHuman` and `handleWeddingGuestConciergeInbound` enforcing text-only processing (no audio download/transcription), instant `STOP` opt-out + permanent `'human'` handoff, explicit `'human'` suppression, immediate human/complaint/room-change/`+1`/medical handoff triggers, `venueTimezone` quiet hours, strict privacy masking (never exposes uninvited `isPrivate: true` ceremonies or `draft_assigned`/unpublished room numbers), off-topic refusal, bounded in-chat RSVP/dietary updates synced via `recomputeHouseholdRsvpStatusFromMembers` + `syncHouseholdPrepReminders`, and `service_24h` `MessageJob` queue/dispatch.
+  3. **Handover Hooks, Serializers & Planner/Host APIs (`messagingOrchestrator.ts`, `inboundReplyService.ts`, `plannerRoutes.ts`, `hostRoutes.ts`):**
+     - Automatically switches households to `'human'` permanently (emitting `chat.pipo_mode_changed`) on non-internal manual replies in Chats (`sendWeddingDirectChatMessage`) and WhatsApp Business App CoEx echoes (`smb_message_echoes` across both agency-resolved and shared-line echo paths), and invokes Guest Concierge on linked inbound text messages (`processWeddingInboundWebhook`).
+     - Added `pipoChatMode`, `pipoHandedOffReason`, and `pipoHandedOffAt` serialization to `getWeddingChatTimeline`, `getMultiWeddingChatsOverview`, and `getPlannerReplyTriage`.
+     - Added Planner endpoints `PATCH /planner/weddings/:weddingId/pipo/config`, `PATCH /planner/weddings/:weddingId/households/:householdId/pipo-mode`, `POST /planner/weddings/:weddingId/pipo/chat` (view-only readable, write drafts edit-gated), `POST /planner/weddings/:weddingId/pipo/confirm-action` (edit-gated), plus `pipoConfig` on `/sender-status`, and read-only side-isolated `POST /host/weddings/:weddingId/pipo/chat` + `pipoConfig` on `/host/weddings/:weddingId/dashboard`.
+  4. **Zone 2 Shell Enablement & Zone 3 Concierge / Chats Controls (`Header.tsx`, `page.tsx`, `PipoAIDrawer.tsx`, `WeddingSenderSetupPanel.tsx`, `WeddingSettingsSections.tsx`, `useWeddingChats.ts`, `WeddingChatsView.tsx`, `WeddingFamilyDrawer.tsx`, `weddingTopBarShared.ts`):**
+     - Unhid top-bar Pipo toggle & collapsible drawer for `activeVertical === 'wedding_os'` and added an isolated `wedding_os` branch in `PipoAIDrawer.tsx` (`WEDDING_STARTER_PROMPTS`, `WEDDING_QUICK_PRESETS`, `weddingApiFetch` lazy dynamic import to `/planner/weddings/:id/pipo/chat` & `/confirm-action`, preview-confirmation flow) with zero edits to any `salon` branch.
+     - Added **Pipo AI Concierge (24×7 Guest WhatsApp)** configuration panels in both `WeddingSenderSetupPanel.tsx` and `WeddingSettingsSections.tsx` (`WeddingWabaComplianceSettingsSection`), inline 1-tap `Pipo 24×7` ↔ `Human` header pill & thread-list badge in `WeddingChatsView.tsx` (matching Salon OS colors), Obsidian `Reply Handling Mode` card in `WeddingFamilyDrawer.tsx`, and live `chat.pipo_mode_changed` SSE listener in `weddingTopBarShared.ts`.
+  5. **Automated Verification Suite (`kernel-os/src/wedding/scripts/testPhase83DualModePipo.ts` — Suite `23v`):**
+     - Verified default disabled behavior, Jain-tone venue/time Q&A, `isPrivate` ceremony privacy & RSVP protection, `draft_assigned` vs `published` room visibility protection, off-topic decline, bounded in-chat RSVP + Jain tag updates, instant human-request handoff + 7-day permanent `'human'` silence, manual restore to `'pipo'`, Planner manual reply & CoEx echo & `STOP` handoffs, IST quiet hours gating, Planner Copilot read tools + single-use `confirmToken` (cross-wedding `403`, replay `404`), view-only Planner `403` guards, and side-isolated Host Copilot reads.
+- **Verification Results:**
+  - `testPhase83DualModePipo.ts` (**Suite `23v`**, `WEDDING_FORCE_MOCK_PIPO=true`) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testMultiNumberInvitesAndCoexOnboarding.ts` & `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `kernel-os`: `npm run type-check` & `npm run build` — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` — **PASS (`exit 0`)**.
+  - Isolation diff check: **`0` Zone 1 files modified**; Zone 2 changes strictly additive/`wedding_os`-guarded; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Entry 036 — 2026-12-23 — Phase 8.4: "Know the Couple" Story Card, Indian Family Tree & Optional AI Fuzzy Contact Cleaner
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS — `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Embedded Couple Story & Family Tree Schema + Lifecycle Purge (`Wedding.ts`, `PendingMediaUpload.ts`, `mediaAndArchiveService.ts`):**
+     - Added embedded `coupleStory` sub-document (`enabled`, `headline`, `milestones` (`ICoupleStoryMilestone`), `keyPeople` (`ICoupleStoryPerson`)) directly onto `Wedding` (`0` new MongoDB collections).
+     - Added `'story'` to `PendingUploadCategory` and `issuePresignedUploadUrl`, storing photos strictly under `wedding/{agencyId}/{weddingId}/story/...`, and extended `runWeddingRetentionSweep` to purge story `photoStorageKey` assets alongside gallery expiration.
+  2. **Story Photo Optimization, Strict Zero-PII & Host Side-Isolation Service & Routes (`coupleStoryService.ts`, `plannerRoutes.ts`, `hostRoutes.ts`, `guestPortalRoutes.ts`, `routes/index.ts`):**
+     - Implemented `uploadAndOptimizeStoryPhoto` (`sharp` WebP resize capped at `<= 900x600` for milestones and `<= 256x256` for portraits via `storage.putBuffer`), `validateAndBuildUpdatedCoupleStory` (enforcing max `8` milestones, max `30` `keyPeople`, `ZERO_PII_VIOLATION` checks on disallowed PII fields or phone/email values, `story/` prefix validation via `assertValidWeddingStorageKey`, and `HOST_SIDE_ISOLATION_VIOLATION` `403` enforcement), and `resolveSignedCoupleStory` (`forPublicGuest` omits raw `photoStorageKey`).
+     - Added Planner endpoints (`POST /planner/weddings/:weddingId/couple-story/upload`, `POST /planner/weddings/:weddingId/couple-story/upload-url`, `PATCH /planner/weddings/:weddingId/couple-story`, plus signed `coupleStory` on `/overview`) and Host endpoints (`POST /host/weddings/:weddingId/couple-story/upload`, `PATCH /host/weddings/:weddingId/couple-story` gated by `requireEdit` + `hostSideIsolation`, plus side-scoped `coupleStory` on `/dashboard`).
+     - Embedded signed `coupleStory` directly into `GET /:slug/public-invite`, `GET /guest/portal/:slug/g/:accessToken`, and `GET /guest/portal/:slug/me` ONLY when `coupleStory.enabled === true` (`0` extra network calls on Guest Portal load).
+  3. **Optional AI Fuzzy Contact & Excel Cleaner (`contactFuzzyCleanerService.ts`, `plannerRoutes.ts`):**
+     - Implemented `previewContactFuzzyCleaning` (strictly non-mutating: Indian phone recovery, honorific/suffix-aware duplicate detection keeping distinct family members on shared phones separate, smart family grouping by shared phone or surname + city/notes, and mock/Gemini-guarded refinement returning a 30-minute wedding/user-bound `previewSessionId`) and `applyContactFuzzyCleaning` (403 scope check, applies ONLY `selectedSuggestionIds`).
+     - Mounted `POST /planner/weddings/:weddingId/contacts/ai-clean-preview` and `POST /planner/weddings/:weddingId/contacts/ai-clean-apply`, preserving existing `/contacts/import/commit`, quota guards, and `/contacts/promote` flows intact.
+  4. **3-Surface Couple Story UI, Safe External Album Links, AI Cleaner UI & Locale Parity (`GuestCoupleStorySheet.tsx`, `GuestHomeView.tsx`, `PublicInviteExperience.tsx`, `GuestMomentsView.tsx`, `PlannerCoupleStoryEditor.tsx`, `PlannerThemeDesignTab.tsx`, `ThemeMobilePreviewFrame.tsx`, `types.ts`, `HostCoupleStorySheet.tsx`, `HostCelebrationView.tsx`, `WeddingRetentionArchiveView.tsx`, `WeddingContactsView.tsx`, `en.json`, `hi.json`):**
+     - Added editorial `"Our Story & Family"` card on Guest Home and Public Invite opening `GuestCoupleStorySheet` (`Our Story` timeline | `Meet the Families` Bride/Groom toggle) with **zero 6th dock tab**, alongside `PlannerCoupleStoryEditor` (inside Theme Studio beside `IPhone18ProFrame` live preview) and `HostCoupleStorySheet` (respecting `myAccess` view-only & `hostSideIsolation`).
+     - Enforced `https://` validation, `rel="noopener noreferrer"`, and unified `"Open Google Photos / Drive Album"` copy across Guest Moments, Host Celebration, and Archive views.
+     - Added opt-in **"AI Clean & Group Families"** staging trigger & Obsidian review modal inside `WeddingContactsView.tsx`, plus 32 matched English/Hindi keys (`570/570` exact locale parity).
+  5. **Automated Verification Suite (`kernel-os/src/wedding/scripts/testPhase84CoupleStoryAndContactCleaner.ts` — Suite `24v`):**
+     - Verifies disabled Guest Portal omission, `sharp` WebP resize dimensions & R2 `story/` key scoping, `8`/`30` caps, `ZERO_PII_VIOLATION`, cross-wedding key `403`, enabled Guest Portal embedded signed URLs (with `photoStorageKey` omitted), `view_only` coordinator `403 WEDDING_EDIT_ACCESS_REQUIRED`, `PREVIEW_TOKEN_READ_ONLY` `403`, `hostSideIsolation` `403` + preservation of opposite-side entries, AI Contact Cleaner preview non-mutation, partial suggestion apply, cross-wedding `403`, promote grouping, and `runWeddingRetentionSweep` R2 key cleanup.
+- **Verification Results:**
+  - `testPhase84CoupleStoryAndContactCleaner.ts` (**Suite `24v`**, `WEDDING_FORCE_MOCK_PIPO=true WEDDING_FORCE_MOCK_AI_CLEANER=true`) — **PASS (`exit 0`)**.
+  - `testPhase83DualModePipo.ts` (**Suite `23v`**, `WEDDING_FORCE_MOCK_PIPO=true`) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `web`: `en.json`/`hi.json` key parity (`570/570`), `npx tsc --noEmit`, & `npm run build` (`next build`) — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1 or Zone 2 files modified**; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Entry 037 — 2026-12-23 — Phase 8.5: Live Cashfree Checkout (`v2026-01-01`), INR Credits/Add-Ons & GST Tax Invoice PDF
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS + strictly additive Zone 2 webhook/cron plumbing in `server.ts` & `platformStatusMiddleware.ts` — `0` Zone 1 edits):**
+  1. **Zone 2 Webhook Plumbing & Zone 3 Billing Schema Extensions (`server.ts`, `platformStatusMiddleware.ts`, `Agency.ts`, `Wedding.ts`, `entitlementService.ts`, `weddingAuth.ts`, `WeddingPaymentOrder.ts`, `WeddingBillingLedger.ts`, `models/index.ts`):**
+     - Preserved unparsed `req.rawBody` Buffer on `POST /api/wedding/webhooks/cashfree` inside `server.ts`, exempted it from `globalLimiter`, `tenantApiLimiter`, and `platformStatusMiddleware` (`EXEMPT_PREFIXES`), and scheduled `reconcileExpiredWeddingPaymentOrders()` inside the background 60s Wedding cron interval.
+     - Added `billingStateCode`, `billingStateName`, and `billingAddress` onto `WeddingAgency`; added `wabaAddonUnlocked` and `guestCapBoost` onto `Wedding`; updated `assertWithinGuestQuota` to include `guestCapBoost`; and exempted `/billing/` routes in `requireActiveWeddingBilling`.
+     - Created isolated Wedding DB models `WeddingPaymentOrder` (`getNextWeddingInvoiceNumber` atomic sequence `THW-YYYY-00001`) and `WeddingBillingLedger` (unique `{ orderId, entryType }` deduplication).
+  2. **Authoritative INR SKU Catalog, 18% GST Engine, Cashfree `v2026-01-01` Adapter & GST Tax Invoice PDF (`weddingBillingCatalog.ts`, `gstCalculator.ts`, `CashfreeWeddingAdapter.ts`, `gstInvoicePdfService.ts`):**
+     - Built server-side `WEDDING_BILLING_CATALOG` (`free_sandbox` ₹0, `single_wedding` ₹9,999, `season_5_pack` ₹39,999, `agency_pro_15` ₹99,999, tiered `custom_credits` 1–100 @ ₹9,999 / ₹7,999 / ₹6,666, per-wedding `addon_dedicated_waba` ₹2,999, and `addon_guest_boost_500` ₹2,499) ignoring all client-submitted amounts.
+     - Implemented integer-paise GST splitting (`calculateWeddingGstPaise`) against Seller Maharashtra (`27`, SAC `998314`, Tharo Technologies LLP): **CGST 9% + SGST 9%** intra-state vs **IGST 18%** inter-state, plus Indian Rupee words conversion (`paiseToIndianWords`).
+     - Implemented `CashfreeWeddingAdapter` (`x-api-version: 2026-01-01`, `x-idempotency-key`, `x-request-id`, ISO 8601 `order_expiry_time` +30m, timing-safe raw-body `Base64(HMAC-SHA256(timestamp + rawBody, secret))` verification, and deterministic `MockCashfreeWeddingAdapter` for `CASHFREE_ENV=MOCK`).
+     - Built A4 minimal Tax Invoice PDF generator using `pdf-lib` storing documents in Private R2 under `wedding/{agencyId}/invoices/{invoiceNumber}.pdf`.
+  3. **Atomic Fulfillment, Refund Reversal, Expiry Sweep & Planner Billing APIs (`weddingBillingService.ts`, `webhookRoutes.ts`, `plannerRoutes.ts`):**
+     - Mounted `GET /planner/billing/catalog`, `POST /planner/billing/checkout` (Super Admin RBAC), `GET /planner/billing/orders/:orderId/verify`, `GET /planner/billing/invoices/:orderId/pdf`, and `POST /webhooks/cashfree`, and locked down legacy direct `POST /planner/agency/plan` in `NODE_ENV === 'production'` (`403 PROD_PAYMENT_VERIFICATION_REQUIRED`).
+     - Implemented atomic idempotent `fulfillWeddingPaymentOrderAtomic` (zero double-crediting across duplicate webhooks or `/verify`), `processWeddingOrderRefundAtomic` (safe credit & add-on reversal with negative `REFUND_REVERSAL` ledger entries), and `reconcileExpiredWeddingPaymentOrders` hooked into `POST /cron/tick`.
+  4. **Live Cashfree Billing UI (`WeddingBillingCheckoutPanel.tsx`, `WeddingSettingsSections.tsx`, `WeddingPortfolioView.tsx`):**
+     - Replaced the Billing `<WeddingComingSoonBadge />` placeholder in Wedding Settings and wired `WeddingPortfolioView`'s `Plan & Credits` drawer to shared `WeddingBillingCheckoutPanel` (INR plan cards, Custom Credits stepper, per-wedding `<SalonSelect>` add-ons, live GST breakdown box, Cashfree SDK v3 modal & `?wedding_order_id=` return-URL reconciliation, responsive mobile card stack / desktop table, and 1-click **Download GST Invoice PDF**), plus added GST Billing State & Address inputs inside Agency Identity Settings.
+  5. **Automated Verification Suite (`kernel-os/src/wedding/scripts/testPhase85CashfreeBilling.ts` — Suite `25v`):**
+     - Verifies server-side pricing tamper rejection, intra-state CGST/SGST vs inter-state IGST integer-paise math, tiered custom credit pricing, Super Admin checkout RBAC, raw-body HMAC-SHA256 webhook verification, idempotent duplicate `PAYMENT_SUCCESS_WEBHOOK` handling, `PAYMENT_FAILED_WEBHOOK` isolation, per-wedding WABA & `+500` guest quota unlocks, `/verify` reconciliation, stale `PENDING -> EXPIRED` cron sweep, `REFUND_STATUS_WEBHOOK` credit & add-on reversal, cross-agency `403` isolation, `%PDF-` invoice download, and `NODE_ENV=production` block on `/planner/agency/plan`.
+- **Verification Results:**
+  - `testPhase85CashfreeBilling.ts` (**Suite `25v`**) — **PASS (`exit 0`)**.
+  - `testPhase84CoupleStoryAndContactCleaner.ts` (**Suite `24v`**, `WEDDING_FORCE_MOCK_PIPO=true WEDDING_FORCE_MOCK_AI_CLEANER=true`) — **PASS (`exit 0`)**.
+  - `testPhase83DualModePipo.ts` (**Suite `23v`**, `WEDDING_FORCE_MOCK_PIPO=true`) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` (`next build`) — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1 files modified**; Zone 2 edits strictly additive Wedding webhook/cron hooks in `server.ts` & `platformStatusMiddleware.ts`; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Entry 038 — 2026-12-23 — Phase 8.2B: n8n-Style Visual `Automate` Workflow Canvas (`1:1` Salon OS UI/UX + Wedding DAG Engine)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (100% Zone 3 Wedding OS Sandbox — `0` Zone 1 or Zone 2 files modified):**
+  1. **Isolated Wedding Workflow & Run Execution Models (`WeddingWorkflow.ts`, `WeddingWorkflowRun.ts`, `models/index.ts`):**
+     - Added `weddingWorkflows` schema scoped strictly by `{ agencyId, weddingId }` with compound indexes `{ agencyId: 1, weddingId: 1, status: 1 }` and `{ agencyId: 1, weddingId: 1, updatedAt: -1 }`, explicit `Position`/`Viewport`/`Stats` subschemas, `<= 40` node cap, and 16-type Indian Wedding node enum.
+     - Added `weddingWorkflowRuns` schema persisting ordered per-node trace telemetry (`nodeTraces[]`), `{ workflowId: 1, runKey: 1 }` sparse unique idempotency index, and 90-day TTL on `startedAt`.
+  2. **16 Wedding-Native Nodes & 8 Cloneable Starter DAGs (`weddingWorkflowCatalog.ts`):**
+     - Defined 8 Wedding Triggers (`trigger_rsvp_updated`, `trigger_ceremony_offset`, `trigger_missing_travel_or_id`, `trigger_room_revealed`, `trigger_ocr_extracted`, `trigger_inbound_whatsapp`, `trigger_daily_or_vendor_schedule`, `trigger_post_wedding`), 3 Logic nodes (`logic_if_branch`, `logic_wait_delay`, `logic_audience_filter`), and 5 Action nodes (`action_send_whatsapp_template`, `action_update_household_tag`, `action_set_pipo_mode`, `action_notify_planner_or_crew`, `action_http_webhook`).
+     - Authored 8 cloneable Starter Flow graphs (`starter_rsvp_gentle_chaser`, `starter_ceremony_briefing`, `starter_outstation_travel_ocr`, `starter_masked_id_reminder`, `starter_room_reveal_alert`, `starter_daily_host_digest`, `starter_vendor_snapshots`, `starter_post_wedding_album`) via `cloneStarterWorkflowGraph`.
+  3. **DAG Validator, Execution Engine & Runtime Privacy/Safety Guards (`weddingWorkflowService.ts`, `plannerRoutes.ts`, `webhookRoutes.ts`):**
+     - Implemented `validateWeddingWorkflowGraph` checking exact 1 Trigger node (`TRIGGER_REQUIRED` / `MULTIPLE_TRIGGERS_NOT_ALLOWED`), `<= 40` nodes (`WORKFLOW_NODE_LIMIT_EXCEEDED`), 3-color DFS cycle detection (`WORKFLOW_CYCLE_DETECTED`), disconnected orphan warnings (`ORPHAN_NODE_DISCONNECTED`), cross-wedding ceremony scoping (`INVALID_CEREMONY_SCOPE`), and `isSafeOutboundWebhookUrl` SSRF rejection (`UNSAFE_WEBHOOK_URL`).
+     - Implemented `executeWeddingWorkflow` (`dry_run` + `live` modes) supporting `True`/`False` conditional branching, permanent `Human` Pipo handoff (`handOffHouseholdToHuman`), Household tag/note updates, venue-timezone Quiet Hours hold (`isWithinQuietHours`), `whatsappOptOut` skipping, room visibility shielding (`room_visibility_off`), private ceremony gating & location masking (`uninvited_ceremony`), `hostSideIsolation` & zero-delta digest skip (`zero_delta`), offboarded sender protection (`sender_offboarded`), blank album URL block (`missing_album_url`), and per-window `MessageJob` idempotency (`already_sent`).
+     - Mounted CRUD, `/workflows/events`, `/workflows/:workflowId/events`, `/validate`, and `/test-run` routes inside `plannerRoutes.ts` behind centralized per-wedding RBAC (`403 WEDDING_EDIT_ACCESS_REQUIRED` for view-only planners), and hooked `runWeddingWorkflowScheduledSweep` (`workflowStats`) into `POST /api/wedding/cron/tick`.
+  4. **1:1 Salon OS Visual Studio & Responsive Mobile Flow (`WeddingAutomateCanvas.module.css`, `weddingWorkflowTypes.ts`, `WeddingWorkflowCanvas2D.tsx`, `WeddingMobileVerticalFlow.tsx`, `WeddingWorkflowNodeInspector.tsx`, `WeddingWorkflowLibraryDrawer.tsx`, `WeddingWorkflowEventsDrawer.tsx`, `WeddingAutomateCanvasView.tsx`, `WeddingTopBarViews.tsx`):**
+     - Replicated Salon OS's exact dot-grid `#f5f6f8` / `#121216` canvas, Liquid Glass floating toolbar pill (`Library`, `Starter Flows`, workflow selector, Undo/Redo, Live/Draft switch, `Validate`, `Test Run`, `Save`, `Events`), zoom/fit/minimap HUD, bezier edges with `True`/`False` branch labels, and mobile vertical linear step builder (`>= 44×44px` touch targets, `text-base md:text-xs` inputs).
+     - Mounted untouched Phase 8.2 `<WeddingAutomateView />` cleanly as the **`Quick Rules`** tab inside `WeddingWorkflowLibraryDrawer` (`My Workflows | Starter Flows | Quick Rules`) and wired `WeddingAutomationsView` in `WeddingTopBarViews.tsx` to `<WeddingAutomateCanvasView />`.
+  5. **Automated Verification Suite (`kernel-os/src/wedding/scripts/testPhase82bWeddingAutomateCanvas.ts` — Suite `26v`):**
+     - Verifies all 8 starter clones, cycle/trigger-count/node-cap/cross-wedding-ceremony/SSRF validator rejections, orphan warnings, `True`/`False` DAG execution & permanent Pipo `human` mode, `opted_out`, `quiet_hours`, `room_visibility_off`, `uninvited_ceremony` + private venue masking, `hostSideIsolation` + `zero_delta`, `sender_offboarded`, `missing_album_url`, `already_sent` idempotency, non-mutating `dry_run`, paginated `/events`, cross-agency `404` & view-only `403`, and `POST /cron/tick` `workflowStats`.
+- **Verification Results:**
+  - `testPhase82bWeddingAutomateCanvas.ts` (**Suite `26v`**, `WEDDING_FORCE_MOCK_MESSAGING=true`) — **PASS (`exit 0`)**.
+  - `testPhase85CashfreeBilling.ts` (**Suite `25v`**) — **PASS (`exit 0`)**.
+  - `testPhase84CoupleStoryAndContactCleaner.ts` (**Suite `24v`**) — **PASS (`exit 0`)**.
+  - `testPhase83DualModePipo.ts` (**Suite `23v`**) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testMultiNumberInvitesAndCoexOnboarding.ts` & `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` (`next build`) — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1 or Zone 2 files modified**; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Release Rollup (`origin/develop` → `develop` Push Batch)
+
+- **Commits Included:**
+  1. `e48bf9c` — Core & Salon OS Meta 2026 Graph API (`v24.0`), CoEx resilience (`ACCOUNT_OFFBOARDED` / `ACCOUNT_RECONNECTED`), symmetric cross-vertical `phoneNumberId` collision guard, personal chat filter, and inline Pipo toggle.
+  2. `7e0a952` — **Phase 8.1:** Meta 2026 3-tier WhatsApp sender, Embedded Signup v5, CoEx resilience (`<= 15 mps`), and role dispatch polish (Suite `21v`).
+  3. `0af9162` — **Phase 8.2:** Wedding `Automate` section with 1:1 Salon OS UI/UX parity, 8 Quick Rules, Quiet Hours, and privacy guards (Suite `22v`).
+  4. `733e5ed` — **Phase 8.3:** Dual-Mode Pipo AI (manual `Pipo 24×7` ↔ `Human` handoff, Planner Copilot, and Guest Concierge) (Suite `23v`).
+  5. `adbe966` — **Phase 8.4:** "Know the Couple" story card, Indian Family Tree, and optional AI Fuzzy Contact Cleaner (Suite `24v`).
+  6. `92a105a` — **Phase 8.5:** Live Cashfree Checkout (`v2026-01-01`), INR credits/add-ons, 18% GST engine, and GST Tax Invoice PDF (Suite `25v`).
+  7. `482d279` — **Phase 8.2B:** n8n-style visual `Automate` workflow canvas (`1:1` Salon OS UI/UX), 16 Wedding-native nodes, 8 Starter Flows, and Wedding DAG engine (Suite `26v`).
+
+---
+
+## Entry 039 — 2026-12-22 — WhatsApp OCR → Chats Plumbing Polish (24h Window, Auto-Reply Log & Status Badges)
 
 - **Who:** User + AI Coding Assistant
 - **What Changed (6 code/test files + `WEDDING_CHANGELOG.md` — strictly Zone 3, `0` Zone 1 edits, `0` Zone 2 edits):**
@@ -1383,18 +1618,10 @@
   2. **24h OCR Auto-Reply Logging & Live SSE Sync (`kernel-os/src/wedding/services/weddingOcrService.ts`, `messagingOrchestrator.ts`):** Added `sendAndRecordOcr24hReply` so both `travel_ticket` and `id_doc` free 24-hour confirmations persist in `MessageJob` (`idempotencyKey: ocr_reply:<replyId>`, `templateCategory: 'service_24h'`, `pricingCategory: 'SERVICE'`, duplicate-`11000` safe) and emit `chat.message_updated` SSE events on both OCR completion (`travel_ticket`, `id_doc`, `other`) and auto-reply; included `ocrSummary` in `getMultiWeddingChatsOverview`.
   3. **Wedding Chats OCR Summary Badges (`web/src/components/weds/chats/useWeddingChats.ts`, `WeddingChatsView.tsx`):** Extended `replyType` with `'image' | 'document'`, mapped `ocrSummary` and document thread snippets (`summaryText || textBody`), and rendered calm status pills under inbound bubbles (`Auto-Filled` / `Masked ID Saved`, `Needs Review`, `Scan Failed — Enter Manually`) while keeping audio zero-download bubbles untouched.
   4. **Regression Assertions (`kernel-os/src/wedding/scripts/testPhase8bOcrAndHotelPack.ts`):** Verified `hasUnreviewedReply === true`, `lastInboundAt` refresh, `MessageJob` `ocr_reply:<replyId>` persistence for both ticket & ID auto-replies, and `GET /chats/timeline` exposure of both the auto-reply bubble and `InboundReply.ocrSummary`.
-- **Verification Results:**
-  - `kernel-os`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
-  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
-  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
-  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
-  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
-  - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)**.
-  - 3-Zone isolation check: **`0` Zone 1 files modified**, **`0` Zone 2 files modified**; local commit on `develop` only (**NO `git push`**).
 
 ---
 
-## Entry 034 — 2026-12-22 — Planner Households Upload OCR Auto-Fill & Server-Side ID Masking
+## Entry 040 — 2026-12-22 — Planner Households Upload OCR Auto-Fill & Server-Side ID Masking
 
 - **Who:** User + AI Coding Assistant
 - **What Changed (4 code/test files + `WEDDING_CHANGELOG.md` — strictly Zone 3, `0` Zone 1 edits, `0` Zone 2 edits):**
@@ -1403,14 +1630,3 @@
      - Added `runPlannerMemberIdMaskAndOcr` wired into `POST /planner/weddings/:weddingId/households/:householdId/members/:memberId/id-proof` so Planner-uploaded Guest ID Proofs are masked in memory with solid black redaction boxes, saved to a new masked R2 key, have their temporary raw R2 object immediately deleted, and persist `idMaskedOnServer: true` + `idMaskedLast4` + `idHolderName`.
   2. **Planner Households Inspector Feedback (`web/src/components/weds/planner/PlannerHouseholdsTab.tsx`):** Updated upload status banners to display whether the uploaded ticket was **auto-filled** or **queued in Needs Review**, and confirm **Masked & saved Guest ID Proof (`XXXX-...`)**.
   3. **Suite `20v` Regression (`kernel-os/src/wedding/scripts/testPhase8bOcrAndHotelPack.ts`):** Added check 7 verifying Planner ticket upload auto-fill and Planner ID upload server-side masking + temporary raw key deletion.
-- **Verification Results:**
-  - `kernel-os`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
-  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**, 7/7 checks) — **PASS (`exit 0`)**.
-  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
-  - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)**.
-  - 3-Zone isolation check: **`0` Zone 1 files modified**, **`0` Zone 2 files modified**; local commit on `develop` only (**NO `git push`**).
-
-
-
-
-

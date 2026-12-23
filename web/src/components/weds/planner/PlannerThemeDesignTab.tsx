@@ -30,6 +30,10 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
+import {
+  PlannerCoupleStoryDraft,
+  PlannerCoupleStoryEditor,
+} from './PlannerCoupleStoryEditor';
 
 interface PlannerThemeDesignTabProps {
   wedding: any;
@@ -98,6 +102,9 @@ export function PlannerThemeDesignTab({
   const [lowContrastAnchorEl, setLowContrastAnchorEl] = useState<HTMLElement | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [storyPreviewDraft, setStoryPreviewDraft] = useState<PlannerCoupleStoryDraft | null>(
+    wedding?.coupleStory || null
+  );
 
   const backdropFileRef = useRef<HTMLInputElement | null>(null);
   const archFrameFileRef = useRef<HTMLInputElement | null>(null);
@@ -892,6 +899,13 @@ export function PlannerThemeDesignTab({
               </div>
             </section>
 
+            {/* Know the Couple Story & Indian Family Tree Editor */}
+            <PlannerCoupleStoryEditor
+              wedding={wedding}
+              onSaved={onPublished}
+              onPreviewChange={setStoryPreviewDraft}
+            />
+
             {/* Destination Place Settings */}
             <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
               <div>
@@ -1040,6 +1054,16 @@ export function PlannerThemeDesignTab({
               customPaletteOverrides={activeOverrides}
               previewEnvelopeSeal={previewSeal}
               onBreakPreviewSeal={() => setPreviewSeal(false)}
+              coupleStoryPreview={
+                storyPreviewDraft
+                  ? {
+                      enabled: storyPreviewDraft.enabled,
+                      headline: storyPreviewDraft.headline,
+                      milestoneCount: storyPreviewDraft.milestones.length,
+                      peopleCount: storyPreviewDraft.keyPeople.length,
+                    }
+                  : null
+              }
             />
           </aside>
         </div>

@@ -191,11 +191,6 @@ function HomeContent() {
     );
   }, [isPipoOpen]);
 
-  useEffect(() => {
-    if (activeVertical === 'wedding_os' && isPipoOpen) {
-      setIsPipoOpen(false);
-    }
-  }, [activeVertical, isPipoOpen]);
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
   const [weddingMobileChatOpen, setWeddingMobileChatOpen] = useState(false);
   const [weddingBroadcastDraftBody, setWeddingBroadcastDraftBody] = useState<string | null>(null);
@@ -1999,20 +1994,18 @@ function HomeContent() {
           </MaybeWeddingBundleProvider>
         </main>
 
-        {/* Right Collapsible Pipo AI Drawer (Antigravity IDE Style; disabled for Wedding OS until backend phase) */}
-        {activeVertical !== 'wedding_os' && (
-          <PipoAIDrawer
-            isOpen={isPipoOpen}
-            onClose={() => setIsPipoOpen(false)}
-            onOpen={() => setIsPipoOpen(true)}
-            tenantId={tenant?.id}
-            vertical={activeVertical}
-            activeSubTab={currentSubTab}
-            onNavigateSubTab={(newSubTab) => navigateVerticalSubTab(activeVertical, newSubTab)}
-            onActionComplete={fetchTenantData}
-            isDarkMode={isDarkMode}
-          />
-        )}
+        {/* Right Collapsible Pipo AI Drawer (Antigravity IDE Style) */}
+        <PipoAIDrawer
+          isOpen={isPipoOpen}
+          onClose={() => setIsPipoOpen(false)}
+          onOpen={() => setIsPipoOpen(true)}
+          tenantId={tenant?.id}
+          vertical={activeVertical}
+          activeSubTab={currentSubTab}
+          onNavigateSubTab={(newSubTab) => navigateVerticalSubTab(activeVertical, newSubTab)}
+          onActionComplete={fetchTenantData}
+          isDarkMode={isDarkMode}
+        />
         <TahoeDelegatedTooltips />
         </div>
 

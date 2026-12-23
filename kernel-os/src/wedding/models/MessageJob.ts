@@ -14,9 +14,22 @@ export type MessageJobAutoStage =
   | 'memories_ready'
   | 'retention_warning'
   | 'custom_group'
-  | 'live_chained_update';
+  | 'live_chained_update'
+  | 'host_daily_digest'
+  | 'crew_driver_waiting'
+  | 'crew_pass_briefing'
+  | 'vendor_snapshot'
+  | 'automation_rule'
+  | 'pipo_concierge';
 
-export type MessageJobStatus = 'queued' | 'processing' | 'sent' | 'cancelled' | 'failed' | 'simulated';
+export type MessageJobStatus =
+  | 'queued'
+  | 'processing'
+  | 'paused_sender_offboarded'
+  | 'sent'
+  | 'cancelled'
+  | 'failed'
+  | 'simulated';
 
 export interface IMessageJob extends Document {
   agencyId: Types.ObjectId;
@@ -41,6 +54,8 @@ export interface IMessageJob extends Document {
   priority: number; // 1 = live alert/OTP, 2 = logistics, 3 = manual custom, 4 = nudge
   status: MessageJobStatus;
   lockedAt?: Date;
+  pausedReason?: string;
+  pausedAt?: Date;
   attempts: number;
   lastError?: string;
   wamid?: string;
@@ -84,6 +99,12 @@ const MessageJobSchema = new Schema<IMessageJob>(
         'retention_warning',
         'custom_group',
         'live_chained_update',
+        'host_daily_digest',
+        'crew_driver_waiting',
+        'crew_pass_briefing',
+        'vendor_snapshot',
+        'automation_rule',
+        'pipo_concierge',
       ],
       required: true,
     },
@@ -101,11 +122,13 @@ const MessageJobSchema = new Schema<IMessageJob>(
     priority: { type: Number, default: 3, min: 1, max: 5 },
     status: {
       type: String,
-      enum: ['queued', 'processing', 'sent', 'cancelled', 'failed', 'simulated'],
+      enum: ['queued', 'processing', 'paused_sender_offboarded', 'sent', 'cancelled', 'failed', 'simulated'],
       default: 'queued',
       index: true,
     },
     lockedAt: { type: Date },
+    pausedReason: { type: String, trim: true },
+    pausedAt: { type: Date },
     attempts: { type: Number, default: 0 },
     lastError: { type: String },
     wamid: { type: String, index: true, sparse: true },

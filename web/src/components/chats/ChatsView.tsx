@@ -29,6 +29,7 @@ import {
   AlertTriangle,
   Clock,
   Sparkles,
+  Bot,
   User,
   Phone,
   PhoneCall,
@@ -2811,10 +2812,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       pinnedBy?: string[];
       manualUnreadBy?: string[];
       cxRisk?: Customer['cxRisk'];
+      botMode?: 'pipo' | 'human';
       assignedTo?: Customer['assignedTo'];
       chatQueue?: string;
       message?: Message;
-      customer?: RealtimeCustomerPayload;
+      customer?: RealtimeCustomerPayload & {
+        botMode?: 'pipo' | 'human';
+        botMutedUntil?: string | null;
+        aiAutoReplyDisabled?: boolean;
+      };
       name?: string;
       phone?: string;
       newAgentName?: string;
@@ -2832,17 +2838,23 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       if (eventName === 'customer:updated') {
         const targetId = String(data?.customerId || '');
         if (!targetId) return;
-        setCustomers((prev) =>
-          prev.map((c) => {
-            if (c._id !== targetId) return c;
-            return {
-              ...c,
-              ...(Array.isArray(data?.pinnedBy) ? { pinnedBy: data.pinnedBy } : {}),
-              ...(Array.isArray(data?.manualUnreadBy) ? { manualUnreadBy: data.manualUnreadBy } : {}),
-              ...(data?.cxRisk !== undefined ? { cxRisk: data.cxRisk } : {}),
-            } as Customer;
-          })
-        );
+        const incomingCust = data?.customer;
+        const resolvedBotMode = data?.botMode ?? incomingCust?.botMode;
+        const hasBotMuteUpdate = incomingCust && 'botMutedUntil' in incomingCust;
+        const hasAiDisableUpdate = incomingCust && 'aiAutoReplyDisabled' in incomingCust;
+        const applyPatch = (c: Customer): Customer => ({
+          ...c,
+          ...(Array.isArray(data?.pinnedBy) ? { pinnedBy: data.pinnedBy } : {}),
+          ...(Array.isArray(data?.manualUnreadBy) ? { manualUnreadBy: data.manualUnreadBy } : {}),
+          ...(data?.cxRisk !== undefined ? { cxRisk: data.cxRisk } : {}),
+          ...(resolvedBotMode ? { botMode: resolvedBotMode } : {}),
+          ...(hasBotMuteUpdate ? { botMutedUntil: incomingCust?.botMutedUntil || undefined } : {}),
+          ...(hasAiDisableUpdate ? { aiAutoReplyDisabled: Boolean(incomingCust?.aiAutoReplyDisabled) } : {}),
+        });
+        setCustomers((prev) => prev.map((c) => (c._id === targetId ? applyPatch(c) : c)));
+        if (activeCustomerIdRef.current === targetId && activeCustomer) {
+          onSelectCustomer(applyPatch(activeCustomer));
+        }
         return;
       }
 
@@ -3786,6 +3798,45 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       setSendError(getErrorMessage(err, 'Failed to upload file.'));
     } finally {
       setIsUploadingMedia(false);
+    }
+  };
+
+  const [updatingBotMode, setUpdatingBotMode] = useState(false);
+
+  const handleToggleBotMode = async (nextMode: 'pipo' | 'human') => {
+    if (!tenant || !activeCustomer || updatingBotMode) return;
+    const prevCustomer = activeCustomer;
+    const optimisticCustomer: Customer = {
+      ...activeCustomer,
+      botMode: nextMode,
+      botMutedUntil: undefined,
+      aiAutoReplyDisabled: nextMode === 'pipo' ? false : activeCustomer.aiAutoReplyDisabled,
+    };
+    setUpdatingBotMode(true);
+    onSelectCustomer(optimisticCustomer);
+    setCustomers((prev) => prev.map((c) => (c._id === activeCustomer._id ? optimisticCustomer : c)));
+    try {
+      const res = await apiClient<{ botMode?: 'pipo' | 'human'; customer?: Customer }>(
+        `/api/customers/${activeCustomer._id}/bot-mode?tenantId=${tenant.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ botMode: nextMode }),
+        }
+      );
+      const committed = res?.customer || optimisticCustomer;
+      onSelectCustomer(committed);
+      setCustomers((prev) => prev.map((c) => (c._id === activeCustomer._id ? committed : c)));
+      showToast(
+        nextMode === 'human'
+          ? 'Human mode active — Pipo AI paused on this thread'
+          : 'Pipo 24×7 active — AI auto-replies resumed'
+      );
+    } catch (err: unknown) {
+      onSelectCustomer(prevCustomer);
+      setCustomers((prev) => prev.map((c) => (c._id === prevCustomer._id ? prevCustomer : c)));
+      showToast(getErrorMessage(err, 'Failed to switch Pipo / Human mode'), 'error');
+    } finally {
+      setUpdatingBotMode(false);
     }
   };
 
@@ -5625,6 +5676,62 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
             {/* Action Bar (Specular Glass Pills & Lenses) */}
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              {(() => {
+                const isHumanLocked =
+                  activeCustomer.botMode === 'human' || Boolean(activeCustomer.aiAutoReplyDisabled);
+                const isTimedMuted =
+                  !isHumanLocked &&
+                  Boolean(activeCustomer.botMutedUntil && new Date(activeCustomer.botMutedUntil) > new Date());
+                const showHumanActive = isHumanLocked || isTimedMuted;
+                return (
+                  <div
+                    role="group"
+                    aria-label="Conversation automation mode"
+                    data-tahoe-tooltip={
+                      isHumanLocked
+                        ? 'Human mode active — Pipo AI is paused indefinitely on this thread'
+                        : isTimedMuted
+                        ? 'Temporarily paused for staff reply — click Pipo 24×7 to resume immediately'
+                        : 'Pipo 24×7 AI auto-replies are active'
+                    }
+                    className={`inline-flex items-center p-0.5 rounded-full border shrink-0 ${
+                      isDark
+                        ? 'bg-[#17181b]/95 border-white/10'
+                        : 'bg-white/85 border-slate-200/80 shadow-2xs'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      disabled={updatingBotMode}
+                      onClick={() => void handleToggleBotMode('pipo')}
+                      aria-pressed={!showHumanActive}
+                      className={`relative px-2 sm:px-2.5 py-1 rounded-full text-[10.5px] sm:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
+                        !showHumanActive
+                          ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      <Bot className="w-3 h-3 shrink-0" />
+                      <span className="hidden sm:inline">Pipo 24×7</span>
+                      <span className="sm:hidden">Pipo</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={updatingBotMode}
+                      onClick={() => void handleToggleBotMode('human')}
+                      aria-pressed={showHumanActive}
+                      className={`relative px-2 sm:px-2.5 py-1 rounded-full text-[10.5px] sm:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
+                        showHumanActive
+                          ? 'bg-amber-500/20 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200 border border-amber-400/40'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      <User className="w-3 h-3 shrink-0" />
+                      <span>Human</span>
+                    </button>
+                  </div>
+                );
+              })()}
               {leadAssignmentEnabled && (
                 <div className="hidden sm:flex items-center">
                   <ChatHeaderAssignmentControls
@@ -8827,6 +8934,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           onClose={() => setIsDrawerOpen(false)}
           onCustomerUpdated={(updated) => {
             onSelectCustomer(updated);
+            setCustomers((prev) => prev.map((c) => (c._id === updated._id ? updated : c)));
             fetchCustomers();
           }}
         />

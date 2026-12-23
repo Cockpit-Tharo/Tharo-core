@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  HeartHandshake,
   MailOpen,
   MapPin,
   Sparkles,
@@ -19,6 +20,7 @@ import { useGuestPortalData } from './useGuestPortalData';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { GuestCeremonyDetailSheet } from './GuestCeremonyDetailSheet';
+import { GuestCoupleStorySheet } from './GuestCoupleStorySheet';
 import { GuestMyInfoFocusSection } from './GuestMyInfoSheet';
 import {
   formatCeremonyTimeRange,
@@ -58,6 +60,7 @@ export function GuestHomeView({
 
   const [detailCeremonyId, setDetailCeremonyId] = useState<string | null>(null);
   const [openInfoSection, setOpenInfoSection] = useState<GuestMyInfoFocusSection>(initialOpenInfoSection);
+  const [storySheetOpen, setStorySheetOpen] = useState(false);
 
   useEffect(() => {
     if (data?.role === 'MOMENTS_VIEWER' || data?.isMomentsViewer) {
@@ -214,6 +217,36 @@ export function GuestHomeView({
               </Link>
             </div>
           </section>
+
+          {/* Editorial Couple Story & Family Tree Teaser (only when enabled) */}
+          {wedding?.coupleStory?.enabled && (
+            <button
+              type="button"
+              onClick={() => setStorySheetOpen(true)}
+              className="w-full text-left weds-ornamental-card rounded-[26px] p-4 sm:p-5 flex items-center justify-between gap-3.5 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <span className="w-11 h-11 rounded-2xl bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0">
+                  <HeartHandshake className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
+                    {t('label_our_story_family')}
+                  </p>
+                  <p className="weds-editorial-heading text-lg font-semibold text-[color:var(--wed-ink)] truncate">
+                    {wedding.coupleStory.headline?.trim() || t('cta_explore_story')}
+                  </p>
+                  <p className="text-xs text-[color:var(--wed-muted-ink)] truncate">
+                    {t('msg_story_teaser_fallback')}
+                  </p>
+                </div>
+              </div>
+              <span className="min-h-[44px] px-3.5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1 shrink-0">
+                <span className="hidden sm:inline">{t('cta_explore_story')}</span>
+                <ChevronRight className="w-4 h-4 shrink-0" />
+              </span>
+            </button>
+          )}
 
           {/* Desktop 2-Column Calm Editorial Layout */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -401,6 +434,13 @@ export function GuestHomeView({
         wedding={wedding}
         activeLocale={activeLocale}
         onOpenMyInfo={() => setOpenInfoSection('rsvp')}
+      />
+
+      <GuestCoupleStorySheet
+        open={storySheetOpen}
+        onClose={() => setStorySheetOpen(false)}
+        story={wedding?.coupleStory}
+        coupleLabel={coupleLabel}
       />
     </GuestBottomNavShell>
   );

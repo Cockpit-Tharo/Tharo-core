@@ -30,6 +30,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+import { WeddingSenderSetupPanel } from './WeddingSenderSetupPanel';
 
 interface WeddingInviteConfigPanelProps {
   wedding: any;
@@ -40,7 +41,7 @@ interface WeddingInviteConfigPanelProps {
   onSaved: () => Promise<void> | void;
 }
 
-type SetupSubTab = 'core' | 'tiers' | 'helpdesk' | 'privacy';
+type SetupSubTab = 'core' | 'tiers' | 'helpdesk' | 'privacy' | 'sender';
 
 const DEFAULT_MEAL_TAGS: Array<{
   key: string;
@@ -466,6 +467,7 @@ export function WeddingInviteConfigPanel({
               { value: 'tiers', label: `Invite Tiers (${tiers.length})` },
               { value: 'helpdesk', label: 'Helpdesk & Buffers' },
               { value: 'privacy', label: 'Guest ID Privacy' },
+              { value: 'sender', label: 'WhatsApp Sender' },
             ]}
           />
         </div>
@@ -1726,6 +1728,15 @@ export function WeddingInviteConfigPanel({
         </section>
       )}
       </fieldset>
+
+      {/* TAB 5: 3-TIER WHATSAPP SENDER, COEX RESILIENCE & ROLE DISPATCH */}
+      {activeTab === 'sender' && (
+        <WeddingSenderSetupPanel
+          wedding={wedding}
+          isReadOnly={isReadOnly}
+          onSaved={onSaved}
+        />
+      )}
     </div>
   );
 }

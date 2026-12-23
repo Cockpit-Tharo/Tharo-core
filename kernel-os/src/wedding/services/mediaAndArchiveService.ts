@@ -160,7 +160,7 @@ export async function claimPendingGuestUploadKeys(input: {
 export async function issuePresignedUploadUrl(input: {
   agencyId: string;
   weddingId?: string;
-  category: 'id_doc' | 'travel_ticket' | 'bts_media' | 'guest_cam' | 'custom_invite' | 'agency_logo';
+  category: 'id_doc' | 'travel_ticket' | 'bts_media' | 'guest_cam' | 'custom_invite' | 'agency_logo' | 'story';
   fileName: string;
   mimeType: string;
   householdId?: string;
@@ -219,7 +219,10 @@ export async function issuePresignedUploadUrl(input: {
     input.weddingId && String(input.weddingId).trim()
       ? String(input.weddingId).trim()
       : 'agency-branding';
-  const storageKey = `wedding/${input.agencyId}/${weddingScopeSegment}/${scopePrefix}/${input.category}/${Date.now()}-${generateUrlToken(4)}-${safeName}`;
+  const storageKey =
+    input.category === 'story'
+      ? `wedding/${input.agencyId}/${weddingScopeSegment}/story/${Date.now()}-${generateUrlToken(4)}-${safeName}`
+      : `wedding/${input.agencyId}/${weddingScopeSegment}/${scopePrefix}/${input.category}/${Date.now()}-${generateUrlToken(4)}-${safeName}`;
 
   const uploadUrl = await getStorageAdapter().createPresignedUploadUrl(
     storageKey,
@@ -1652,6 +1655,18 @@ export async function runWeddingRetentionSweep(
         await storage.deleteObject(w.masterArchive.storageKey).catch(() => {});
       }
 
+      const storyKeys = Array.from(
+        new Set(
+          [
+            ...(w.coupleStory?.milestones || []).map((m: any) => String(m?.photoStorageKey || '').trim()),
+            ...(w.coupleStory?.keyPeople || []).map((p: any) => String(p?.photoStorageKey || '').trim()),
+          ].filter(Boolean)
+        )
+      );
+      for (const sk of storyKeys) {
+        await storage.deleteObject(sk).catch(() => {});
+      }
+
       await Wedding.updateOne(
         { _id: w._id },
         {
@@ -1659,6 +1674,22 @@ export async function runWeddingRetentionSweep(
             status: 'archived',
             'retentionState.mediaPurgedAt': now,
             'masterArchive.status': 'idle',
+            ...(w.coupleStory?.milestones?.length
+              ? {
+                  'coupleStory.milestones': (w.coupleStory.milestones || []).map((m: any) => ({
+                    ...m,
+                    photoStorageKey: '',
+                  })),
+                }
+              : {}),
+            ...(w.coupleStory?.keyPeople?.length
+              ? {
+                  'coupleStory.keyPeople': (w.coupleStory.keyPeople || []).map((p: any) => ({
+                    ...p,
+                    photoStorageKey: '',
+                  })),
+                }
+              : {}),
           },
           $unset: {
             'masterArchive.storageKey': 1,

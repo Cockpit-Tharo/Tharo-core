@@ -5468,12 +5468,16 @@ function SectionAIReceptionist({
               }
               className={SETTINGS_FIELD_CLASS}
             >
+              <option value="0">0 — Manual only (no auto-resume)</option>
               <option value="15">15 minutes</option>
               <option value="30">30 minutes</option>
               <option value="45">45 minutes (Default)</option>
               <option value="60">60 minutes</option>
               <option value="120">120 minutes</option>
             </SalonSelect>
+            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-1">
+              Choose 0 to keep Pipo paused until staff manually switches a thread back to Pipo 24×7.
+            </p>
           </div>
         </div>
 

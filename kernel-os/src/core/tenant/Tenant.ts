@@ -63,10 +63,21 @@ export interface IWhatsAppChannel {
   accessToken: string;        // Encrypted Meta System User Token
   webhookVerifyToken: string; // Custom token per channel if needed
   qualityRating: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN';
-  messagingLimitTier: 'TIER_250' | 'TIER_1K' | 'TIER_10K' | 'TIER_100K' | 'UNLIMITED';
+  messagingLimitTier: 'TIER_250' | 'TIER_1K' | 'TIER_2K' | 'TIER_10K' | 'TIER_100K' | 'TIER_UNLIMITED' | 'UNLIMITED';
+  portfolioMessagingLimit?: string;
+  portfolioMessagingLimitUpdatedAt?: Date;
+  verifiedName?: string;
+  nameStatus?: string;
+  pendingDisplayName?: string;
+  newNameStatus?: string;
+  displayNameApprovedAt?: Date;
+  marketingMessagesApiEnabled?: boolean;
+  coexSyncMode?: 'all' | 'existing_customers_only';
+  coexExcludedPhones?: string[];
   isDefault: boolean;
   assignedQueues: string[];
-  status?: 'CONNECTED' | 'RESTRICTED' | 'RATE_LIMITED' | 'PAYMENT_ISSUE' | 'DISCONNECTED';
+  status?: 'CONNECTED' | 'RESTRICTED' | 'RATE_LIMITED' | 'PAYMENT_ISSUE' | 'DISCONNECTED' | 'OFFBOARDED_RECONNECTING' | 'offboarded_reconnecting';
+  offboardedAt?: Date;
   circuitBreakerOpen?: boolean;
   circuitBreakerTrippedAt?: Date;
   circuitBreakerReason?: string;
@@ -532,9 +543,28 @@ const WhatsAppChannelSchema = new Schema<IWhatsAppChannel>({
   webhookVerifyToken: { type: String, default: 'kernel_verify_token' },
   qualityRating: { type: String, enum: ['GREEN', 'YELLOW', 'RED', 'UNKNOWN'], default: 'GREEN' },
   messagingLimitTier: { type: String, default: 'TIER_250' },
+  portfolioMessagingLimit: { type: String, trim: true },
+  portfolioMessagingLimitUpdatedAt: { type: Date },
+  verifiedName: { type: String, trim: true },
+  nameStatus: { type: String, trim: true },
+  pendingDisplayName: { type: String, trim: true },
+  newNameStatus: { type: String, trim: true },
+  displayNameApprovedAt: { type: Date },
+  marketingMessagesApiEnabled: { type: Boolean, default: false },
+  coexSyncMode: {
+    type: String,
+    enum: ['all', 'existing_customers_only'],
+    default: 'all',
+  },
+  coexExcludedPhones: { type: [String], default: [] },
   isDefault: { type: Boolean, default: false },
   assignedQueues: [{ type: String }],
-  status: { type: String, enum: ['CONNECTED', 'RESTRICTED', 'RATE_LIMITED', 'PAYMENT_ISSUE', 'DISCONNECTED'], default: 'CONNECTED' },
+  status: {
+    type: String,
+    enum: ['CONNECTED', 'RESTRICTED', 'RATE_LIMITED', 'PAYMENT_ISSUE', 'DISCONNECTED', 'OFFBOARDED_RECONNECTING', 'offboarded_reconnecting'],
+    default: 'CONNECTED',
+  },
+  offboardedAt: { type: Date },
   circuitBreakerOpen: { type: Boolean, default: false },
   circuitBreakerTrippedAt: { type: Date },
   circuitBreakerReason: { type: String },

@@ -9,6 +9,17 @@ export interface Channel {
   displayPhoneNumber: string;
   qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
   messagingLimitTier?: string;
+  portfolioMessagingLimit?: string;
+  portfolioMessagingLimitUpdatedAt?: string | null;
+  verifiedName?: string | null;
+  nameStatus?: string | null;
+  pendingDisplayName?: string | null;
+  newNameStatus?: string | null;
+  displayNameApprovedAt?: string | null;
+  marketingMessagesApiEnabled?: boolean;
+  coexSyncMode?: 'all' | 'existing_customers_only';
+  coexExcludedPhones?: string[];
+  offboardedAt?: string | null;
   isDefault?: boolean;
   connectionMode?: 'cloud_api' | 'coex' | 'cloud_api_only' | 'coexistence';
   assignedAgentId?: string | null;
@@ -20,7 +31,7 @@ export interface Channel {
   healthStatus?: 'active' | 'needs_reauth' | 'disconnected';
   lastAppActivityAt?: string | null;
   connectedAt?: string | null;
-  status?: 'CONNECTED' | 'RESTRICTED' | 'RATE_LIMITED' | 'PAYMENT_ISSUE' | 'DISCONNECTED' | string;
+  status?: 'CONNECTED' | 'RESTRICTED' | 'RATE_LIMITED' | 'PAYMENT_ISSUE' | 'DISCONNECTED' | 'OFFBOARDED_RECONNECTING' | 'offboarded_reconnecting' | string;
   circuitBreakerReason?: string;
 }
 
@@ -87,6 +98,9 @@ export interface Customer {
     flaggedAt?: string;
   };
   optOut?: boolean;
+  botMode?: 'pipo' | 'human';
+  botMutedUntil?: string;
+  aiAutoReplyDisabled?: boolean;
   lastMessageReceivedAt?: string;
   lastInteraction?: string;
   lastChannelPhoneNumberId?: string;
