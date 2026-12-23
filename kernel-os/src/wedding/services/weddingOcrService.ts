@@ -61,6 +61,22 @@ function getTzOffsetMs(utcDate: Date, timeZone: string): number {
  * Converts a local wall-clock ISO string (`YYYY-MM-DDTHH:mm` or `YYYY-MM-DDTHH:mm:ss`)
  * explicitly inside `rawTimeZone` (default `Asia/Kolkata`) into an exact UTC `Date`.
  */
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  sept: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
+};
+
 export function localDateTimeToUtcInTimeZone(
   localIsoOrDate?: string | null,
   rawTimeZone?: string
@@ -85,9 +101,15 @@ export function localDateTimeToUtcInTimeZone(
   );
   const dmyMatch = !isoMatch
     ? raw.match(
-        /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s,]+(?:at\s*)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?)?/i
+        /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})(?:[T\s,]+(?:at\s*)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?)?/i
       )
     : null;
+  const monMatch =
+    !isoMatch && !dmyMatch
+      ? raw.match(
+          /^(?:[A-Za-z]{3,9},?\s+)?(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{2,4})(?:[T\s,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?)?/i
+        )
+      : null;
 
   if (isoMatch) {
     year = Number(isoMatch[1]);
@@ -99,11 +121,23 @@ export function localDateTimeToUtcInTimeZone(
   } else if (dmyMatch) {
     day = Number(dmyMatch[1]);
     month = Number(dmyMatch[2]);
-    year = Number(dmyMatch[3]);
+    const rawYear = Number(dmyMatch[3]);
+    year = rawYear < 100 ? 2000 + rawYear : rawYear;
     hour = Number(dmyMatch[4] || 0);
     minute = Number(dmyMatch[5] || 0);
     second = Number(dmyMatch[6] || 0);
     const ampm = (dmyMatch[7] || '').toLowerCase();
+    if (ampm === 'pm' && hour < 12) hour += 12;
+    if (ampm === 'am' && hour === 12) hour = 0;
+  } else if (monMatch && MONTH_NAME_MAP[monMatch[2].toLowerCase()]) {
+    day = Number(monMatch[1]);
+    month = MONTH_NAME_MAP[monMatch[2].toLowerCase()];
+    const rawYear = Number(monMatch[3]);
+    year = rawYear < 100 ? 2000 + rawYear : rawYear;
+    hour = Number(monMatch[4] || 0);
+    minute = Number(monMatch[5] || 0);
+    second = Number(monMatch[6] || 0);
+    const ampm = (monMatch[7] || '').toLowerCase();
     if (ampm === 'pm' && hour < 12) hour += 12;
     if (ampm === 'am' && hour === 12) hour = 0;
   } else {

@@ -72,18 +72,58 @@ const GEMINI_TICKET_SCHEMA = {
   properties: {
     mode: { type: Type.STRING, enum: ['flight', 'train', 'bus', 'other'] },
     direction: { type: Type.STRING, enum: ['arrival', 'departure', 'roundtrip'] },
-    carrier: { type: Type.STRING },
-    flightOrTrainNumber: { type: Type.STRING },
-    originCity: { type: Type.STRING },
-    destinationCity: { type: Type.STRING },
-    terminalOrStation: { type: Type.STRING },
-    localDepartureIso: { type: Type.STRING },
-    localArrivalIso: { type: Type.STRING },
+    carrier: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Airline, rail operator (e.g. Indian Railways), or bus operator name.',
+    },
+    flightOrTrainNumber: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Flight number, train number + train name (e.g. 12133 MANGALURU EXP), or bus service no. Null if unreserved.',
+    },
+    originCity: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Short boarding city or station name only (no commentary).',
+    },
+    destinationCity: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Short arrival city or station name only (no KM distance or extra commentary).',
+    },
+    terminalOrStation: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Short terminal, railway station code/name, or bus stand name only.',
+    },
+    localDepartureIso: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Departure or ticket issue date-time in YYYY-MM-DDTHH:mm (or YYYY-MM-DD if only date is printed). Always extract if any journey/issue date-time is visible.',
+    },
+    localArrivalIso: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Arrival date-time at destination in YYYY-MM-DDTHH:mm (24h). Null only if not printed.',
+    },
     passengerNames: { type: Type.ARRAY, items: { type: Type.STRING } },
-    isFinalLegToDestination: { type: Type.BOOLEAN },
+    isFinalLegToDestination: { type: Type.BOOLEAN, nullable: true },
     confidence: { type: Type.NUMBER },
   },
-  required: ['mode', 'direction', 'passengerNames'],
+  required: [
+    'mode',
+    'direction',
+    'carrier',
+    'flightOrTrainNumber',
+    'originCity',
+    'destinationCity',
+    'terminalOrStation',
+    'localDepartureIso',
+    'localArrivalIso',
+    'passengerNames',
+    'confidence',
+  ],
 };
 
 const GEMINI_ID_PROOF_SCHEMA = {
@@ -169,11 +209,13 @@ function cleanOptionalString(val: any, maxLen: number): string | undefined {
 }
 
 function cleanStationOrCity(val: any, maxLen: number): string | undefined {
-  const cleaned = cleanOptionalString(val, maxLen);
+  const cleaned = cleanOptionalString(val, 240);
   if (!cleaned) return undefined;
-  let stripped = cleaned.replace(/\s+KM\s*\d+\s*$/i, '').trim();
+  let stripped = cleaned.replace(/\s*\((?:Destination\s*City|Arrival\s*City|Origin\s*City|Venue\s*City)[^)]*\)?/gi, '').trim();
+  stripped = stripped.replace(/\s+KM\s*\d+\s*$/i, '').trim();
   stripped = stripped.replace(/\bK\s+M\s*\d+\s*$/i, 'K').trim();
-  return stripped || cleaned;
+  stripped = stripped.replace(/[\s,;-]+$/, '').trim();
+  return (stripped || cleaned).slice(0, maxLen);
 }
 
 function normalizeSensitiveRegion(raw: any): {
@@ -483,7 +525,7 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
             config: {
               temperature: attempt === 0 ? 0 : 0.2,
               maxOutputTokens: attempt === 0 ? 4096 : 6144,
-              thinkingConfig: { thinkingBudget: 0 },
+              thinkingConfig: { thinkingBudget: 512 },
               responseMimeType: 'application/json',
               responseSchema: GEMINI_OCR_RESPONSE_SCHEMA as any,
             },

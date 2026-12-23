@@ -1052,7 +1052,32 @@ async function main() {
       assert.deepEqual(normalizedUts.ticket?.passengerNames, []);
       const utsUtc = localDateTimeToUtcInTimeZone(normalizedUts.ticket?.localDepartureIso, 'Asia/Kolkata');
       assert.equal(utsUtc?.toISOString(), '2026-12-19T08:19:00.000Z');
-      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, Gemini norm & UTS fallback) passed.');
+
+      const irctcMonUtc = localDateTimeToUtcInTimeZone('Mon, 26 Oct 26 07:30', 'Asia/Kolkata');
+      assert.equal(irctcMonUtc?.toISOString(), '2026-10-26T02:00:00.000Z');
+      const cleanedPromptLeak = WeddingOcrResultSchema.parse(
+        normalizeRawGeminiOcrPayload({
+          documentClass: 'travel_ticket',
+          confidence: 0.98,
+          tickets: [
+            {
+              mode: 'train',
+              direction: 'arrival',
+              carrier: 'Indian Railways',
+              flightOrTrainNumber: '12133 MANGALURU EXP',
+              originCity: 'THANE',
+              destinationCity: 'MADGAON',
+              terminalOrStation: 'MADGAON (MAO) (Destination City: Madgaon, Goa - Venue City',
+              localDepartureIso: '2026-10-25T00:00',
+              localArrivalIso: '2026-10-26T07:30',
+              passengerNames: ['HITESH JAYANTILA'],
+            },
+          ],
+        })
+      );
+      assert.equal(cleanedPromptLeak.tickets?.[0]?.terminalOrStation, 'MADGAON (MAO)');
+      assert.equal(cleanedPromptLeak.tickets?.[0]?.flightOrTrainNumber, '12133 MANGALURU EXP');
+      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, Gemini norm & UTS/IRCTC) passed.');
 
       console.log('✅ ALL SUITE 20v PHASE 8B TESTS PASSED SUCCESSFULLY!');
     } finally {
