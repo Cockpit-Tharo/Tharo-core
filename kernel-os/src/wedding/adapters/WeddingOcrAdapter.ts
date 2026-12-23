@@ -168,6 +168,14 @@ function cleanOptionalString(val: any, maxLen: number): string | undefined {
   return s.slice(0, maxLen);
 }
 
+function cleanStationOrCity(val: any, maxLen: number): string | undefined {
+  const cleaned = cleanOptionalString(val, maxLen);
+  if (!cleaned) return undefined;
+  let stripped = cleaned.replace(/\s+KM\s*\d+\s*$/i, '').trim();
+  stripped = stripped.replace(/\bK\s+M\s*\d+\s*$/i, 'K').trim();
+  return stripped || cleaned;
+}
+
 function normalizeSensitiveRegion(raw: any): {
   xPct: number;
   yPct: number;
@@ -262,9 +270,9 @@ function sanitizeTicketObject(tkObj: any): any {
   if (out.mode === 'train' && !out.carrier) {
     out.carrier = 'Indian Railways';
   }
-  out.originCity = cleanOptionalString(out.originCity, 100);
-  out.destinationCity = cleanOptionalString(out.destinationCity, 100);
-  out.terminalOrStation = cleanOptionalString(out.terminalOrStation, 100);
+  out.originCity = cleanStationOrCity(out.originCity, 100);
+  out.destinationCity = cleanStationOrCity(out.destinationCity, 100);
+  out.terminalOrStation = cleanStationOrCity(out.terminalOrStation, 100);
   if (!out.destinationCity && out.terminalOrStation && out.mode !== 'flight' && !/^terminal\b/i.test(out.terminalOrStation)) {
     out.destinationCity = out.terminalOrStation;
   }
@@ -439,9 +447,9 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
       '- CONNECTING LEGS (Optional Departure): If a return/departure itinerary is present with connecting legs, extract ONLY the FIRST leg departing from Venue City.',
       '- ROUND-TRIP PDFs: Emit 2 separate entries in `tickets[]` — one with `direction: "arrival"` and one with `direction: "departure"`.',
       '- MULTI-PERSON / MULTI-FLIGHT PDFs: List every passenger full name printed on each ticket in `passengerNames[]`. If different family members are on different flights/trains/buses in the same PDF, emit separate entries in `tickets[]` with each leg\'s exact `passengerNames[]`.',
-      '- LOCATIONS (CRITICAL): Always populate BOTH `originCity` (source/boarding station, city, or airport printed on the ticket) AND `destinationCity` (destination/arrival station, city, or airport printed on the ticket). Also set `terminalOrStation` to the arrival terminal, railway station, or bus stand.',
+      '- LOCATIONS (CRITICAL): Always populate BOTH `originCity` (source/boarding station, city, or airport printed on the ticket) AND `destinationCity` (destination/arrival station, city, or airport printed on the ticket), excluding any trailing distance markers (e.g. KM numbers). Also set `terminalOrStation` to the arrival terminal, railway station, or bus stand.',
       '- CARRIER & UNRESERVED TICKETS: For national rail / unreserved rail tickets, set the rail carrier name (e.g. Indian Railways). If a field (like passenger name or train number) is NOT printed on the document, omit that field or return `[]` — never output placeholders like "Not specified", "Unknown", or "N/A".',
-      '- TIMESTAMPS: Output `localDepartureIso` and `localArrivalIso` as `YYYY-MM-DDTHH:mm` in the Venue Timezone. If an unreserved rail or bus ticket only prints a ticket issue / journey start date-time, put that date-time into `localDepartureIso`.',
+      '- TIMESTAMPS (IMPORTANT): Output `localDepartureIso` and `localArrivalIso` as `YYYY-MM-DDTHH:mm` in the Venue Timezone. On unreserved rail/ATVM/UTS or bus tickets, inspect footer and header lines carefully for the printed ticket issue or journey date-time (DD/MM/YYYY HH:mm) and put that timestamp into `localDepartureIso`.',
       'GOVERNMENT ID PROOF RULES (Aadhaar, Passport, Driving Licence, Voter ID):',
       '- Populate `idProofs[]` concisely with one entry per distinct ID card/person found in the file (omit `tickets` for IDs unless `mixed`).',
       '- For multi-page PDFs with multiple family members\' IDs, set 1-based `pageIndex` for each ID card so each page can be split and masked separately.',
