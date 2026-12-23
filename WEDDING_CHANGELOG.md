@@ -1594,3 +1594,16 @@
   - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
   - `web`: `npx tsc --noEmit` & `npm run build` (`next build`) — **PASS (`exit 0`)**.
   - Isolation check: **`0` Zone 1 or Zone 2 files modified**; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Release Rollup (`origin/develop` → `develop` Push Batch)
+
+- **Commits Included:**
+  1. `e48bf9c` — Core & Salon OS Meta 2026 Graph API (`v24.0`), CoEx resilience (`ACCOUNT_OFFBOARDED` / `ACCOUNT_RECONNECTED`), symmetric cross-vertical `phoneNumberId` collision guard, personal chat filter, and inline Pipo toggle.
+  2. `7e0a952` — **Phase 8.1:** Meta 2026 3-tier WhatsApp sender, Embedded Signup v5, CoEx resilience (`<= 15 mps`), and role dispatch polish (Suite `21v`).
+  3. `0af9162` — **Phase 8.2:** Wedding `Automate` section with 1:1 Salon OS UI/UX parity, 8 Quick Rules, Quiet Hours, and privacy guards (Suite `22v`).
+  4. `733e5ed` — **Phase 8.3:** Dual-Mode Pipo AI (manual `Pipo 24×7` ↔ `Human` handoff, Planner Copilot, and Guest Concierge) (Suite `23v`).
+  5. `adbe966` — **Phase 8.4:** "Know the Couple" story card, Indian Family Tree, and optional AI Fuzzy Contact Cleaner (Suite `24v`).
+  6. `92a105a` — **Phase 8.5:** Live Cashfree Checkout (`v2026-01-01`), INR credits/add-ons, 18% GST engine, and GST Tax Invoice PDF (Suite `25v`).
+  7. `482d279` — **Phase 8.2B:** n8n-style visual `Automate` workflow canvas (`1:1` Salon OS UI/UX), 16 Wedding-native nodes, 8 Starter Flows, and Wedding DAG engine (Suite `26v`).
