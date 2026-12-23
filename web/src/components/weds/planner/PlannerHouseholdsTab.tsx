@@ -526,16 +526,13 @@ export function PlannerHouseholdsTab({
     try {
       const form = new FormData();
       form.append('file', file);
-      const res = await fetch(
-        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/households/import/stage`,
+      const data = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/import/stage`,
         {
           method: 'POST',
-          credentials: 'include',
           body: form,
         }
       );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'Staging failed');
       setStagedImport(data);
     } catch (err: any) {
       setStatusMsg(err?.message || 'Could not parse spreadsheet');
@@ -867,20 +864,15 @@ export function PlannerHouseholdsTab({
       for (const f of fileArr) {
         formData.append('files', f);
       }
-      const res = await fetch(
-        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
+      const data = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(
           wedding._id
         )}/households/${encodeURIComponent(householdId)}/ocr-upload`,
         {
           method: 'POST',
-          credentials: 'include',
           body: formData,
         }
       );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || `Smart scan failed (${res.status})`);
-      }
       setLastBatchScan({
         householdId,
         engine: data.engine || 'mock',
