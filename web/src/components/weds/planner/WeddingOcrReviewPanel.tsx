@@ -178,7 +178,14 @@ export function WeddingOcrReviewPanel({
             .join(' ')
             .trim(),
           originCity: it.extractedTicket?.originCity || '',
-          destinationCity: it.extractedTicket?.destinationCity || '',
+          destinationCity:
+            it.extractedTicket?.destinationCity ||
+            (it.extractedTicket?.mode &&
+            it.extractedTicket.mode !== 'flight' &&
+            it.extractedTicket?.terminalOrStation &&
+            !/^terminal\b/i.test(it.extractedTicket.terminalOrStation)
+              ? it.extractedTicket.terminalOrStation
+              : ''),
           terminalOrStation: it.extractedTicket?.terminalOrStation || '',
           arrivalLocal: toDatetimeLocal(it.extractedTicket?.arrivalAtUtc, nextTz),
           departureLocal: toDatetimeLocal(it.extractedTicket?.departureAtUtc, nextTz),

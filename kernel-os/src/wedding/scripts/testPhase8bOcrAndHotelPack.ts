@@ -19,6 +19,7 @@ import { requestWeddingOtp, verifyPlannerOrHostOtp } from '../services/authServi
 import { ensureSystemPresetsSeeded } from '../services/demoWeddingSeeder';
 import { processWeddingInboundWebhook } from '../services/inboundReplyService';
 import { autoClusterArrivalBatches } from '../services/pickupClusterService';
+import { localDateTimeToUtcInTimeZone } from '../services/weddingOcrService';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import { getWeddingSessionCookieName } from '../middleware/weddingAuth';
 import getHouseholdModel from '../models/Household';
@@ -1026,7 +1027,32 @@ async function main() {
       assert.equal(normalizedGemini.idProof?.last4Digits, '4829');
       assert.equal(normalizedGemini.idProof?.sensitiveRegions[0].xPct, 18);
       assert.equal(normalizedGemini.idProof?.sensitiveRegions[0].wPct, 48);
-      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, Gemini 0-1000 norm & audio block) passed.');
+
+      // 8g. UTS / unreserved train fallback (`Not specified` strip, carrier default, station->destinationCity & DD-MM-YYYY IST parsing)
+      const normalizedUts = WeddingOcrResultSchema.parse(
+        normalizeRawGeminiOcrPayload({
+          documentClass: 'travel_ticket',
+          confidence: 95,
+          ticket: {
+            mode: 'train',
+            direction: 'arrival',
+            carrier: 'Indian Railways',
+            flightOrTrainNumber: 'Not specified',
+            originCity: 'Thane',
+            destinationCity: 'Not specified',
+            terminalOrStation: 'Seawoods D K',
+            localDepartureIso: '19-12-2026 13:49',
+            passengerNames: ['Not specified'],
+          },
+        })
+      );
+      assert.equal(normalizedUts.ticket?.carrier, 'Indian Railways');
+      assert.equal(normalizedUts.ticket?.flightOrTrainNumber, undefined);
+      assert.equal(normalizedUts.ticket?.destinationCity, 'Seawoods D K');
+      assert.deepEqual(normalizedUts.ticket?.passengerNames, []);
+      const utsUtc = localDateTimeToUtcInTimeZone(normalizedUts.ticket?.localDepartureIso, 'Asia/Kolkata');
+      assert.equal(utsUtc?.toISOString(), '2026-12-19T08:19:00.000Z');
+      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, Gemini norm & UTS fallback) passed.');
 
       console.log('✅ ALL SUITE 20v PHASE 8B TESTS PASSED SUCCESSFULLY!');
     } finally {

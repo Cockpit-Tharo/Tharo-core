@@ -261,9 +261,15 @@ function sanitizeTicketObject(tkObj: any): any {
     : 'arrival';
   out.carrier = cleanOptionalString(out.carrier, 100);
   out.flightOrTrainNumber = cleanOptionalString(out.flightOrTrainNumber, 60);
+  if (out.mode === 'train' && !out.carrier) {
+    out.carrier = 'Indian Railways';
+  }
   out.originCity = cleanOptionalString(out.originCity, 100);
   out.destinationCity = cleanOptionalString(out.destinationCity, 100);
   out.terminalOrStation = cleanOptionalString(out.terminalOrStation, 100);
+  if (!out.destinationCity && out.terminalOrStation && out.mode !== 'flight' && !/^terminal\b/i.test(out.terminalOrStation)) {
+    out.destinationCity = out.terminalOrStation;
+  }
   out.localDepartureIso = cleanOptionalString(out.localDepartureIso, 64);
   out.localArrivalIso = cleanOptionalString(out.localArrivalIso, 64);
   out.passengerNames = Array.isArray(out.passengerNames)
@@ -428,9 +434,9 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
       '- CONNECTING LEGS (Optional Departure): If a return/departure itinerary is present with connecting legs, extract ONLY the FIRST leg departing from Venue City.',
       '- ROUND-TRIP PDFs: Emit 2 separate entries in `tickets[]` — one with `direction: "arrival"` and one with `direction: "departure"`.',
       '- MULTI-PERSON / MULTI-FLIGHT PDFs: List every passenger full name printed on each ticket in `passengerNames[]`. If different family members are on different flights/trains/buses in the same PDF, emit separate entries in `tickets[]` with each leg\'s exact `passengerNames[]`.',
-      '- LOCATIONS (CRITICAL): Always extract `originCity` (boarding station/city/airport printed on the ticket, e.g. "Mumbai Central (MMCT)", "Vapi", "DEL"), `destinationCity` (destination/arrival station/city/airport, e.g. "Udaipur City (UDZ)", "Surat"), and `terminalOrStation` (arrival terminal, railway station, or bus stand).',
-      '- MISSING FIELDS: If a field (like passenger name, train number, or arrival time on an unreserved/UTS ticket) is NOT printed on the ticket, OMIT it or return an empty array — NEVER write placeholder strings like "Not specified", "Unknown", or "N/A".',
-      '- Format `localDepartureIso` and `localArrivalIso` strictly as YYYY-MM-DDTHH:mm in the Venue Timezone.',
+      '- LOCATIONS (CRITICAL): Always populate BOTH `originCity` (source/boarding station, city, or airport, e.g. "Thane", "Mumbai Central (MMCT)", "DEL") AND `destinationCity` (destination/arrival station, city, or airport, e.g. "Seawoods D K", "Udaipur City (UDZ)"). Also set `terminalOrStation` to the arrival station, terminal, or bus stand.',
+      '- CARRIER & UNRESERVED TICKETS: For Indian Railways / UTS / local train tickets, set `carrier: "Indian Railways"`. If a field (like passenger name or train number on an unreserved/UTS ticket) is NOT printed on the ticket, OMIT that field or return `[]` — NEVER write placeholder strings like "Not specified", "Unknown", or "N/A".',
+      '- TIMESTAMPS: Extract `localDepartureIso` and `localArrivalIso` strictly as `YYYY-MM-DDTHH:mm` in the Venue Timezone. If an unreserved train or bus ticket only shows a booking/issue or journey start timestamp (e.g. `19/12/2026 13:49`), put that timestamp into `localDepartureIso` so the journey date & time is preserved.',
       'GOVERNMENT ID PROOF RULES (Aadhaar, Passport, Driving Licence, Voter ID):',
       '- Populate `idProofs[]` with one entry per distinct ID card/person found in the file (and mirror the first in `idProof`).',
       '- For multi-page PDFs with multiple family members\' IDs, set 1-based `pageIndex` for each ID card so each page can be split and masked separately.',

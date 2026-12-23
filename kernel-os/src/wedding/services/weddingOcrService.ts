@@ -72,18 +72,45 @@ export function localDateTimeToUtcInTimeZone(
     const d = new Date(raw);
     return Number.isNaN(d.getTime()) ? null : d;
   }
-  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?/);
-  if (!match) {
+  const tz = resolveSafeTimeZone(rawTimeZone);
+  let year: number;
+  let month: number;
+  let day: number;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+
+  const isoMatch = raw.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?)?/
+  );
+  const dmyMatch = !isoMatch
+    ? raw.match(
+        /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s,]+(?:at\s*)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?)?/i
+      )
+    : null;
+
+  if (isoMatch) {
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+    hour = Number(isoMatch[4] || 0);
+    minute = Number(isoMatch[5] || 0);
+    second = Number(isoMatch[6] || 0);
+  } else if (dmyMatch) {
+    day = Number(dmyMatch[1]);
+    month = Number(dmyMatch[2]);
+    year = Number(dmyMatch[3]);
+    hour = Number(dmyMatch[4] || 0);
+    minute = Number(dmyMatch[5] || 0);
+    second = Number(dmyMatch[6] || 0);
+    const ampm = (dmyMatch[7] || '').toLowerCase();
+    if (ampm === 'pm' && hour < 12) hour += 12;
+    if (ampm === 'am' && hour === 12) hour = 0;
+  } else {
     const fallback = new Date(raw);
     return Number.isNaN(fallback.getTime()) ? null : fallback;
   }
-  const tz = resolveSafeTimeZone(rawTimeZone);
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6] || 0);
+
   const wallUtcMs = Date.UTC(year, month - 1, day, hour, minute, second, 0);
   const off1 = getTzOffsetMs(new Date(wallUtcMs), tz);
   const guess1 = wallUtcMs - off1;
