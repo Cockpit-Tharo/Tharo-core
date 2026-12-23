@@ -22,6 +22,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { useActiveWeddingBundle } from './weddingTopBarShared';
 import { WeddingCanvasTraceMap, WeddingWorkflowCanvas2D } from './WeddingWorkflowCanvas2D';
@@ -101,6 +102,7 @@ export function WeddingAutomateCanvasView({
   const [libraryInitialTab, setLibraryInitialTab] = useState<'saved' | 'starters' | 'quick_rules'>('saved');
   const [eventsOpen, setEventsOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [mobileViewMode, setMobileViewMode] = useState<'steps' | 'canvas'>('steps');
 
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<HistorySnapshot[]>([]);
@@ -608,6 +610,75 @@ export function WeddingAutomateCanvasView({
     [activeDraft, activeNodes, activeEdges, inspectedNodeId, commitGraphEdit]
   );
 
+  const handleConnectEdge = useCallback(
+    (sourceId: string, sourceHandle: string, targetId: string, label?: string) => {
+      if (!activeDraft) return;
+      if (sourceId === targetId) {
+        showToast('Cannot connect a step to itself');
+        return;
+      }
+      const srcNode = activeNodes.find((n) => n.id === sourceId);
+      const tgtNode = activeNodes.find((n) => n.id === targetId);
+      if (!srcNode || !tgtNode) return;
+      if (tgtNode.category === 'trigger') {
+        showToast('Triggers start the workflow and cannot receive incoming wires');
+        return;
+      }
+      const cleanHandle = sourceHandle || 'default';
+      const exists = activeEdges.some(
+        (e) =>
+          e.source === sourceId &&
+          e.target === targetId &&
+          (e.sourceHandle || 'default') === cleanHandle
+      );
+      if (exists) {
+        showToast('These steps are already connected');
+        return;
+      }
+
+      // Prevent DAG cycle (reachable target -> source)
+      const visited = new Set<string>();
+      const q = [targetId];
+      let createsCycle = false;
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        if (cur === sourceId) {
+          createsCycle = true;
+          break;
+        }
+        if (visited.has(cur)) continue;
+        visited.add(cur);
+        for (const e of activeEdges) {
+          if (e.source === cur && !visited.has(e.target)) {
+            q.push(e.target);
+          }
+        }
+      }
+      if (createsCycle) {
+        showToast('Connection blocked: loops are not allowed in workflows');
+        return;
+      }
+
+      commitGraphEdit(
+        activeNodes,
+        [
+          ...activeEdges,
+          {
+            id: createId('e'),
+            source: sourceId,
+            sourceHandle: cleanHandle,
+            target: targetId,
+            targetHandle: 'default',
+            ...(label ? { label } : {}),
+          },
+        ],
+        'Connect step'
+      );
+      showToast(`Connected ${srcNode.label} → ${tgtNode.label}`);
+    },
+    [activeDraft, activeNodes, activeEdges, commitGraphEdit, showToast]
+  );
+
   const handleDuplicateSingleNode = useCallback(
     (nodeId: string) => {
       const orig = activeNodes.find((n) => n.id === nodeId);
@@ -769,6 +840,25 @@ export function WeddingAutomateCanvasView({
                     <Power className="w-3.5 h-3.5" />
                     <span>{activeDraft.status === 'active' ? 'Active' : activeDraft.status === 'paused' ? 'Paused' : 'Draft'}</span>
                   </button>
+                  <div className="md:hidden">
+                    <SalonSegmentedControl<'steps' | 'canvas'>
+                      layoutId="wedding-automate-mobile-view"
+                      ariaLabel="Mobile workflow view"
+                      compact={false}
+                      buttonClassName="min-h-[38px] px-3 text-xs"
+                      value={mobileViewMode}
+                      onChange={(mode) => {
+                        setMobileViewMode(mode);
+                        if (mode === 'canvas') {
+                          setTimeout(() => setFitViewNonce((n) => n + 1), 40);
+                        }
+                      }}
+                      options={[
+                        { value: 'steps', label: 'Steps' },
+                        { value: 'canvas', label: 'Canvas' },
+                      ]}
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -1038,7 +1128,7 @@ export function WeddingAutomateCanvasView({
               </div>
             ) : (
               <>
-                <div className="block md:hidden h-full">
+                <div className={`${mobileViewMode === 'steps' ? 'block' : 'hidden'} md:hidden h-full`}>
                   <WeddingMobileVerticalFlow
                     nodes={activeNodes}
                     edges={activeEdges}
@@ -1055,11 +1145,12 @@ export function WeddingAutomateCanvasView({
                       setEventsOpen(false);
                     }}
                     onInsertStepAfter={handleInsertMobileStepAfter}
+                    onConnectExistingStep={handleConnectEdge}
                     onDeleteNode={(id) => handleDeleteNodes([id])}
                   />
                 </div>
 
-                <div className="hidden md:block h-full">
+                <div className={`${mobileViewMode === 'canvas' ? 'block' : 'hidden'} md:block h-full`}>
                   <WeddingWorkflowCanvas2D
                     nodes={activeNodes}
                     edges={activeEdges}
@@ -1094,70 +1185,7 @@ export function WeddingAutomateCanvasView({
                     onDropPaletteNode={(type, pos) =>
                       handleAddNodeAtPosition(type as WeddingWorkflowNodeType, pos)
                     }
-                    onConnectEdge={(sourceId, sourceHandle, targetId, label) => {
-                      if (sourceId === targetId) {
-                        showToast('Cannot connect a step to itself');
-                        return;
-                      }
-                      const srcNode = activeNodes.find((n) => n.id === sourceId);
-                      const tgtNode = activeNodes.find((n) => n.id === targetId);
-                      if (!srcNode || !tgtNode) return;
-                      if (tgtNode.category === 'trigger') {
-                        showToast('Triggers start the workflow and cannot receive incoming wires');
-                        return;
-                      }
-                      const cleanHandle = sourceHandle || 'default';
-                      const exists = activeEdges.some(
-                        (e) =>
-                          e.source === sourceId &&
-                          e.target === targetId &&
-                          (e.sourceHandle || 'default') === cleanHandle
-                      );
-                      if (exists) {
-                        showToast('These steps are already connected');
-                        return;
-                      }
-
-                      // Prevent DAG cycle (reachable target -> source)
-                      const visited = new Set<string>();
-                      const q = [targetId];
-                      let createsCycle = false;
-                      while (q.length > 0) {
-                        const cur = q.shift()!;
-                        if (cur === sourceId) {
-                          createsCycle = true;
-                          break;
-                        }
-                        if (visited.has(cur)) continue;
-                        visited.add(cur);
-                        for (const e of activeEdges) {
-                          if (e.source === cur && !visited.has(e.target)) {
-                            q.push(e.target);
-                          }
-                        }
-                      }
-                      if (createsCycle) {
-                        showToast('Connection blocked: loops are not allowed in workflows');
-                        return;
-                      }
-
-                      commitGraphEdit(
-                        activeNodes,
-                        [
-                          ...activeEdges,
-                          {
-                            id: createId('e'),
-                            source: sourceId,
-                            sourceHandle: cleanHandle,
-                            target: targetId,
-                            targetHandle: 'default',
-                            ...(label ? { label } : {}),
-                          },
-                        ],
-                        'Connect step'
-                      );
-                      showToast(`Connected ${srcNode.label} -> ${tgtNode.label}`);
-                    }}
+                    onConnectEdge={handleConnectEdge}
                     onDeleteNode={(id) => handleDeleteNodes([id])}
                     onDeleteEdge={(edgeId) => {
                       commitGraphEdit(
