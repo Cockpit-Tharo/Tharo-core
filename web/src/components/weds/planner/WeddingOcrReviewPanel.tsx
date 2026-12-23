@@ -138,6 +138,8 @@ export function WeddingOcrReviewPanel({
         mode: 'flight' | 'train' | 'bus' | 'road';
         direction: 'arrival' | 'departure';
         carrierCode: string;
+        originCity: string;
+        destinationCity: string;
         terminalOrStation: string;
         arrivalLocal: string;
         departureLocal: string;
@@ -175,6 +177,8 @@ export function WeddingOcrReviewPanel({
             .filter(Boolean)
             .join(' ')
             .trim(),
+          originCity: it.extractedTicket?.originCity || '',
+          destinationCity: it.extractedTicket?.destinationCity || '',
           terminalOrStation: it.extractedTicket?.terminalOrStation || '',
           arrivalLocal: toDatetimeLocal(it.extractedTicket?.arrivalAtUtc, nextTz),
           departureLocal: toDatetimeLocal(it.extractedTicket?.departureAtUtc, nextTz),
@@ -231,6 +235,8 @@ export function WeddingOcrReviewPanel({
               mode: d.mode,
               direction: d.direction,
               carrierCode: d.carrierCode.trim(),
+              originCity: d.originCity.trim(),
+              destinationCity: d.destinationCity.trim(),
               terminalOrStation: d.terminalOrStation.trim(),
               arrivalTime: localToIso(d.arrivalLocal, tz),
               departureTime: localToIso(d.departureLocal, tz),
@@ -500,7 +506,7 @@ export function WeddingOcrReviewPanel({
                         </label>
                         <label className="space-y-1 sm:col-span-2">
                           <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                            Carrier &amp; Flight / Train No.
+                            Carrier &amp; Flight / Train / Bus No.
                           </span>
                           <input
                             type="text"
@@ -510,6 +516,60 @@ export function WeddingOcrReviewPanel({
                               setDrafts((prev) => ({
                                 ...prev,
                                 [item._id]: { ...d, carrierCode: e.target.value },
+                              }))
+                            }
+                            className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            From (Origin / Boarding)
+                          </span>
+                          <input
+                            type="text"
+                            disabled={!isPending || isReadOnly}
+                            value={d.originCity}
+                            placeholder="e.g. Mumbai / Borivali"
+                            onChange={(e) =>
+                              setDrafts((prev) => ({
+                                ...prev,
+                                [item._id]: { ...d, originCity: e.target.value },
+                              }))
+                            }
+                            className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            To (Arrival Destination)
+                          </span>
+                          <input
+                            type="text"
+                            disabled={!isPending || isReadOnly}
+                            value={d.destinationCity}
+                            placeholder="e.g. Udaipur City (UDZ)"
+                            onChange={(e) =>
+                              setDrafts((prev) => ({
+                                ...prev,
+                                [item._id]: { ...d, destinationCity: e.target.value },
+                              }))
+                            }
+                            className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
+                          />
+                        </label>
+                        <label className="space-y-1 sm:col-span-2">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            Station / Terminal / Bus Stand
+                          </span>
+                          <input
+                            type="text"
+                            disabled={!isPending || isReadOnly}
+                            value={d.terminalOrStation}
+                            placeholder="e.g. Terminal 1 / Platform / Bus Stand"
+                            onChange={(e) =>
+                              setDrafts((prev) => ({
+                                ...prev,
+                                [item._id]: { ...d, terminalOrStation: e.target.value },
                               }))
                             }
                             className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}

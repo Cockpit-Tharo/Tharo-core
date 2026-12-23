@@ -3811,6 +3811,11 @@ export function PlannerHouseholdsTab({
                                     {leg.carrierCode || formatTravelModeLabel(leg.mode)}
                                     {timeStr ? ` · ${timeStr}` : ''}
                                   </span>
+                                  {(leg.originCity || leg.destinationCity) && (
+                                    <span className="text-[10.5px] text-slate-600 dark:text-zinc-300 font-medium">
+                                      {[leg.originCity, leg.destinationCity].filter(Boolean).join(' → ')}
+                                    </span>
+                                  )}
                                   {leg.terminalOrStation && (
                                     <span className="text-[10px] text-slate-500 dark:text-zinc-400">
                                       ({leg.terminalOrStation})
@@ -3851,6 +3856,31 @@ export function PlannerHouseholdsTab({
                   })}
                 </div>
               </div>
+
+              {/* Household Pending OCR Review Banner (View & Edit Mode) */}
+              {(() => {
+                const hhPendingOcr = (selectedHousehold.ocrReviewQueue || []).filter(
+                  (q: any) => q.status === 'needs_review'
+                ).length;
+                if (hhPendingOcr === 0) return null;
+                return (
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {hhPendingOcr} scanned doc{hhPendingOcr > 1 ? 's' : ''} awaiting review
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDrawer('ocr_review')}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                    >
+                      Review &amp; Apply
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* Smart Multi-File Document Upload (Edit Mode) & Last Scan Breakdown */}
               {!isReadOnly && inspectorEditMode && (
