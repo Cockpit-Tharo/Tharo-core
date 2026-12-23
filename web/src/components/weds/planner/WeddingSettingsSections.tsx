@@ -41,6 +41,34 @@ import {
   WeddingTahoeToggle,
   pluralize,
 } from './WeddingFormControls';
+import { WeddingBillingCheckoutPanel } from './WeddingBillingCheckoutPanel';
+
+const INDIAN_GST_STATE_OPTIONS: ReadonlyArray<{ code: string; name: string }> = [
+  { code: '01', name: '01 — Jammu & Kashmir' },
+  { code: '02', name: '02 — Himachal Pradesh' },
+  { code: '03', name: '03 — Punjab' },
+  { code: '04', name: '04 — Chandigarh' },
+  { code: '05', name: '05 — Uttarakhand' },
+  { code: '06', name: '06 — Haryana' },
+  { code: '07', name: '07 — Delhi' },
+  { code: '08', name: '08 — Rajasthan' },
+  { code: '09', name: '09 — Uttar Pradesh' },
+  { code: '10', name: '10 — Bihar' },
+  { code: '18', name: '18 — Assam' },
+  { code: '19', name: '19 — West Bengal' },
+  { code: '20', name: '20 — Jharkhand' },
+  { code: '21', name: '21 — Odisha' },
+  { code: '22', name: '22 — Chhattisgarh' },
+  { code: '23', name: '23 — Madhya Pradesh' },
+  { code: '24', name: '24 — Gujarat' },
+  { code: '27', name: '27 — Maharashtra' },
+  { code: '29', name: '29 — Karnataka' },
+  { code: '30', name: '30 — Goa' },
+  { code: '32', name: '32 — Kerala' },
+  { code: '33', name: '33 — Tamil Nadu' },
+  { code: '36', name: '36 — Telangana' },
+  { code: '37', name: '37 — Andhra Pradesh' },
+];
 
 /**
  * Used strictly on unbuilt live payment gateway execution (online Cashfree checkout).
@@ -106,6 +134,8 @@ export function WeddingAgencyIdentitySettingsSection() {
   const [name, setName] = useState('');
   const [legalName, setLegalName] = useState('');
   const [gstin, setGstin] = useState('');
+  const [billingStateCode, setBillingStateCode] = useState('');
+  const [billingAddress, setBillingAddress] = useState('');
   const [brandAccentHex, setBrandAccentHex] = useState('#0F766E');
   const [brandLogoStorageKey, setBrandLogoStorageKey] = useState('');
   const [brandLogoPreviewUrl, setBrandLogoPreviewUrl] = useState('');
@@ -127,6 +157,8 @@ export function WeddingAgencyIdentitySettingsSection() {
       setName(String(ag.name || ''));
       setLegalName(String(ag.legalName || ''));
       setGstin(String(ag.gstin || ''));
+      setBillingStateCode(String(ag.billingStateCode || ''));
+      setBillingAddress(String(ag.billingAddress || ''));
       setBrandAccentHex(String(ag.brandAccentHex || '#0F766E'));
       setBrandLogoStorageKey(String(ag.brandLogoStorageKey || ''));
       setBrandLogoPreviewUrl(String(ag.brandLogoSignedUrl || ag.brandLogoUrl || ''));
@@ -205,6 +237,8 @@ export function WeddingAgencyIdentitySettingsSection() {
           name: name.trim(),
           legalName: legalName.trim(),
           gstin: gstin.trim(),
+          billingStateCode: billingStateCode.trim(),
+          billingAddress: billingAddress.trim(),
           brandAccentHex: brandAccentHex.trim(),
           brandLogoStorageKey: brandLogoStorageKey.trim(),
           defaultWhatsappFooter: defaultWhatsappFooter.trim(),
@@ -309,6 +343,34 @@ export function WeddingAgencyIdentitySettingsSection() {
               placeholder="27AAACR5055K1Z5"
               maxLength={15}
               className={`${WEDDING_SLATE_INPUT_CLASS} font-mono uppercase`}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold text-slate-700 dark:text-zinc-300">Billing State (GST Supply)</span>
+            <SalonSelect
+              disabled={!isSuperAdmin}
+              value={billingStateCode}
+              onChange={(e) => setBillingStateCode(e.target.value)}
+              className="w-full min-h-[44px] md:min-h-0 h-11 md:h-9 rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
+            >
+              <option value="">Select Indian GST State (Inter-State default)</option>
+              {INDIAN_GST_STATE_OPTIONS.map((st) => (
+                <option key={st.code} value={st.code}>
+                  {st.name}
+                </option>
+              ))}
+            </SalonSelect>
+          </label>
+          <label className="flex flex-col gap-1 sm:col-span-2">
+            <span className="font-semibold text-slate-700 dark:text-zinc-300">Registered Billing Address (For Tax Invoices)</span>
+            <input
+              type="text"
+              disabled={!isSuperAdmin}
+              value={billingAddress}
+              onChange={(e) => setBillingAddress(e.target.value)}
+              placeholder="e.g. 402 Lotus Corporate Park, Goregaon East, Mumbai 400063"
+              maxLength={300}
+              className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -928,97 +990,85 @@ export function WeddingBillingCreditsSettingsSection() {
           </div>
         </div>
 
-        {/* Honest Cashfree Online Checkout Gate + Sandbox Plan Switcher */}
-        <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/85 dark:bg-[#17181b] p-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                Self-Serve Cashfree Online Checkout
-              </span>
-              <WeddingComingSoonBadge />
-            </div>
-            <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-              Instant UPI / Card gateway checkout for production top-ups is coming soon
-            </span>
-          </div>
+        {/* Live Cashfree v2026-01-01 Checkout, INR Plans, Per-Wedding Add-Ons & GST Tax Invoices */}
+        <WeddingBillingCheckoutPanel onEntitledChange={loadBilling} />
 
-          {!isProd && (
-            <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2.5">
-              <div className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Dev / Sandbox Entitlement Provisioning
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {PLAN_OPTIONS.map((plan) => (
-                  <button
-                    key={plan.planType}
-                    type="button"
-                    disabled={busyPlan !== null}
-                    onClick={() =>
-                      void handlePlanAction({
-                        action: 'select_plan',
-                        planType: plan.planType,
-                        ...(plan.planType === 'custom_plan'
-                          ? {
-                              customEventsCount: Number(customEventsCount) || 3,
-                              maxGuestsPerWedding: Number(customMaxGuests) || 500,
-                            }
-                          : {}),
-                      })
-                    }
-                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                      ent.planType === plan.planType
-                        ? 'border-teal-600 dark:border-teal-400 bg-teal-50/80 dark:bg-teal-950/35'
-                        : 'border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14151a] hover:border-teal-500/50'
-                    }`}
-                  >
-                    <div className="text-xs font-semibold text-slate-900 dark:text-white">{plan.label}</div>
-                    <div className="text-[10.5px] text-teal-700 dark:text-teal-300 font-medium mt-0.5">{plan.creditsNote}</div>
-                    <div className="text-[10px] text-slate-500 dark:text-zinc-400 mt-0.5">{plan.guestCeiling}</div>
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">Add Credits</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={customEventsCount}
-                    onChange={(e) => setCustomEventsCount(e.target.value)}
-                    className="w-24 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs tabular-nums"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">Guests / Event</span>
-                  <input
-                    type="number"
-                    min={100}
-                    max={10000}
-                    value={customMaxGuests}
-                    onChange={(e) => setCustomMaxGuests(e.target.value)}
-                    className="w-28 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs tabular-nums"
-                  />
-                </label>
+        {/* Non-Production Dev / Sandbox Provisioning */}
+        {!isProd && (
+          <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/85 dark:bg-[#17181b] p-3.5 space-y-2.5">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Dev / Sandbox Entitlement Provisioning (Non-Production Only)
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {PLAN_OPTIONS.map((plan) => (
                 <button
+                  key={plan.planType}
                   type="button"
                   disabled={busyPlan !== null}
                   onClick={() =>
                     void handlePlanAction({
-                      action: 'add_custom_events',
-                      customEventsCount: Number(customEventsCount) || 1,
-                      maxGuestsPerWedding: Number(customMaxGuests) || 500,
+                      action: 'select_plan',
+                      planType: plan.planType,
+                      ...(plan.planType === 'custom_plan'
+                        ? {
+                            customEventsCount: Number(customEventsCount) || 3,
+                            maxGuestsPerWedding: Number(customMaxGuests) || 500,
+                          }
+                        : {}),
                     })
                   }
-                  className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                    ent.planType === plan.planType
+                      ? 'border-teal-600 dark:border-teal-400 bg-teal-50/80 dark:bg-teal-950/35'
+                      : 'border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14151a] hover:border-teal-500/50'
+                  }`}
                 >
-                  {busyPlan === 'add_custom_events' ? 'Adding' : '+ Add Credits'}
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">{plan.label}</div>
+                  <div className="text-[10.5px] text-teal-700 dark:text-teal-300 font-medium mt-0.5">{plan.creditsNote}</div>
+                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 mt-0.5">{plan.guestCeiling}</div>
                 </button>
-              </div>
+              ))}
             </div>
-          )}
-        </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">Add Credits</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={customEventsCount}
+                  onChange={(e) => setCustomEventsCount(e.target.value)}
+                  className="w-24 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs tabular-nums"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">Guests / Event</span>
+                <input
+                  type="number"
+                  min={100}
+                  max={10000}
+                  value={customMaxGuests}
+                  onChange={(e) => setCustomMaxGuests(e.target.value)}
+                  className="w-28 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs tabular-nums"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={busyPlan !== null}
+                onClick={() =>
+                  void handlePlanAction({
+                    action: 'add_custom_events',
+                    customEventsCount: Number(customEventsCount) || 1,
+                    maxGuestsPerWedding: Number(customMaxGuests) || 500,
+                  })
+                }
+                className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {busyPlan === 'add_custom_events' ? 'Adding' : '+ Add Credits'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Credit Consumption & Refund Audit Log */}

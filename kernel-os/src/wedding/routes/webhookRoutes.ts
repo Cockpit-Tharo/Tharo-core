@@ -6,6 +6,10 @@ import { verifyLocalVaultToken } from '../adapters/storage/PrivateR2WeddingAdapt
 import { dispatchDueWeddingMessageJobs, runDailyHostDigestSweep } from '../services/messagingOrchestrator';
 import { runWeddingRetentionSweep } from '../services/mediaAndArchiveService';
 import { runWeddingAutomationSweep } from '../services/weddingAutomationService';
+import {
+  handleCashfreeWeddingWebhook,
+  reconcileExpiredWeddingPaymentOrders,
+} from '../billing/weddingBillingService';
 
 const router = Router();
 
@@ -36,6 +40,28 @@ router.post('/webhooks/whatsapp', verifyMetaSignature, async (req: Request, res:
     await processWeddingInboundWebhook(req.body);
   } catch (err: any) {
     console.error('[Wedding Webhook Error]', err.message);
+  }
+});
+
+/**
+ * Cashfree PG v2026-01-01 Webhook (`POST /api/wedding/webhooks/cashfree`).
+ * Raw unparsed body is preserved via server.ts verify hook; signature verified strictly via timingSafeEqual HMAC-SHA256.
+ */
+router.post('/webhooks/cashfree', async (req: Request, res: Response) => {
+  try {
+    const rawBody = (req as any).rawBody as Buffer | string | undefined;
+    const signature = String(req.headers['x-webhook-signature'] || '').trim();
+    const timestamp = String(req.headers['x-webhook-timestamp'] || '').trim();
+    const outcome = await handleCashfreeWeddingWebhook({
+      rawBody,
+      signature,
+      timestamp,
+      payload: req.body,
+    });
+    return res.status(outcome.statusCode).json(outcome.body);
+  } catch (err: any) {
+    console.error('[Wedding Cashfree Webhook Error]', err?.message || err);
+    return res.status(err?.status || 500).json({ error: err?.message || 'Webhook processing error.' });
   }
 });
 
@@ -107,13 +133,24 @@ router.post('/cron/tick', async (req: Request, res: Response) => {
   if (req.headers.authorization !== `Bearer ${expectedCronSecret}`) {
     return res.status(401).json({ error: 'Unauthorized cron request.' });
   }
-  const [dispatchStats, retentionStats, hostDigestStats, automationStats] = await Promise.all([
+  const [dispatchStats, retentionStats, hostDigestStats, automationStats, billingExpiryStats] = await Promise.all([
     dispatchDueWeddingMessageJobs(50),
     runWeddingRetentionSweep(),
     runDailyHostDigestSweep().catch(() => ({ scannedWeddings: 0, digestsQueued: 0, skippedZeroDelta: 0 })),
     runWeddingAutomationSweep().catch(() => ({ scannedRules: 0, sentCount: 0, skippedCount: 0, failedCount: 0 })),
+    reconcileExpiredWeddingPaymentOrders().catch(() => ({
+      scannedCount: 0,
+      expiredCount: 0,
+      recoveredPaidCount: 0,
+    })),
   ]);
-  return res.json({ dispatchStats, retentionStats, hostDigestStats, automationStats });
+  return res.json({
+    dispatchStats,
+    retentionStats,
+    hostDigestStats,
+    automationStats,
+    billingExpiryStats,
+  });
 });
 
 export default router;

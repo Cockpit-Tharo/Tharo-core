@@ -207,6 +207,13 @@ import {
   applyContactFuzzyCleaning,
   previewContactFuzzyCleaning,
 } from '../services/contactFuzzyCleanerService';
+import {
+  createWeddingCheckoutOrder,
+  getWeddingBillingCatalogForAgency,
+  getWeddingOrderInvoiceDownloadUrl,
+  verifyWeddingOrderWithCashfree,
+} from '../billing/weddingBillingService';
+import { getIndianGstStateName, normalizeStateCode } from '../billing/gstCalculator';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import {
   emitWeddingDomainEvent,
@@ -613,6 +620,26 @@ router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Resp
     if (body.gstin !== undefined) {
       const cleanGst = String(body.gstin || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
       agency.gstin = cleanGst || undefined;
+    }
+    if (body.billingStateCode !== undefined) {
+      const rawCode = String(body.billingStateCode || '').trim();
+      if (!rawCode) {
+        agency.billingStateCode = undefined;
+        agency.billingStateName = undefined;
+      } else {
+        const normCode = normalizeStateCode(rawCode);
+        if (!normCode) {
+          return res.status(400).json({ error: 'Select a valid 2-digit Indian GST state code.' });
+        }
+        agency.billingStateCode = normCode;
+        agency.billingStateName = getIndianGstStateName(normCode);
+      }
+    }
+    if (body.billingStateName !== undefined && body.billingStateCode === undefined) {
+      agency.billingStateName = String(body.billingStateName || '').trim().slice(0, 80) || undefined;
+    }
+    if (body.billingAddress !== undefined) {
+      agency.billingAddress = String(body.billingAddress || '').trim().slice(0, 300) || undefined;
     }
     if (body.brandAccentHex !== undefined) {
       const hex = String(body.brandAccentHex || '').trim();
@@ -1090,6 +1117,12 @@ router.get('/agency/compliance-status', async (req: Request, res: Response) => {
 
 router.post('/agency/plan', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
   try {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        code: 'PROD_PAYMENT_VERIFICATION_REQUIRED',
+        error: 'Direct plan upgrades are disabled in production. Please complete verified Cashfree checkout.',
+      });
+    }
     const agencyId = req.weddingUser!.agencyId;
     const { action, planType, customEventsCount, maxGuestsPerWedding } = req.body || {};
     const agency = await upgradeAgencyPlanOrCustomCredits(agencyId, {
@@ -1100,7 +1133,70 @@ router.post('/agency/plan', requireWeddingSuperAdmin, async (req: Request, res: 
     });
     return res.json({ agency: await serializeAgencyForClient(agency) });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Authoritative Wedding Billing Catalog, GST Preview, Orders & Ledger (`GET /api/wedding/planner/billing/catalog`).
+ */
+router.get('/billing/catalog', async (req: Request, res: Response) => {
+  try {
+    const data = await getWeddingBillingCatalogForAgency(req.weddingUser!.agencyId);
+    return res.json(data);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Create Server-Priced Cashfree v2026-01-01 Checkout Order (`POST /api/wedding/planner/billing/checkout`).
+ */
+router.post('/billing/checkout', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const { skuCode, quantity, weddingId, returnUrl } = req.body || {};
+    const result = await createWeddingCheckoutOrder({
+      agencyId: req.weddingUser!.agencyId,
+      userId: req.weddingUser!.userId,
+      userName: req.weddingUser!.name,
+      skuCode,
+      quantity,
+      weddingId,
+      returnUrl,
+    });
+    return res.status(201).json(result);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Return-URL Order Reconciliation (`GET /api/wedding/planner/billing/orders/:orderId/verify`).
+ */
+router.get('/billing/orders/:orderId/verify', async (req: Request, res: Response) => {
+  try {
+    const order = await verifyWeddingOrderWithCashfree({
+      agencyId: req.weddingUser!.agencyId,
+      orderId: String(req.params.orderId || '').trim(),
+    });
+    return res.json({ order });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Agency-Scoped Presigned GST Tax Invoice PDF Download (`GET /api/wedding/planner/billing/invoices/:orderId/pdf`).
+ */
+router.get('/billing/invoices/:orderId/pdf', async (req: Request, res: Response) => {
+  try {
+    const out = await getWeddingOrderInvoiceDownloadUrl({
+      agencyId: req.weddingUser!.agencyId,
+      orderId: String(req.params.orderId || '').trim(),
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -1126,6 +1222,8 @@ router.get('/weddings', async (req: Request, res: Response) => {
   const rawWeddings = await getWeddingModelDef().find(query).sort({ createdAt: -1 }).lean();
   const weddings = rawWeddings.map((w) => ({
     ...w,
+    wabaAddonUnlocked: Boolean(w.wabaAddonUnlocked),
+    guestCapBoost: Number(w.guestCapBoost || 0),
     myAccess: getUserWeddingAccessLevel(user, String(w.agencyId), String(w._id)),
   }));
 
@@ -2074,6 +2172,8 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
     return res.json({
       wedding: {
         ...(typeof (wedding as any).toObject === 'function' ? (wedding as any).toObject() : wedding),
+        wabaAddonUnlocked: Boolean((wedding as any).wabaAddonUnlocked),
+        guestCapBoost: Number((wedding as any).guestCapBoost || 0),
         rsvpConfig: effectiveRsvpConfig,
         inviteTiers: effectiveInviteTiers,
         ...signedThemeArtwork,

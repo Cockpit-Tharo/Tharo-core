@@ -83,6 +83,7 @@ import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle, pluralize } from './WeddingFormControls';
+import { WeddingBillingCheckoutPanel } from './WeddingBillingCheckoutPanel';
 
 type WeddingCommunityKey =
   | 'hindu'
@@ -307,6 +308,18 @@ export function WeddingPortfolioView({
   useEffect(() => {
     setLocalDemoWedding(demoWeddingProp || null);
   }, [demoWeddingProp]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const ord = new URLSearchParams(window.location.search).get('wedding_order_id');
+      if (ord && ord.startsWith('wed_ord_')) {
+        setRightDrawer('plan');
+      }
+    } catch {
+      // Ignore query parse issues
+    }
+  }, []);
 
   useEffect(() => {
     if (!viewingWedding?._id) return;
@@ -2582,7 +2595,14 @@ export function WeddingPortfolioView({
                 </button>
               </div>
 
-              {isDevMode && (
+              {/* Live Cashfree v2026-01-01 Checkout, Add-Ons & GST Tax Invoices */}
+              <WeddingBillingCheckoutPanel
+                compact
+                preselectedWeddingId={activeWeddingId}
+                onEntitledChange={onRefresh}
+              />
+
+              {isDevMode && process.env.NODE_ENV !== 'production' && (
                 <div className="rounded-xl bg-white/85 dark:bg-white/[0.06] border border-teal-500/25 p-3 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300">
                     <Sparkles className="w-3.5 h-3.5" />
@@ -2622,6 +2642,9 @@ export function WeddingPortfolioView({
                 </div>
               )}
 
+              {/* Dev/Sandbox Direct Entitlement Controls (Non-Production Only) */}
+              {isDevMode && process.env.NODE_ENV !== 'production' && (
+              <>
               {/* Standard SaaS Event Plans */}
               <div className="space-y-2">
                 <p className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
@@ -2777,6 +2800,8 @@ export function WeddingPortfolioView({
                   Add +{customEventsCount} Custom {customEventsCount === 1 ? 'Event' : 'Events'}
                 </button>
               </div>
+              </>
+              )}
             </div>
           ) : rightDrawer === 'edit' && editingWedding ? (
             <div className="flex flex-col flex-1 min-h-0">

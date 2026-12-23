@@ -1520,3 +1520,40 @@
   - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
   - `web`: `en.json`/`hi.json` key parity (`570/570`), `npx tsc --noEmit`, & `npm run build` (`next build`) — **PASS (`exit 0`)**.
   - Isolation check: **`0` Zone 1 or Zone 2 files modified**; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Entry 037 — 2026-12-23 — Phase 8.5: Live Cashfree Checkout (`v2026-01-01`), INR Credits/Add-Ons & GST Tax Invoice PDF
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS + strictly additive Zone 2 webhook/cron plumbing in `server.ts` & `platformStatusMiddleware.ts` — `0` Zone 1 edits):**
+  1. **Zone 2 Webhook Plumbing & Zone 3 Billing Schema Extensions (`server.ts`, `platformStatusMiddleware.ts`, `Agency.ts`, `Wedding.ts`, `entitlementService.ts`, `weddingAuth.ts`, `WeddingPaymentOrder.ts`, `WeddingBillingLedger.ts`, `models/index.ts`):**
+     - Preserved unparsed `req.rawBody` Buffer on `POST /api/wedding/webhooks/cashfree` inside `server.ts`, exempted it from `globalLimiter`, `tenantApiLimiter`, and `platformStatusMiddleware` (`EXEMPT_PREFIXES`), and scheduled `reconcileExpiredWeddingPaymentOrders()` inside the background 60s Wedding cron interval.
+     - Added `billingStateCode`, `billingStateName`, and `billingAddress` onto `WeddingAgency`; added `wabaAddonUnlocked` and `guestCapBoost` onto `Wedding`; updated `assertWithinGuestQuota` to include `guestCapBoost`; and exempted `/billing/` routes in `requireActiveWeddingBilling`.
+     - Created isolated Wedding DB models `WeddingPaymentOrder` (`getNextWeddingInvoiceNumber` atomic sequence `THW-YYYY-00001`) and `WeddingBillingLedger` (unique `{ orderId, entryType }` deduplication).
+  2. **Authoritative INR SKU Catalog, 18% GST Engine, Cashfree `v2026-01-01` Adapter & GST Tax Invoice PDF (`weddingBillingCatalog.ts`, `gstCalculator.ts`, `CashfreeWeddingAdapter.ts`, `gstInvoicePdfService.ts`):**
+     - Built server-side `WEDDING_BILLING_CATALOG` (`free_sandbox` ₹0, `single_wedding` ₹9,999, `season_5_pack` ₹39,999, `agency_pro_15` ₹99,999, tiered `custom_credits` 1–100 @ ₹9,999 / ₹7,999 / ₹6,666, per-wedding `addon_dedicated_waba` ₹2,999, and `addon_guest_boost_500` ₹2,499) ignoring all client-submitted amounts.
+     - Implemented integer-paise GST splitting (`calculateWeddingGstPaise`) against Seller Maharashtra (`27`, SAC `998314`, Tharo Technologies LLP): **CGST 9% + SGST 9%** intra-state vs **IGST 18%** inter-state, plus Indian Rupee words conversion (`paiseToIndianWords`).
+     - Implemented `CashfreeWeddingAdapter` (`x-api-version: 2026-01-01`, `x-idempotency-key`, `x-request-id`, ISO 8601 `order_expiry_time` +30m, timing-safe raw-body `Base64(HMAC-SHA256(timestamp + rawBody, secret))` verification, and deterministic `MockCashfreeWeddingAdapter` for `CASHFREE_ENV=MOCK`).
+     - Built A4 minimal Tax Invoice PDF generator using `pdf-lib` storing documents in Private R2 under `wedding/{agencyId}/invoices/{invoiceNumber}.pdf`.
+  3. **Atomic Fulfillment, Refund Reversal, Expiry Sweep & Planner Billing APIs (`weddingBillingService.ts`, `webhookRoutes.ts`, `plannerRoutes.ts`):**
+     - Mounted `GET /planner/billing/catalog`, `POST /planner/billing/checkout` (Super Admin RBAC), `GET /planner/billing/orders/:orderId/verify`, `GET /planner/billing/invoices/:orderId/pdf`, and `POST /webhooks/cashfree`, and locked down legacy direct `POST /planner/agency/plan` in `NODE_ENV === 'production'` (`403 PROD_PAYMENT_VERIFICATION_REQUIRED`).
+     - Implemented atomic idempotent `fulfillWeddingPaymentOrderAtomic` (zero double-crediting across duplicate webhooks or `/verify`), `processWeddingOrderRefundAtomic` (safe credit & add-on reversal with negative `REFUND_REVERSAL` ledger entries), and `reconcileExpiredWeddingPaymentOrders` hooked into `POST /cron/tick`.
+  4. **Live Cashfree Billing UI (`WeddingBillingCheckoutPanel.tsx`, `WeddingSettingsSections.tsx`, `WeddingPortfolioView.tsx`):**
+     - Replaced the Billing `<WeddingComingSoonBadge />` placeholder in Wedding Settings and wired `WeddingPortfolioView`'s `Plan & Credits` drawer to shared `WeddingBillingCheckoutPanel` (INR plan cards, Custom Credits stepper, per-wedding `<SalonSelect>` add-ons, live GST breakdown box, Cashfree SDK v3 modal & `?wedding_order_id=` return-URL reconciliation, responsive mobile card stack / desktop table, and 1-click **Download GST Invoice PDF**), plus added GST Billing State & Address inputs inside Agency Identity Settings.
+  5. **Automated Verification Suite (`kernel-os/src/wedding/scripts/testPhase85CashfreeBilling.ts` — Suite `25v`):**
+     - Verifies server-side pricing tamper rejection, intra-state CGST/SGST vs inter-state IGST integer-paise math, tiered custom credit pricing, Super Admin checkout RBAC, raw-body HMAC-SHA256 webhook verification, idempotent duplicate `PAYMENT_SUCCESS_WEBHOOK` handling, `PAYMENT_FAILED_WEBHOOK` isolation, per-wedding WABA & `+500` guest quota unlocks, `/verify` reconciliation, stale `PENDING -> EXPIRED` cron sweep, `REFUND_STATUS_WEBHOOK` credit & add-on reversal, cross-agency `403` isolation, `%PDF-` invoice download, and `NODE_ENV=production` block on `/planner/agency/plan`.
+- **Verification Results:**
+  - `testPhase85CashfreeBilling.ts` (**Suite `25v`**) — **PASS (`exit 0`)**.
+  - `testPhase84CoupleStoryAndContactCleaner.ts` (**Suite `24v`**, `WEDDING_FORCE_MOCK_PIPO=true WEDDING_FORCE_MOCK_AI_CLEANER=true`) — **PASS (`exit 0`)**.
+  - `testPhase83DualModePipo.ts` (**Suite `23v`**, `WEDDING_FORCE_MOCK_PIPO=true`) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` (`next build`) — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1 files modified**; Zone 2 edits strictly additive Wedding webhook/cron hooks in `server.ts` & `platformStatusMiddleware.ts`; committed locally on `develop` (**NO `git push`**).

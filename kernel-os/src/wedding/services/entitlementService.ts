@@ -343,14 +343,18 @@ export async function assertWithinGuestQuota(
   additionalGuestsCount: number
 ): Promise<void> {
   const Wedding = getWeddingModelDef();
-  const wedding = await Wedding.findOne({ _id: weddingId, agencyId }).select('isDemo').lean();
+  const wedding = await Wedding.findOne({ _id: weddingId, agencyId })
+    .select('isDemo guestCapBoost')
+    .lean();
   if (wedding?.isDemo) return;
 
   const Agency = getWeddingAgencyModel();
   const agency = await Agency.findById(agencyId).select('entitlements').lean();
   if (!agency) return;
 
-  const maxGuests = agency.entitlements?.maxGuestsPerWedding || 250;
+  const baseMaxGuests = agency.entitlements?.maxGuestsPerWedding || 250;
+  const boost = Math.max(0, Number(wedding?.guestCapBoost || 0));
+  const maxGuests = baseMaxGuests + boost;
   const parsedAdditional = Number(additionalGuestsCount);
   const safeAdditional =
     Number.isFinite(parsedAdditional) && parsedAdditional > 0 ? Math.floor(parsedAdditional) : 0;

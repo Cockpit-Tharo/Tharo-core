@@ -159,6 +159,9 @@ export interface IWeddingAgency extends Document {
   coreTenantId?: Types.ObjectId;
   legalName?: string;
   gstin?: string;
+  billingStateCode?: string;
+  billingStateName?: string;
+  billingAddress?: string;
   brandLogoUrl?: string;
   brandLogoStorageKey?: string;
   brandAccentHex?: string;
@@ -188,6 +191,9 @@ const AgencySchema = new Schema<IWeddingAgency>(
     coreTenantId: { type: Schema.Types.ObjectId, ref: 'Tenant' },
     legalName: { type: String, trim: true },
     gstin: { type: String, trim: true, uppercase: true },
+    billingStateCode: { type: String, trim: true, maxlength: 4 },
+    billingStateName: { type: String, trim: true, maxlength: 80 },
+    billingAddress: { type: String, trim: true, maxlength: 300 },
     brandLogoUrl: { type: String },
     brandLogoStorageKey: { type: String, trim: true },
     brandAccentHex: { type: String, default: '#B45309' },

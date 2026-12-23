@@ -582,6 +582,7 @@ export const requireActiveWeddingBilling = async (
   if (
     path.startsWith('/dev/') ||
     path === '/agency/plan' ||
+    path.startsWith('/billing/') ||
     path.startsWith('/demo')
   ) {
     return next();

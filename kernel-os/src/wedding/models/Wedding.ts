@@ -279,6 +279,8 @@ export interface IWedding extends Document {
   };
   officialAlbumUrl?: string;
   officialAlbumLabel?: string;
+  wabaAddonUnlocked?: boolean;
+  guestCapBoost?: number;
   wabaOverride?: {
     useAgencyDefault: boolean;
     senderMode?: 'agency_default' | 'dedicated_cloud_api' | 'host_coex';
@@ -606,6 +608,8 @@ const WeddingSchema = new Schema<IWedding>(
     },
     officialAlbumUrl: { type: String, trim: true },
     officialAlbumLabel: { type: String, trim: true },
+    wabaAddonUnlocked: { type: Boolean, default: false },
+    guestCapBoost: { type: Number, default: 0, min: 0 },
     wabaOverride: {
       useAgencyDefault: { type: Boolean, default: true },
       senderMode: {
