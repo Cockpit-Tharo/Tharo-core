@@ -63,6 +63,7 @@ import getRoomModel from '../models/Room';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import { assertValidWeddingStorageKey, buildWatermarkedIdAsset } from '../adapters/storage/PrivateR2WeddingAdapter';
 import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
+import { resolveSignedCoupleStory } from '../services/coupleStoryService';
 import { previewPortalTicketOcr } from '../services/weddingOcrService';
 
 const weddingRouter = Router();
@@ -310,10 +311,11 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
         return '';
       }
     };
-    const [backdropWebpUrl, archFrameWebpUrl, crestWebpUrl] = await Promise.all([
+    const [backdropWebpUrl, archFrameWebpUrl, crestWebpUrl, guestCoupleStory] = await Promise.all([
       signOptionalArtwork((wedding as any).backdropWebpKey),
       signOptionalArtwork((wedding as any).archFrameWebpKey),
       signOptionalArtwork((wedding as any).crestWebpKey),
+      resolveSignedCoupleStory(wedding, { onlyWhenEnabled: true, forPublicGuest: true }),
     ]);
 
     return res.json({
@@ -344,6 +346,7 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
       customPaletteOverrides: wedding.customPaletteOverrides || null,
       defaultLocale: wedding.defaultLocale,
       enabledLocales: wedding.enabledLocales,
+      ...(guestCoupleStory ? { coupleStory: guestCoupleStory } : {}),
       toneCopy: {
         default: {
           blessingHeader: wedding.toneCopy?.default?.blessingHeader || '',

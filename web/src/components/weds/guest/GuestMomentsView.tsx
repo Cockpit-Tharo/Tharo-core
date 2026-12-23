@@ -590,11 +590,11 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                     )}
                   </div>
 
-                  {wedding?.officialAlbumUrl && (
+                  {wedding?.officialAlbumUrl && /^https:\/\//i.test(String(wedding.officialAlbumUrl).trim()) && (
                     <a
-                      href={wedding.officialAlbumUrl}
+                      href={String(wedding.officialAlbumUrl).trim()}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0"
                     >
                       <span>{t('cta_open_album')}</span>

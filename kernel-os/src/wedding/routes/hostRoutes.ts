@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import multer from 'multer';
 import { Types } from 'mongoose';
 import { assertValidWeddingStorageKey } from '../adapters/storage/PrivateR2WeddingAdapter';
 import {
@@ -52,6 +53,16 @@ import {
   markPendingUploadsAttached,
 } from '../services/mediaAndArchiveService';
 import { runWeddingPipoCopilotChat } from '../../core/pipo/wedding/weddingPipoCopilotService';
+import {
+  resolveSignedCoupleStory,
+  uploadAndOptimizeStoryPhoto,
+  validateAndBuildUpdatedCoupleStory,
+} from '../services/coupleStoryService';
+
+const hostStoryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
 import {
   emitWeddingDomainEvent,
   replayWeddingSseEvents,
@@ -213,7 +224,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       ];
     }
 
-    const [agency, catering, ceremonies, roomsRaw, batchesRaw, liveFeedRaw, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, totalMediaCount, blessingDocs, totalBlessingsCount, gamesRaw, leaderboardRaw] = await Promise.all([
+    const [agency, catering, ceremonies, roomsRaw, batchesRaw, liveFeedRaw, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, totalMediaCount, blessingDocs, totalBlessingsCount, gamesRaw, leaderboardRaw, signedCoupleStory] = await Promise.all([
       getAgencyModel().findById(wedding.agencyId).lean(),
       computeWeddingCateringSummary(
         String(wedding._id),
@@ -267,6 +278,12 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         .select('type title isEnabled isPausedByHost lockedDuringSolemnRitual questions bingoTiles responses')
         .lean(),
       getUnifiedGamesAndActivityLeaderboard(String(wedding._id)),
+      resolveSignedCoupleStory(wedding, {
+        viewerHostSide:
+          isolateSide && (viewerHostSide === 'bride' || viewerHostSide === 'groom')
+            ? viewerHostSide
+            : null,
+      }),
     ]);
 
     // Strictly sanitize private R2 storage keys before returning households to Host Lounge
@@ -476,6 +493,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
           allowGuestRsvpUpdates: true,
           quietHoursEnabled: false,
         },
+        coupleStory: signedCoupleStory,
         myAccess: getUserWeddingAccessLevel(
           req.weddingUser!,
           String(wedding.agencyId),
@@ -1457,6 +1475,87 @@ router.post('/weddings/:weddingId/pipo/chat', async (req: Request, res: Response
       history
     );
     return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Host Couple Story Photo Upload (`POST /weddings/:weddingId/couple-story/upload`)
+ */
+router.post(
+  '/weddings/:weddingId/couple-story/upload',
+  hostStoryUpload.single('file'),
+  async (req: Request, res: Response) => {
+    try {
+      const wedding = await loadHostScopedWedding(req, { requireEdit: true });
+      if (!req.file?.buffer) {
+        return res.status(400).json({ error: 'Attach a JPG, PNG, or WEBP photo file.' });
+      }
+      const kind = req.body?.kind === 'person' ? 'person' : 'milestone';
+      const uploaded = await uploadAndOptimizeStoryPhoto({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        kind,
+        buffer: req.file.buffer,
+        fileName: req.file.originalname || `${kind}.webp`,
+        mimeType: req.file.mimetype || 'image/jpeg',
+      });
+      return res.json(uploaded);
+    } catch (err: any) {
+      return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    }
+  }
+);
+
+/**
+ * Host Couple Story & Family Tree Editor (`PATCH /weddings/:weddingId/couple-story`)
+ * Enforces `myAccess === 'edit'` and `hostSideIsolation` (`bride` or `groom` cannot mutate opposite side).
+ */
+router.patch('/weddings/:weddingId/couple-story', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req, { requireEdit: true });
+    const { viewerHostSide, isolateSide } = getHostSideIsolationContext(req, wedding);
+
+    const nextStory = validateAndBuildUpdatedCoupleStory({
+      existing: wedding.coupleStory,
+      rawBody: req.body || {},
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      isolateSide,
+      viewerHostSide,
+    });
+
+    wedding.coupleStory = nextStory;
+    wedding.markModified('coupleStory');
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => null);
+
+    const signed = await resolveSignedCoupleStory(wedding, {
+      viewerHostSide:
+        isolateSide && (viewerHostSide === 'bride' || viewerHostSide === 'groom')
+          ? viewerHostSide
+          : null,
+    });
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'wedding.updated',
+      audience: 'all',
+      data: { coupleStoryUpdated: true, enabled: Boolean(signed?.enabled) },
+      activity: {
+        actorRole: 'host',
+        actorId: req.weddingUser?.userId,
+        actorName: req.weddingUser?.name || 'Family Host',
+        summary: `${req.weddingUser?.name || 'Family Host'} updated Couple Story & Family Tree`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    }).catch(() => null);
+
+    return res.json({ coupleStory: signed });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }

@@ -51,6 +51,7 @@ import {
   HostRoomNoteSheet,
   HostThemeConfirmSheet,
 } from './HostConciergeSheets';
+import { HostCoupleStorySheet } from './HostCoupleStorySheet';
 import {
   buildWhatsAppHref,
   formatCeremonyTimeRange,
@@ -120,6 +121,7 @@ export function HostCelebrationView({
   const [vipRequestOpen, setVipRequestOpen] = useState(false);
   const [vipRequestError, setVipRequestError] = useState<string | null>(null);
   const [themeSheetOpen, setThemeSheetOpen] = useState(false);
+  const [storySheetOpen, setStorySheetOpen] = useState(false);
   const [detailCeremony, setDetailCeremony] = useState<any | null>(null);
   const [roomNoteTarget, setRoomNoteTarget] = useState<{
     roomId?: string;
@@ -786,6 +788,43 @@ export function HostCelebrationView({
                 <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">{parentsLine}</p>
               )}
             </section>
+
+            {/* Our Story & Family Editor / Viewer Launcher */}
+            <button
+              type="button"
+              onClick={() => setStorySheetOpen(true)}
+              className="w-full text-left weds-ornamental-card rounded-[24px] p-4 sm:p-5 flex items-center justify-between gap-3.5 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <span className="w-11 h-11 rounded-2xl bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0">
+                  <HeartHandshake className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
+                      {t('label_our_story_family')}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        wedding?.coupleStory?.enabled
+                          ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                          : 'bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]'
+                      }`}
+                    >
+                      {wedding?.coupleStory?.enabled ? t('badge_active') : t('badge_paused')}
+                    </span>
+                  </div>
+                  <p className="weds-editorial-heading text-lg font-semibold text-[color:var(--wed-ink)] truncate">
+                    {wedding?.coupleStory?.headline?.trim() || coupleTitle}
+                  </p>
+                  <p className="text-xs text-[color:var(--wed-muted-ink)] truncate weds-tabular">
+                    {wedding?.coupleStory?.milestones?.length || 0} {t('tab_our_story')} ·{' '}
+                    {wedding?.coupleStory?.keyPeople?.length || 0} {t('tab_meet_families')}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-[color:var(--wed-muted-ink)] shrink-0" />
+            </button>
 
             {/* Host Lounge CoEx Companion Card (strictly shown when senderMode === 'host_coex') */}
             {dashboard?.senderStatus?.senderMode === 'host_coex' && (
@@ -1717,15 +1756,17 @@ export function HostCelebrationView({
                         {wedding.officialAlbumLabel || t('label_official_album')}
                       </h2>
                     </div>
+                    {wedding.officialAlbumUrl && /^https:\/\//i.test(String(wedding.officialAlbumUrl).trim()) && (
                     <a
-                      href={wedding.officialAlbumUrl}
+                      href={String(wedding.officialAlbumUrl).trim()}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0"
                     >
                       <span>{t('cta_open_album')}</span>
                       <ExternalLink className="w-4 h-4 shrink-0" />
                     </a>
+                    )}
                   </section>
                 )}
 
@@ -2100,6 +2141,18 @@ export function HostCelebrationView({
         onConfirmTheme={handleConfirmTheme}
         saving={busy}
       />
+
+      {weddingId && (
+        <HostCoupleStorySheet
+          open={storySheetOpen}
+          onClose={() => setStorySheetOpen(false)}
+          weddingId={weddingId}
+          wedding={wedding}
+          coupleLabel={coupleTitle}
+          canEdit={!isViewOnlyHost}
+          onSaved={loadHostDashboard}
+        />
+      )}
 
       <GuestCeremonyDetailSheet
         ceremony={detailCeremony}

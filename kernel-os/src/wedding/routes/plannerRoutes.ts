@@ -198,6 +198,15 @@ import {
   discardOcrReviewItem,
   undoAutoAppliedOcrItem,
 } from '../services/weddingOcrService';
+import {
+  resolveSignedCoupleStory,
+  uploadAndOptimizeStoryPhoto,
+  validateAndBuildUpdatedCoupleStory,
+} from '../services/coupleStoryService';
+import {
+  applyContactFuzzyCleaning,
+  previewContactFuzzyCleaning,
+} from '../services/contactFuzzyCleanerService';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import {
   emitWeddingDomainEvent,
@@ -2021,7 +2030,10 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
       wedding.inviteTiers && wedding.inviteTiers.length > 0
         ? wedding.inviteTiers
         : buildStarterInviteTiersFromCeremonies(ceremonies);
-    const signedThemeArtwork = await resolveSignedThemeArtworkUrls(wedding);
+    const [signedThemeArtwork, signedCoupleStory] = await Promise.all([
+      resolveSignedThemeArtworkUrls(wedding),
+      resolveSignedCoupleStory(wedding),
+    ]);
 
     const mediaCountsMap = new Map<string, number>();
     for (const row of mediaAgg as any[]) {
@@ -2065,6 +2077,7 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
         rsvpConfig: effectiveRsvpConfig,
         inviteTiers: effectiveInviteTiers,
         ...signedThemeArtwork,
+        coupleStory: signedCoupleStory,
       },
       catering,
       ceremonies,
@@ -9545,6 +9558,139 @@ router.post('/weddings/:weddingId/pipo/confirm-action', async (req: Request, res
     return res.json(out);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// ── PHASE 8.4: COUPLE STORY & FAMILY TREE + OPTIONAL AI FUZZY CONTACT CLEANER ──
+
+router.post(
+  '/weddings/:weddingId/couple-story/upload',
+  upload.single('file'),
+  async (req: Request, res: Response) => {
+    try {
+      const wedding = await loadPlannerScopedWedding(req);
+      if (!req.file?.buffer) {
+        return res.status(400).json({ error: 'Attach a JPG, PNG, or WEBP photo file.' });
+      }
+      const kind = req.body?.kind === 'person' ? 'person' : 'milestone';
+      const uploaded = await uploadAndOptimizeStoryPhoto({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        kind,
+        buffer: req.file.buffer,
+        fileName: req.file.originalname || `${kind}.webp`,
+        mimeType: req.file.mimetype || 'image/jpeg',
+      });
+      return res.json(uploaded);
+    } catch (err: any) {
+      return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    }
+  }
+);
+
+router.post('/weddings/:weddingId/couple-story/upload-url', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const kind = req.body?.kind === 'person' ? 'person' : 'milestone';
+    const mimeType = String(req.body?.mimeType || 'image/webp').trim().toLowerCase();
+    if (!['image/webp', 'image/png', 'image/jpeg', 'image/jpg'].includes(mimeType)) {
+      return res.status(400).json({ error: 'Only WEBP, PNG, or JPG photos are supported.' });
+    }
+    const fileName = String(req.body?.fileName || `${kind}.webp`).trim();
+    const fileSizeBytes =
+      req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined;
+    const uploadInfo = await issuePresignedUploadUrl({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      category: 'story',
+      fileName: `${kind}-${fileName}`,
+      mimeType,
+      fileSizeBytes,
+    });
+    return res.json({ ...uploadInfo, kind });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.patch('/weddings/:weddingId/couple-story', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const nextStory = validateAndBuildUpdatedCoupleStory({
+      existing: wedding.coupleStory,
+      rawBody: req.body || {},
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+    });
+
+    wedding.coupleStory = nextStory;
+    wedding.markModified('coupleStory');
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => null);
+
+    const signed = await resolveSignedCoupleStory(wedding);
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'wedding.updated',
+      audience: 'all',
+      data: { coupleStoryUpdated: true, enabled: Boolean(signed?.enabled) },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser?.userId,
+        actorName: req.weddingUser?.name || 'Planner',
+        summary: `Updated Couple Story & Family Tree (${signed?.milestones?.length || 0} milestones, ${signed?.keyPeople?.length || 0} family members)`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    }).catch(() => null);
+
+    return res.json({ coupleStory: signed });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/contacts/ai-clean-preview', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'Provide staged contact rows to analyze.' });
+    }
+    const preview = await previewContactFuzzyCleaning({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      actorUserId: String(req.weddingUser!.userId),
+      venueCountry: (wedding as any).venueCountry,
+      rows,
+    });
+    return res.json(preview);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/contacts/ai-clean-apply', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const previewSessionId = String(req.body?.previewSessionId || '').trim();
+    const selectedSuggestionIds = Array.isArray(req.body?.selectedSuggestionIds)
+      ? req.body.selectedSuggestionIds.map(String)
+      : [];
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const result = await applyContactFuzzyCleaning({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      actorUserId: String(req.weddingUser!.userId),
+      previewSessionId,
+      selectedSuggestionIds,
+      rows,
+    });
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

@@ -7,7 +7,8 @@ export type PendingUploadCategory =
   | 'bts_media'
   | 'guest_cam'
   | 'custom_invite'
-  | 'agency_logo';
+  | 'agency_logo'
+  | 'story';
 
 export interface IPendingMediaUpload extends Document {
   agencyId: Types.ObjectId;
@@ -31,7 +32,7 @@ const PendingMediaUploadSchema = new Schema<IPendingMediaUpload>(
     storageKey: { type: String, required: true, unique: true },
     category: {
       type: String,
-      enum: ['id_doc', 'travel_ticket', 'bts_media', 'guest_cam', 'custom_invite', 'agency_logo'],
+      enum: ['id_doc', 'travel_ticket', 'bts_media', 'guest_cam', 'custom_invite', 'agency_logo', 'story'],
       required: true,
     },
     mimeType: { type: String, required: true },

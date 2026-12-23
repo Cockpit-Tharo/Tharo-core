@@ -1484,3 +1484,39 @@
   - `kernel-os`: `npm run type-check` & `npm run build` — **PASS (`exit 0`)**.
   - `web`: `npx tsc --noEmit` & `npm run build` — **PASS (`exit 0`)**.
   - Isolation diff check: **`0` Zone 1 files modified**; Zone 2 changes strictly additive/`wedding_os`-guarded; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Entry 036 — 2026-12-23 — Phase 8.4: "Know the Couple" Story Card, Indian Family Tree & Optional AI Fuzzy Contact Cleaner
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS — `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Embedded Couple Story & Family Tree Schema + Lifecycle Purge (`Wedding.ts`, `PendingMediaUpload.ts`, `mediaAndArchiveService.ts`):**
+     - Added embedded `coupleStory` sub-document (`enabled`, `headline`, `milestones` (`ICoupleStoryMilestone`), `keyPeople` (`ICoupleStoryPerson`)) directly onto `Wedding` (`0` new MongoDB collections).
+     - Added `'story'` to `PendingUploadCategory` and `issuePresignedUploadUrl`, storing photos strictly under `wedding/{agencyId}/{weddingId}/story/...`, and extended `runWeddingRetentionSweep` to purge story `photoStorageKey` assets alongside gallery expiration.
+  2. **Story Photo Optimization, Strict Zero-PII & Host Side-Isolation Service & Routes (`coupleStoryService.ts`, `plannerRoutes.ts`, `hostRoutes.ts`, `guestPortalRoutes.ts`, `routes/index.ts`):**
+     - Implemented `uploadAndOptimizeStoryPhoto` (`sharp` WebP resize capped at `<= 900x600` for milestones and `<= 256x256` for portraits via `storage.putBuffer`), `validateAndBuildUpdatedCoupleStory` (enforcing max `8` milestones, max `30` `keyPeople`, `ZERO_PII_VIOLATION` checks on disallowed PII fields or phone/email values, `story/` prefix validation via `assertValidWeddingStorageKey`, and `HOST_SIDE_ISOLATION_VIOLATION` `403` enforcement), and `resolveSignedCoupleStory` (`forPublicGuest` omits raw `photoStorageKey`).
+     - Added Planner endpoints (`POST /planner/weddings/:weddingId/couple-story/upload`, `POST /planner/weddings/:weddingId/couple-story/upload-url`, `PATCH /planner/weddings/:weddingId/couple-story`, plus signed `coupleStory` on `/overview`) and Host endpoints (`POST /host/weddings/:weddingId/couple-story/upload`, `PATCH /host/weddings/:weddingId/couple-story` gated by `requireEdit` + `hostSideIsolation`, plus side-scoped `coupleStory` on `/dashboard`).
+     - Embedded signed `coupleStory` directly into `GET /:slug/public-invite`, `GET /guest/portal/:slug/g/:accessToken`, and `GET /guest/portal/:slug/me` ONLY when `coupleStory.enabled === true` (`0` extra network calls on Guest Portal load).
+  3. **Optional AI Fuzzy Contact & Excel Cleaner (`contactFuzzyCleanerService.ts`, `plannerRoutes.ts`):**
+     - Implemented `previewContactFuzzyCleaning` (strictly non-mutating: Indian phone recovery, honorific/suffix-aware duplicate detection keeping distinct family members on shared phones separate, smart family grouping by shared phone or surname + city/notes, and mock/Gemini-guarded refinement returning a 30-minute wedding/user-bound `previewSessionId`) and `applyContactFuzzyCleaning` (403 scope check, applies ONLY `selectedSuggestionIds`).
+     - Mounted `POST /planner/weddings/:weddingId/contacts/ai-clean-preview` and `POST /planner/weddings/:weddingId/contacts/ai-clean-apply`, preserving existing `/contacts/import/commit`, quota guards, and `/contacts/promote` flows intact.
+  4. **3-Surface Couple Story UI, Safe External Album Links, AI Cleaner UI & Locale Parity (`GuestCoupleStorySheet.tsx`, `GuestHomeView.tsx`, `PublicInviteExperience.tsx`, `GuestMomentsView.tsx`, `PlannerCoupleStoryEditor.tsx`, `PlannerThemeDesignTab.tsx`, `ThemeMobilePreviewFrame.tsx`, `types.ts`, `HostCoupleStorySheet.tsx`, `HostCelebrationView.tsx`, `WeddingRetentionArchiveView.tsx`, `WeddingContactsView.tsx`, `en.json`, `hi.json`):**
+     - Added editorial `"Our Story & Family"` card on Guest Home and Public Invite opening `GuestCoupleStorySheet` (`Our Story` timeline | `Meet the Families` Bride/Groom toggle) with **zero 6th dock tab**, alongside `PlannerCoupleStoryEditor` (inside Theme Studio beside `IPhone18ProFrame` live preview) and `HostCoupleStorySheet` (respecting `myAccess` view-only & `hostSideIsolation`).
+     - Enforced `https://` validation, `rel="noopener noreferrer"`, and unified `"Open Google Photos / Drive Album"` copy across Guest Moments, Host Celebration, and Archive views.
+     - Added opt-in **"AI Clean & Group Families"** staging trigger & Obsidian review modal inside `WeddingContactsView.tsx`, plus 32 matched English/Hindi keys (`570/570` exact locale parity).
+  5. **Automated Verification Suite (`kernel-os/src/wedding/scripts/testPhase84CoupleStoryAndContactCleaner.ts` — Suite `24v`):**
+     - Verifies disabled Guest Portal omission, `sharp` WebP resize dimensions & R2 `story/` key scoping, `8`/`30` caps, `ZERO_PII_VIOLATION`, cross-wedding key `403`, enabled Guest Portal embedded signed URLs (with `photoStorageKey` omitted), `view_only` coordinator `403 WEDDING_EDIT_ACCESS_REQUIRED`, `PREVIEW_TOKEN_READ_ONLY` `403`, `hostSideIsolation` `403` + preservation of opposite-side entries, AI Contact Cleaner preview non-mutation, partial suggestion apply, cross-wedding `403`, promote grouping, and `runWeddingRetentionSweep` R2 key cleanup.
+- **Verification Results:**
+  - `testPhase84CoupleStoryAndContactCleaner.ts` (**Suite `24v`**, `WEDDING_FORCE_MOCK_PIPO=true WEDDING_FORCE_MOCK_AI_CLEANER=true`) — **PASS (`exit 0`)**.
+  - `testPhase83DualModePipo.ts` (**Suite `23v`**, `WEDDING_FORCE_MOCK_PIPO=true`) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `web`: `en.json`/`hi.json` key parity (`570/570`), `npx tsc --noEmit`, & `npm run build` (`next build`) — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1 or Zone 2 files modified**; committed locally on `develop` (**NO `git push`**).

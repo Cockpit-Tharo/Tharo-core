@@ -45,6 +45,12 @@ export interface PublicInviteCoverData {
   customPaletteOverrides?: DesignerPaletteOverrides | null;
   defaultLocale: string;
   enabledLocales: string[];
+  coupleStory?: {
+    enabled: boolean;
+    headline?: string;
+    milestones?: any[];
+    keyPeople?: any[];
+  } | null;
   toneCopy: {
     default: {
       blessingHeader: string;

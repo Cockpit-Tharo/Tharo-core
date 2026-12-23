@@ -62,6 +62,7 @@ import { cacheGet, cacheSet } from '../../core/resilience/redisClient';
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
 import { evaluateCeremonyGates } from '../utils/ceremonyGates';
 import { previewPortalTicketOcr, undoAutoAppliedOcrItem } from '../services/weddingOcrService';
+import { resolveSignedCoupleStory } from '../services/coupleStoryService';
 
 const router = Router();
 
@@ -294,6 +295,10 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
       isVerifiedSession || !(ceremonyView.upNextCeremony as any)?.isPrivate
         ? ceremonyView.upNextCeremony
         : null;
+    const guestCoupleStory = await resolveSignedCoupleStory(wedding, {
+      onlyWhenEnabled: true,
+      forPublicGuest: true,
+    });
 
     // Public Invite Card Payload (visible immediately, zero OTP wall)
     const publicInvitePayload = {
@@ -337,6 +342,7 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         customInviteMedia: inviteMedia,
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
         inviteTiers: wedding.inviteTiers || [],
+        ...(guestCoupleStory ? { coupleStory: guestCoupleStory } : {}),
       },
       toneCopy,
       household: {
@@ -1286,6 +1292,11 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
         })
         .filter(Boolean);
 
+  const meCoupleStory = await resolveSignedCoupleStory(wedding, {
+    onlyWhenEnabled: true,
+    forPublicGuest: true,
+  });
+
   return res.json({
     role,
     isMomentsViewer,
@@ -1332,6 +1343,7 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       customInviteMedia: wedding.customInviteMedia?.status === 'published' ? wedding.customInviteMedia : null,
       rsvpConfig: effectiveRsvpConfig,
       inviteTiers: wedding.inviteTiers || [],
+      ...(meCoupleStory ? { coupleStory: meCoupleStory } : {}),
     },
     toneCopy,
     household: {

@@ -15,6 +15,7 @@ import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
 import { GuestBottomSheet } from './GuestBottomSheet';
+import { GuestCoupleStorySheet } from './GuestCoupleStorySheet';
 
 interface PersonalizedTokenInfo {
   accessToken: string;
@@ -66,6 +67,7 @@ export function PublicInviteExperience({
   const [declineError, setDeclineError] = useState<string | null>(null);
   const [loginInitialTab, setLoginInitialTab] = useState<'invited' | 'family_code' | 'moments'>('invited');
   const [loginPrefillCode, setLoginPrefillCode] = useState<string>('');
+  const [showStorySheet, setShowStorySheet] = useState(false);
 
   const personalizedScopeLabel = useMemo(() => {
     if (!personalized) return '';
@@ -507,7 +509,46 @@ export function PublicInviteExperience({
         daysToGo={daysToGo}
         topBarSlot={topBarSlot}
         personalizedSlot={personalizedSlot}
-        footerActionSlot={footerActionSlot}
+        footerActionSlot={
+          <div className="space-y-4">
+            {cover?.coupleStory?.enabled && (
+              <button
+                type="button"
+                onClick={() => setShowStorySheet(true)}
+                className="w-full text-left weds-ornamental-card rounded-[26px] p-5 flex items-center justify-between gap-3.5 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <span className="w-11 h-11 rounded-2xl bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0">
+                    <HeartHandshake className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
+                      {t('label_our_story_family')}
+                    </p>
+                    <p className="weds-editorial-heading text-lg font-semibold text-[color:var(--wed-ink)] truncate">
+                      {cover.coupleStory.headline?.trim() || t('cta_explore_story')}
+                    </p>
+                    <p className="text-xs text-[color:var(--wed-muted-ink)] truncate">
+                      {t('msg_story_teaser_fallback')}
+                    </p>
+                  </div>
+                </div>
+                <span className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0">
+                  <span className="hidden sm:inline">{t('cta_explore_story')}</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </span>
+              </button>
+            )}
+            {footerActionSlot}
+          </div>
+        }
+      />
+
+      <GuestCoupleStorySheet
+        open={showStorySheet}
+        onClose={() => setShowStorySheet(false)}
+        story={cover?.coupleStory}
+        coupleLabel={`${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`}
       />
 
       <GuestBottomSheet

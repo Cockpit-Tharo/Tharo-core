@@ -191,6 +191,32 @@ export interface IHotelDeskLink {
   revokedAt?: Date;
 }
 
+export interface ICoupleStoryMilestone {
+  id: string;
+  title: string;
+  dateLabel: string;
+  description: string;
+  photoStorageKey?: string;
+  sortOrder: number;
+}
+
+export interface ICoupleStoryPerson {
+  id: string;
+  side: 'bride' | 'groom';
+  name: string;
+  relationLabel: string;
+  shortBio?: string;
+  photoStorageKey?: string;
+  sortOrder: number;
+}
+
+export interface IWeddingCoupleStory {
+  enabled: boolean;
+  headline: string;
+  milestones: ICoupleStoryMilestone[];
+  keyPeople: ICoupleStoryPerson[];
+}
+
 export interface IWedding extends Document {
   agencyId: Types.ObjectId;
   title: string;
@@ -305,6 +331,7 @@ export interface IWedding extends Document {
     allowGuestRsvpUpdates: boolean;
     quietHoursEnabled: boolean;
   };
+  coupleStory?: IWeddingCoupleStory;
   galleryOptInPhones?: Array<{
     phoneE164: string;
     guestName?: string;
@@ -755,6 +782,48 @@ const WeddingSchema = new Schema<IWedding>(
       consentAcceptedAt: { type: Date },
       consentedByUserId: { type: Schema.Types.ObjectId },
       error: { type: String },
+    },
+    coupleStory: {
+      type: {
+        _id: false,
+        enabled: { type: Boolean, default: false },
+        headline: { type: String, trim: true, maxlength: 120, default: '' },
+        milestones: {
+          type: [
+            {
+              _id: false,
+              id: { type: String, required: true, trim: true, maxlength: 64 },
+              title: { type: String, required: true, trim: true, maxlength: 80 },
+              dateLabel: { type: String, trim: true, maxlength: 40, default: '' },
+              description: { type: String, trim: true, maxlength: 300, default: '' },
+              photoStorageKey: { type: String, trim: true, default: '' },
+              sortOrder: { type: Number, default: 0 },
+            },
+          ],
+          default: [],
+        },
+        keyPeople: {
+          type: [
+            {
+              _id: false,
+              id: { type: String, required: true, trim: true, maxlength: 64 },
+              side: { type: String, enum: ['bride', 'groom'], required: true },
+              name: { type: String, required: true, trim: true, maxlength: 80 },
+              relationLabel: { type: String, required: true, trim: true, maxlength: 50 },
+              shortBio: { type: String, trim: true, maxlength: 200, default: '' },
+              photoStorageKey: { type: String, trim: true, default: '' },
+              sortOrder: { type: Number, default: 0 },
+            },
+          ],
+          default: [],
+        },
+      },
+      default: () => ({
+        enabled: false,
+        headline: '',
+        milestones: [],
+        keyPeople: [],
+      }),
     },
   },
   { timestamps: true }

@@ -14,6 +14,13 @@ import { CoupleMonogramCrest, mergeDesignerTokens, type MonogramVariant } from '
 import { WeddingEnvelopeSeal } from '../guest/WeddingEnvelopeSeal';
 import type { DesignerPaletteOverrides } from './types';
 
+export interface CoupleStoryPreviewBadge {
+  enabled: boolean;
+  headline?: string;
+  milestoneCount?: number;
+  peopleCount?: number;
+}
+
 function resolveThemeMonogramVariant(themeKey: string): MonogramVariant {
   switch (String(themeKey || '').toLowerCase()) {
     case 'south_indian_gold':
@@ -51,6 +58,7 @@ interface ThemeMobilePreviewFrameProps {
   customPaletteOverrides?: DesignerPaletteOverrides | null;
   previewEnvelopeSeal?: boolean;
   onBreakPreviewSeal?: () => void;
+  coupleStoryPreview?: CoupleStoryPreviewBadge | null;
 }
 
 const PHASE_LABELS: Record<CeremonyPhaseKey, string> = {
@@ -84,6 +92,7 @@ export function ThemeMobilePreviewFrame({
   customPaletteOverrides,
   previewEnvelopeSeal = false,
   onBreakPreviewSeal,
+  coupleStoryPreview,
 }: ThemeMobilePreviewFrameProps) {
   const entry = getThemeCatalogEntry(themeKey);
   const baseTokens = getThemeTokensForPhase(themeKey, phase);
@@ -258,6 +267,26 @@ export function ThemeMobilePreviewFrame({
               {venueCity} · Dress code &amp; live timings shift automatically per ceremony.
             </p>
           </div>
+
+          {coupleStoryPreview?.enabled && (
+            <div
+              className="rounded-2xl p-2.5 text-left border space-y-0.5"
+              style={{
+                backgroundColor: 'var(--wed-surface)',
+                borderColor: 'color-mix(in srgb, var(--wed-accent) 30%, transparent)',
+              }}
+            >
+              <div className="text-[9.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--wed-accent)' }}>
+                OUR STORY &amp; FAMILY
+              </div>
+              <p className="text-[11px] font-semibold truncate">
+                {coupleStoryPreview.headline?.trim() || `${partner1} & ${partner2}`}
+              </p>
+              <p className="text-[10px]" style={{ color: 'var(--wed-muted-ink)' }}>
+                {coupleStoryPreview.milestoneCount || 0} milestones · {coupleStoryPreview.peopleCount || 0} family portraits
+              </p>
+            </div>
+          )}
         </div>
 
         <div
