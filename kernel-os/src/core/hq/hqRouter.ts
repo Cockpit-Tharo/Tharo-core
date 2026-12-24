@@ -2,10 +2,13 @@ import { Router, Request, Response } from 'express';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
 import User from '../auth/User';
 import Tenant, { invalidateTenantCache } from '../tenant/Tenant';
-import Membership from '../auth/Membership';
-import { createOrReplacePendingInvite } from '../auth/Invite';
+import Membership, { MembershipRole, upsertMembershipWithSafeUserSync } from '../auth/Membership';
+import Invite, { createOrReplacePendingInvite } from '../auth/Invite';
+import UserSession from '../auth/UserSession';
+import { invalidateAuthStatusCache } from '../auth/authMiddleware';
 import { verifyPassword, signAccessToken, hashPassword } from '../auth/authService';
 import { creditTenantWallet, debitTenantWallet } from '../wallet/walletService';
 import WebhookDeadLetter from '../webhook/WebhookDeadLetter';
@@ -336,26 +339,99 @@ router.get('/leads', requireHqAuth, async (req: Request, res: Response) => {
 });
 
 /**
+ * POST /api/hq/leads
+ * Manually create a website / sales lead from Founder HQ.
+ */
+const HqCreateLeadSchema = z.object({
+  source: z
+    .enum(['contact_form', 'plan_quiz', 'waitlist', 'custom_quote', 'billing_fallback'])
+    .default('contact_form'),
+  name: z.string().trim().min(1, 'Name is required').max(140),
+  email: z.string().trim().email('Invalid email').max(180).optional().or(z.literal('')),
+  phone: z.string().trim().max(32).optional(),
+  businessName: z.string().trim().max(160).optional(),
+  vertical: z.string().trim().max(60).optional(),
+  recommendedPlanId: z.string().trim().max(60).optional(),
+  status: z.enum(['new', 'contacted', 'qualified', 'converted', 'archived']).default('new'),
+  message: z.string().trim().max(4000).optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+
+router.post('/leads', requireHqAuth, async (req: Request, res: Response) => {
+  const parse = HqCreateLeadSchema.safeParse(req.body || {});
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+  const d = parse.data;
+  try {
+    const lead = await WebsiteLead.create({
+      source: d.source,
+      name: d.name,
+      ...(d.email ? { email: d.email.toLowerCase() } : {}),
+      ...(d.phone ? { phone: d.phone } : {}),
+      ...(d.businessName ? { businessName: d.businessName } : {}),
+      ...(d.vertical ? { vertical: d.vertical.toLowerCase() } : {}),
+      ...(d.recommendedPlanId ? { recommendedPlanId: d.recommendedPlanId } : {}),
+      status: d.status,
+      ...(d.message ? { message: d.message } : {}),
+      ...(d.notes ? { notes: d.notes } : {}),
+    });
+    return res.status(201).json({ success: true, lead });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to create lead.' });
+  }
+});
+
+/**
  * PATCH /api/hq/leads/:id
- * Updates lead status or internal notes from Founder HQ.
+ * Updates any lead field (contact info, source, status, or internal notes) from Founder HQ.
  */
 router.patch('/leads/:id', requireHqAuth, async (req: Request, res: Response) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ error: 'Invalid lead ID.' });
     }
-    const statusRaw = req.body?.status;
-    const notesRaw = req.body?.notes;
     const update: Record<string, any> = {};
+    const body = req.body || {};
 
-    if (statusRaw !== undefined) {
-      if (!['new', 'contacted', 'qualified', 'converted', 'archived'].includes(String(statusRaw))) {
+    if (body.name !== undefined) {
+      const clean = String(body.name || '').trim();
+      if (!clean) return res.status(400).json({ error: 'Name cannot be empty.' });
+      update.name = clean.slice(0, 140);
+    }
+    if (body.email !== undefined) {
+      const clean = String(body.email || '').trim().toLowerCase();
+      update.email = clean ? clean.slice(0, 180) : undefined;
+    }
+    if (body.phone !== undefined) {
+      update.phone = String(body.phone || '').trim().slice(0, 32);
+    }
+    if (body.businessName !== undefined) {
+      update.businessName = String(body.businessName || '').trim().slice(0, 160);
+    }
+    if (body.vertical !== undefined) {
+      update.vertical = String(body.vertical || '').trim().toLowerCase().slice(0, 60);
+    }
+    if (body.recommendedPlanId !== undefined) {
+      update.recommendedPlanId = String(body.recommendedPlanId || '').trim().slice(0, 60);
+    }
+    if (body.source !== undefined) {
+      if (!['contact_form', 'plan_quiz', 'waitlist', 'custom_quote', 'billing_fallback'].includes(String(body.source))) {
+        return res.status(400).json({ error: 'Invalid lead source.' });
+      }
+      update.source = String(body.source);
+    }
+    if (body.status !== undefined) {
+      if (!['new', 'contacted', 'qualified', 'converted', 'archived'].includes(String(body.status))) {
         return res.status(400).json({ error: 'Invalid lead status.' });
       }
-      update.status = String(statusRaw);
+      update.status = String(body.status);
     }
-    if (notesRaw !== undefined) {
-      update.notes = String(notesRaw || '').trim().slice(0, 2000);
+    if (body.message !== undefined) {
+      update.message = String(body.message || '').trim().slice(0, 4000);
+    }
+    if (body.notes !== undefined) {
+      update.notes = String(body.notes || '').trim().slice(0, 2000);
     }
     if (Object.keys(update).length === 0) {
       return res.status(400).json({ error: 'No valid update fields provided.' });
@@ -372,6 +448,417 @@ router.patch('/leads/:id', requireHqAuth, async (req: Request, res: Response) =>
     return res.status(200).json({ success: true, lead });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Failed to update lead.' });
+  }
+});
+
+/**
+ * DELETE /api/hq/leads/:id
+ * Deletes a website lead record from Founder HQ.
+ */
+router.delete('/leads/:id', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid lead ID.' });
+    }
+    const deleted = await WebsiteLead.findByIdAndDelete(req.params.id).lean();
+    if (!deleted) {
+      return res.status(404).json({ error: 'Lead not found.' });
+    }
+    return res.status(200).json({ success: true, deletedId: req.params.id });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to delete lead.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PEOPLE / REGISTERED ACCOUNTS CRUD (FOUNDER HQ CONTROL PLANE)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const HqCreateUserSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(140),
+  email: z.string().trim().email('Valid email address required').max(180),
+  primaryMobile: z.string().trim().max(32).optional(),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  role: z.enum(['TENANT_ADMIN', 'MANAGER', 'AGENT', 'VIEWER']).default('AGENT'),
+  isActive: z.boolean().default(true),
+  tenantId: z.string().trim().optional(),
+  membershipRole: z
+    .enum(['owner', 'super_admin', 'manager', 'sales_rep', 'event_host', 'agent', 'viewer'])
+    .default('owner'),
+});
+
+const HqUpdateUserSchema = z.object({
+  name: z.string().trim().min(2).max(140).optional(),
+  email: z.string().trim().email().max(180).optional(),
+  primaryMobile: z.string().trim().max(32).optional(),
+  displayName: z.string().trim().max(140).optional(),
+  alternateEmail: z.string().trim().email().max(180).optional().or(z.literal('')),
+  alternateMobile: z.string().trim().max(32).optional(),
+  role: z.enum(['TENANT_ADMIN', 'MANAGER', 'AGENT', 'VIEWER']).optional(),
+  isActive: z.boolean().optional(),
+  newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128).optional().or(z.literal('')),
+  assignWorkspace: z
+    .object({
+      tenantId: z.string().trim().min(1),
+      role: z.enum(['owner', 'super_admin', 'manager', 'sales_rep', 'event_host', 'agent', 'viewer']).default('owner'),
+    })
+    .optional(),
+  removeTenantId: z.string().trim().optional(),
+});
+
+async function formatHqUsersWithMemberships(users: any[]) {
+  if (users.length === 0) return [];
+  const userIds = users.map((u) => u._id);
+  const memberships = await Membership.find({ userId: { $in: userIds }, status: 'active' })
+    .populate('tenantId', 'name slug vertical planTier active')
+    .lean();
+
+  const byUser = new Map<string, any[]>();
+  for (const m of memberships) {
+    const uid = String(m.userId);
+    const t: any = m.tenantId;
+    if (!t?._id) continue;
+    if (!byUser.has(uid)) byUser.set(uid, []);
+    byUser.get(uid)!.push({
+      membershipId: String(m._id),
+      tenantId: String(t._id),
+      tenantName: t.name,
+      tenantSlug: t.slug,
+      vertical: t.vertical,
+      planTier: t.planTier,
+      membershipRole: m.role,
+    });
+  }
+
+  return users.map((u) => ({
+    _id: String(u._id),
+    name: u.name,
+    email: u.email,
+    primaryMobile: u.primaryMobile || '',
+    displayName: u.displayName || '',
+    alternateEmail: u.alternateEmail || '',
+    alternateMobile: u.alternateMobile || '',
+    role: u.role,
+    isActive: u.isActive !== false,
+    twoFactorEnabled: Boolean(u.twoFactorEnabled),
+    lastLogin: u.lastLogin || null,
+    createdAt: u.createdAt,
+    workspaces: byUser.get(String(u._id)) || [],
+  }));
+}
+
+/**
+ * GET /api/hq/users
+ * Lists registered users/people across the shared database with workspace memberships.
+ */
+router.get('/users', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const role = typeof req.query.role === 'string' ? req.query.role.trim().toUpperCase() : '';
+    const status = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : 'all';
+    const unconvertedOnly = req.query.unconvertedOnly === 'true';
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 60));
+    const page = Math.max(1, Number(req.query.page) || 1);
+
+    const filter: Record<string, any> = {};
+    if (role && ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT', 'VIEWER'].includes(role)) {
+      filter.role = role;
+    }
+    if (status === 'active') filter.isActive = { $ne: false };
+    if (status === 'inactive') filter.isActive = false;
+
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [
+        { name: regex },
+        { email: regex },
+        { primaryMobile: regex },
+        { displayName: regex },
+      ];
+    }
+
+    if (unconvertedOnly) {
+      const linkedIds = await Membership.distinct('userId', { status: 'active' });
+      filter._id = { $nin: linkedIds };
+      if (!filter.role) filter.role = { $ne: 'SUPER_ADMIN' };
+    }
+
+    const [users, total, totalUsers, activeUsers, twoFactorCount, activeMembershipUserIds] = await Promise.all([
+      User.find(filter)
+        .select('name email primaryMobile displayName alternateEmail alternateMobile role isActive twoFactorEnabled lastLogin createdAt')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      User.countDocuments(filter),
+      User.countDocuments({}),
+      User.countDocuments({ isActive: { $ne: false } }),
+      User.countDocuments({ twoFactorEnabled: true }),
+      Membership.distinct('userId', { status: 'active' }),
+    ]);
+
+    const linkedSet = new Set(activeMembershipUserIds.map((id) => String(id)));
+    const nonAdminUsers = await User.find({ isActive: { $ne: false }, role: { $ne: 'SUPER_ADMIN' } })
+      .select('_id')
+      .lean();
+    const unconvertedCount = nonAdminUsers.filter((u) => !linkedSet.has(String(u._id))).length;
+
+    const formatted = await formatHqUsersWithMemberships(users);
+
+    return res.status(200).json({
+      users: formatted,
+      total,
+      page,
+      limit,
+      counts: {
+        total: totalUsers,
+        active: activeUsers,
+        unconverted: unconvertedCount,
+        twoFactorEnabled: twoFactorCount,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load people records.' });
+  }
+});
+
+/**
+ * POST /api/hq/users
+ * Creates a person account manually from Founder HQ (optionally linking them to a Workspace).
+ */
+router.post('/users', requireHqAuth, async (req: Request, res: Response) => {
+  const parse = HqCreateUserSchema.safeParse(req.body || {});
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+  const d = parse.data;
+  const normalizedEmail = d.email.toLowerCase().trim();
+
+  try {
+    const existing = await User.findOne({ email: normalizedEmail }).select('_id').lean();
+    if (existing) {
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    }
+
+    let linkedTenant: any = null;
+    if (d.tenantId && mongoose.Types.ObjectId.isValid(d.tenantId)) {
+      linkedTenant = await Tenant.findById(d.tenantId).select('_id name slug vertical').lean();
+      if (!linkedTenant) {
+        return res.status(404).json({ error: 'Selected workspace not found.' });
+      }
+    }
+
+    const isAdmin = d.role === 'TENANT_ADMIN';
+    const created = await User.create({
+      name: d.name,
+      email: normalizedEmail,
+      ...(d.primaryMobile ? { primaryMobile: d.primaryMobile } : {}),
+      passwordHash: await hashPassword(d.password),
+      role: d.role,
+      tenantId: linkedTenant?._id || null,
+      isActive: d.isActive,
+      maskPhoneNumbers: !isAdmin,
+      canExportCsv: isAdmin,
+    });
+
+    if (linkedTenant?._id) {
+      await upsertMembershipWithSafeUserSync({
+        userId: created._id,
+        tenantId: linkedTenant._id,
+        role: d.membershipRole as MembershipRole,
+        syncUserPointerMode: 'only_if_empty',
+      });
+    }
+
+    const [formatted] = await formatHqUsersWithMemberships([created.toObject()]);
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'AUTH',
+      action: 'HQ_USER_CREATED',
+      summary: `HQ created user account "${created.email}" (${created.role}) by ${req.hqOwner?.email}.`,
+      req,
+      details: {
+        createdUserId: String(created._id),
+        tenantId: linkedTenant?._id ? String(linkedTenant._id) : null,
+      },
+    });
+
+    return res.status(201).json({ success: true, user: formatted });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to create person account.' });
+  }
+});
+
+/**
+ * PATCH /api/hq/users/:id
+ * Updates a person's profile, status, role, password reset, or workspace membership from HQ.
+ */
+router.patch('/users/:id', requireHqAuth, async (req: Request, res: Response) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid user ID.' });
+  }
+  const parse = HqUpdateUserSchema.safeParse(req.body || {});
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+  const d = parse.data;
+
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({ error: 'Person account not found.' });
+    }
+
+    const isSelf = String(user._id) === String(req.hqOwner?.userId || '');
+    if (isSelf && d.isActive === false) {
+      return res.status(403).json({ error: 'You cannot deactivate your own active Founder account.' });
+    }
+    if (user.role === 'SUPER_ADMIN' && d.role) {
+      return res.status(403).json({ error: 'Platform SUPER_ADMIN role cannot be modified here.' });
+    }
+
+    let revokeSessions = false;
+
+    if (d.name !== undefined) user.name = d.name;
+    if (d.primaryMobile !== undefined) user.primaryMobile = d.primaryMobile;
+    if (d.displayName !== undefined) user.displayName = d.displayName;
+    if (d.alternateEmail !== undefined) user.alternateEmail = d.alternateEmail;
+    if (d.alternateMobile !== undefined) user.alternateMobile = d.alternateMobile;
+
+    if (d.email !== undefined) {
+      const nextEmail = d.email.toLowerCase().trim();
+      if (nextEmail !== user.email) {
+        const dup = await User.findOne({ email: nextEmail, _id: { $ne: user._id } }).select('_id').lean();
+        if (dup) {
+          return res.status(409).json({ error: 'Another account already uses that email.' });
+        }
+        user.email = nextEmail;
+        revokeSessions = true;
+      }
+    }
+
+    if (d.role !== undefined && user.role !== 'SUPER_ADMIN') {
+      user.role = d.role;
+      const isAdmin = d.role === 'TENANT_ADMIN';
+      user.maskPhoneNumbers = !isAdmin;
+      user.canExportCsv = isAdmin;
+    }
+
+    if (d.isActive !== undefined) {
+      if (!d.isActive && user.isActive !== false) {
+        revokeSessions = true;
+      }
+      user.isActive = d.isActive;
+    }
+
+    if (d.newPassword && d.newPassword.length >= 8) {
+      user.passwordHash = await hashPassword(d.newPassword);
+      revokeSessions = true;
+    }
+
+    await user.save();
+
+    if (d.assignWorkspace?.tenantId) {
+      if (!mongoose.Types.ObjectId.isValid(d.assignWorkspace.tenantId)) {
+        return res.status(400).json({ error: 'Invalid workspace tenantId.' });
+      }
+      const targetTenant = await Tenant.findById(d.assignWorkspace.tenantId).select('_id').lean();
+      if (!targetTenant) {
+        return res.status(404).json({ error: 'Target workspace not found.' });
+      }
+      await upsertMembershipWithSafeUserSync({
+        userId: user._id,
+        tenantId: targetTenant._id,
+        role: d.assignWorkspace.role as MembershipRole,
+        syncUserPointerMode: 'only_if_empty',
+      });
+    }
+
+    if (d.removeTenantId && mongoose.Types.ObjectId.isValid(d.removeTenantId)) {
+      await Membership.updateOne(
+        { userId: user._id, tenantId: d.removeTenantId, status: 'active' },
+        { $set: { status: 'revoked', revokedAt: new Date() } }
+      );
+      if (user.tenantId && String(user.tenantId) === d.removeTenantId) {
+        const nextMem = await Membership.findOne({ userId: user._id, status: 'active' }).select('tenantId').lean();
+        await User.updateOne(
+          { _id: user._id },
+          { $set: { tenantId: nextMem?.tenantId || null } }
+        );
+      }
+      revokeSessions = true;
+    }
+
+    if (revokeSessions) {
+      await UserSession.updateMany(
+        { userId: user._id, revokedAt: null },
+        { $set: { revokedAt: new Date() } }
+      );
+    }
+    invalidateAuthStatusCache({ userId: String(user._id) });
+
+    const refreshed = await User.findById(user._id)
+      .select('name email primaryMobile displayName alternateEmail alternateMobile role isActive twoFactorEnabled lastLogin createdAt')
+      .lean();
+    const [formatted] = await formatHqUsersWithMemberships([refreshed]);
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'AUTH',
+      action: 'HQ_USER_UPDATED',
+      summary: `HQ updated user "${user.email}" by ${req.hqOwner?.email}.`,
+      req,
+      details: { targetUserId: String(user._id) },
+    });
+
+    return res.status(200).json({ success: true, user: formatted });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update person account.' });
+  }
+});
+
+/**
+ * DELETE /api/hq/users/:id
+ * Deletes a non-SUPER_ADMIN user account and removes memberships, sessions, and pending invites.
+ */
+router.delete('/users/:id', requireHqAuth, async (req: Request, res: Response) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid user ID.' });
+  }
+
+  try {
+    const user = await User.findById(req.params.id).select('_id email role').lean();
+    if (!user) {
+      return res.status(404).json({ error: 'Person account not found.' });
+    }
+    if (String(user._id) === String(req.hqOwner?.userId || '') || user.role === 'SUPER_ADMIN') {
+      return res.status(403).json({ error: 'Platform owner / SUPER_ADMIN accounts cannot be deleted.' });
+    }
+
+    await Promise.all([
+      Membership.deleteMany({ userId: user._id }),
+      UserSession.deleteMany({ userId: user._id }),
+      Invite.deleteMany({ email: user.email }),
+      WebsiteLead.updateMany({ linkedUserId: user._id }, { $set: { linkedUserId: null } }),
+      User.deleteOne({ _id: user._id }),
+    ]);
+
+    invalidateAuthStatusCache({ userId: String(user._id) });
+
+    systemLogService.logMajorEvent({
+      level: 'WARN',
+      category: 'AUTH',
+      action: 'HQ_USER_DELETED',
+      summary: `HQ deleted user account "${user.email}" by ${req.hqOwner?.email}.`,
+      req,
+      details: { deletedUserId: String(user._id) },
+    });
+
+    return res.status(200).json({ success: true, deletedUserId: String(user._id) });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to delete person account.' });
   }
 });
 

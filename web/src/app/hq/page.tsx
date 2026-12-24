@@ -29,6 +29,7 @@ import HqDowntimeAndPagesPanel from '@/components/hq/HqDowntimeAndPagesPanel';
 import HqWorkspacesPanel from '@/components/hq/HqWorkspacesPanel';
 import HqOpsAndDlqPanel from '@/components/hq/HqOpsAndDlqPanel';
 import HqLeadsPanel from '@/components/hq/HqLeadsPanel';
+import HqUsersPanel from '@/components/hq/HqUsersPanel';
 import type {
   HqWorkspaceRow,
   PlatformRuntimeConfigData,
@@ -282,7 +283,7 @@ export default function HqDashboardPage() {
   const [ipAddress, setIpAddress] = useState('');
   const [overview, setOverview] = useState<HqOverview | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'downtime' | 'workspaces' | 'leads' | 'ops' | 'margins' | 'vendors' | 'health' | 'logs' | 'support'
+    'downtime' | 'workspaces' | 'people' | 'leads' | 'ops' | 'margins' | 'vendors' | 'health' | 'logs' | 'support'
   >('downtime');
   const [daysWindow, setDaysWindow] = useState<7 | 30 | 90>(30);
 
@@ -814,11 +815,18 @@ export default function HqDashboardPage() {
                 { id: 'downtime', label: 'Downtime & Pages' },
                 { id: 'workspaces', label: `Workspaces (${workspacesList.length})` },
                 {
+                  id: 'people',
+                  label:
+                    overview?.registeredUsersCount !== undefined
+                      ? `People (${overview.registeredUsersCount})`
+                      : 'People',
+                },
+                {
                   id: 'leads',
                   label:
                     overview?.websiteLeadsNew && overview.websiteLeadsNew > 0
-                      ? `Leads & Signups (${overview.websiteLeadsNew})`
-                      : 'Leads & Signups',
+                      ? `Leads (${overview.websiteLeadsNew})`
+                      : 'Leads',
                 },
                 { id: 'ops', label: 'Ops & Queues' },
                 { id: 'margins', label: 'Margins & COGS' },
@@ -962,6 +970,14 @@ export default function HqDashboardPage() {
               setActiveTab('support');
               setSupportSubTab('jit');
             }}
+          />
+        )}
+
+        {activeTab === 'people' && (
+          <HqUsersPanel
+            workspaces={workspacesList}
+            onNotice={setNotice}
+            onRefreshOverview={() => loadData(daysWindow)}
           />
         )}
 

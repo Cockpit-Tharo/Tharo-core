@@ -15,6 +15,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.7-dev (24 December 2026)
+
+### Founder HQ People & Leads Full CRUD (`hqRouter.ts`, `HqUsersPanel.tsx`, `HqLeadsPanel.tsx`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 24 December 2026
+* **Feature / Modification (`kernel-os/src/core/hq/hqRouter.ts`, `web/src/components/hq/HqUsersPanel.tsx`, `HqLeadsPanel.tsx`, `web/src/app/hq/page.tsx`)**:
+  - Added full **People / Accounts CRUD** endpoints behind `requireHqAuth`: `GET /api/hq/users` (with search, role, active, and unconverted filters + populated workspace memberships), `POST /api/hq/users` (manual person creation with optional workspace assignment), `PATCH /api/hq/users/:id` (edit name, email, mobile, role, active toggle, password reset, workspace link/unlink + session revocation), and `DELETE /api/hq/users/:id` (protected against deleting self or `SUPER_ADMIN`, cascades `Membership`, `UserSession`, and `Invite` cleanup).
+  - Upgraded **Leads** with `POST /api/hq/leads` (manual creation), expanded `PATCH /api/hq/leads/:id` (all lead contact/message fields), and `DELETE /api/hq/leads/:id`.
+  - Built `HqUsersPanel.tsx` and upgraded `HqLeadsPanel.tsx` + `/hq` with two-step deletion guards and slide-over editors.
+* **Verification**:
+  - `kernel-os`: `npm run type-check`, `testSharedWebsiteLeadsAndDynamicPricing.ts`, `testHqCommandCenterAndDowntime.ts`.
+  - `web`: `npx tsc --noEmit`.
+* **Why Added / Business Necessity**: Enables the founder to manually create, inspect, edit, assign workspaces to, suspend, or delete both registered people accounts and website leads directly from Founder HQ.
+* **Decision Rationale & Architecture**: Reused the existing `/hq` owner control-plane auth + `Membership` helpers while blocking accidental self/`SUPER_ADMIN` deletion or session retention after suspension/password resets.
+
+---
+
 ## Release: v3.14.6-dev (24 December 2026)
 
 ### Shared Backend Unification (`kernel-os` ↔ `uncomplic8`), Dynamic Vertical Pricing, Plan Quiz & HQ Leads Funnel

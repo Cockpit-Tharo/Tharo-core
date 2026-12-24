@@ -197,13 +197,93 @@ async function run() {
       `${baseUrl}/api/hq/leads/${leadId}`,
       'PATCH',
       { Authorization: `Bearer ${hqToken}` },
-      { status: 'contacted', notes: 'Called Riya and shared demo time.' }
+      { status: 'contacted', notes: 'Called Riya and shared demo time.', name: 'Riya Patel Updated' }
     );
     assert.equal(patchLeadRes.status, 200);
     assert.equal(patchLeadRes.data.lead.status, 'contacted');
+    assert.equal(patchLeadRes.data.lead.name, 'Riya Patel Updated');
     assert.equal(patchLeadRes.data.lead.notes, 'Called Riya and shared demo time.');
 
-    console.log('✅ Shared Backend Dynamic Pricing, Plan Quiz, WebsiteLead & HQ Tests PASSED.');
+    // 5. Manual Lead Create + Delete via HQ
+    const createManualLead = await httpJson(
+      `${baseUrl}/api/hq/leads`,
+      'POST',
+      { Authorization: `Bearer ${hqToken}` },
+      {
+        name: 'Manual VIP Lead',
+        phone: '+919820098200',
+        vertical: 'salon',
+        source: 'waitlist',
+        message: 'Created manually inside HQ',
+      }
+    );
+    assert.equal(createManualLead.status, 201);
+    const manualLeadId = String(createManualLead.data.lead._id);
+    const delManualLead = await httpJson(
+      `${baseUrl}/api/hq/leads/${manualLeadId}`,
+      'DELETE',
+      { Authorization: `Bearer ${hqToken}` }
+    );
+    assert.equal(delManualLead.status, 200);
+
+    // 6. People / Users full CRUD in HQ
+    const createPersonRes = await httpJson(
+      `${baseUrl}/api/hq/users`,
+      'POST',
+      { Authorization: `Bearer ${hqToken}` },
+      {
+        name: 'Manual Test Owner',
+        email: 'manual.owner@tharo.tech',
+        primaryMobile: '+919811122233',
+        password: 'ManualPass!2026',
+        role: 'TENANT_ADMIN',
+      }
+    );
+    assert.equal(createPersonRes.status, 201);
+    const createdUserId = String(createPersonRes.data.user._id);
+
+    const listUsersRes = await httpJson(
+      `${baseUrl}/api/hq/users?unconvertedOnly=true`,
+      'GET',
+      { Authorization: `Bearer ${hqToken}` }
+    );
+    assert.equal(listUsersRes.status, 200);
+    assert.ok(listUsersRes.data.users.some((u: any) => u._id === createdUserId));
+
+    const updatePersonRes = await httpJson(
+      `${baseUrl}/api/hq/users/${createdUserId}`,
+      'PATCH',
+      { Authorization: `Bearer ${hqToken}` },
+      {
+        name: 'Manual Owner Renamed',
+        primaryMobile: '+919811199999',
+        role: 'MANAGER',
+        isActive: false,
+      }
+    );
+    assert.equal(updatePersonRes.status, 200);
+    assert.equal(updatePersonRes.data.user.name, 'Manual Owner Renamed');
+    assert.equal(updatePersonRes.data.user.role, 'MANAGER');
+    assert.equal(updatePersonRes.data.user.isActive, false);
+
+    // SUPER_ADMIN cannot be deleted via HQ CRUD
+    const blockDeleteOwner = await httpJson(
+      `${baseUrl}/api/hq/users/${String(founder._id)}`,
+      'DELETE',
+      { Authorization: `Bearer ${hqToken}` }
+    );
+    assert.equal(blockDeleteOwner.status, 403);
+
+    const deletePersonRes = await httpJson(
+      `${baseUrl}/api/hq/users/${createdUserId}`,
+      'DELETE',
+      { Authorization: `Bearer ${hqToken}` }
+    );
+    assert.equal(deletePersonRes.status, 200);
+    const deletedInDb = await User.findById(createdUserId).lean();
+    assert.equal(deletedInDb, null);
+
+    console.log('✅ Shared Backend Dynamic Pricing, Plan Quiz, WebsiteLead & HQ People/Leads CRUD Tests PASSED.');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await mongoose.disconnect().catch(() => {});

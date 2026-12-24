@@ -7,8 +7,10 @@ import {
   Mail,
   MessageSquare,
   Phone,
+  Plus,
   RefreshCw,
   Search,
+  Trash2,
   UserCheck,
   Users,
   X,
@@ -59,6 +61,13 @@ const SOURCE_LABELS: Record<HqLeadSource, string> = {
   billing_fallback: 'Priority Activation',
 };
 
+const SOURCE_OPTIONS: HqLeadSource[] = [
+  'contact_form',
+  'plan_quiz',
+  'waitlist',
+  'custom_quote',
+  'billing_fallback',
+];
 const STATUS_OPTIONS: HqLeadStatus[] = ['new', 'contacted', 'qualified', 'converted', 'archived'];
 
 export default function HqLeadsPanel({
@@ -73,9 +82,31 @@ export default function HqLeadsPanel({
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+
+  // Create lead form
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newBusiness, setNewBusiness] = useState('');
+  const [newVertical, setNewVertical] = useState('salon');
+  const [newSource, setNewSource] = useState<HqLeadSource>('contact_form');
+  const [newMessage, setNewMessage] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  // Selected lead editor
   const [selectedLead, setSelectedLead] = useState<HqWebsiteLead | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editBusiness, setEditBusiness] = useState('');
+  const [editVertical, setEditVertical] = useState('');
+  const [editStatus, setEditStatus] = useState<HqLeadStatus>('new');
+  const [editMessage, setEditMessage] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const fetchLeads = useCallback(async () => {
     setLoading(true);
@@ -105,10 +136,56 @@ export default function HqLeadsPanel({
     return () => window.clearTimeout(timer);
   }, [fetchLeads]);
 
-  const handleUpdateLead = async (
-    leadId: string,
-    patch: { status?: HqLeadStatus; notes?: string }
-  ) => {
+  const openLeadEditor = (lead: HqWebsiteLead) => {
+    setSelectedLead(lead);
+    setEditName(lead.name);
+    setEditPhone(lead.phone || '');
+    setEditEmail(lead.email || '');
+    setEditBusiness(lead.businessName || '');
+    setEditVertical(lead.vertical || 'salon');
+    setEditStatus(lead.status);
+    setEditMessage(lead.message || '');
+    setNotesDraft(lead.notes || '');
+    setConfirmDeleteId(null);
+  };
+
+  const handleCreateLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim() || creating) return;
+    setCreating(true);
+    try {
+      const res = await hqFetch<{ lead?: HqWebsiteLead; error?: string }>('/leads', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newName.trim(),
+          phone: newPhone.trim() || undefined,
+          email: newEmail.trim() || undefined,
+          businessName: newBusiness.trim() || undefined,
+          vertical: newVertical,
+          source: newSource,
+          message: newMessage.trim() || undefined,
+          status: 'new',
+        }),
+      });
+      if (res.ok && res.data.lead) {
+        onNotice(`Created lead "${res.data.lead.name}"`);
+        setNewName('');
+        setNewPhone('');
+        setNewEmail('');
+        setNewBusiness('');
+        setNewMessage('');
+        setShowCreate(false);
+        await fetchLeads();
+        if (onRefreshOverview) await onRefreshOverview();
+      } else {
+        onNotice(typeof res.data?.error === 'string' ? res.data.error : 'Failed to create lead');
+      }
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleUpdateLead = async (leadId: string, patch: Record<string, unknown>) => {
     setSavingId(leadId);
     try {
       const res = await hqFetch<{ lead?: HqWebsiteLead; error?: string }>(`/leads/${leadId}`, {
@@ -118,16 +195,37 @@ export default function HqLeadsPanel({
       if (res.ok && res.data.lead) {
         setLeads((prev) => prev.map((l) => (l._id === leadId ? res.data.lead! : l)));
         if (selectedLead?._id === leadId) {
-          setSelectedLead(res.data.lead);
+          openLeadEditor(res.data.lead);
         }
         onNotice('Lead updated');
         if (onRefreshOverview) await onRefreshOverview();
         await fetchLeads();
       } else {
-        onNotice(res.data.error || 'Failed to update lead');
+        onNotice(typeof res.data?.error === 'string' ? res.data.error : 'Failed to update lead');
       }
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const handleDeleteLead = async (leadId: string) => {
+    if (deletingId) return;
+    setDeletingId(leadId);
+    try {
+      const res = await hqFetch<{ error?: string }>(`/leads/${leadId}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        onNotice('Lead deleted');
+        if (selectedLead?._id === leadId) setSelectedLead(null);
+        setConfirmDeleteId(null);
+        await fetchLeads();
+        if (onRefreshOverview) await onRefreshOverview();
+      } else {
+        onNotice(res.data?.error || 'Could not delete lead');
+      }
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -176,7 +274,7 @@ export default function HqLeadsPanel({
         </div>
       </div>
 
-      {/* Filter Bar */}
+      {/* Filter + Add Lead Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
@@ -247,10 +345,108 @@ export default function HqLeadsPanel({
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setShowCreate((prev) => !prev)}
+            className="h-8 px-3 rounded-xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[12px] font-semibold inline-flex items-center gap-1.5"
+          >
+            {showCreate ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+            <span>{showCreate ? 'Close' : 'Add Lead'}</span>
+          </button>
         </div>
       </div>
 
-      {/* Leads Table + Detail Split */}
+      {/* Create Lead Form */}
+      {showCreate && (
+        <form
+          onSubmit={handleCreateLead}
+          className="rounded-2xl border border-black/[0.1] dark:border-white/[0.12] bg-white/95 dark:bg-[#14161c]/95 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-[14px] font-semibold">Add Sales / Inquiry Lead Manually</h3>
+            <button
+              type="button"
+              onClick={() => setShowCreate(false)}
+              className="p-1 text-[#5c6670] hover:text-[#111827] dark:hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <input
+              type="text"
+              required
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Contact Name *"
+              className="h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+            />
+            <input
+              type="tel"
+              value={newPhone}
+              onChange={(e) => setNewPhone(e.target.value)}
+              placeholder="Phone (+91...)"
+              className="h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+            />
+            <input
+              type="email"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              placeholder="Email"
+              className="h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+            />
+            <input
+              type="text"
+              value={newBusiness}
+              onChange={(e) => setNewBusiness(e.target.value)}
+              placeholder="Business / Brand Name"
+              className="h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+            />
+            <select
+              value={newVertical}
+              onChange={(e) => setNewVertical(e.target.value)}
+              className="h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+            >
+              <option value="salon">Salon &amp; Spa</option>
+              <option value="wedding">Wedding &amp; Events</option>
+              <option value="dental">Dental &amp; Clinics</option>
+              <option value="broker_os">Real Estate Brokers</option>
+              <option value="developer_os">Real Estate Developers</option>
+            </select>
+            <select
+              value={newSource}
+              onChange={(e) => setNewSource(e.target.value as HqLeadSource)}
+              className="h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+            >
+              {SOURCE_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {SOURCE_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <textarea
+            rows={2}
+            value={newMessage}
+            onChange={(e) => setNewMessage(e.target.value)}
+            placeholder="Inquiry details / notes..."
+            className="w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] p-2.5 text-[12px]"
+          />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={creating}
+              className="h-8 px-4 rounded-xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[12px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+              <span>Save Lead</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Leads Table + Full CRUD Inspector */}
       <div className="flex flex-col lg:flex-row gap-3 items-start">
         <div className="flex-1 min-w-0 w-full rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 overflow-hidden">
           <div className="overflow-x-auto">
@@ -290,10 +486,7 @@ export default function HqLeadsPanel({
                   leads.map((lead) => (
                     <tr
                       key={lead._id}
-                      onClick={() => {
-                        setSelectedLead(lead);
-                        setNotesDraft(lead.notes || '');
-                      }}
+                      onClick={() => openLeadEditor(lead)}
                       className={`border-b border-black/[0.06] dark:border-white/[0.06] last:border-b-0 cursor-pointer transition-colors ${
                         selectedLead?._id === lead._id
                           ? 'bg-black/[0.04] dark:bg-white/[0.06]'
@@ -373,15 +566,16 @@ export default function HqLeadsPanel({
         </div>
 
         {selectedLead && (
-          <aside className="w-full lg:w-[340px] shrink-0 rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 p-4 space-y-3">
+          <aside className="w-full lg:w-[350px] shrink-0 rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-[14px] font-semibold">{selectedLead.name}</h3>
-                {selectedLead.businessName && (
-                  <p className="text-[12px] text-[#5c6670] dark:text-[#9ca3af]">
-                    {selectedLead.businessName}
-                  </p>
-                )}
+                <p className="text-[11px] text-[#5c6670] dark:text-[#9ca3af]">
+                  {SOURCE_LABELS[selectedLead.source] || selectedLead.source}
+                  {selectedLead.recommendedPlanId
+                    ? ` · ${selectedLead.recommendedPlanId.replace(/_/g, ' ')}`
+                    : ''}
+                </p>
               </div>
               <button
                 type="button"
@@ -393,48 +587,132 @@ export default function HqLeadsPanel({
               </button>
             </div>
 
-            <div className="text-[12px] space-y-1.5 border-t border-black/[0.06] dark:border-white/[0.06] pt-3">
-              <div>
-                <span className="text-[#5c6670] dark:text-[#9ca3af]">Source: </span>
-                <span className="font-medium">
-                  {SOURCE_LABELS[selectedLead.source] || selectedLead.source}
-                </span>
+            <div className="space-y-2 border-t border-black/[0.06] dark:border-white/[0.06] pt-3">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#5c6670] mb-1">
+                    Name
+                  </label>
+                  <input
+                    type="text"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#5c6670] mb-1">
+                    Business
+                  </label>
+                  <input
+                    type="text"
+                    value={editBusiness}
+                    onChange={(e) => setEditBusiness(e.target.value)}
+                    className="w-full h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+                  />
+                </div>
               </div>
-              {selectedLead.vertical && (
-                <div>
-                  <span className="text-[#5c6670] dark:text-[#9ca3af]">Vertical: </span>
-                  <span className="font-medium capitalize">
-                    {selectedLead.vertical.replace(/_/g, ' ')}
-                  </span>
-                </div>
-              )}
-              {selectedLead.recommendedPlanId && (
-                <div>
-                  <span className="text-[#5c6670] dark:text-[#9ca3af]">Matched Plan: </span>
-                  <span className="font-medium uppercase">
-                    {selectedLead.recommendedPlanId.replace(/_/g, ' ')}
-                  </span>
-                </div>
-              )}
-              {selectedLead.branchCount && (
-                <div>
-                  <span className="text-[#5c6670] dark:text-[#9ca3af]">Scale / Branches: </span>
-                  <span>{selectedLead.branchCount}</span>
-                </div>
-              )}
-              {selectedLead.teamSize && (
-                <div>
-                  <span className="text-[#5c6670] dark:text-[#9ca3af]">Team Size: </span>
-                  <span>{selectedLead.teamSize}</span>
-                </div>
-              )}
-            </div>
 
-            {selectedLead.message && (
-              <div className="rounded-xl bg-black/[0.03] dark:bg-white/[0.04] p-2.5 text-[12px] whitespace-pre-wrap">
-                {selectedLead.message}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#5c6670] mb-1">
+                    Phone
+                  </label>
+                  <input
+                    type="tel"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="w-full h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#5c6670] mb-1">
+                    Email
+                  </label>
+                  <input
+                    type="email"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    className="w-full h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+                  />
+                </div>
               </div>
-            )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#5c6670] mb-1">
+                    Vertical
+                  </label>
+                  <input
+                    type="text"
+                    value={editVertical}
+                    onChange={(e) => setEditVertical(e.target.value)}
+                    className="w-full h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#5c6670] mb-1">
+                    Status
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as HqLeadStatus)}
+                    className="w-full h-8 px-2 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] text-[12px] capitalize"
+                  >
+                    {STATUS_OPTIONS.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#5c6670] mb-1">
+                  Message
+                </label>
+                <textarea
+                  rows={2}
+                  value={editMessage}
+                  onChange={(e) => setEditMessage(e.target.value)}
+                  className="w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] p-2 text-[12px] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#5c6670] mb-1">
+                  Internal HQ Notes
+                </label>
+                <textarea
+                  rows={2}
+                  value={notesDraft}
+                  onChange={(e) => setNotesDraft(e.target.value)}
+                  placeholder="Call outcome, demo scheduled, payment link sent..."
+                  className="w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] p-2 text-[12px] outline-none"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={savingId === selectedLead._id}
+                onClick={() =>
+                  void handleUpdateLead(selectedLead._id, {
+                    name: editName.trim(),
+                    businessName: editBusiness.trim(),
+                    phone: editPhone.trim(),
+                    email: editEmail.trim(),
+                    vertical: editVertical.trim(),
+                    status: editStatus,
+                    message: editMessage.trim(),
+                    notes: notesDraft.trim(),
+                  })
+                }
+                className="w-full h-8 rounded-xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[12px] font-semibold disabled:opacity-50"
+              >
+                {savingId === selectedLead._id ? 'Saving...' : 'Save Lead Changes'}
+              </button>
+            </div>
 
             {selectedLead.quizAnswers && Object.keys(selectedLead.quizAnswers).length > 0 && (
               <div className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] p-2.5 text-[11px] space-y-1">
@@ -450,29 +728,40 @@ export default function HqLeadsPanel({
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-semibold text-[#5c6670] dark:text-[#9ca3af]">
-                Internal HQ Notes
-              </label>
-              <textarea
-                rows={3}
-                value={notesDraft}
-                onChange={(e) => setNotesDraft(e.target.value)}
-                placeholder="Call outcome, demo scheduled, payment link sent..."
-                className="w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1b1e26] p-2 text-[12px] outline-none"
-              />
-              <button
-                type="button"
-                disabled={savingId === selectedLead._id}
-                onClick={() =>
-                  void handleUpdateLead(selectedLead._id, {
-                    notes: notesDraft,
-                  })
-                }
-                className="w-full h-8 rounded-xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[12px] font-semibold disabled:opacity-50"
-              >
-                {savingId === selectedLead._id ? 'Saving...' : 'Save Note'}
-              </button>
+            <div className="border-t border-black/[0.06] dark:border-white/[0.06] pt-2.5">
+              {confirmDeleteId === selectedLead._id ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2">
+                  <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                    Delete lead permanently?
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="h-7 px-2 rounded-lg text-[11px] font-semibold bg-white dark:bg-[#1b1e26]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingId === selectedLead._id}
+                      onClick={() => void handleDeleteLead(selectedLead._id)}
+                      className="h-7 px-2.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold"
+                    >
+                      {deletingId === selectedLead._id ? 'Deleting...' : 'Confirm'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(selectedLead._id)}
+                  className="w-full h-8 rounded-xl border border-rose-500/30 text-rose-700 dark:text-rose-300 text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-rose-500/10"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Lead</span>
+                </button>
+              )}
             </div>
           </aside>
         )}
