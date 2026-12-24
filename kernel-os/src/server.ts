@@ -3987,14 +3987,13 @@ app.get('/r/:shortCode', publicEndpointLimiter, async (req, res) => {
 // ── 21. DEV SIMULATION & TESTING TOOLKIT ──────────────────────────────────────
 app.use('/api/dev', devRouter);
 
-// ── 20. SERVE COMMAND COCKPIT UI ──────────────────────────────────────────────
-const publicDir = path.join(__dirname, '../public');
-app.use(express.static(publicDir));
-app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api/') || req.path.startsWith('/r/')) {
-    return next();
-  }
-  return res.sendFile(path.join(publicDir, 'index.html'));
+// ── 20. API ROOT STATUS (No Legacy UI Served on api.tharo.tech) ──────────────
+app.get('/', (_req, res) => {
+  return res.status(200).json({
+    service: 'Tharo Kernel OS API',
+    status: 'online',
+    health: '/health',
+  });
 });
 
 // ── 21. 404 NOT FOUND HANDLER FOR API ROUTES ──────────────────────────────────

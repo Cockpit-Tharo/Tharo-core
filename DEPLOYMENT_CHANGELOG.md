@@ -15,6 +15,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.5-dev (24 December 2026)
+
+### Remove Legacy Static HTML UI From `api.tharo.tech` Root (`kernel-os/src/server.ts`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 24 December 2026
+* **Feature / Modification (`kernel-os/src/server.ts`)**:
+  - Removed the legacy October prototype `express.static('../public')` and `index.html` wildcard handler so `https://api.tharo.tech` no longer serves any static frontend UI.
+  - Replaced `GET /` with a minimal API status JSON response (`{ service: 'Tharo Kernel OS API', status: 'online', health: '/health' }`), while unknown non-API paths fall through to the existing JSON `404`.
+* **Verification**:
+  - `kernel-os`: `npm run type-check` — **PASS (`exit 0`)**.
+* **Why Added / Business Necessity**: Visiting `api.tharo.tech` previously rendered an outdated static `"Flagship Clinic (tharo-demo)"` HTML shell instead of acting purely as the backend API domain.
+* **Decision Rationale & Architecture**: Replaced static serving on `/` with clean JSON status while leaving authenticated `/api/*` and public `/health` routes untouched.
+
+---
+
 ## Release: v3.14.4-dev (24 December 2026)
 
 ### Production Vertical Lock — Hide OS Switcher Outside `localhost` (`web/src/`)
