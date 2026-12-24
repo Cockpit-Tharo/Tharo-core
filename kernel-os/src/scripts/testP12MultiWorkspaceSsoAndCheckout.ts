@@ -12,6 +12,7 @@ process.env.PUBLIC_LINK_SECRET = 'p12-test-public-link-secret-32chars!';
 process.env.CONNECTOR_ENCRYPTION_KEY = 'p12-test-connector-key-32chars!!';
 process.env.CASHFREE_WEBHOOK_SECRET = 'p12-test-cashfree-webhook-secret!!';
 process.env.APP_BASE_URL = 'https://app.tharo.tech';
+process.env.THARO_LIVE_VERTICALS = 'salon,broker_os,dental,wedding';
 process.env.VERTICAL_SUBDOMAIN_MAP = JSON.stringify({
   broker_os: 'https://squarefeet.tharo.tech',
   salon: 'https://app.tharo.tech',

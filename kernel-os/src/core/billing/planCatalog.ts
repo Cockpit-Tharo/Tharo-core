@@ -329,3 +329,416 @@ export function resolveEffectiveTenantCapabilities(tenantDoc?: any | null): Effe
     features,
   };
 }
+
+export type BillingUnit = 'month' | 'event' | 'seat' | 'custom';
+export type VerticalLaunchStatus = 'live' | 'coming_soon';
+
+export interface VerticalPlanCard {
+  id: string;
+  label: string;
+  tagline: string;
+  priceInr: number | null;
+  annualMonthlyInr?: number | null;
+  billingUnit: BillingUnit;
+  popular?: boolean;
+  ctaLabel: string;
+  highlights: string[];
+  limits: {
+    branches?: number | string;
+    whatsappNumbers?: number | string;
+    seats?: number | string;
+    pipoCredits?: number | string;
+  };
+}
+
+export interface VerticalCatalogDefinition {
+  vertical: string;
+  displayName: string;
+  shortName: string;
+  launchStatus: VerticalLaunchStatus;
+  defaultBillingUnit: BillingUnit;
+  headline: string;
+  plans: VerticalPlanCard[];
+}
+
+export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition> = {
+  salon: {
+    vertical: 'salon',
+    displayName: 'Salon & Luxury Spa OS',
+    shortName: 'Salon & Spa',
+    launchStatus: 'live',
+    defaultBillingUnit: 'month',
+    headline: 'Self-serve launch with 0% Meta message markup.',
+    plans: [
+      {
+        id: 'basic',
+        label: 'Basic',
+        tagline: 'Single-location salons & boutique studios.',
+        priceInr: PLAN_CATALOG.basic.priceMonthlyInr,
+        annualMonthlyInr: PLAN_CATALOG.basic.priceAnnualMonthlyInr,
+        billingUnit: 'month',
+        ctaLabel: 'Start Basic Plan',
+        highlights: [
+          '1 Salon Branch & 1 Official WhatsApp Number',
+          'Up to 5 Dashboard Seats & 12 Stylists/Staff',
+          'Chair Calendar, POS Billing & Automated Reminders',
+          '1,000 Monthly Pipo AI Credits & 0% Meta Markup',
+        ],
+        limits: {
+          branches: 1,
+          whatsappNumbers: 1,
+          seats: 5,
+          pipoCredits: 1000,
+        },
+      },
+      {
+        id: 'pro',
+        label: 'Pro',
+        tagline: 'Growing 2–3 branch chains & high-ticket flagships.',
+        priceInr: PLAN_CATALOG.pro.priceMonthlyInr,
+        annualMonthlyInr: PLAN_CATALOG.pro.priceAnnualMonthlyInr,
+        billingUnit: 'month',
+        popular: true,
+        ctaLabel: 'Start Pro Plan',
+        highlights: [
+          'Up to 3 Salon Branches & 3 WhatsApp Numbers',
+          '15 Dashboard Seats & 45 Stylists/Staff',
+          'Packages, Gift Cards, Broadcasts & Pipo Voice AI',
+          '2,500 Monthly Pipo AI Credits & Period PDF Reports',
+        ],
+        limits: {
+          branches: 3,
+          whatsappNumbers: 3,
+          seats: 15,
+          pipoCredits: 2500,
+        },
+      },
+      {
+        id: 'ultra',
+        label: 'Ultra',
+        tagline: 'Multi-branch salon chains, franchises & central HQ control.',
+        priceInr: PLAN_CATALOG.ultra.priceMonthlyInr,
+        annualMonthlyInr: PLAN_CATALOG.ultra.priceAnnualMonthlyInr,
+        billingUnit: 'month',
+        ctaLabel: 'Start Ultra Plan',
+        highlights: [
+          '4–15 Branches & up to 15 WhatsApp Numbers',
+          '50 Dashboard Seats & Unlimited Stylists/Staff',
+          'Cross-Branch Package Roaming & Stock Transfers',
+          '6,000 Monthly Pipo AI Credits & ERP/CAPI Connectors',
+        ],
+        limits: {
+          branches: '4–15',
+          whatsappNumbers: 15,
+          seats: 50,
+          pipoCredits: 6000,
+        },
+      },
+      {
+        id: 'custom',
+        label: 'Custom',
+        tagline: 'National salon & academy groups with custom ERP connectors.',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'custom',
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          '16+ Branches & Dedicated Multi-Region Architecture',
+          'Custom ERP, Tally, & Franchise Royalty Sync',
+          'Dedicated Implementation & SLA Guarantee',
+          'Custom WhatsApp Limits & Pipo Enterprise Quotas',
+        ],
+        limits: {
+          branches: '16+',
+          whatsappNumbers: 'Custom',
+          seats: 'Custom',
+          pipoCredits: 'Custom',
+        },
+      },
+    ],
+  },
+  wedding: {
+    vertical: 'wedding',
+    displayName: 'Wedding & Events OS',
+    shortName: 'Wedding & Events',
+    launchStatus: 'coming_soon',
+    defaultBillingUnit: 'event',
+    headline: 'Custom per-event & planner agency deployments — talk to sales for early access.',
+    plans: [
+      {
+        id: 'single_event',
+        label: 'Single Celebration',
+        tagline: 'Dedicated luxury royal haveli invite, zero-OTP RSVP & check-in suite for one wedding.',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'event',
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          'Custom Digital Invite, Ceremony Matrix & Travel Logistics',
+          'Official Host WhatsApp Line (Coexistence or Cloud API)',
+          'Live Memories Feed, Guest Dock & QR Gate Check-In',
+          'Scoped directly per wedding celebration with our team',
+        ],
+        limits: {
+          branches: '1 Wedding',
+          whatsappNumbers: 'Dedicated Event Line',
+          seats: 'Planner + Family Co-Hosts',
+          pipoCredits: 'Included',
+        },
+      },
+      {
+        id: 'agency_pack',
+        label: 'Planner Agency Pass',
+        tagline: 'Multi-wedding hospitality desk for established wedding planning agencies.',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'event',
+        popular: true,
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          'Multiple Simultaneous Celebrations & Hospitality Teams',
+          'Reusable Vendor, Ceremony & Etiquette Templates',
+          'Central Broadcasts, Guest Concierge & Live Telemetry',
+          'Tailored agency commercial model via Sales',
+        ],
+        limits: {
+          branches: 'Multi-Event',
+          whatsappNumbers: 'Multi-Line',
+          seats: 'Full Agency Team',
+          pipoCredits: 'Included',
+        },
+      },
+    ],
+  },
+  dental: {
+    vertical: 'dental',
+    displayName: 'Dental & Clinic OS',
+    shortName: 'Dental & Clinics',
+    launchStatus: 'coming_soon',
+    defaultBillingUnit: 'month',
+    headline: 'Private rollout for dental & specialty clinics — talk to sales to onboard.',
+    plans: [
+      {
+        id: 'clinic_suite',
+        label: 'Clinic Suite',
+        tagline: 'Multi-chair dental charting, doctor schedules, hygiene recalls & billing.',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'month',
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          'Multi-Doctor & Multi-Chair Appointment Matrix',
+          'Automated 6-Month Recalls & Post-Op Care Flows',
+          'GST Invoicing, Consent Forms & Pipo Voice AI',
+          'White-glove clinic onboarding with our team',
+        ],
+        limits: {
+          branches: '1–10 Clinics',
+          whatsappNumbers: 'Custom',
+          seats: 'Doctors & Front Desk',
+          pipoCredits: 'Included',
+        },
+      },
+    ],
+  },
+  broker_os: {
+    vertical: 'broker_os',
+    displayName: 'Real Estate Broker OS',
+    shortName: 'Real Estate Brokers',
+    launchStatus: 'coming_soon',
+    defaultBillingUnit: 'month',
+    headline: 'Private rollout for channel partners & brokerages — talk to sales to onboard.',
+    plans: [
+      {
+        id: 'brokerage_suite',
+        label: 'Brokerage Suite',
+        tagline: 'Lead capture, mandate catalogs, site-visit scheduling & CoEx agent lines.',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'month',
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          'Multi-Agent WhatsApp Inbox with Lead Ownership',
+          'Meta Lead Ads Ingestion & Site Visit Automation',
+          'Mandate Inventory Sharing & Commission Tracking',
+          'Scoped brokerage deployment with our team',
+        ],
+        limits: {
+          branches: 'Offices & Desks',
+          whatsappNumbers: 'Agent CoEx Lines',
+          seats: 'Custom Team Size',
+          pipoCredits: 'Included',
+        },
+      },
+    ],
+  },
+  developer_os: {
+    vertical: 'developer_os',
+    displayName: 'Real Estate Developer OS',
+    shortName: 'Real Estate Developers',
+    launchStatus: 'coming_soon',
+    defaultBillingUnit: 'month',
+    headline: 'Private rollout for builders & township developers — talk to sales to onboard.',
+    plans: [
+      {
+        id: 'developer_suite',
+        label: 'Developer Suite',
+        tagline: 'Tower/unit inventory, CP portals, site-visit bookings & RERA milestones.',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'month',
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          'Project Tower & Unit Inventory Ledger',
+          'Channel Partner Attribution & Site Visit Routing',
+          'Demand Letters, Milestone Pings & Official WhatsApp',
+          'Dedicated enterprise rollout with our engineering team',
+        ],
+        limits: {
+          branches: 'Multi-Project',
+          whatsappNumbers: 'Custom',
+          seats: 'Sales & CRM Desk',
+          pipoCredits: 'Included',
+        },
+      },
+    ],
+  },
+};
+
+export function getLiveVerticalsSet(): Set<string> {
+  const raw = (process.env.THARO_LIVE_VERTICALS || 'salon').trim();
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function withResolvedLaunchStatus(
+  cat: VerticalCatalogDefinition,
+  liveSet: Set<string>
+): VerticalCatalogDefinition {
+  return {
+    ...cat,
+    launchStatus: liveSet.has(cat.vertical) ? 'live' : 'coming_soon',
+  };
+}
+
+export function getAllVerticalCatalogs(): VerticalCatalogDefinition[] {
+  const liveSet = getLiveVerticalsSet();
+  return Object.values(VERTICAL_PRICING_CATALOG).map((cat) =>
+    withResolvedLaunchStatus(cat, liveSet)
+  );
+}
+
+export const ALL_VERTICAL_CATALOGS: VerticalCatalogDefinition[] = Object.values(VERTICAL_PRICING_CATALOG);
+
+export function getVerticalCatalog(rawVertical?: string | null): VerticalCatalogDefinition {
+  const key = String(rawVertical || 'salon').trim().toLowerCase();
+  let matched = VERTICAL_PRICING_CATALOG.salon;
+  if (key === 'clinic' || key === 'dental') {
+    matched = VERTICAL_PRICING_CATALOG.dental;
+  } else if (key === 'real_estate' || key === 'broker_os' || key === 'real-estate-brokers') {
+    matched = VERTICAL_PRICING_CATALOG.broker_os;
+  } else if (key === 'developer_os' || key === 'real-estate-developers') {
+    matched = VERTICAL_PRICING_CATALOG.developer_os;
+  } else if (key === 'wedding' || key === 'events' || key === 'weds' || key === 'wedding_os') {
+    matched = VERTICAL_PRICING_CATALOG.wedding;
+  } else if (VERTICAL_PRICING_CATALOG[key]) {
+    matched = VERTICAL_PRICING_CATALOG[key];
+  }
+  return withResolvedLaunchStatus(matched, getLiveVerticalsSet());
+}
+
+export interface PlanQuizInput {
+  vertical?: string;
+  branchCount?: string | number;
+  teamSize?: string | number;
+  priority?: string;
+}
+
+export interface PlanQuizRecommendation {
+  vertical: string;
+  launchStatus: VerticalLaunchStatus;
+  recommendedPlanId: string;
+  reason: string;
+  catalogCard: VerticalPlanCard;
+  verticalCatalog: VerticalCatalogDefinition;
+}
+
+function parseUpperBoundCount(raw?: string | number): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return 1;
+  if (s.includes('16') || s.includes('20+') || s.includes('enterprise') || s.includes('multi-event')) return 20;
+  if (s.includes('15') || s.includes('4')) return 8;
+  if (s.includes('6') || s.includes('10')) return 8;
+  if (s.includes('2') || s.includes('3')) return 3;
+  const num = Number(s.replace(/[^0-9]/g, ''));
+  return Number.isFinite(num) && num > 0 ? num : 1;
+}
+
+export function recommendPlanFromQuiz(input: PlanQuizInput): PlanQuizRecommendation {
+  const verticalCatalog = getVerticalCatalog(input.vertical);
+  const branches = parseUpperBoundCount(input.branchCount);
+  const team = parseUpperBoundCount(input.teamSize);
+  const priority = String(input.priority || '').trim().toLowerCase();
+
+  let recommendedPlanId = verticalCatalog.plans[0]?.id || 'basic';
+  let reason = 'Tailored to your operational setup.';
+
+  if (verticalCatalog.vertical === 'salon') {
+    if (branches >= 16) {
+      recommendedPlanId = 'custom';
+      reason = 'Your 16+ branch footprint is best served by a custom multi-region architecture and ERP sync.';
+    } else if (
+      branches >= 4 ||
+      team >= 16 ||
+      priority.includes('multi') ||
+      priority.includes('chain') ||
+      priority.includes('erp') ||
+      priority.includes('analytics')
+    ) {
+      recommendedPlanId = 'ultra';
+      reason = 'Ultra unlocks 4–15 branches, cross-branch package roaming, stock transfers, and 6,000 Pipo AI credits.';
+    } else if (
+      branches >= 2 ||
+      team >= 6 ||
+      priority.includes('broadcast') ||
+      priority.includes('pipo') ||
+      priority.includes('package') ||
+      priority.includes('pos') ||
+      priority.includes('billing')
+    ) {
+      recommendedPlanId = 'pro';
+      reason = 'Pro supports up to 3 branches, gift cards/packages, WhatsApp broadcasts, and Pipo voice automation.';
+    } else {
+      recommendedPlanId = 'basic';
+      reason = 'Basic gives a single-branch salon complete chair bookings, POS billing, and WhatsApp reminders.';
+    }
+  } else if (verticalCatalog.vertical === 'wedding') {
+    if (branches >= 2 || team >= 6 || priority.includes('agency') || priority.includes('multi')) {
+      recommendedPlanId = 'agency_pack';
+      reason = 'Our sales team will scope a multi-wedding Planner Agency Pass for your hospitality desk.';
+    } else {
+      recommendedPlanId = 'single_event';
+      reason = 'Our sales team will configure a dedicated Single Celebration suite for your upcoming wedding.';
+    }
+  } else {
+    recommendedPlanId = verticalCatalog.plans[0]?.id || 'custom';
+    reason = `${verticalCatalog.displayName} is currently onboarding privately — speak with sales for white-glove setup.`;
+  }
+
+  const catalogCard =
+    verticalCatalog.plans.find((p) => p.id === recommendedPlanId) || verticalCatalog.plans[0];
+
+  return {
+    vertical: verticalCatalog.vertical,
+    launchStatus: verticalCatalog.launchStatus,
+    recommendedPlanId: catalogCard.id,
+    reason,
+    catalogCard,
+    verticalCatalog,
+  };
+}

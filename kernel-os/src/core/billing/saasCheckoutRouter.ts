@@ -21,7 +21,10 @@ import SaasCheckoutOrder, {
 import {
   PLAN_CATALOG,
   buildEntitlementsForPlanTier,
+  getAllVerticalCatalogs,
+  getVerticalCatalog,
   normalizeCanonicalPlanTier,
+  recommendPlanFromQuiz,
 } from './planCatalog';
 import {
   CALLING_CREDIT_COSTS,
@@ -478,11 +481,42 @@ function resolveProvisioningEntitlements(planTier: SaasPlanTier) {
 
 /**
  * GET /api/saas/plans
- * Public plan catalog for onboarding and upgrade modals.
+ * Public plan catalog for onboarding, tharo.tech dynamic pricing, and upgrade modals.
  */
-router.get('/plans', (_req: Request, res: Response) => {
+router.get('/plans', (req: Request, res: Response) => {
+  const cfg = getPlatformCashfreeConfig();
+  const verticalParam = typeof req.query.vertical === 'string' ? req.query.vertical : undefined;
+  const verticalCatalog = getVerticalCatalog(verticalParam);
+
   return res.status(200).json({
     plans: [PLAN_CATALOG.basic, PLAN_CATALOG.pro, PLAN_CATALOG.ultra, PLAN_CATALOG.custom],
+    verticalCatalog,
+    allVerticals: getAllVerticalCatalogs(),
+    cashfreeConfigured: cfg.configured,
+    cashfreeEnvironment: cfg.environment,
+  });
+});
+
+const RecommendPlanSchema = z.object({
+  vertical: z.string().trim().max(60).optional(),
+  branchCount: z.union([z.string().trim().max(60), z.number()]).optional(),
+  teamSize: z.union([z.string().trim().max(60), z.number()]).optional(),
+  priority: z.string().trim().max(120).optional(),
+});
+
+/**
+ * POST /api/saas/recommend-plan
+ * Public 4-question Plan Recommender helper shared across tharo.tech/pricing and /onboarding.
+ */
+router.post('/recommend-plan', (req: Request, res: Response) => {
+  const parse = RecommendPlanSchema.safeParse(req.body || {});
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+  const recommendation = recommendPlanFromQuiz(parse.data);
+  return res.status(200).json({
+    success: true,
+    ...recommendation,
   });
 });
 
@@ -495,10 +529,48 @@ function slugifyWorkspace(name: string): string {
   return `${base || 'workspace'}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
+function resolveSaasCheckoutReturnUrl(rawUrl: string | undefined, appBase: string, orderId: string): string {
+  const fallback = `${appBase}/onboarding?orderId=${encodeURIComponent(orderId)}`;
+  if (!rawUrl || typeof rawUrl !== 'string') return fallback;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return fallback;
+    }
+    const candidates = [
+      appBase,
+      'https://tharo.tech',
+      'https://www.tharo.tech',
+      'https://salon.tharo.tech',
+      process.env.PUBLIC_APP_URL,
+      process.env.FRONTEND_URL,
+      ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()),
+    ].filter((v): v is string => Boolean(v && v.trim()));
+
+    const allowedOrigins = new Set<string>();
+    for (const candidate of candidates) {
+      try {
+        const origin = new URL(candidate.trim()).origin;
+        if (origin && origin !== 'null') allowedOrigins.add(origin);
+      } catch {
+        // Ignore malformed candidate origin
+      }
+    }
+    if (!allowedOrigins.has(parsed.origin)) return fallback;
+    parsed.searchParams.set('orderId', orderId);
+    return parsed.toString();
+  } catch {
+    return fallback;
+  }
+}
+
 const CheckoutSchema = z.object({
   workspaceName: z.string().trim().min(2).max(100),
   vertical: z.string().trim().min(2),
-  planTier: z.enum(['basic', 'pro', 'ultra', 'custom', 'enterprise']).default('pro'),
+  planTier: z
+    .enum(['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise'])
+    .default('pro'),
+  returnUrl: z.string().trim().max(500).optional(),
 });
 
 /**
@@ -523,11 +595,24 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: `Unsupported vertical "${parse.data.vertical}".` });
     }
 
-    const planTier = parse.data.planTier;
+    const verticalCatalog = getVerticalCatalog(vertical);
+    if (verticalCatalog.launchStatus === 'coming_soon') {
+      return res.status(400).json({
+        error: `${verticalCatalog.displayName} is onboarding via sales right now. Please talk to sales.`,
+        code: 'VERTICAL_COMING_SOON',
+      });
+    }
+
+    const planTier: SaasPlanTier =
+      parse.data.planTier === 'standard_pro'
+        ? 'pro'
+        : parse.data.planTier === 'enterprise'
+        ? 'ultra'
+        : parse.data.planTier;
     const amountInr = PLAN_PRICING_INR[planTier];
     const orderId = generateCompactCashfreeOrderId('tharo_s_');
     const cfg = getPlatformCashfreeConfig();
-    const checkoutUrl = `${cfg.appBase}/onboarding?orderId=${encodeURIComponent(orderId)}`;
+    const checkoutUrl = resolveSaasCheckoutReturnUrl(parse.data.returnUrl, cfg.appBase, orderId);
 
     const cfOrder = await createPlatformCashfreePgOrder({
       orderId,

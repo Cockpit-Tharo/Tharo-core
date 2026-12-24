@@ -15,6 +15,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.6-dev (24 December 2026)
+
+### Shared Backend Unification (`kernel-os` ↔ `uncomplic8`), Dynamic Vertical Pricing, Plan Quiz & HQ Leads Funnel
+* **Author / Contributor**: Himank Lalani
+* **Date**: 24 December 2026
+* **Feature / Modification (`kernel-os/src/core/billing/*`, `kernel-os/src/core/leads/*`, `kernel-os/src/core/hq/hqRouter.ts`, `web/src/app/hq/*`, `web/src/app/onboarding/page.tsx`)**:
+  - Extended `planCatalog.ts` and `saasCheckoutRouter.ts` with `VERTICAL_PRICING_CATALOG` (`salon` live at Basic ₹2,499/mo, Pro ₹4,999/mo, Ultra ₹9,999/mo, Custom Talk to Sales; `wedding`, `dental`, `broker_os`, `developer_os` marked `coming_soon` with `priceInr: null` and `Talk to Sales` CTAs).
+  - Added `POST /api/saas/recommend-plan` (4-question quiz recommender), normalized `standard_pro` → `pro` alias + validated cross-origin `returnUrl` (`https://tharo.tech/onboarding`) on `POST /api/saas/checkout`, and blocked checkout cleanly (`VERTICAL_COMING_SOON`) for non-live verticals.
+  - Added platform-level `WebsiteLead` model (`core/leads/WebsiteLead.ts`) and `POST /api/public/website-leads` (`websiteLeadRouter.ts`, mounted behind `publicEndpointLimiter`), capturing contact form inquiries, plan quiz results, waitlist requests, custom quotes, and pre-Cashfree priority activation requests into shared MongoDB.
+  - Extended Founder HQ (`hqRouter.ts` + `web/src/app/hq/page.tsx` + `HqLeadsPanel.tsx`) with signup funnel metrics (`registeredUsersCount`, `unconvertedUsersCount`, `websiteLeadsTotal`, `websiteLeadsNew`) and `GET/PATCH /api/hq/leads`.
+  - Updated `web/src/app/onboarding/page.tsx` to match dynamic vertical pricing and graceful `Request Priority Activation` fallback when Cashfree keys are pending.
+* **Verification**:
+  - `kernel-os`: `npm run type-check` and `testSharedWebsiteLeadsAndDynamicPricing.ts` + existing Cashfree/SSO/HQ suites — see session results.
+  - `web`: `npx tsc --noEmit`.
+* **Why Added / Business Necessity**: Connects `tharo.tech` (`uncomplic8`) directly onto the single shared `kernel-os` backend and MongoDB Atlas database so all signups, dynamic vertical pricing, plan quiz leads, and Cashfree checkouts flow directly into `hq.tharo.tech` and `salon.tharo.tech`.
+* **Decision Rationale & Architecture**: Reused `uncomplic8/src/app/api/core/[...path]` reverse proxy against `https://api.tharo.tech` instead of spinning up a second backend, preserving single `.tharo.tech` SSO cookies and unified Founder HQ telemetry.
+
+---
+
 ## Release: v3.14.5-dev (24 December 2026)
 
 ### Remove Legacy Static HTML UI From `api.tharo.tech` Root (`kernel-os/src/server.ts`)

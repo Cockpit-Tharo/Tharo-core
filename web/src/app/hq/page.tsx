@@ -28,6 +28,7 @@ import { JIT_SUPPORT_STORAGE_KEY } from '@/components/layout/SupportImpersonatio
 import HqDowntimeAndPagesPanel from '@/components/hq/HqDowntimeAndPagesPanel';
 import HqWorkspacesPanel from '@/components/hq/HqWorkspacesPanel';
 import HqOpsAndDlqPanel from '@/components/hq/HqOpsAndDlqPanel';
+import HqLeadsPanel from '@/components/hq/HqLeadsPanel';
 import type {
   HqWorkspaceRow,
   PlatformRuntimeConfigData,
@@ -46,6 +47,10 @@ interface HqOverview {
   totalTenants: number;
   activeTenants: number;
   activeHqSessions: number;
+  registeredUsersCount?: number;
+  unconvertedUsersCount?: number;
+  websiteLeadsTotal?: number;
+  websiteLeadsNew?: number;
   uptimeSeconds: number;
   timestamp: string;
 }
@@ -277,7 +282,7 @@ export default function HqDashboardPage() {
   const [ipAddress, setIpAddress] = useState('');
   const [overview, setOverview] = useState<HqOverview | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'downtime' | 'workspaces' | 'ops' | 'margins' | 'vendors' | 'health' | 'logs' | 'support'
+    'downtime' | 'workspaces' | 'leads' | 'ops' | 'margins' | 'vendors' | 'health' | 'logs' | 'support'
   >('downtime');
   const [daysWindow, setDaysWindow] = useState<7 | 30 | 90>(30);
 
@@ -808,6 +813,13 @@ export default function HqDashboardPage() {
               [
                 { id: 'downtime', label: 'Downtime & Pages' },
                 { id: 'workspaces', label: `Workspaces (${workspacesList.length})` },
+                {
+                  id: 'leads',
+                  label:
+                    overview?.websiteLeadsNew && overview.websiteLeadsNew > 0
+                      ? `Leads & Signups (${overview.websiteLeadsNew})`
+                      : 'Leads & Signups',
+                },
                 { id: 'ops', label: 'Ops & Queues' },
                 { id: 'margins', label: 'Margins & COGS' },
                 { id: 'vendors', label: 'Vendor Ledger' },
@@ -950,6 +962,15 @@ export default function HqDashboardPage() {
               setActiveTab('support');
               setSupportSubTab('jit');
             }}
+          />
+        )}
+
+        {activeTab === 'leads' && (
+          <HqLeadsPanel
+            registeredUsersCount={overview?.registeredUsersCount}
+            unconvertedUsersCount={overview?.unconvertedUsersCount}
+            onNotice={setNotice}
+            onRefreshOverview={() => loadData(daysWindow)}
           />
         )}
 

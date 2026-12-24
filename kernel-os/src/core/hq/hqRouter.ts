@@ -21,6 +21,7 @@ import { syncAllTenantsTemplates } from '../templates/templateSyncService';
 import { invalidateSalonReportCache } from '../salon/salonReportService';
 import { invalidateSalonTierCache } from '../salon/salonTierAndRoleGuards';
 import { buildEntitlementsForPlanTier, normalizeCanonicalPlanTier } from '../billing/planCatalog';
+import WebsiteLead from '../leads/WebsiteLead';
 import { isRedisAvailable, acquireLock, releaseLock } from '../resilience/redisClient';
 import { isBullMqEnabled } from '../queue/bullmqQueues';
 import PlatformRuntimeConfig, {
@@ -230,21 +231,147 @@ router.post('/auth/logout', requireHqAuth, async (req: Request, res: Response) =
  */
 router.get('/overview', requireHqAuth, async (_req: Request, res: Response) => {
   try {
-    const [totalTenants, activeTenants, activeHqSessions] = await Promise.all([
+    const [
+      totalTenants,
+      activeTenants,
+      activeHqSessions,
+      registeredUsersCount,
+      membershipUserIds,
+      websiteLeadsTotal,
+      websiteLeadsNew,
+    ] = await Promise.all([
       Tenant.countDocuments({}),
       Tenant.countDocuments({ active: { $ne: false } }),
       HqSession.countDocuments({ revokedAt: null, expiresAt: { $gt: new Date() } }),
+      User.countDocuments({ isActive: { $ne: false } }),
+      Membership.distinct('userId', { status: 'active' }),
+      WebsiteLead.countDocuments({}),
+      WebsiteLead.countDocuments({ status: 'new' }),
     ]);
+
+    const linkedSet = new Set(membershipUserIds.map((id) => String(id)));
+    const allUsers = await User.find({ isActive: { $ne: false } }).select('_id role').lean();
+    const unconvertedUsersCount = allUsers.filter(
+      (u) => u.role !== 'SUPER_ADMIN' && !linkedSet.has(String(u._id))
+    ).length;
 
     return res.status(200).json({
       totalTenants,
       activeTenants,
       activeHqSessions,
+      registeredUsersCount,
+      unconvertedUsersCount,
+      websiteLeadsTotal,
+      websiteLeadsNew,
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Failed to load HQ overview.' });
+  }
+});
+
+/**
+ * GET /api/hq/leads
+ * Lists website contact, quiz, waitlist, custom quote, and billing fallback leads from shared MongoDB.
+ */
+router.get('/leads', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const source = typeof req.query.source === 'string' ? req.query.source.trim() : '';
+    const vertical = typeof req.query.vertical === 'string' ? req.query.vertical.trim().toLowerCase() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const page = Math.max(1, Number(req.query.page) || 1);
+
+    const filter: Record<string, any> = {};
+    if (status && ['new', 'contacted', 'qualified', 'converted', 'archived'].includes(status)) {
+      filter.status = status;
+    }
+    if (source && ['contact_form', 'plan_quiz', 'waitlist', 'custom_quote', 'billing_fallback'].includes(source)) {
+      filter.source = source;
+    }
+    if (vertical && vertical !== 'all') {
+      filter.vertical = vertical;
+    }
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [
+        { name: regex },
+        { email: regex },
+        { phone: regex },
+        { businessName: regex },
+        { message: regex },
+      ];
+    }
+
+    const [leads, total, groupedCounts] = await Promise.all([
+      WebsiteLead.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      WebsiteLead.countDocuments(filter),
+      WebsiteLead.aggregate([
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const countsByStatus: Record<string, number> = {
+      new: 0,
+      contacted: 0,
+      qualified: 0,
+      converted: 0,
+      archived: 0,
+    };
+    for (const row of groupedCounts) {
+      if (row?._id) countsByStatus[String(row._id)] = Number(row.count || 0);
+    }
+
+    return res.status(200).json({ leads, total, page, limit, countsByStatus });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load website leads.' });
+  }
+});
+
+/**
+ * PATCH /api/hq/leads/:id
+ * Updates lead status or internal notes from Founder HQ.
+ */
+router.patch('/leads/:id', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid lead ID.' });
+    }
+    const statusRaw = req.body?.status;
+    const notesRaw = req.body?.notes;
+    const update: Record<string, any> = {};
+
+    if (statusRaw !== undefined) {
+      if (!['new', 'contacted', 'qualified', 'converted', 'archived'].includes(String(statusRaw))) {
+        return res.status(400).json({ error: 'Invalid lead status.' });
+      }
+      update.status = String(statusRaw);
+    }
+    if (notesRaw !== undefined) {
+      update.notes = String(notesRaw || '').trim().slice(0, 2000);
+    }
+    if (Object.keys(update).length === 0) {
+      return res.status(400).json({ error: 'No valid update fields provided.' });
+    }
+
+    const lead = await WebsiteLead.findByIdAndUpdate(
+      req.params.id,
+      { $set: update },
+      { new: true }
+    ).lean();
+    if (!lead) {
+      return res.status(404).json({ error: 'Lead not found.' });
+    }
+    return res.status(200).json({ success: true, lead });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update lead.' });
   }
 });
 

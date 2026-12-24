@@ -57,6 +57,7 @@ import {
 import authRouter from './core/auth/authRouter';
 import { teamRouter, smartMatchInvitesRouter } from './core/auth/invitesRouter';
 import saasCheckoutRouter from './core/billing/saasCheckoutRouter';
+import websiteLeadRouter from './core/leads/websiteLeadRouter';
 import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
@@ -320,6 +321,7 @@ app.use('/api/auth/refresh', authRefreshLimiter);
 app.use('/api/auth', authRouter);
 app.use('/api/team', tenantApiLimiter, teamRouter);
 app.use('/api/invites', tenantApiLimiter, smartMatchInvitesRouter);
+app.use('/api/public/website-leads', publicEndpointLimiter, websiteLeadRouter);
 app.use('/api/saas', saasCheckoutRouter);
 
 // ── 6. META CLOUD API WEBHOOK ENDPOINTS ───────────────────────────────────────
