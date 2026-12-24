@@ -5,6 +5,17 @@ function normalizeHostName(raw?: string | null): string {
   return raw.toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0].trim();
 }
 
+export function isLocalDevHostname(hostname?: string | null): boolean {
+  const clean = normalizeHostName(hostname);
+  if (!clean) return false;
+  return (
+    clean === 'localhost' ||
+    clean.endsWith('.localhost') ||
+    clean === '127.0.0.1' ||
+    clean.endsWith('.127.0.0.1')
+  );
+}
+
 export function normalizeFrontendVertical(raw?: string | null): FrontendVerticalId | null {
   const v = String(raw || '').trim().toLowerCase();
   if (v === 'salon') return 'salon';

@@ -9,7 +9,7 @@ import { FloatingNavRail } from '@/components/layout/FloatingNavRail';
 import { UtilityRail, UtilityPanelType } from '@/components/layout/UtilityRail';
 import { UtilitySidePanels, WorkspaceSwitchOption } from '@/components/layout/UtilitySidePanels';
 import { ZeroAccessHoldingView, PendingInviteSummary } from '@/components/auth/ZeroAccessHoldingView';
-import { normalizeFrontendVertical, resolveVerticalFromHostname } from '@/lib/verticalHostConfig';
+import { normalizeFrontendVertical, resolveVerticalFromHostname, isLocalDevHostname } from '@/lib/verticalHostConfig';
 import SupportImpersonationBanner from '@/components/layout/SupportImpersonationBanner';
 import { ChatsView } from '@/components/chats/ChatsView';
 import { ContactsView } from '@/components/contacts/ContactsView';
@@ -1318,6 +1318,13 @@ function HomeContent() {
 
   const handleSelectVertical = (vert: IndustryVerticalId) => {
     if (isWeddingHostLocked && vert !== 'wedding_os') {
+      return;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      !isLocalDevHostname(window.location.hostname) &&
+      vert !== activeVertical
+    ) {
       return;
     }
     const targetTab: TabType =

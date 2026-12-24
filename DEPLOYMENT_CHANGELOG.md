@@ -15,6 +15,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.4-dev (24 December 2026)
+
+### Production Vertical Lock — Hide OS Switcher Outside `localhost` (`web/src/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 24 December 2026
+* **Feature / Modification (`web/src/lib/verticalHostConfig.ts`, `UtilitySidePanels.tsx`, `MobileProfileView.tsx`, `page.tsx`)**:
+  - Added `isLocalDevHostname()` in `verticalHostConfig.ts`.
+  - Gated **Switch App Mode** (`UtilitySidePanels.tsx`), mobile **App Mode** (`MobileProfileView.tsx`), and `handleSelectVertical` (`page.tsx`) strictly to `localhost` / `127.0.0.1` (`*.localhost`) so deployed production domains (`salon.tharo.tech`, `weds.tharo.tech`, etc.) never show cross-OS switching and each product operates independently, while keeping local dev switching intact.
+* **Verification**:
+  - `web`: `npx tsc --noEmit` — **PASS (`exit 0`)**.
+* **Why Added / Business Necessity**: Prevents Salon, Wedding/Events, or other vertical customers in production from seeing or switching to unrelated industry OSes.
+* **Decision Rationale & Architecture**: Hostname-based gating in a shared helper avoids duplicating build flags while preserving full multi-OS switching on `localhost`.
+
+---
+
 ## Release: v3.14.3-dev (24 December 2026)
 
 ### Dual-Remote Deployment Policy (`origin` + `personal` `Cockpit-Tharo/Tharo-core`) (`AGENTS.md`, `CLAUDE.md`, `DEPLOYMENT_CHANGELOG.md`, `docs/pre-deployment/01-HOSTING-AND-SECRETS.md`)

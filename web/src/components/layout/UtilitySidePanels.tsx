@@ -51,6 +51,7 @@ import {
 import { OS_CATALOG, OS_SWITCH_ORDER } from './FloatingNavRail';
 import { UtilityPanelType } from './UtilityRail';
 import { TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
+import { isLocalDevHostname } from '@/lib/verticalHostConfig';
 import styles from './TahoeShell.module.css';
 
 type SettingsSubmenuId = 'modules' | 'branches' | 'os' | 'demo' | 'language' | null;
@@ -245,7 +246,13 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
         );
       });
 
+  const canSwitchOsMode =
+    !isWeddingHostLocked &&
+    typeof window !== 'undefined' &&
+    isLocalDevHostname(window.location.hostname);
+
   const handleCycleNextOS = () => {
+    if (!canSwitchOsMode) return;
     const idx = OS_SWITCH_ORDER.indexOf(activeVertical);
     const nextIdx = idx >= 0 ? (idx + 1) % OS_SWITCH_ORDER.length : 0;
     onSelectVertical(OS_SWITCH_ORDER[nextIdx]);
@@ -555,7 +562,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                     </span>
                   </button>
 
-                  {!isWeddingHostLocked && (
+                  {canSwitchOsMode && (
                   <button
                     type="button"
                     onMouseEnter={() => handleRowHover('os')}
@@ -952,7 +959,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                       </div>
                     )}
 
-                    {activeSubmenu === 'os' && (
+                    {canSwitchOsMode && activeSubmenu === 'os' && (
                       <div className="flex flex-col min-h-0 space-y-2">
                         <div className="flex items-center justify-between px-1">
                           <span className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">

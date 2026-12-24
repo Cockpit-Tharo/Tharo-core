@@ -42,6 +42,7 @@ import { IndustryVerticalId } from '@/config/verticals/types';
 import { OS_SWITCH_ORDER } from './FloatingNavRail';
 
 import { isWeddingSubdomainHost } from '@/weds/lib/routing';
+import { isLocalDevHostname } from '@/lib/verticalHostConfig';
 
 interface MobileProfileViewProps {
   isDarkMode: boolean;
@@ -257,9 +258,13 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
   const isHostSubdomainLocked =
     isWeddingHostLocked ||
     (typeof window !== 'undefined' && isWeddingSubdomainHost(window.location.hostname));
+  const canSwitchOsMode =
+    !isHostSubdomainLocked &&
+    typeof window !== 'undefined' &&
+    isLocalDevHostname(window.location.hostname);
 
   const handleCycleAppMode = () => {
-    if (isHostSubdomainLocked || !onSelectVertical) return;
+    if (!canSwitchOsMode || !onSelectVertical) return;
     const idx = OS_SWITCH_ORDER.indexOf(activeVertical);
     const nextIdx = idx >= 0 ? (idx + 1) % OS_SWITCH_ORDER.length : 0;
     onSelectVertical(OS_SWITCH_ORDER[nextIdx]);
@@ -448,7 +453,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
             <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
           </button>
 
-          {!isHostSubdomainLocked && (
+          {canSwitchOsMode && (
           <button
             type="button"
             onClick={handleCycleAppMode}
