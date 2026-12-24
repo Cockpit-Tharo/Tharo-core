@@ -6,12 +6,26 @@ All changes, architectural updates, and feature additions across the Tharo Core 
 
 ## Format & Contribution Policy
 
-All team members contributing to Tharo Core must append their entries adhering to the **Who / When / What / Why / Decision** standard before opening a pull request or pushing to `develop`:
+All team members contributing to Tharo Core must append their entries adhering to the **Who / When / What / Why / Decision** standard before opening a pull request or pushing to `develop`, and **always push to both remotes** (`git push origin develop && git push personal develop`, where `personal` points to `https://github.com/Cockpit-Tharo/Tharo-core.git`):
 * **Author / Contributor**: Full name of the engineer who authored, verified, and pushed the change (e.g. Himank Lalani).
 * **Date**: Deployment or commit date (e.g. 02 November 2026).
 * **Feature / Modification**: Clear, concise description of the capability or fix.
 * **Why Added / Business Necessity**: The customer, operational, or business problem being solved.
 * **Decision Rationale & Architecture**: Why this specific technical approach, stack, or pattern was chosen over alternatives.
+
+---
+
+## Release: v3.14.3-dev (24 December 2026)
+
+### Dual-Remote Deployment Policy (`origin` + `personal` `Cockpit-Tharo/Tharo-core`) (`AGENTS.md`, `CLAUDE.md`, `DEPLOYMENT_CHANGELOG.md`, `docs/pre-deployment/01-HOSTING-AND-SECRETS.md`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 24 December 2026
+* **Feature / Modification**:
+  - Configured the personal deployment remote `personal` (`https://github.com/Cockpit-Tharo/Tharo-core.git`) alongside the organization remote `origin` (`https://github.com/TharoTech/Tharo-core.git`).
+  - Documented the mandatory dual-push rule (`git push origin develop && git push personal develop`) in `AGENTS.md`, `CLAUDE.md`, `DEPLOYMENT_CHANGELOG.md`, and `docs/pre-deployment/01-HOSTING-AND-SECRETS.md` so all collaborators and AI agents keep both repos synchronized automatically.
+  - Clarified deployment topology: one unified Render backend (`kernel-os/` at `api.tharo.tech`) paired with one Vercel project (`web/`) serving vertical-isolated subdomains (`salon.tharo.tech`, `hq.tharo.tech`, and future `weds.tharo.tech`) via `NEXT_PUBLIC_VERTICAL_HOSTS`.
+* **Why Added / Business Necessity**: Vercel Free Hobby blocks importing GitHub Organization repositories (`TharoTech/Tharo-core`); mirroring `develop` into `Cockpit-Tharo/Tharo-core` with collaborators added lets the entire team deploy both Render and Vercel cleanly from one personal repo.
+* **Decision Rationale & Architecture**: Using a second git remote (`personal`) instead of duplicating source trees avoids branch divergence while preserving single-command dual-remote pushes.
 
 ---
 

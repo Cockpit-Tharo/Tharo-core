@@ -76,9 +76,8 @@ Run `openssl rand -hex 32` locally to generate distinct random values for:
 ---
 
 ## 5. Deploy Frontend (`web/`) on Vercel (Free Hobby, Personal Repo)
-- [ ] Import your personal Vercel repository:
-  * If it mirrors the full monorepo, set **Root Directory** to `web`.
-  * If it contains only the `web/` folder contents, leave **Root Directory** as `.`.
+- [ ] Import **`Cockpit-Tharo/Tharo-core`** (`https://github.com/Cockpit-Tharo/Tharo-core.git`, mirror synced from `origin` via `git push personal develop`):
+  * Set **Root Directory** to `web` (and use `kernel-os` as **Root Directory** on Render from the same personal repo).
   * **Framework Preset:** `Next.js`
 - [ ] Set Vercel Environment Variables (template in [web/.env.example](../../web/.env.example)):
   ```env

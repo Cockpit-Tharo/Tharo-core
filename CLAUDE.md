@@ -125,7 +125,16 @@ tharo-core/
 5. **Pipo AI is Silent (NO Audio Playback):** Never generate audio TTS or voice playback for Pipo AI. Staff look at screens in shared offices; Pipo must silently stage UI changes and database mutations.
 6. **Soft Deletes Only:** Operational documents must never be permanently deleted. Set `isDeleted: true, deletedAt: new Date()`.
 7. **Protect Non-Public Endpoints:** Every route (except public Meta webhooks `/api/webhook` and auth login `/api/auth/login`) must use `requireAuth` and enforce tenant isolation via `req.user.tenantId`.
-8. **MANDATORY Changelog Rule:** Before committing or pushing code, you **MUST** update `DEPLOYMENT_CHANGELOG.md` following the **Who / What / Why / Decision** format.
+8. **MANDATORY Changelog & Dual-Remote Push Rule:** Before committing or pushing code, you **MUST** update `DEPLOYMENT_CHANGELOG.md` following the **Who / What / Why / Decision** format. Whenever pushing `develop`, ALWAYS push to **both** remotes:
+   - `origin` (`https://github.com/TharoTech/Tharo-core.git`) — Organization repo
+   - `personal` (`https://github.com/Cockpit-Tharo/Tharo-core.git`) — Personal deployment mirror connected to Render (`kernel-os/`) and Vercel (`web/`)
+   ```bash
+   # One-time setup for partners / collaborators:
+   git remote add personal https://github.com/Cockpit-Tharo/Tharo-core.git
+   # Standard push command:
+   git push origin develop && git push personal develop
+   ```
+   *(Architecture split: `kernel-os/` runs on **one** Render backend at `api.tharo.tech`; `web/` runs on Vercel and routes subdomains like `salon.tharo.tech`, `hq.tharo.tech`, `weds.tharo.tech` via `NEXT_PUBLIC_VERTICAL_HOSTS`.)*
 
 ---
 
