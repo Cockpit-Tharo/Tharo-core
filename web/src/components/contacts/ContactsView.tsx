@@ -44,6 +44,7 @@ import {
   Upload,
   UserCheck,
   Users,
+  Eye,
   X,
 } from 'lucide-react';
 import { getStoredUserRole, RoleGuard } from '../auth/RoleGuard';
@@ -117,6 +118,10 @@ import {
   SALON_TABLE_ACTION_GROUP_CLASS,
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
+import {
+  SalonMobileListContainer,
+  SalonMobileListRow,
+} from '@/components/salon/shared/SalonMobileListRow';
 import {
   SalonPhoneInline,
   SalonEmailInline,
@@ -2132,6 +2137,150 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             {/* 2. Center Main Column (Upper Toolbar + Compact Bulk Bar + Directory Viewport) */}
             <div className="flex-1 min-w-0 space-y-2.5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-2.5">
               {/* Upper Tahoe Toolbar */}
+              {activeVertical === 'salon' && (
+                <div className="md:hidden shrink-0 space-y-2">
+                  <div data-no-ptr="true" className="w-full overflow-x-auto scrollbar-none pb-0.5">
+                    <SalonSegmentedControl<'all' | 'active' | 'expired'>
+                      layoutId="contacts-session-window-mobile"
+                      ariaLabel="WhatsApp 24h Window"
+                      compact={false}
+                      equalWidth={false}
+                      className="w-fit shrink-0"
+                      value={sessionWindow}
+                      onChange={(next) => {
+                        setPage(1);
+                        setSessionWindow(next);
+                      }}
+                      options={[
+                        { value: 'all', label: 'All' },
+                        { value: 'active', label: '24h Active' },
+                        { value: 'expired', label: 'Expired' },
+                      ]}
+                    />
+                  </div>
+
+                  <SalonToolbarBar workspaceId="contacts-workspace" compact className="!flex-col !items-stretch !gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0 w-full">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        {!filterController.isInlineDocked && (
+                          <SalonFiltersToggleButton
+                            isOpen={filterController.isFilterVisible}
+                            compact
+                            onClick={filterController.toggleFilters}
+                            activeCount={activeSidebarFilterCount}
+                          />
+                        )}
+                        <SalonToolbarOverflowMenu
+                          hoverHighlightTone="default"
+                          compact={true}
+                          viewToggle={{
+                            layoutId: 'contacts-view-mode-mobile',
+                            ariaLabel: 'View layout',
+                            value: viewMode,
+                            onChange: (next) => setViewMode(next as ContactViewMode),
+                            options: [
+                              { value: 'table', label: 'List View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                              { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />, enableAtlasDoubleClick: true },
+                            ],
+                          }}
+                          items={[
+                            {
+                              id: 'import-csv-mobile',
+                              label: 'Import CSV',
+                              title: 'Import CSV',
+                              icon: <Upload className="w-3.5 h-3.5 shrink-0" />,
+                              onClick: () => openPanel('import'),
+                              isActive: inspectorMode === 'import',
+                              hidden: !canWrite,
+                            },
+                            {
+                              id: 'manage-labels-mobile',
+                              label: 'Manage Labels',
+                              title: 'Manage Labels',
+                              icon: <Tag className="w-3.5 h-3.5 shrink-0" />,
+                              onClick: () => openPanel('labels'),
+                              isActive: inspectorMode === 'labels',
+                            },
+                            {
+                              id: 'manage-attributes-mobile',
+                              label: 'Custom Attributes',
+                              title: 'Custom Attributes Schema',
+                              icon: <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />,
+                              onClick: () => openPanel('attributes'),
+                              isActive: inspectorMode === 'attributes',
+                              hidden: !isAdmin,
+                            },
+                            {
+                              id: 'merge-duplicates-mobile',
+                              label: 'Merge Duplicates',
+                              title: 'Detect & Merge Duplicate Contacts',
+                              icon: <Users className="w-3.5 h-3.5 shrink-0" />,
+                              onClick: () => openPanel('duplicates'),
+                              isActive: inspectorMode === 'duplicates',
+                              hidden: !isAdmin,
+                            },
+                            {
+                              id: 'export-csv-mobile',
+                              label: 'Export CSV',
+                              title: 'Export CSV',
+                              icon: <Download className="w-3.5 h-3.5 shrink-0" />,
+                              onClick: handleExportCsv,
+                              hidden: !(isAdmin || canExportCsv),
+                            },
+                            {
+                              id: 'launch-broadcast-mobile',
+                              label:
+                                selectedIds.size > 0
+                                  ? `Launch Broadcast (${selectedIds.size})`
+                                  : 'Launch Broadcast',
+                              title:
+                                selectedIds.size > 0
+                                  ? `Launch Broadcast to ${selectedIds.size} selected`
+                                  : `Launch Broadcast (Est. ${estimatedCost})`,
+                              icon: <Megaphone className="w-3.5 h-3.5 shrink-0" />,
+                              onClick: handleLaunchBroadcast,
+                              disabled: selectedIds.size === 0 && totalCount === 0,
+                            },
+                          ]}
+                        />
+                        {filterController.showToolbarSearch && (
+                          <SalonToolbarSearch
+                            value={searchInput}
+                            onChange={setSearchInput}
+                            placeholder="Search name, phone, email"
+                            compact
+                            className="min-w-0 max-w-full"
+                          />
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-1 shrink-0 ml-auto">
+                        <SalonListPagination
+                          totalItems={totalCount}
+                          currentPage={safePage}
+                          pageSize={dynamicPageSize}
+                          onPageChange={setPage}
+                          onOpenAtlas={openAtlasView}
+                          isAtlasMode={viewMode === 'atlas'}
+                        />
+                        <RoleGuard allowed={WRITE_ROLES}>
+                          <SalonToolbarPrimaryButton
+                            icon={<Plus className="w-3.5 h-3.5" />}
+                            label="Add Contact"
+                            mobileLabel="Add"
+                            compact
+                            isActive={inspectorMode === 'add'}
+                            onClick={() => openPanel('add')}
+                            title={inspectorMode === 'add' ? 'Close Add Contact' : 'Add Contact'}
+                          />
+                        </RoleGuard>
+                      </div>
+                    </div>
+                  </SalonToolbarBar>
+                </div>
+              )}
+
+              <div className={activeVertical === 'salon' ? 'hidden md:block shrink-0' : 'shrink-0'}>
               <SalonToolbarBar workspaceId="contacts-workspace" className="shrink-0">
                 {/* Leading Controls */}
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2286,7 +2435,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     ]}
                   />
 
-                  <RoleGuard allowed={WRITE_ROLES}>
+                    <RoleGuard allowed={WRITE_ROLES}>
                     <SalonToolbarPrimaryButton
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="Add Contact"
@@ -2299,6 +2448,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   </RoleGuard>
                 </div>
               </SalonToolbarBar>
+              </div>
 
               {/* Single-Row Contextual Bulk Actions Bar */}
               <AnimatePresence initial={false}>
@@ -2856,8 +3006,129 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       </table>
                     </div>
 
-                    {/* Mobile Responsive Cards (< md) */}
-                    <div className="lg:hidden px-2 pt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                    {/* Salon Phone Compact Single-Row List View (< md) */}
+                    {activeVertical === 'salon' && (
+                      <>
+                        <div className="md:hidden px-3 pt-2 pb-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                          <button
+                            type="button"
+                            onClick={toggleSelectAllVisible}
+                            className="inline-flex items-center gap-2 cursor-pointer font-semibold py-1 text-slate-600 dark:text-zinc-300"
+                          >
+                            {allVisibleSelected ? (
+                              <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                            ) : (
+                              <Square className="w-4 h-4 shrink-0" />
+                            )}
+                            <span>
+                              {selectedIds.size > 0
+                                ? `${selectedIds.size} selected`
+                                : `Select all (${contacts.length})`}
+                            </span>
+                          </button>
+                          <span className="text-[10.5px] text-slate-400 dark:text-zinc-500">Tap row to inspect</span>
+                        </div>
+                        <SalonMobileListContainer className={isLoading ? 'opacity-60 transition-opacity' : ''}>
+                          {contacts.map((cust) => {
+                            const checked = selectedIds.has(cust._id);
+                            const isSelected =
+                              (inspectedContact?._id === cust._id &&
+                                (inspectorMode === 'detail' || inspectorMode === 'edit')) ||
+                              selectedTemplateCustomer?._id === cust._id;
+                            const open24h = isContactWindowActive(cust.lastMessageReceivedAt);
+                            const tags = extractTags(cust.tags);
+                            const subParts = [
+                              cust.phone || (cust.whatsappUsername ? `@${cust.whatsappUsername}` : cust.bsuid || '—'),
+                              tags.length > 0 ? tags.slice(0, 2).join(', ') : null,
+                              formatContactDate(cust.lastInteraction),
+                            ].filter(Boolean);
+                            return (
+                              <SalonMobileListRow
+                                key={`mob_list_${cust._id}`}
+                                isSelected={isSelected}
+                                onClick={() => handleInspectContact(cust)}
+                                leading={
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRowSelection(cust._id)}
+                                    aria-label={`Select ${cust.name || cust.phone}`}
+                                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-teal-700 dark:text-zinc-500 dark:hover:text-teal-400 cursor-pointer"
+                                  >
+                                    {checked ? (
+                                      <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                                    ) : (
+                                      <Square className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                }
+                                title={cust.name || 'Unnamed Contact'}
+                                titleBadge={
+                                  cust.slaBreached ? (
+                                    <span className={getSlaBreachedBentoClass()}>SLA</span>
+                                  ) : undefined
+                                }
+                                subtitle={subParts.join(' · ')}
+                                statusPill={
+                                  <span className={getWindowBentoClass(open24h)}>
+                                    {open24h ? '24h' : 'Template'}
+                                  </span>
+                                }
+                                actions={[
+                                  {
+                                    id: 'view',
+                                    label: 'View Dossier',
+                                    icon: <Eye className="w-3.5 h-3.5" />,
+                                    onClick: () => handleInspectContact(cust),
+                                  },
+                                  {
+                                    id: 'chat',
+                                    label: 'Open Chat',
+                                    icon: <MessageSquare className="w-3.5 h-3.5" />,
+                                    onClick: () => onOpenChat(cust),
+                                    tone: 'primary',
+                                  },
+                                  {
+                                    id: 'template',
+                                    label: 'Send Template',
+                                    icon: <Send className="w-3.5 h-3.5" />,
+                                    onClick: () => handleOpenTemplateInspector(cust),
+                                  },
+                                  {
+                                    id: 'edit',
+                                    label: 'Edit Contact',
+                                    icon: <Pencil className="w-3.5 h-3.5" />,
+                                    hidden: !canWrite,
+                                    onClick: () => {
+                                      setSelectedTemplateCustomer(null);
+                                      setInspectedContact(cust);
+                                      setInspectorMode('edit');
+                                    },
+                                  },
+                                  {
+                                    id: 'delete',
+                                    label: 'Delete Contact',
+                                    icon: <Trash2 className="w-3.5 h-3.5" />,
+                                    tone: 'danger',
+                                    hidden: !isAdmin,
+                                    onClick: () => {
+                                      const rowBtn = document.querySelector(`[data-salon-selected="true"]`) as HTMLButtonElement | null;
+                                      setGridDeleteTarget({
+                                        contact: cust,
+                                        anchorEl: rowBtn || (document.body as unknown as HTMLButtonElement),
+                                      });
+                                    },
+                                  },
+                                ]}
+                              />
+                            );
+                          })}
+                        </SalonMobileListContainer>
+                      </>
+                    )}
+
+                    {/* Mobile / Tablet Responsive Cards */}
+                    <div className={`${activeVertical === 'salon' ? 'hidden md:block' : ''} lg:hidden`}>
+                    <div className="px-2 pt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
                       <button
                         type="button"
                         onClick={toggleSelectAllVisible}
@@ -3046,6 +3317,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         );
                       })}
                     </div>
+                    </div>
                   </div>
                 ) : (
                   /* ── GRID VIEW ── */
@@ -3151,19 +3423,23 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             </div>
 
                             {/* Body Details: Phone, Email, Labels, Owner (if enabled), Last Active */}
-                            <div className="space-y-1.5 min-w-0 flex-1">
-                              <div className="text-xs text-slate-800 dark:text-zinc-100 font-medium tabular-nums min-w-0">
+                            <div className={activeVertical === 'salon' ? 'grid grid-cols-2 gap-x-2.5 gap-y-1 md:block md:space-y-1.5 min-w-0 flex-1' : 'space-y-1.5 min-w-0 flex-1'}>
+                              <div className="text-xs text-slate-800 dark:text-zinc-100 font-medium tabular-nums min-w-0 truncate">
                                 {renderContactIdentifier(cust)}
                               </div>
 
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap md:hidden truncate text-right">
+                                {formatContactDate(cust.lastInteraction)}
+                              </div>
+
                               {cust.email && (
-                                <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 min-w-0">
+                                <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 min-w-0 col-span-2 md:col-span-1">
                                   <SalonEmailInline email={cust.email} className="max-w-full" />
                                 </div>
                               )}
 
                               {tags.length > 0 && (
-                                <div className="text-[11.5px] text-slate-700 dark:text-zinc-300 whitespace-normal break-words leading-snug">
+                                <div className="text-[11.5px] text-slate-700 dark:text-zinc-300 whitespace-normal break-words leading-snug col-span-2 md:col-span-1">
                                   <span className="font-medium text-slate-500 dark:text-zinc-400">
                                     Labels:{' '}
                                   </span>
@@ -3172,7 +3448,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                               )}
 
                               {leadAssignmentEnabled && (
-                                <div className="text-[11.5px] text-slate-600 dark:text-zinc-300 flex items-center gap-1.5 whitespace-normal break-words leading-snug">
+                                <div className="text-[11.5px] text-slate-600 dark:text-zinc-300 flex items-center gap-1.5 whitespace-normal break-words leading-snug col-span-2 md:col-span-1">
                                   <UserCheck className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
                                   <span className="font-medium text-slate-500 dark:text-zinc-400">
                                     Owner:
@@ -3184,7 +3460,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 </div>
                               )}
 
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal leading-snug">
+                              <div className="hidden md:block text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal leading-snug">
                                 <span className="font-medium">Last Active: </span>
                                 {formatContactDate(cust.lastInteraction)}
                               </div>

@@ -63,7 +63,17 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
   const resolvedWidthClass = widthClassName || SALON_INSPECTOR_SIZE_MAP[size];
   const anchorRef = useRef<HTMLSpanElement>(null);
   const [isDark, setIsDark] = useState(false);
+  const [isPhoneWidth, setIsPhoneWidth] = useState(false);
   const dragControls = useDragControls();
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const syncPhone = () => setIsPhoneWidth(mq.matches);
+    syncPhone();
+    mq.addEventListener('change', syncPhone);
+    return () => mq.removeEventListener('change', syncPhone);
+  }, []);
 
   const {
     workspaceEl,
@@ -220,6 +230,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
     return <span ref={anchorRef} className="hidden" aria-hidden="true" />;
   }
   const portalTarget = document.body;
+  const isSalonPhoneSheet = workspaceId === 'salon-os-workspace' && isPhoneWidth;
 
   return (
     <>
@@ -233,7 +244,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.16 }}
+                transition={{ duration: isSalonPhoneSheet ? 0.14 : 0.16 }}
                 onClick={onClose}
                 style={{ paddingBottom: 'var(--keyboard-inset, 0px)' }}
                 className={`${isDark ? 'dark' : ''} fixed inset-0 z-[120] lg:hidden bg-black/[0.20] dark:bg-black/[0.38] touch-none flex items-end sm:items-center justify-center p-0 sm:p-4`}
@@ -250,7 +261,11 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                   initial={{ y: '100%', opacity: 0.96 }}
                   animate={{ y: 0, opacity: 1 }}
                   exit={{ y: '100%', opacity: 0.96 }}
-                  transition={SALON_INSPECTOR_SPRING}
+                  transition={
+                    isSalonPhoneSheet
+                      ? { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+                      : SALON_INSPECTOR_SPRING
+                  }
                   drag="y"
                   dragControls={dragControls}
                   dragListener={false}
@@ -262,7 +277,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                     }
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full sm:max-w-[560px] sm:mx-auto h-fit max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-0.75rem)] sm:max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-2rem)] min-h-0 flex flex-col rounded-t-[24px] rounded-b-none sm:rounded-[24px] salon-tahoe-drawer-glass-floating overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] sm:pb-0 text-slate-900 dark:text-zinc-100"
+                  className="w-full sm:max-w-[560px] sm:mx-auto h-fit max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-0.75rem)] sm:max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-2rem)] min-h-0 flex flex-col rounded-t-[24px] rounded-b-none sm:rounded-[24px] salon-tahoe-drawer-glass-floating overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] sm:pb-0 text-slate-900 dark:text-zinc-100 transform-gpu"
                 >
                   {/* Apple HIG Sheet Grabber (phones only; centered sheet uses X + Esc/backdrop) */}
                   <div
@@ -280,18 +295,24 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                     data-salon-sheet-content="true"
                     className="flex flex-col flex-1 min-h-0 overflow-hidden overscroll-contain"
                   >
-                    <AnimatePresence mode="wait" initial={false}>
-                      <motion.div
-                        key={panelKey || 'empty'}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.12 }}
-                        className="flex flex-col flex-1 w-full min-w-0 min-h-0 overflow-hidden"
-                      >
+                    {isSalonPhoneSheet ? (
+                      <div className="flex flex-col flex-1 w-full min-w-0 min-h-0 overflow-hidden">
                         {children}
-                      </motion.div>
-                    </AnimatePresence>
+                      </div>
+                    ) : (
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.div
+                          key={panelKey || 'empty'}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.12 }}
+                          className="flex flex-col flex-1 w-full min-w-0 min-h-0 overflow-hidden"
+                        >
+                          {children}
+                        </motion.div>
+                      </AnimatePresence>
+                    )}
                   </div>
                 </motion.div>
               </motion.div>

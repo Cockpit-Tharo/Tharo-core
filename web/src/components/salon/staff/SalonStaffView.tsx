@@ -13,6 +13,7 @@ import {
 } from '../shared/SalonDateFilterSection';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { SalonPhoneInline, formatSalonPhone } from '../shared/salonPhone';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
   SALON_STANDARD_GRID_BREAKPOINTS,
@@ -48,6 +49,7 @@ import {
 import {
   ArrowLeft,
   Edit2,
+  Eye,
   LayoutGrid,
   LogIn,
   LogOut,
@@ -1783,7 +1785,47 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   </div>
                 ) : rosterViewMode === 'table' ? (
                   <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-                    <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
+                    <SalonMobileListContainer>
+                      {paginatedStaff.map((st) => {
+                        const isPresent = st.status === 'available' || st.status === 'in_chair';
+                        const floorMeta = getFloorStatusDisplay(st.status);
+                        const isSelected = selectedStaff?._id === st._id && panelMode !== null;
+                        return (
+                          <SalonMobileListRow
+                            key={`mob_list_staff_${st._id}`}
+                            isSelected={isSelected}
+                            onClick={() => handleOpenDossier(st)}
+                            title={st.name}
+                            subtitle={`${st.role} · Stn ${st.chairNumber} · ${formatSalonPhone(st.phone)}`}
+                            trailingMetric={`₹${Number(st.salaryBase || 0).toLocaleString('en-IN')}`}
+                            statusPill={<span className={floorMeta.badgeClass}>{floorMeta.label}</span>}
+                            actions={[
+                              {
+                                id: 'view',
+                                label: 'View Dossier',
+                                icon: <Eye className="w-3.5 h-3.5" />,
+                                onClick: () => handleOpenDossier(st),
+                              },
+                              {
+                                id: 'clock',
+                                label: isPresent ? 'Clock Out' : 'Clock In',
+                                icon: isPresent ? <LogOut className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />,
+                                tone: isPresent ? 'default' : 'primary',
+                                onClick: () =>
+                                  isPresent ? handleClockOut(st._id, st.name) : handleClockIn(st._id, st.name),
+                              },
+                              {
+                                id: 'edit',
+                                label: 'Edit Staff',
+                                icon: <Edit2 className="w-3.5 h-3.5" />,
+                                onClick: () => handleOpenEdit(st),
+                              },
+                            ]}
+                          />
+                        );
+                      })}
+                    </SalonMobileListContainer>
+                    <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas md:pb-2`}>
                       {paginatedStaff.map((st) => {
                         const isPresent = st.status === 'available' || st.status === 'in_chair';
                         const floorMeta = getFloorStatusDisplay(st.status);

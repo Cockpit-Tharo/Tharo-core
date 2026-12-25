@@ -67,7 +67,9 @@ import {
   LayoutGrid,
   Copy,
   Check,
+  Eye,
 } from 'lucide-react';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import { Tenant } from '@/types';
 import {
   SalonClient,
@@ -1705,8 +1707,67 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
               </table>
             </div>
 
-            {/* Mobile Responsive Cards View */}
-            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
+            {/* Phone Single-Row List View (< md) & Tablet Responsive Cards (768px-1023px) */}
+            <SalonMobileListContainer>
+              {paginatedWaitlist.map((entry) => {
+                const tier = resolveEntryTier(entry);
+                const isSelected =
+                  (isAddModalOpen && editingEntry?._id === entry._id) ||
+                  (isNotifyModalOpen && selectedEntry?._id === entry._id) ||
+                  (isViewPanelActive && liveViewingEntry?._id === entry._id);
+                const isBooked = entry.status === 'Booked';
+                return (
+                  <SalonMobileListRow
+                    key={`mob_list_wl_${entry._id}`}
+                    isSelected={isSelected}
+                    onClick={() => handleOpenViewDrawer(entry)}
+                    title={<SalonClientTierName name={entry.clientName} tier={tier} variant="table" />}
+                    subtitle={`${entry.serviceName} · ${formatWaitlistDateSlash(entry.requestedDate)} ${entry.preferredTime}`}
+                    statusPill={
+                      <span className={getWaitlistStatusPillClass(entry.status)}>{entry.status}</span>
+                    }
+                    actions={[
+                      {
+                        id: 'view',
+                        label: 'View Request',
+                        icon: <Eye className="w-3.5 h-3.5" />,
+                        onClick: () => handleOpenViewDrawer(entry),
+                      },
+                      {
+                        id: 'notify',
+                        label: 'Notify via WhatsApp',
+                        icon: <Send className="w-3.5 h-3.5" />,
+                        disabled: isBooked,
+                        onClick: () => handleOpenNotifyModal(entry),
+                      },
+                      {
+                        id: 'book',
+                        label: 'Convert to Booking',
+                        icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                        tone: 'primary',
+                        disabled: isBooked || bookingEntryId === entry._id,
+                        onClick: () => handleBookFromWaitlist(entry),
+                      },
+                      {
+                        id: 'edit',
+                        label: 'Edit Request',
+                        icon: <Edit2 className="w-3.5 h-3.5" />,
+                        onClick: () => handleOpenEditEntry(entry),
+                      },
+                      {
+                        id: 'delete',
+                        label: 'Remove Entry',
+                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                        tone: 'danger',
+                        onClick: () => setEntryToDelete({ entry, anchorEl: document.body }),
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </SalonMobileListContainer>
+
+            <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2 md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
               {paginatedWaitlist.map((entry) => {
                 const tier = resolveEntryTier(entry);
                 const isSelected =

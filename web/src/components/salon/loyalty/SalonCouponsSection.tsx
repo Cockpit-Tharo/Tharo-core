@@ -33,6 +33,7 @@ import {
 } from '../shared/SalonToolbarPrimitives';
 import { SalonSemanticAtlas, SalonZoomCanvas } from '../shared/SalonSemanticAtlas';
 import { SALON_TABLE_ACTION_GROUP_CLASS } from '../shared/SalonInspectorPrimitives';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 
 export interface CouponFormState {
   code: string;
@@ -512,14 +513,60 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
               </table>
             </div>
 
-            {/* Mobile Card List */}
+            {/* Mobile List (< md) & Tablet Cards (768px-1023px) */}
             {paginatedCoupons.length === 0 ? (
               <div className="lg:hidden py-10 text-center text-slate-400">
                 <Tag className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
                 <p className="font-semibold text-xs">No coupons match the selected filters</p>
               </div>
             ) : (
-              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+              <>
+                <SalonMobileListContainer>
+                  {paginatedCoupons.map((c) => {
+                    const badge = getCouponStatusBadge(c.lifecycleStatus);
+                    const disc = renderDiscountSummary(c);
+                    const isSelected = Boolean(selectedCouponId && selectedCouponId === c._id);
+                    return (
+                      <SalonMobileListRow
+                        key={`mob_list_coupon_${c._id}`}
+                        isSelected={isSelected}
+                        onClick={() => onEditCoupon(c)}
+                        title={c.code}
+                        titleBadge={
+                          c.title ? (
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 truncate max-w-[130px]">
+                              {c.title}
+                            </span>
+                          ) : undefined
+                        }
+                        subtitle={`${disc.main} · ${formatCouponScope(c.applicableTo)} · ${c.usedCount || 0}${c.totalMaxUses > 0 ? `/${c.totalMaxUses}` : ''} used`}
+                        statusPill={<span className={badge.cls}>{badge.label}</span>}
+                        actions={[
+                          {
+                            id: 'toggle',
+                            label: c.active ? 'Pause Coupon' : 'Activate Coupon',
+                            icon: c.active ? <PauseCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />,
+                            onClick: () => onToggleActiveCoupon(c),
+                          },
+                          {
+                            id: 'edit',
+                            label: 'Edit Coupon',
+                            icon: <Edit2 className="w-3.5 h-3.5" />,
+                            onClick: () => onEditCoupon(c),
+                          },
+                          {
+                            id: 'delete',
+                            label: 'Delete Coupon',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            tone: 'danger',
+                            onClick: () => onDeleteCoupon(c, document.body),
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </SalonMobileListContainer>
+                <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
                 {paginatedCoupons.map((c) => {
                   const badge = getCouponStatusBadge(c.lifecycleStatus);
                   const disc = renderDiscountSummary(c);
@@ -600,6 +647,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                   );
                 })}
               </div>
+              </>
             )}
           </div>
           </div>

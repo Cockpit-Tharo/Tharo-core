@@ -44,6 +44,7 @@ import {
 } from '../shared/SalonSemanticAtlas';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import {
   SALON_MINT_BOOK_BTN_CLASS,
   SALON_TABLE_ACTION_GROUP_CLASS,
@@ -83,6 +84,7 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   List,
+  MessageSquare,
   MoreVertical,
   PanelLeftClose,
   Plus,
@@ -3300,8 +3302,75 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   </table>
                 </div>
 
-                {/* Mobile Responsive Client Cards (Zero Horizontal Overflow) */}
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
+                {/* Salon Phone Compact Single-Row List View (< md) */}
+                <SalonMobileListContainer>
+                  {pagedClients.map((client) => {
+                    const isSelected =
+                      selectedClient?._id === client._id && panelMode !== null;
+                    return (
+                      <SalonMobileListRow
+                        key={`mob_list_client_${client._id}`}
+                        isSelected={isSelected}
+                        onClick={() => handleSelectClient(client)}
+                        title={renderClientTierName(client, 'table')}
+                        subtitle={`${client.phone} · ${client.preferredStylist || 'Any stylist'} · ${(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts`}
+                        trailingMetric={`₹${(client.walletBalance || 0).toLocaleString('en-IN')}`}
+                        statusPill={
+                          <span className={`text-[10.5px] font-semibold ${getSegmentTextClass(client.segment)}`}>
+                            {getSegmentDisplayLabel(client.segment)}
+                          </span>
+                        }
+                        actions={[
+                          ...(onNavigateToSchedule
+                            ? [
+                                {
+                                  id: 'book',
+                                  label: 'Book Appointment',
+                                  icon: <CalendarPlus className="w-3.5 h-3.5" />,
+                                  tone: 'primary' as const,
+                                  onClick: () =>
+                                    onNavigateToSchedule({
+                                      id: client._id,
+                                      name: client.name,
+                                      phone: client.phone,
+                                    }),
+                                },
+                              ]
+                            : []),
+                          ...(onNavigateToChats
+                            ? [
+                                {
+                                  id: 'chat',
+                                  label: 'WhatsApp Chat',
+                                  icon: <MessageSquare className="w-3.5 h-3.5" />,
+                                  onClick: () => onNavigateToChats(client.phone),
+                                },
+                              ]
+                            : []),
+                          {
+                            id: 'edit',
+                            label: 'Edit Client',
+                            icon: <Edit2 className="w-3.5 h-3.5" />,
+                            onClick: () => handleOpenEdit(client),
+                          },
+                          {
+                            id: 'delete',
+                            label: 'Delete Client',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            tone: 'danger',
+                            onClick: () => {
+                              setDeleteConfirmAnchorRect(document.body.getBoundingClientRect());
+                              setDeleteConfirmClient(client);
+                            },
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </SalonMobileListContainer>
+
+                {/* Tablet Responsive Client Cards (768px-1023px untouched) */}
+                <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2 md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
                   {pagedClients.map((client) => {
                     const isSelected =
                       selectedClient?._id === client._id && panelMode !== null;

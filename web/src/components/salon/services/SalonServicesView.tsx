@@ -93,7 +93,9 @@ import {
   PanelLeftClose,
   List,
   LayoutGrid,
+  Eye,
 } from 'lucide-react';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 
 type ServiceSortField = 'default' | 'name' | 'durationMinutes' | 'price' | 'yield';
 type ServiceTableSortField = 'name' | 'durationMinutes' | 'price';
@@ -2482,8 +2484,55 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   </table>
                 </div>
 
-                {/* Mobile Table Cards (Zero Horizontal Overflow) */}
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
+                {/* Mobile Single-Row List View (< md) & Tablet Cards (768px-1023px) */}
+                <SalonMobileListContainer>
+                  {paginatedServices.map((srv) => {
+                    const isSelected =
+                      (liveViewingService?._id === srv._id && !isModalOpen && !isDirectBookOpen) ||
+                      (isDirectBookOpen && selectedServiceForBooking?._id === srv._id) ||
+                      (isModalOpen && editingService?._id === srv._id);
+                    return (
+                      <SalonMobileListRow
+                        key={`mob_list_srv_${srv._id}`}
+                        isSelected={isSelected}
+                        onClick={() => handleOpenViewService(srv)}
+                        title={srv.name}
+                        subtitle={`${srv.category} · ${srv.durationMinutes}m${srv.isActive === false ? ' · Paused' : ''}`}
+                        trailingMetric={`₹${srv.price.toLocaleString('en-IN')}`}
+                        actions={[
+                          {
+                            id: 'book',
+                            label: 'Book Service',
+                            icon: <Calendar className="w-3.5 h-3.5" />,
+                            tone: 'primary',
+                            onClick: () => handleOpenDirectBook(srv),
+                          },
+                          {
+                            id: 'view',
+                            label: 'View Details',
+                            icon: <Eye className="w-3.5 h-3.5" />,
+                            onClick: () => handleOpenViewService(srv),
+                          },
+                          {
+                            id: 'edit',
+                            label: 'Edit Service',
+                            icon: <Edit2 className="w-3.5 h-3.5" />,
+                            onClick: () => handleOpenEdit(srv),
+                          },
+                          {
+                            id: 'delete',
+                            label: 'Delete Service',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            tone: 'danger',
+                            onClick: () => handleDeleteService(srv._id),
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </SalonMobileListContainer>
+
+                <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2 md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
                   {paginatedServices.map(srv => {
                     const isSelected =
                       (liveViewingService?._id === srv._id && !isModalOpen && !isDirectBookOpen) ||

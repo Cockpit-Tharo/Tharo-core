@@ -81,7 +81,9 @@ import {
   IndianRupee,
   Landmark,
   Upload,
+  Eye,
 } from 'lucide-react';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { Tenant } from '@/types';
 import { SalonExpense, SalonExpenseCategory, SalonExpenseStats } from '@/types/salon';
@@ -1627,8 +1629,66 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             </table>
           </div>
 
-          {/* Mobile Touch-Friendly Card View */}
-          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
+          {/* Phone Single-Row List View (< md) & Tablet Touch Cards (768px-1023px) */}
+          <SalonMobileListContainer>
+            {paginatedExpenses.map((expense) => {
+              const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
+                label: expense.paymentMethod,
+              };
+              const isSelected =
+                (isModalOpen && editingExpense?._id === expense._id) ||
+                (!isModalOpen && liveViewingExpense?._id === expense._id);
+              const dateLabel = new Date(expense.expenseDate).toLocaleDateString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+              });
+              return (
+                <SalonMobileListRow
+                  key={`mob_list_exp_${expense._id}`}
+                  isSelected={isSelected}
+                  onClick={() => handleOpenViewExpense(expense)}
+                  title={expense.title}
+                  subtitle={`${expense.category} · ${expense.paidTo || 'Store'} · ${methodStyle.label} · ${dateLabel}`}
+                  trailingMetric={`₹${expense.amount.toLocaleString('en-IN')}`}
+                  statusPill={
+                    <span className={getExpenseStatusMeta(expense.status).badgeClass}>
+                      {getExpenseStatusMeta(expense.status).label}
+                    </span>
+                  }
+                  actions={[
+                    {
+                      id: 'view',
+                      label: 'Inspect Expense',
+                      icon: <Eye className="w-3.5 h-3.5" />,
+                      onClick: () => handleOpenViewExpense(expense),
+                    },
+                    {
+                      id: 'toggle',
+                      label: 'Toggle Status',
+                      icon: <Check className="w-3.5 h-3.5" />,
+                      tone: 'primary',
+                      onClick: () => handleToggleStatus(expense),
+                    },
+                    {
+                      id: 'edit',
+                      label: 'Edit Expense',
+                      icon: <Edit2 className="w-3.5 h-3.5" />,
+                      onClick: () => handleOpenEditModal(expense),
+                    },
+                    {
+                      id: 'delete',
+                      label: 'Delete Expense',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      tone: 'danger',
+                      onClick: () => handleDeleteExpense(expense),
+                    },
+                  ]}
+                />
+              );
+            })}
+          </SalonMobileListContainer>
+
+          <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2 md:pb-2`}>
             {paginatedExpenses.map(expense => {
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                 label: expense.paymentMethod,

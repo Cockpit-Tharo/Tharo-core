@@ -57,7 +57,9 @@ import {
   X,
   List,
   LayoutGrid,
+  Eye,
 } from 'lucide-react';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import { Tenant } from '@/types';
 import {
   SalonClient,
@@ -1759,8 +1761,71 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 </table>
               </div>
 
-              {/* Mobile Submission Cards */}
-              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
+              {/* Salon Phone Single-Row List View (< md) */}
+              <SalonMobileListContainer>
+                {paginatedSubmissions.map((sub) => {
+                  const tier = getSubmissionTier(sub);
+                  const isSelected = activeViewSubmission?._id === sub._id;
+                  const statusMeta = getFormSubmissionStatusMeta(sub.status, sub.hasAllergies);
+                  return (
+                    <SalonMobileListRow
+                      key={`mob_list_sub_${sub._id}`}
+                      isSelected={isSelected}
+                      onClick={() => handleToggleViewSubmission(sub)}
+                      title={<SalonClientTierName name={sub.clientName} tier={tier} variant="table" />}
+                      subtitle={`${sub.formTitle} · ${sub.stylistName}`}
+                      statusPill={
+                        <span className={statusMeta.badgeClass}>{statusMeta.label}</span>
+                      }
+                      actions={[
+                        {
+                          id: 'view',
+                          label: 'View Submission',
+                          icon: <Eye className="w-3.5 h-3.5" />,
+                          onClick: () => handleToggleViewSubmission(sub),
+                        },
+                        {
+                          id: 'send',
+                          label: sub.status === 'pending' ? 'Send Reminder' : 'Send Copy',
+                          icon: <Share2 className="w-3.5 h-3.5" />,
+                          tone: 'primary',
+                          disabled: sendingSubId === sub._id,
+                          onClick: () => void handleRemindOrSendSub(sub),
+                        },
+                        {
+                          id: 'copy',
+                          label: 'Copy Signing Link',
+                          icon: <Copy className="w-3.5 h-3.5" />,
+                          onClick: () => handleCopySubLink(sub),
+                        },
+                        {
+                          id: 'print',
+                          label: 'Print Record',
+                          icon: <Printer className="w-3.5 h-3.5" />,
+                          disabled: printingSubId === sub._id,
+                          onClick: () => void handlePrintSub(sub),
+                        },
+                        {
+                          id: 'delete',
+                          label: 'Delete Record',
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          tone: 'danger',
+                          onClick: () => {
+                            setDeleteTargetSub({
+                              id: sub._id,
+                              clientName: sub.clientName,
+                              anchorEl: document.body,
+                            });
+                          },
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </SalonMobileListContainer>
+
+              {/* Tablet Submission Cards (768px - 1023px untouched) */}
+              <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2 md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
                 {paginatedSubmissions.map((sub) => {
                   const tier = getSubmissionTier(sub);
                   const isSelected = activeViewSubmission?._id === sub._id;
@@ -1908,15 +1973,20 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           </div>
                         </div>
 
-                        <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                        <div className="grid grid-cols-2 gap-x-2.5 gap-y-1 md:block md:space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
                           <SalonPhoneInline
                             phone={sub.clientPhone}
-                            className="text-slate-700 dark:text-zinc-200 font-medium"
+                            className="text-slate-700 dark:text-zinc-200 font-medium truncate"
                             iconClassName="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0"
                           />
 
+                          <div className="text-slate-800 dark:text-zinc-200 truncate text-right md:text-left">
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Stylist: </span>
+                            <span className="font-medium">{sub.stylistName}</span>
+                          </div>
+
                           <div
-                            className="text-slate-800 dark:text-zinc-200 line-clamp-2 break-words"
+                            className="col-span-2 md:col-span-1 text-slate-800 dark:text-zinc-200 line-clamp-2 break-words"
                             title={`Form: ${sub.formTitle}`}
                           >
                             <span className="text-slate-500 dark:text-zinc-400 font-normal">Form: </span>
@@ -1924,17 +1994,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           </div>
 
                           <div className="text-slate-800 dark:text-zinc-200 truncate">
-                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Category: </span>
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Cat: </span>
                             <span className="font-medium">{sub.category}</span>
                           </div>
 
-                          <div className="text-slate-800 dark:text-zinc-200 truncate">
-                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Stylist: </span>
-                            <span className="font-medium">{sub.stylistName}</span>
-                          </div>
-
                           <div
-                            className="text-slate-700 dark:text-zinc-300 truncate"
+                            className="text-slate-700 dark:text-zinc-300 truncate text-right md:text-left"
                             title={
                               sub.notes?.trim() ||
                               (sub.status === 'pending'
@@ -1948,10 +2013,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                             <span>
                               {sub.notes?.trim() ||
                                 (sub.status === 'pending'
-                                  ? 'Awaiting mobile sign'
+                                  ? 'Awaiting sign'
                                   : sub.status === 'flagged'
-                                  ? 'Sensitivity flagged'
-                                  : 'Verified record')}
+                                  ? 'Sensitivity'
+                                  : 'Verified')}
                             </span>
                           </div>
 

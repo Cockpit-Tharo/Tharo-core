@@ -3,9 +3,14 @@
 import React from 'react';
 import {
   AlertTriangle,
+  Edit2,
+  Eye,
   Package,
   Plus,
+  SlidersHorizontal,
+  Trash2,
 } from 'lucide-react';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import { SalonProduct } from '@/types/salon';
 import { SalonSemanticAtlas, SalonZoomCanvas } from '../shared/SalonSemanticAtlas';
 import {
@@ -232,6 +237,9 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
   onToggleSelectAll,
   onToggleSelectAllFiltered,
   onInspectProduct,
+  onEditProduct,
+  onAdjustStock,
+  onDeleteProduct,
   onCreateProduct,
   onResetFilters,
   onAtlasSelect,
@@ -353,7 +361,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
 
   return (
     <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-      {/* ── MOBILE CARDS (< md) ── */}
+      {/* ── MOBILE VIEW (< lg): Phone Single-Row List in table mode / Cards on tablet or grid ── */}
       <div className="lg:hidden space-y-2 pb-2">
         <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400">
           <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-1 select-none">
@@ -371,7 +379,70 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
           </label>
         </div>
 
-        <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas`}>
+        {viewMode === 'table' && (
+          <SalonMobileListContainer>
+            {paginatedProducts.map((p) => {
+              const st = getStockVisualMeta(p.stockLevel, p.lowStockThreshold, p.parLevel);
+              const retailPrice = Number(p.sellingPrice || p.price || 0);
+              const isChecked = selectedProductIds.includes(p._id);
+              const isActive = activeProductId === p._id;
+              return (
+                <SalonMobileListRow
+                  key={`mob_list_inv_${p._id}`}
+                  isSelected={isActive}
+                  onClick={() => onInspectProduct(p)}
+                  leading={
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => onToggleSelect(p._id)}
+                      aria-label={`Select ${p.name}`}
+                      className="w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
+                    />
+                  }
+                  title={p.name}
+                  subtitle={`${p.brand ? `${p.brand} · ` : ''}${p.stockLevel} ${p.unitOfMeasure || 'pcs'} left${p.sku ? ` · ${p.sku}` : ''}`}
+                  trailingMetric={p.category === 'Retail' ? formatInr(retailPrice) : undefined}
+                  statusPill={<span className={st.badgeCls}>{st.label}</span>}
+                  actions={[
+                    {
+                      id: 'inspect',
+                      label: 'Inspect SKU',
+                      icon: <Eye className="w-3.5 h-3.5" />,
+                      onClick: () => onInspectProduct(p),
+                    },
+                    {
+                      id: 'adjust',
+                      label: 'Adjust Stock',
+                      icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
+                      tone: 'primary',
+                      onClick: () => onAdjustStock(p),
+                    },
+                    {
+                      id: 'edit',
+                      label: 'Edit Product',
+                      icon: <Edit2 className="w-3.5 h-3.5" />,
+                      onClick: () => onEditProduct(p),
+                    },
+                    ...(onDeleteProduct
+                      ? [
+                          {
+                            id: 'delete',
+                            label: 'Delete SKU',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            tone: 'danger' as const,
+                            onClick: () => onDeleteProduct(p, document.body),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              );
+            })}
+          </SalonMobileListContainer>
+        )}
+
+        <div className={`${viewMode === 'table' ? 'hidden md:grid ' : ''}${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas`}>
           {paginatedProducts.map((p) => (
             <InventoryCatalogCard
               key={`mob_${p._id}`}

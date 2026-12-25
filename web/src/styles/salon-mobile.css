@@ -26,15 +26,85 @@
     overflow-wrap: normal;
   }
 
-  /* Standardize Salon mobile modal select triggers (no vertical text clipping) */
-  html[data-app="salon"] [data-inspector-mode="sheet"] button[data-salon-select="true"][aria-haspopup="listbox"],
-  html[data-app="salon"] [data-salon-mobile-modal="true"] button[data-salon-select="true"][aria-haspopup="listbox"] {
-    height: auto;
-    min-height: 44px;
-    font-size: 14px;
-    line-height: 1.35;
-    padding-top: 0.55rem;
-    padding-bottom: 0.55rem;
+  /* Fix SalonSegmentedControl 34px coarse button overflowing 32px h-8 track + strip dead trailing track width */
+  html[data-app="salon"] .salon-tahoe-track[data-segmented-id] {
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 3px !important;
+    align-items: center !important;
+  }
+
+  html[data-app="salon"] .salon-tahoe-track[data-segmented-id]:not(.grid) {
+    width: fit-content !important;
+    min-width: 0 !important;
+    align-self: flex-start !important;
+  }
+
+  html[data-app="salon"] .salon-tahoe-track[data-segmented-id] > button[data-salon-select="true"] {
+    height: 34px !important;
+    min-height: 34px !important;
+  }
+
+  /* Standardize Mobile Settings, Select Triggers & Bottom Sheet Typography on Phones (<= 767px) */
+  html[data-app="salon"] :is([data-inspector-mode="sheet"], [data-salon-mobile-modal="true"])
+    :is(
+      button[data-salon-select="true"][aria-haspopup="listbox"],
+      [data-date-picker-trigger="true"],
+      [data-time-picker-trigger="true"]
+    ) {
+    height: auto !important;
+    min-height: 40px !important;
+    font-size: 13.5px !important;
+    line-height: 1.35 !important;
+    padding: 0.45rem 0.75rem !important;
+    font-weight: 500;
+  }
+
+  html[data-app="salon"] :is([data-inspector-mode="sheet"], [data-salon-mobile-modal="true"])
+    :is(
+      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
+      select,
+      textarea
+    ):not(dl *) {
+    min-height: 40px !important;
+    font-size: 14px !important;
+    line-height: 1.35 !important;
+  }
+
+  html[data-app="salon"] :is([data-inspector-mode="sheet"], [data-salon-mobile-modal="true"]) textarea:not(dl *) {
+    min-height: 76px !important;
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    html[data-app="salon"] :is([data-inspector-mode="sheet"], [data-salon-mobile-modal="true"])
+      :is(
+        input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
+        select,
+        textarea
+      ):not(dl *) {
+      font-size: 16px !important;
+    }
+  }
+
+  /* Eliminate GPU blur jank on ALL Salon mobile bottom sheets & mobile modals (<= 767px) */
+  html[data-app="salon"] [data-inspector-mode="sheet"].salon-tahoe-drawer-glass-floating,
+  html[data-app="salon"] [data-salon-mobile-modal="true"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-image: none !important;
+    background-color: rgba(255, 255, 255, 0.98) !important;
+    will-change: transform;
+    contain: layout style paint;
+  }
+
+  html.dark[data-app="salon"] [data-inspector-mode="sheet"].salon-tahoe-drawer-glass-floating,
+  html.dark[data-app="salon"] [data-salon-mobile-modal="true"],
+  html[data-app="salon"] .dark [data-inspector-mode="sheet"].salon-tahoe-drawer-glass-floating,
+  html[data-app="salon"] .dark [data-salon-mobile-modal="true"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-image: none !important;
+    background-color: rgba(18, 18, 22, 0.98) !important;
   }
 
   /* Scoped Adaptive GPU Lite Tier (strips heavy stacked backdrop-filters on Salon mobile only) */

@@ -79,7 +79,9 @@ import {
   Send,
   Wallet,
   X,
+  Eye,
 } from 'lucide-react';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import { SalonDrilldownPayload } from '../shared/salonDrilldown';
 import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 
@@ -1597,7 +1599,40 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
               </div>
             ) : viewMode === 'table' ? (
               <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
+                <SalonMobileListContainer>
+                  {pagedItems.map((rec) => {
+                    const totalComm = rec.serviceCommissionEarned + rec.productCommissionEarned;
+                    const statusMeta = getPayrollStatusBadge(rec.status);
+                    const isSel = selectedRecord?._id === rec._id;
+                    return (
+                      <SalonMobileListRow
+                        key={`mob_list_pay_${rec._id}`}
+                        isSelected={isSel}
+                        onClick={() => handleOpenInspector(rec)}
+                        title={rec.staffName}
+                        subtitle={`${selectedMonth === 'all' ? `${formatPayrollMonthLabel(rec.month)} · ` : ''}${rec.role} · +₹${totalComm.toLocaleString('en-IN')} comm`}
+                        trailingMetric={`₹${rec.netPayable.toLocaleString('en-IN')}`}
+                        statusPill={<span className={statusMeta.cls}>{statusMeta.label}</span>}
+                        actions={[
+                          {
+                            id: 'inspect',
+                            label: 'Inspect Payout',
+                            icon: <Eye className="w-3.5 h-3.5" />,
+                            onClick: () => handleOpenInspector(rec),
+                          },
+                          {
+                            id: 'payslip',
+                            label: 'Print Payslip',
+                            icon: <Printer className="w-3.5 h-3.5" />,
+                            tone: 'primary',
+                            onClick: () => handlePrintPayslip(rec),
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </SalonMobileListContainer>
+                <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas md:pb-2`}>
                   {pagedItems.map((rec) => {
                     const totalComm = rec.serviceCommissionEarned + rec.productCommissionEarned;
                     const statusMeta = getPayrollStatusBadge(rec.status);

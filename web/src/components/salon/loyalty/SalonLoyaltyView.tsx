@@ -15,6 +15,7 @@ import {
   SalonViewActionButton,
 } from '../shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
   SALON_STANDARD_GRID_BREAKPOINTS,
@@ -49,10 +50,13 @@ import {
 } from '../shared/SalonSemanticAtlas';
 import {
   Award,
+  Check,
   Crown,
   Gift,
   Plus,
   RefreshCw,
+  Eye,
+  SlidersHorizontal,
   Phone,
   Layers,
   X,
@@ -2713,7 +2717,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   layoutId="salon-loyalty-tabs-mobile"
                   ariaLabel="Loyalty and package views"
                   equalWidth={false}
-                  className="w-fit min-w-full shrink-0"
+                  className="w-fit shrink-0"
                   buttonClassName="whitespace-nowrap px-2.5"
                   value={activeTab}
                   onChange={setActiveTab}
@@ -3223,14 +3227,56 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               </table>
             </div>
 
-            {/* Mobile Cards for Members */}
+            {/* Mobile Single-Row List View for Members (< md) & Tablet Cards (768px-1023px) */}
             {paginatedMembers.length === 0 ? (
               <div className="lg:hidden py-10 text-center text-slate-400">
                 <Award className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
                 <p className="font-semibold text-xs">No client members match your filter.</p>
               </div>
             ) : (
-              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
+              <>
+                <SalonMobileListContainer>
+                  {paginatedMembers.map((client) => {
+                    const isMemberSelected = activeMemberId === client._id;
+                    return (
+                      <SalonMobileListRow
+                        key={`mob_list_mem_${client._id}`}
+                        isSelected={isMemberSelected}
+                        onClick={() => handleToggleAdjustPoints(client)}
+                        title={<SalonClientTierName name={client.name} tier={client.membershipTier} variant="table" />}
+                        subtitle={`${client.phone} · ${(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts · ₹${(client.walletBalance || 0).toLocaleString('en-IN')}`}
+                        statusPill={
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                              client.membershipTier && client.membershipTier !== 'None'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60'
+                                : 'bg-slate-50 dark:bg-white/[0.04] text-slate-500 dark:text-zinc-400 border-slate-200/80 dark:border-white/[0.08]'
+                            }`}
+                          >
+                            {getClientTierLabel(client.membershipTier)}
+                          </span>
+                        }
+                        actions={[
+                          {
+                            id: 'points',
+                            label: 'Adjust Points',
+                            icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
+                            tone: 'primary',
+                            onClick: () => handleToggleAdjustPoints(client),
+                          },
+                          {
+                            id: 'tier',
+                            label: 'Assign Tier',
+                            icon: <Crown className="w-3.5 h-3.5" />,
+                            onClick: () => handleToggleTier(client),
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </SalonMobileListContainer>
+
+                <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2 md:pb-2`}>
                 {paginatedMembers.map(client => {
                   const isMemberSelected = activeMemberId === client._id;
                   return (
@@ -3299,6 +3345,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   );
                 })}
               </div>
+              </>
             )}
             </div>
             </div>
@@ -3489,8 +3536,48 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               </table>
             </div>
 
-            {/* Mobile Cards for Package Templates */}
-            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
+            {/* Mobile List (< md) & Tablet Cards (768px-1023px) for Package Templates */}
+            {paginatedTemplates.length > 0 && (
+              <SalonMobileListContainer>
+                {paginatedTemplates.map((tmpl) => {
+                  const isTplSelected =
+                    (liveViewingTemplate?._id === tmpl._id && !isCreateTemplateModalOpen) ||
+                    (isCreateTemplateModalOpen && editingTemplate?._id === tmpl._id);
+                  return (
+                    <SalonMobileListRow
+                      key={`mob_list_tpl_${tmpl._id}`}
+                      isSelected={isTplSelected}
+                      onClick={() => handleToggleViewTemplate(tmpl)}
+                      title={tmpl.name}
+                      subtitle={`${tmpl.sessionsCount} sessions · ${tmpl.validityDays}d · ${tmpl.badgeText || tmpl.category}`}
+                      trailingMetric={`₹${tmpl.price.toLocaleString('en-IN')}`}
+                      actions={[
+                        {
+                          id: 'view',
+                          label: 'View Package',
+                          icon: <Eye className="w-3.5 h-3.5" />,
+                          onClick: () => handleToggleViewTemplate(tmpl),
+                        },
+                        {
+                          id: 'edit',
+                          label: 'Edit Template',
+                          icon: <Edit2 className="w-3.5 h-3.5" />,
+                          onClick: () => handleOpenEditTemplate(tmpl),
+                        },
+                        {
+                          id: 'delete',
+                          label: 'Delete Template',
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          tone: 'danger',
+                          onClick: () => handleDeleteTemplate(tmpl._id, tmpl.name, document.body),
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </SalonMobileListContainer>
+            )}
+            <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2 md:pb-2`}>
               {paginatedTemplates.length === 0 ? (
                 <div className="col-span-full py-10 text-center text-slate-400">
                   <Gift className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
@@ -3969,14 +4056,57 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             </table>
           </div>
 
-          {/* Mobile View for Active Packages */}
+          {/* Mobile List (< md) & Tablet Cards (768px-1023px) for Active Packages */}
           {paginatedActivePackages.length === 0 ? (
             <div className="lg:hidden py-10 text-center text-slate-400">
               <Layers className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
               <p className="font-semibold text-xs">No matching package enrollments found</p>
             </div>
           ) : (
-            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
+            <>
+              <SalonMobileListContainer>
+                {paginatedActivePackages.map((pkg, idx) => {
+                  const expired = isPassExpired(pkg);
+                  const exhausted = pkg.remainingSessions <= 0;
+                  const active = !expired && !exhausted;
+                  const tier = resolveClientMembershipTier(clientDirectory, {
+                    clientId: pkg.clientId,
+                    clientPhone: pkg.clientPhone,
+                  });
+                  const passMeta = getLoyaltyPassStatusMeta(active, expired, exhausted);
+                  const expiryDisplay = pkg.expiryDate
+                    ? new Date(pkg.expiryDate).toLocaleDateString('en-GB')
+                    : 'No expiry';
+                  return (
+                    <SalonMobileListRow
+                      key={`mob_list_pkg_${pkg.packageId || idx}`}
+                      onClick={
+                        active
+                          ? () => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName)
+                          : undefined
+                      }
+                      title={<SalonClientTierName name={pkg.clientName} tier={tier} variant="table" />}
+                      subtitle={`${pkg.packageName} · ${pkg.remainingSessions}/${pkg.totalSessions} left · ${expiryDisplay}`}
+                      statusPill={<span className={passMeta.badgeClass}>{passMeta.label}</span>}
+                      actions={
+                        active
+                          ? [
+                              {
+                                id: 'redeem',
+                                label: 'Redeem Session',
+                                icon: <Check className="w-3.5 h-3.5" />,
+                                tone: 'primary',
+                                onClick: () =>
+                                  handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName),
+                              },
+                            ]
+                          : []
+                      }
+                    />
+                  );
+                })}
+              </SalonMobileListContainer>
+              <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2 md:pb-2`}>
               {paginatedActivePackages.map((pkg, idx) => {
                 const expired = isPassExpired(pkg);
                 const exhausted = pkg.remainingSessions <= 0;
@@ -4046,6 +4176,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 );
               })}
             </div>
+            </>
           )}
           </div>
           </div>

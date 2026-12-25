@@ -6,8 +6,10 @@ import {
   Check,
   Copy,
   CreditCard,
+  Eye,
   X,
 } from 'lucide-react';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { SalonGiftCard, SalonGiftCardStatus } from '@/types/salon';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
@@ -433,14 +435,50 @@ export const SalonGiftCardsContent: React.FC<SalonGiftCardsContentProps> = ({
                 </table>
               </div>
 
-              {/* Mobile Card Grid */}
+              {/* Mobile List (< md) & Tablet Card Grid (768px-1023px) */}
               {paginatedGiftCards.length === 0 ? (
                 <div className="lg:hidden py-10 text-center text-slate-400">
                   <CreditCard className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
                   <p className="font-semibold text-xs">No gift cards issued yet</p>
                 </div>
               ) : (
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+                <>
+                  <SalonMobileListContainer>
+                    {paginatedGiftCards.map((card) => {
+                      const eff = resolveEffectiveGiftCardStatus(card, nowRefMs);
+                      const badge = getGiftCardStatusBadge(eff);
+                      return (
+                        <SalonMobileListRow
+                          key={`mob_list_gc_${card._id}`}
+                          onClick={() => onInspectCard(card)}
+                          title={card.code}
+                          subtitle={`${card.recipientName || card.purchaserName || 'Bearer Gift Card'} · Exp ${formatCardDate(card.expiresAt)}`}
+                          trailingMetric={`₹${Math.round(card.remainingBalance || 0).toLocaleString('en-IN')}`}
+                          statusPill={<span className={badge.cls}>{badge.label}</span>}
+                          actions={[
+                            {
+                              id: 'inspect',
+                              label: 'Inspect Card',
+                              icon: <Eye className="w-3.5 h-3.5" />,
+                              onClick: () => onInspectCard(card),
+                            },
+                            ...(eff === 'active'
+                              ? [
+                                  {
+                                    id: 'void',
+                                    label: 'Void Card',
+                                    icon: <Ban className="w-3.5 h-3.5" />,
+                                    tone: 'danger' as const,
+                                    onClick: () => onVoidCard(card, document.body),
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
+                      );
+                    })}
+                  </SalonMobileListContainer>
+                  <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
                   {paginatedGiftCards.map((card) => {
                     const eff = resolveEffectiveGiftCardStatus(card, nowRefMs);
                     const badge = getGiftCardStatusBadge(eff);
@@ -476,6 +514,7 @@ export const SalonGiftCardsContent: React.FC<SalonGiftCardsContentProps> = ({
                     );
                   })}
                 </div>
+                </>
               )}
             </div>
           </div>

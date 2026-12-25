@@ -15,6 +15,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.11-dev (25 December 2026)
+
+### Salon OS Mobile (`<= 767px`) Systemic Standardization & True List vs. Grid Overhaul
+* **Author / Contributor**: Himank Lalani
+* **Date**: 25 December 2026
+* **Feature / Modification**:
+  - **Systemic Mobile Primitives (`web/src/styles/salon-mobile.css`, `SalonSplitInspector.tsx`)**:
+    - Enforced `40px` segmented track height (`3px` padding around `34px` buttons, `width: fit-content` on non-grid tracks) inside `html[data-app="salon"]` on `<= 767px` to eliminate vertical thumb overflow and trailing dead gray track space across all `SalonSegmentedControl` instances (`Members | Templates | Passes | Coupons | Gift Cards`, `Staff | Roles`, `Full Day | Half Day`, `All | 24h Active | Expired`, `List | Grid`).
+    - Standardized mobile sheet/modal `<SalonSelect>` triggers (`13.5px`) and inputs (`14px`, retaining `16px` only on iOS Safari via `@supports (-webkit-touch-callout: none)`), and stripped heavy `backdrop-filter` blur on all Salon mobile sheets/modals in favor of opaque `0.98` surfaces + `0.2s` GPU slide animation.
+  - **Reusable Single-Row Mobile List Primitive (`web/src/components/salon/shared/SalonMobileListRow.tsx`)**:
+    - Built `<SalonMobileListContainer />` and `<SalonMobileListRow />` (`min-h-[56px]`, inline metadata, trailing metric/status pill, and portaled `⋮` action menu) so `< md` List view is clearly distinct from Grid view with zero horizontal scrolling.
+  - **Toolbar & List vs. Grid Parity Across All Salon Modules**:
+    - Fixed `ContactsView.tsx` mobile toolbar overlap (`🔍` vs `1–4` pagination) for Salon (`activeVertical === 'salon'`) via a 2-row `< md` layout, added `< md` List rows + 2-column Grid cards, and upgraded `SalonFormsView.tsx`, `SalonClientsView.tsx`, `SalonLoyaltyView.tsx`, `SalonCouponsSection.tsx`, `SalonGiftCardsSection.tsx`, `SalonServicesView.tsx`, `InventoryCatalogView.tsx`, `SalonInvoicesView.tsx`, `SalonExpensesView.tsx`, `SalonPayrollView.tsx`, `SalonWaitlistView.tsx`, and `SalonStaffView.tsx` while keeping `md:` tablet cards, `lg:` desktop tables, `globals.css`, and all non-Salon verticals 100% untouched.
+* **Verification**:
+  - `ACTIVE_OS=salon npm run verify:zone` — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**; post-rebase `npx tsc --noEmit` on `7caf684` — **PASS (`exit 0`)**.
+  - Live Chrome DevTools QA across `393×852`, `360×800` (Light & Dark), and `1440×900` Desktop (0 JS runtime errors).
+* **Why Added / Business Necessity**: Eliminates segmented control thumb clipping, dead trailing tracks, oversized settings select fonts, sluggish mobile bottom sheets, `ContactsView` toolbar collisions, and identical mobile List/Grid layouts across Salon OS.
+* **Decision Rationale & Architecture**: Scoped all CSS fixes strictly under `html[data-app="salon"]` inside `@media (max-width: 767px)` in `salon-mobile.css`, gated `ContactsView`/`SalonSplitInspector` phone optimizations to Salon `< md`, and preserved iPad (`768px–1023px`) and Desktop (`>= 1024px`) components unchanged.
+
+---
+
 ## Release: v3.14.10-dev (25 December 2026)
 
 ### Multi-OS Hard Zone Isolation Lock + Wedding Shell Bleed-Over Purge & `<SalonAppShell />` / `<WeddingAppShell />` Decoupling

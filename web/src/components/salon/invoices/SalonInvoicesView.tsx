@@ -73,10 +73,13 @@ import {
   LayoutGrid,
   Copy,
   ExternalLink,
+  Eye,
   Gift,
   Globe,
   Banknote,
+  MessageSquare,
 } from 'lucide-react';
+import { SalonMobileListContainer, SalonMobileListRow } from '../shared/SalonMobileListRow';
 import { SalonCashShiftDrawerContent } from './SalonCashShiftDrawerContent';
 import { Tenant } from '@/types';
 import {
@@ -2257,8 +2260,61 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </table>
           </div>
 
-          {/* Mobile Touch-Friendly Card View */}
-          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
+          {/* Phone Single-Row List View (< md) & Tablet Touch Cards (768px-1023px) */}
+          <SalonMobileListContainer>
+            {paginatedInvoices.map((inv) => {
+              const invDate = new Date(inv.paidAt || inv.createdAt || invNowMs);
+              const isSelected = isDetailModalOpen && !isNewBillOpen && activeInvoice?._id === inv._id;
+              const tier = resolveClientMembershipTier(crmClients, {
+                clientId: inv.clientId,
+                clientPhone: inv.clientPhone,
+                fallbackTier: inv.membershipTier,
+              });
+              const dateText = invDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+              return (
+                <SalonMobileListRow
+                  key={`mob_list_inv_${inv._id || inv.invoiceId}`}
+                  isSelected={isSelected}
+                  onClick={() => handleToggleInvoiceDetail(inv)}
+                  title={<SalonClientTierName name={inv.clientName} tier={tier} variant="table" />}
+                  subtitle={`${inv.invoiceId} · ${dateText} · ${formatPaymentMethodLabel(inv.paymentMethod)}`}
+                  trailingMetric={`₹${inv.totalAmount.toLocaleString('en-IN')}`}
+                  statusPill={
+                    <span className={getInvoiceStatusMeta(inv.status).badgeClass}>
+                      {getInvoiceStatusMeta(inv.status).label}
+                    </span>
+                  }
+                  actions={[
+                    {
+                      id: 'view',
+                      label: 'View Receipt',
+                      icon: <Eye className="w-3.5 h-3.5" />,
+                      onClick: () => handleToggleInvoiceDetail(inv),
+                    },
+                    {
+                      id: 'wa',
+                      label: inv.whatsappReceiptSent ? 'Resend Receipt' : 'Send WhatsApp Receipt',
+                      icon: <Send className="w-3.5 h-3.5" />,
+                      tone: 'primary',
+                      onClick: () => handleSendWhatsApp(inv),
+                    },
+                    ...(onNavigateToChats
+                      ? [
+                          {
+                            id: 'chat',
+                            label: 'Open Chat',
+                            icon: <MessageSquare className="w-3.5 h-3.5" />,
+                            onClick: () => onNavigateToChats(inv.clientPhone),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              );
+            })}
+          </SalonMobileListContainer>
+
+          <div className={`hidden md:grid ${SALON_MOBILE_CARD_GRID_CLASS} p-2 md:pb-2`}>
             {paginatedInvoices.map(inv => {
               const invDate = new Date(inv.paidAt || inv.createdAt || invNowMs);
               const firstItem = inv.lineItems?.[0];
