@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import "../styles/tharo-platform.css";
 import "../styles/salon-mobile.css";
 
 const geistSans = Geist({

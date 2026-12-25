@@ -7,8 +7,6 @@ import {
   WIDGET_SECTIONS,
   SALON_SMART_STACK_PRESETS,
   SALON_LAYOUT_PRESETS,
-  WEDDING_SMART_STACK_PRESETS,
-  WEDDING_LAYOUT_PRESETS,
   WidgetDefinition,
   WidgetSize,
   UserWidgetConfig
@@ -39,7 +37,6 @@ import {
 } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
 import { getSalonWidgetSurfaceClass } from './SalonBentoWidgets';
-import { getWeddingWidgetSurfaceClass } from './WeddingBentoWidgets';
 import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 
 interface EditWidgetsModalProps {
@@ -345,8 +342,6 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
     () =>
       vertical === 'salon'
         ? SALON_SMART_STACK_PRESETS.filter((p) => !p.adminOnly || isSuperAdmin)
-        : vertical === 'wedding_os'
-        ? WEDDING_SMART_STACK_PRESETS.filter((p) => !p.adminOnly || isSuperAdmin)
         : [],
     [vertical, isSuperAdmin]
   );
@@ -355,8 +350,6 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
     () =>
       vertical === 'salon'
         ? SALON_LAYOUT_PRESETS.filter((p) => !p.adminOnly || isSuperAdmin)
-        : vertical === 'wedding_os'
-        ? WEDDING_LAYOUT_PRESETS.filter((p) => !p.adminOnly || isSuperAdmin)
         : [],
     [vertical, isSuperAdmin]
   );
@@ -381,8 +374,6 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
       ? 'Clinic OS'
       : vertical === 'salon'
       ? 'Salon OS'
-      : vertical === 'wedding_os'
-      ? 'Event Planner OS'
       : vertical === 'developer_os'
       ? 'Developer OS'
       : 'Channel Partner OS';
@@ -1311,13 +1302,6 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                       telemetry[inspectedWidget.id],
                                       isDarkMode
                                     )
-                                  : inspectedWidget.vertical === 'wedding_os'
-                                  ? getWeddingWidgetSurfaceClass(
-                                      inspectedWidget.id,
-                                      spotlightStageSize,
-                                      telemetry[inspectedWidget.id],
-                                      isDarkMode
-                                    )
                                   : cardSurfaceClass
                               }
                               stageHeightPx={
@@ -1514,13 +1498,6 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                             telemetry[def.id],
                                             isDarkMode
                                           )
-                                        : def.vertical === 'wedding_os'
-                                        ? getWeddingWidgetSurfaceClass(
-                                            def.id,
-                                            previewSize,
-                                            telemetry[def.id],
-                                            isDarkMode
-                                          )
                                         : cardSurfaceClass
                                     }
                                     stageHeightPx={160}
@@ -1635,7 +1612,6 @@ interface ConnectedEditWidgetsModalProps {
   onClose: () => void;
   vertical: IndustryVerticalId;
   branchId?: string;
-  weddingId?: string;
   isSuperAdmin?: boolean;
   isMultiBranch?: boolean;
   onOpenUpgradeModal?: () => void;
@@ -1647,7 +1623,6 @@ export const ConnectedEditWidgetsModal: React.FC<ConnectedEditWidgetsModalProps>
   onClose,
   vertical,
   branchId,
-  weddingId,
   isSuperAdmin = false,
   isMultiBranch = false,
   onOpenUpgradeModal,
@@ -1657,7 +1632,6 @@ export const ConnectedEditWidgetsModal: React.FC<ConnectedEditWidgetsModalProps>
     vertical,
     isSuperAdmin,
     branchId,
-    weddingId,
     isMultiBranch,
     skipTelemetryFetch: !isOpen,
   });

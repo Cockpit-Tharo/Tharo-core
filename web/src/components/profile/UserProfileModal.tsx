@@ -39,14 +39,6 @@ import {
   buildSettingsSearchItems
 } from '@/config/settingsCatalog';
 import { SectionRolesPermissions } from './RolesPermissionsSection';
-import { WeddingTeamAccessSettingsSection } from '@/components/weds/planner/WeddingTeamAccessSettingsSection';
-import {
-  WeddingAgencyIdentitySettingsSection,
-  WeddingBillingCreditsSettingsSection,
-  WeddingCatalogsSettingsSection,
-  WeddingGovernanceDefaultsSettingsSection,
-  WeddingWabaComplianceSettingsSection,
-} from '@/components/weds/planner/WeddingSettingsSections';
 import { TeamRoutingChannelsCard } from './TeamRoutingChannelsCard';
 import { AiAgentsSettingsSection } from './AiAgentsSettingsSection';
 import { SupportContactSection } from './SupportContactSection';
@@ -114,7 +106,6 @@ import {
   Package,
   Headphones,
   Unlock,
-  Utensils,
   Landmark
 } from 'lucide-react';
 
@@ -175,29 +166,6 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
   const [discardAnchorEl, setDiscardAnchorEl] = useState<HTMLElement | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
-  const [weddingAgencyName, setWeddingAgencyName] = useState<string>(() => {
-    if (typeof window === 'undefined') return 'Wedding Agency';
-    return window.localStorage.getItem('tharo_wedding_agency_name') || 'Wedding Agency';
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const syncAgency = (ev?: Event) => {
-      const detailName = (ev as CustomEvent<{ name?: string }> | undefined)?.detail?.name;
-      if (detailName) {
-        setWeddingAgencyName(detailName);
-      } else {
-        const stored = window.localStorage.getItem('tharo_wedding_agency_name');
-        if (stored) setWeddingAgencyName(stored);
-      }
-    };
-    window.addEventListener('tharo:wedding-agency-updated', syncAgency as EventListener);
-    window.addEventListener('tharo:wedding-session-updated', syncAgency as EventListener);
-    return () => {
-      window.removeEventListener('tharo:wedding-agency-updated', syncAgency as EventListener);
-      window.removeEventListener('tharo:wedding-session-updated', syncAgency as EventListener);
-    };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -372,29 +340,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const contentScrollRef = useRef<HTMLDivElement>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
-  const [weddingAgencyName, setWeddingAgencyName] = useState<string>(() => {
-    if (typeof window === 'undefined') return 'Wedding Agency';
-    return window.localStorage.getItem('tharo_wedding_agency_name') || 'Wedding Agency';
-  });
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const syncAgency = (ev?: Event) => {
-      const detailName = (ev as CustomEvent<{ name?: string }> | undefined)?.detail?.name;
-      if (detailName) {
-        setWeddingAgencyName(detailName);
-      } else {
-        const stored = window.localStorage.getItem('tharo_wedding_agency_name');
-        if (stored) setWeddingAgencyName(stored);
-      }
-    };
-    window.addEventListener('tharo:wedding-agency-updated', syncAgency as EventListener);
-    window.addEventListener('tharo:wedding-session-updated', syncAgency as EventListener);
-    return () => {
-      window.removeEventListener('tharo:wedding-agency-updated', syncAgency as EventListener);
-      window.removeEventListener('tharo:wedding-session-updated', syncAgency as EventListener);
-    };
-  }, []);
+  const settingsCatalog = useMemo(
+    () => buildSettingsCatalog(terminology, verticalConfig),
+    [terminology, verticalConfig]
+  );
+  const deepSearchItems = useMemo(
+    () => buildSettingsSearchItems(terminology, verticalConfig),
+    [terminology, verticalConfig]
+  );
 
   useEffect(() => {
     let active = true;
@@ -512,7 +466,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, settingsQuery, onClose]);
 
-  const sectionIcons = useMemo<Record<SettingsSectionId, { icon: React.ReactNode; iconBg: string }>>(
+  const sectionIcons = useMemo<Partial<Record<SettingsSectionId, { icon: React.ReactNode; iconBg: string }>>>(
     () => ({
       roles: {
         icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
@@ -525,10 +479,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       integrations: {
         icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
         iconBg: 'bg-teal-50 dark:bg-white/[0.06] border-teal-200 dark:border-white/[0.12]'
-      },
-      wedding_catalogs: {
-        icon: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-        iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
       },
       billing: {
         icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
@@ -570,24 +520,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     []
   );
 
-  const settingsCatalog = useMemo(
-    () => buildSettingsCatalog(terminology, verticalConfig),
-    [terminology, verticalConfig]
-  );
-  const deepSearchItems = useMemo(
-    () => buildSettingsSearchItems(terminology, verticalConfig),
-    [terminology, verticalConfig]
-  );
-
   const navCards = useMemo<NavCard[]>(
     () =>
-      settingsCatalog.map((item) => ({
-        id: item.id,
-        title: item.title,
-        subtitle: item.shortSubtitle,
-        icon: sectionIcons[item.id].icon,
-        iconBg: sectionIcons[item.id].iconBg
-      })),
+      settingsCatalog.map((item) => {
+        const visual = sectionIcons[item.id] ?? {
+          icon: <Building2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+          iconBg: 'bg-teal-50 dark:bg-white/[0.06] border-teal-200 dark:border-white/[0.12]'
+        };
+        return {
+          id: item.id,
+          title: item.title,
+          subtitle: item.shortSubtitle,
+          icon: visual.icon,
+          iconBg: visual.iconBg
+        };
+      }),
     [settingsCatalog, sectionIcons]
   );
 
@@ -679,8 +626,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         aria-modal="false"
         aria-label="Workspace Settings"
         data-salon-mobile-modal="true"
-        data-tharo-workspace={activeVertical === 'wedding_os' ? 'true' : undefined}
-        data-salon-mint-selects={activeVertical === 'wedding_os' ? 'true' : undefined}
         onClick={(e) => e.stopPropagation()}
         className="fixed z-[120] lg:z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] lg:top-3 lg:bottom-3 lg:w-[min(940px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
       >
@@ -705,9 +650,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className="flex items-center gap-1 truncate text-[11.5px]">
                   <Building2 className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
                   <span className="font-medium text-slate-700 dark:text-zinc-300 truncate">
-                    {activeVertical === 'wedding_os'
-                      ? weddingAgencyName
-                      : currentBranch?.name || terminology.orgEntityNameDefault}
+                    {currentBranch?.name || terminology.orgEntityNameDefault}
                   </span>
                 </span>
                 <span className="hidden sm:inline">·</span>
@@ -828,18 +771,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <>
                   {SETTINGS_GROUPS.map((grp) => {
                     const items = settingsCatalog.filter((m) => m.groupId === grp.id);
-                    const groupLabel =
-                      activeVertical === 'wedding_os'
-                        ? grp.id === 'team_workspace'
-                          ? 'Agency & Team'
-                          : grp.id === 'ai_messaging'
-                          ? 'WhatsApp & Catalogs'
-                          : 'Billing, Security & Support'
-                        : grp.label;
                     return (
                       <div key={grp.id} className="space-y-1">
                         <div className="px-2.5 pt-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                          {groupLabel}
+                          {grp.label}
                         </div>
                         {items.map((mod) => {
                           const isSelected = activeSection === mod.id;
@@ -855,7 +790,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   : 'text-slate-700 dark:text-zinc-300 font-medium hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
                               }`}
                             >
-                              <span className="shrink-0">{sectionIcons[mod.id].icon}</span>
+                              <span className="shrink-0">{sectionIcons[mod.id]?.icon}</span>
                               <span className="whitespace-normal break-words leading-snug">{mod.title}</span>
                             </button>
                           );
@@ -884,7 +819,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 : 'text-slate-700 dark:text-zinc-300 font-medium hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
                             }`}
                           >
-                            <span className="shrink-0">{sectionIcons[mod.id].icon}</span>
+                            <span className="shrink-0">{sectionIcons[mod.id]?.icon}</span>
                             <span className="whitespace-normal break-words leading-snug">{mod.title}</span>
                           </button>
                         );
@@ -947,11 +882,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="text"
                       value={settingsQuery}
                       onChange={(e) => setSettingsQuery(e.target.value)}
-                      placeholder={
-                        activeVertical === 'wedding_os'
-                          ? 'Search settings (Agency, RBAC, WhatsApp, Credits)'
-                          : 'Search settings (GST, WhatsApp, API key)'
-                      }
+                      placeholder="Search settings (GST, WhatsApp, API key)"
                       aria-label="Search settings"
                       className={`w-full h-full bg-transparent pl-8 ${
                         settingsQuery ? 'pr-7' : 'pr-3'
@@ -978,8 +909,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                     {normalizedQuery
                       ? 'Pick a matching section or jump directly to the specific configuration card'
-                      : activeVertical === 'wedding_os'
-                      ? 'Manage your wedding agency identity, per-wedding RBAC, governance defaults, WhatsApp compliance & credits'
                       : `Manage your ${terminology.orgLabel.toLowerCase()} locations, team access, AI, WhatsApp, billing & security`}
                   </p>
                 </div>
@@ -1022,22 +951,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {SETTINGS_GROUPS.map((grp) => {
                       const groupMods = filteredModules.filter((m) => m.groupId === grp.id);
                       if (groupMods.length === 0) return null;
-                      const groupLabel =
-                        activeVertical === 'wedding_os'
-                          ? grp.id === 'team_workspace'
-                            ? 'Agency & Team'
-                            : grp.id === 'ai_messaging'
-                            ? 'WhatsApp & Catalogs'
-                            : 'Billing, Security & Support'
-                          : grp.label;
                       return (
                         <div key={grp.id} className="space-y-2.5">
                           <div className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
-                            {groupLabel}
+                            {grp.label}
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                             {groupMods.map((mod) => {
-                              const visual = sectionIcons[mod.id];
+                              const visual = sectionIcons[mod.id] ?? {
+                                icon: <Building2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+                                iconBg: 'bg-teal-50 dark:bg-white/[0.06] border-teal-200 dark:border-white/[0.12]'
+                              };
                               return (
                                 <button
                                   key={mod.id}
@@ -1073,9 +997,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       No settings found for &ldquo;{settingsQuery.trim()}&rdquo;
                     </p>
                     <p className="text-xs text-slate-500 dark:text-zinc-400">
-                      {activeVertical === 'wedding_os'
-                        ? 'Try searching for Agency, GSTIN, RBAC, Quiet Hours, Dietary, Credits, Meta Spend, or 2FA.'
-                        : 'Try searching for WhatsApp, GSTIN, Razorpay, Round Robin, Holidays, 2FA, or API keys.'}
+                      Try searching for WhatsApp, GSTIN, Razorpay, Round Robin, Holidays, 2FA, or API keys.
                     </p>
                     <button
                       type="button"
@@ -1112,58 +1034,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {/* Render Selected Section */}
-                {activeVertical === 'wedding_os' ? (
-                  <>
-                    {activeSection === 'roles' && (
-                      <div data-settings-anchor="roles-permissions">
-                        <WeddingTeamAccessSettingsSection />
-                      </div>
-                    )}
-                    {activeSection === 'clinic' && <WeddingAgencyIdentitySettingsSection />}
-                    {(activeSection === 'integrations' ||
-                      activeSection === 'ai_receptionist' ||
-                      activeSection === 'ai_keys') && <WeddingWabaComplianceSettingsSection />}
-                    {activeSection === 'wedding_catalogs' && <WeddingCatalogsSettingsSection />}
-                    {(activeSection === 'billing' || activeSection === 'payments_gst') && (
-                      <WeddingBillingCreditsSettingsSection />
-                    )}
-                    {activeSection === 'operating_hours' && (
-                      <WeddingGovernanceDefaultsSettingsSection />
-                    )}
-                    {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
-                    {activeSection === 'help_support' && <SupportContactSection />}
-                  </>
-                ) : (
-                  <>
-                    {activeSection === 'roles' && (
-                      <div data-settings-anchor="roles-permissions">
-                        <SectionRolesPermissions />
-                      </div>
-                    )}
-                    {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}
-                    {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
-                    {activeSection === 'billing' && <SectionBillingSubscription tenant={tenant} />}
-                    {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
-                    {activeSection === 'ai_receptionist' && (
-                      <SectionAIReceptionist
-                        tenant={tenant}
-                        onOpenAiKeys={() => handleSelectSection('ai_keys')}
-                      />
-                    )}
-                    {activeSection === 'ai_keys' && (
-                      <AiAgentsSettingsSection tenant={tenant} userRole={effectiveUserRole} />
-                    )}
-                    {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
-                    {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
-                    {activeSection === 'payroll_commissions' && (
-                      <SectionSalonPayrollCommissions tenant={tenant} />
-                    )}
-                    {activeSection === 'loyalty_inventory' && (
-                      <SectionSalonLoyaltyInventory tenant={tenant} />
-                    )}
-                    {activeSection === 'help_support' && <SupportContactSection />}
-                  </>
-                )}
+                <>
+                  {activeSection === 'roles' && (
+                    <div data-settings-anchor="roles-permissions">
+                      <SectionRolesPermissions />
+                    </div>
+                  )}
+                  {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}
+                  {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
+                  {activeSection === 'billing' && <SectionBillingSubscription tenant={tenant} />}
+                  {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
+                  {activeSection === 'ai_receptionist' && (
+                    <SectionAIReceptionist
+                      tenant={tenant}
+                      onOpenAiKeys={() => handleSelectSection('ai_keys')}
+                    />
+                  )}
+                  {activeSection === 'ai_keys' && (
+                    <AiAgentsSettingsSection tenant={tenant} userRole={effectiveUserRole} />
+                  )}
+                  {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
+                  {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
+                  {activeSection === 'payroll_commissions' && (
+                    <SectionSalonPayrollCommissions tenant={tenant} />
+                  )}
+                  {activeSection === 'loyalty_inventory' && (
+                    <SectionSalonLoyaltyInventory tenant={tenant} />
+                  )}
+                  {activeSection === 'help_support' && <SupportContactSection />}
+                </>
               </div>
             )}
           </div>
@@ -1172,11 +1071,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* ── CALM MODAL FOOTER ── */}
         <div className="px-5 py-2.5 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
           <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium truncate">
-            {activeVertical === 'wedding_os' ? 'Active Agency: ' : 'Active Location: '}
+            Active Location:{' '}
             <span className="font-semibold text-slate-800 dark:text-zinc-200">
-              {activeVertical === 'wedding_os'
-                ? weddingAgencyName
-                : currentBranch?.name || terminology.orgEntityNameDefault}
+              {currentBranch?.name || terminology.orgEntityNameDefault}
             </span>
           </div>
 
@@ -4799,12 +4696,11 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
         }}
       />
 
-      {/* Read-Only PII Unmask Audit Trail (omitted in Wedding OS where ID proofs use Wedding Retention Vault) */}
-      {activeVertical !== 'wedding_os' && (
-        <div
-          data-settings-anchor="security-pii-audit"
-          className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
-        >
+      {/* Read-Only PII Unmask Audit Trail */}
+      <div
+        data-settings-anchor="security-pii-audit"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+      >
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <div className="flex items-center gap-2">
@@ -4913,8 +4809,7 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

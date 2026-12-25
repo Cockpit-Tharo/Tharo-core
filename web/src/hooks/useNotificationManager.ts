@@ -33,16 +33,11 @@ export interface AppNotification {
 }
 
 const CUSTOM_NOTIFICATIONS_KEY = 'tharo_custom_notifications_v1';
-const WEDDING_CUSTOM_NOTIFICATIONS_KEY = 'tharo_custom_notifications_wedding_os_v1';
 
-function getStorageKeyForVertical(vertical?: IndustryVerticalId): string {
-  return vertical === 'wedding_os' ? WEDDING_CUSTOM_NOTIFICATIONS_KEY : CUSTOM_NOTIFICATIONS_KEY;
-}
-
-function readPersistedNotifications(vertical?: IndustryVerticalId): AppNotification[] {
+function readPersistedNotifications(): AppNotification[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(getStorageKeyForVertical(vertical));
+    const raw = localStorage.getItem(CUSTOM_NOTIFICATIONS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as Array<Omit<AppNotification, 'timestamp'> & { timestamp: string }>;
     if (!Array.isArray(parsed)) return [];
@@ -56,11 +51,11 @@ function readPersistedNotifications(vertical?: IndustryVerticalId): AppNotificat
   }
 }
 
-function writePersistedNotifications(list: AppNotification[], vertical?: IndustryVerticalId): void {
+function writePersistedNotifications(list: AppNotification[]): void {
   if (typeof window === 'undefined') return;
   try {
     const persistable = list.filter((item) => item.persist);
-    localStorage.setItem(getStorageKeyForVertical(vertical), JSON.stringify(persistable));
+    localStorage.setItem(CUSTOM_NOTIFICATIONS_KEY, JSON.stringify(persistable));
   } catch {
     // Ignore storage quota errors
   }
@@ -125,55 +120,15 @@ function playSyntheticChime() {
 
 const DEFAULT_NOTIFICATIONS: AppNotification[] = [];
 
-const WEDDING_READ_IDS_STORAGE_KEY = 'tharo_wedding_read_notif_ids_v1';
-const WEDDING_DISMISSED_IDS_STORAGE_KEY = 'tharo_wedding_dismissed_notif_ids_v1';
-
-function readWeddingIdSet(storageKey: string): Set<string> {
-  if (typeof window === 'undefined') return new Set();
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function addWeddingIdsToStorage(storageKey: string, ids: string[]): void {
-  if (typeof window === 'undefined' || ids.length === 0) return;
-  try {
-    const set = readWeddingIdSet(storageKey);
-    for (const id of ids) {
-      if (id) set.add(id);
-    }
-    window.localStorage.setItem(storageKey, JSON.stringify(Array.from(set).slice(-200)));
-  } catch {}
-}
-
-function mapWeddingActionToSubTab(action: string, entityType?: string): string {
-  if (action.startsWith('reply.')) return 'chats';
-  if (action.startsWith('ceremony.')) return 'live_control';
-  if (action.startsWith('room.')) return 'rooms';
-  if (action.startsWith('pickup.') || action.startsWith('crew.')) return 'pickups';
-  if (action.startsWith('host.design') || action.startsWith('wedding.theme')) return 'theme_design';
-  if (action.startsWith('wedding.esign') || action.startsWith('host.invite_draft')) return 'theme_design';
-  if (action.startsWith('rsvp.') || action.startsWith('host.guest') || action.startsWith('family_')) {
-    return 'households';
-  }
-  if (entityType === 'ceremony') return 'ceremonies';
-  return 'dashboard';
-}
-
 export function useNotificationManager(activeVertical?: IndustryVerticalId) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [permission, setPermission] = useState<NotificationPermission>('default');
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
   const [isPushPaused, setIsPushPaused] = useState<boolean>(false);
   const originalTitleRef = useRef<string>('');
-  const activeVerticalRef = useRef<IndustryVerticalId | undefined>(activeVertical);
-  activeVerticalRef.current = activeVertical;
+  void activeVertical;
 
-  // Initial load: Register Service Worker & hydrate vertical-scoped notifications
+  // Initial load: Register Service Worker & hydrate notifications
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -196,9 +151,8 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
         setPermission(Notification.permission);
       }
 
-      const persisted = readPersistedNotifications(activeVertical);
-      const defaults = activeVertical === 'wedding_os' ? [] : DEFAULT_NOTIFICATIONS;
-      setNotifications([...persisted, ...defaults]);
+      const persisted = readPersistedNotifications();
+      setNotifications([...persisted, ...DEFAULT_NOTIFICATIONS]);
     });
 
     if ('serviceWorker' in navigator) {
@@ -215,7 +169,7 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
     return () => {
       isCancelled = true;
     };
-  }, [activeVertical]);
+  }, []);
 
   // Push new notification into the stack (plays sound & triggers desktop banner unless silent)
   const pushNotification = useCallback(
@@ -225,13 +179,6 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
     ) => {
       const silent = Boolean(options?.silent);
       const targetId = item.id || `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-      if (
-        activeVerticalRef.current === 'wedding_os' &&
-        targetId.startsWith('wed_') &&
-        readWeddingIdSet(WEDDING_DISMISSED_IDS_STORAGE_KEY).has(targetId)
-      ) {
-        return;
-      }
 
       const newNotif: AppNotification = {
         ...item,
@@ -248,7 +195,7 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
           ? prev.filter((existing) => existing.suggestionId !== newNotif.suggestionId)
           : prev;
         const next = [newNotif, ...deduped].slice(0, 80);
-        writePersistedNotifications(next, activeVerticalRef.current);
+        writePersistedNotifications(next);
         return next;
       });
 
@@ -283,88 +230,6 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
     },
     [isSoundEnabled, isPushPaused]
   );
-
-  // Live Wedding OS ActivityLog hydration + SSE event listener (strictly gated to wedding_os)
-  useEffect(() => {
-    if (typeof window === 'undefined' || activeVertical !== 'wedding_os') return;
-    let cancelled = false;
-
-    const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-    const hydrateWeddingActivity = async () => {
-      try {
-        const res = await fetch(`${apiBase}/api/wedding/planner/notifications?limit=30`, {
-          credentials: 'include',
-        });
-        if (!res.ok || cancelled) return;
-        const json = await res.json();
-        const rows: any[] = Array.isArray(json?.notifications) ? json.notifications : [];
-        const readIds = readWeddingIdSet(WEDDING_READ_IDS_STORAGE_KEY);
-        const dismissedIds = readWeddingIdSet(WEDDING_DISMISSED_IDS_STORAGE_KEY);
-        const mapped: AppNotification[] = rows
-          .filter((row) => !dismissedIds.has(`wed_act_${row.id}`))
-          .map((row) => {
-            const actionStr = String(row.action || '');
-            const isReply = actionStr.startsWith('reply.');
-            return {
-              id: `wed_act_${row.id}`,
-              type: isReply ? 'message' : 'system',
-              sourceApp: 'wedding_os',
-              category: `Wedding OS · ${String(row.actorRole || 'system').toUpperCase()}`,
-              title: row.actorName ? `${row.actorName}` : 'Wedding Update',
-              body: String(row.summary || row.action || 'Activity recorded'),
-              timestamp: row.createdAt ? new Date(row.createdAt) : new Date(),
-              read: readIds.has(`wed_act_${row.id}`),
-              actionTab: isReply ? 'chats' : 'wedding_os',
-              actionSubTab: isReply ? undefined : mapWeddingActionToSubTab(actionStr, row.entityType),
-              priority:
-                actionStr.startsWith('reply.audio') ||
-                actionStr.startsWith('edit_access.') ||
-                actionStr.startsWith('host.guest')
-                  ? 'high'
-                  : 'normal',
-              persist: false,
-            };
-          });
-        if (!cancelled) {
-          setNotifications((prev) => {
-            const liveNonActivity = prev.filter(
-              (n) => !n.id.startsWith('wed_act_') && !dismissedIds.has(n.id)
-            );
-            return [...mapped, ...liveNonActivity].slice(0, 60);
-          });
-        }
-      } catch {
-        // Non-blocking fallback when unauthenticated during bootstrap
-      }
-    };
-
-    void hydrateWeddingActivity();
-
-    const onWeddingLiveNotif = (ev: Event) => {
-      const detail = (ev as CustomEvent<any>)?.detail;
-      if (!detail || !detail.title) return;
-      const nextId = detail.id || `wed_sse_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const isReplyTarget = detail.actionTab === 'chats' || detail.actionSubTab === 'triage';
-      pushNotification({
-        id: nextId,
-        type: detail.type === 'message' || isReplyTarget ? 'message' : 'system',
-        sourceApp: 'wedding_os',
-        category: detail.category || 'Wedding OS · Live',
-        title: detail.title,
-        body: detail.body || '',
-        actionTab: isReplyTarget ? 'chats' : 'wedding_os',
-        actionSubTab: isReplyTarget ? undefined : detail.actionSubTab || 'dashboard',
-        priority: detail.priority === 'high' ? 'high' : 'normal',
-        persist: false,
-      });
-    };
-
-    window.addEventListener('tharo:wedding-notification', onWeddingLiveNotif);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('tharo:wedding-notification', onWeddingLiveNotif);
-    };
-  }, [activeVertical, pushNotification]);
 
   // Update browser document title with unread badge count
   useEffect(() => {
@@ -433,65 +298,39 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
   }, []);
 
   const markAsRead = useCallback((id: string) => {
-    if (activeVerticalRef.current === 'wedding_os' && id.startsWith('wed_')) {
-      addWeddingIdsToStorage(WEDDING_READ_IDS_STORAGE_KEY, [id]);
-    }
     setNotifications((prev) => {
       const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
-      writePersistedNotifications(next, activeVerticalRef.current);
+      writePersistedNotifications(next);
       return next;
     });
   }, []);
 
   const markAllAsRead = useCallback(() => {
     setNotifications((prev) => {
-      if (activeVerticalRef.current === 'wedding_os') {
-        addWeddingIdsToStorage(
-          WEDDING_READ_IDS_STORAGE_KEY,
-          prev.map((n) => n.id).filter((id) => id.startsWith('wed_'))
-        );
-      }
       const next = prev.map((n) => ({ ...n, read: true }));
-      writePersistedNotifications(next, activeVerticalRef.current);
+      writePersistedNotifications(next);
       return next;
     });
   }, []);
 
   const clearAll = useCallback(() => {
-    setNotifications((prev) => {
-      if (activeVerticalRef.current === 'wedding_os') {
-        addWeddingIdsToStorage(
-          WEDDING_DISMISSED_IDS_STORAGE_KEY,
-          prev.map((n) => n.id).filter((id) => id.startsWith('wed_'))
-        );
-      }
-      return [];
-    });
-    writePersistedNotifications([], activeVerticalRef.current);
+    setNotifications([]);
+    writePersistedNotifications([]);
   }, []);
 
   const dismissNotification = useCallback((id: string) => {
-    if (activeVerticalRef.current === 'wedding_os' && id.startsWith('wed_')) {
-      addWeddingIdsToStorage(WEDDING_DISMISSED_IDS_STORAGE_KEY, [id]);
-    }
     setNotifications((prev) => {
       const next = prev.filter((n) => n.id !== id);
-      writePersistedNotifications(next, activeVerticalRef.current);
+      writePersistedNotifications(next);
       return next;
     });
   }, []);
 
   const dismissNotifications = useCallback((ids: string[]) => {
     const set = new Set(ids);
-    if (activeVerticalRef.current === 'wedding_os') {
-      addWeddingIdsToStorage(
-        WEDDING_DISMISSED_IDS_STORAGE_KEY,
-        ids.filter((id) => id.startsWith('wed_'))
-      );
-    }
     setNotifications((prev) => {
       const next = prev.filter((n) => !set.has(n.id));
-      writePersistedNotifications(next, activeVerticalRef.current);
+      writePersistedNotifications(next);
       return next;
     });
   }, []);

@@ -16,7 +16,6 @@ interface UseDashboardWidgetsProps {
   vertical: IndustryVerticalId;
   isSuperAdmin?: boolean;
   branchId?: string;
-  weddingId?: string;
   isMultiBranch?: boolean;
   timeScope?: string;
   skipTelemetryFetch?: boolean;
@@ -40,35 +39,12 @@ export function useDashboardWidgets({
   vertical,
   isSuperAdmin = false,
   branchId,
-  weddingId,
   timeScope = 'week',
   skipTelemetryFetch = false
 }: UseDashboardWidgetsProps) {
-  const [liveWeddingId, setLiveWeddingId] = useState<string>(() => {
-    if (vertical !== 'wedding_os' || typeof window === 'undefined') return '';
-    return window.localStorage.getItem('tharo_wedding_active_id') || '';
-  });
-
-  useEffect(() => {
-    if (vertical !== 'wedding_os' || typeof window === 'undefined') return;
-    const syncActiveWedding = () => {
-      setLiveWeddingId(window.localStorage.getItem('tharo_wedding_active_id') || '');
-    };
-    syncActiveWedding();
-    window.addEventListener('tharo:wedding-active-changed', syncActiveWedding);
-    return () => window.removeEventListener('tharo:wedding-active-changed', syncActiveWedding);
-  }, [vertical]);
-
-  const resolvedWeddingId = vertical === 'wedding_os' ? (weddingId || liveWeddingId || '') : undefined;
-  const weddingUserId =
-    vertical === 'wedding_os' && typeof window !== 'undefined'
-      ? window.localStorage.getItem('tharo_user_id') || 'default'
-      : '';
   const storageKey =
     vertical === 'salon'
       ? 'tharo_widgets_v7_salon'
-      : vertical === 'wedding_os'
-      ? `tharo_widgets_v3_wedding_os:${weddingUserId}:${resolvedWeddingId || 'default'}`
       : `tharo_widgets_v3_${vertical}`;
 
   const [widgets, setWidgets] = useState<UserWidgetConfig[]>([]);
@@ -206,7 +182,6 @@ export function useDashboardWidgets({
         body: JSON.stringify({
           vertical,
           branchId,
-          ...(resolvedWeddingId ? { weddingId: resolvedWeddingId } : {}),
           isSuperAdmin,
           widgetIds: verticalWidgetIds,
           timeScope
@@ -224,7 +199,7 @@ export function useDashboardWidgets({
     } finally {
       setIsLoading(false);
     }
-  }, [vertical, branchId, resolvedWeddingId, isSuperAdmin, verticalWidgetIds, timeScope]);
+  }, [vertical, branchId, isSuperAdmin, verticalWidgetIds, timeScope]);
 
   // Fetch telemetry on init or when timeScope / widgets change (skipped when parent supplies liveData)
   useEffect(() => {

@@ -28,7 +28,6 @@ import {
   Percent,
   Package,
   Headphones,
-  Utensils,
   LogOut
 } from 'lucide-react';
 import {
@@ -76,8 +75,6 @@ interface UtilitySidePanelsProps {
   onSelectVertical: (vertical: IndustryVerticalId) => void;
   onSeedDemo: (options?: { size?: DemoDatasetSize; applyAllOs?: boolean }) => Promise<void>;
   isLoadingDemo: boolean;
-  isWeddingHostLocked?: boolean;
-  weddingHasActiveSlug?: boolean;
   workspaces?: WorkspaceSwitchOption[];
   activeTenantId?: string | null;
   onSwitchWorkspace?: (tenantId: string) => Promise<void> | void;
@@ -96,8 +93,6 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
   onSelectVertical,
   onSeedDemo,
   isLoadingDemo,
-  isWeddingHostLocked = false,
-  weddingHasActiveSlug = false,
   workspaces = [],
   activeTenantId,
   onSwitchWorkspace,
@@ -216,7 +211,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
       : 'online'
     : presenceStatus;
 
-  const sectionIcons: Record<SettingsSectionId, React.ReactNode> = {
+  const sectionIcons: Partial<Record<SettingsSectionId, React.ReactNode>> = {
     clinic: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
     roles: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
     operating_hours: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
@@ -224,7 +219,6 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     ai_receptionist: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     ai_keys: <Key className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     integrations: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-    wedding_catalogs: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     payments_gst: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
     loyalty_inventory: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     billing: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
@@ -247,7 +241,6 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
       });
 
   const canSwitchOsMode =
-    !isWeddingHostLocked &&
     typeof window !== 'undefined' &&
     isLocalDevHostname(window.location.hostname);
 
@@ -427,7 +420,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   </button>
                 )}
 
-                {(activeVertical === 'salon' || activeVertical === 'wedding_os') && (
+                {activeVertical === 'salon' && (
                   <>
                     <button
                       type="button"
@@ -447,32 +440,19 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                       <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
                     </button>
 
-                    {(authUserProfile?.email || activeVertical === 'wedding_os') && (
+                    {authUserProfile?.email && (
                       <button
                         type="button"
                         onClick={() => {
                           handleClose();
-                          if (activeVertical === 'wedding_os') {
-                            void fetch('/api/wedding/auth/logout', {
-                              method: 'POST',
-                              credentials: 'include',
-                            })
-                              .catch(() => {})
-                              .finally(() => {
-                                void logoutAndRedirect();
-                              });
-                          } else {
-                            void logoutAndRedirect();
-                          }
+                          void logoutAndRedirect();
                         }}
                         data-testid="sign-out-btn"
                         className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[12.5px] text-left transition-colors cursor-pointer text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/35"
                       >
                         <span className="flex items-center gap-2.5">
                           <LogOut className="w-4 h-4 shrink-0" />
-                          <span className="font-medium">
-                            {activeVertical === 'wedding_os' ? 'Sign Out' : 'Sign Out (Empty Mode)'}
-                          </span>
+                          <span className="font-medium">Sign Out (Empty Mode)</span>
                         </span>
                       </button>
                     )}
@@ -689,7 +669,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                   className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
                                 >
                                   <span className="w-7 h-7 rounded-lg bg-slate-900/4 dark:bg-white/8 flex items-center justify-center shrink-0">
-                                    {sectionIcons[mod.id]}
+                                    {sectionIcons[mod.id] ?? <Building2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
                                   </span>
                                   <div className="min-w-0 flex-1">
                                     <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
@@ -746,109 +726,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                             </button>
                           </div>
                         )}
-                        {activeVertical === 'wedding_os' && (
-                          <div className="border-t border-slate-200/70 dark:border-white/10 pt-2 space-y-0.5">
-                            <div className="px-2 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                              Wedding Studio Tools
-                            </div>
-                            {[
-                              {
-                                id: 'connectors',
-                                title: 'WABA Sender & CoEx Security',
-                                subtitle: 'Our Number vs Own WABA · AES-256 Encrypted',
-                                tab: 'connectors',
-                                subTab: undefined as string | undefined,
-                              },
-                              {
-                                id: 'live_control',
-                                title: 'Ceremonies & Delay Rules',
-                                subtitle: 'Live timetable overrides, contingencies & Host link',
-                                tab: 'wedding_os',
-                                subTab: 'live_control',
-                                requiresWedding: true,
-                              },
-                              {
-                                id: 'retention',
-                                title: 'Guest ID Proof Vault & Archive',
-                                subtitle: '10d Guest ID Proof purge & 45d keepsake gallery lock',
-                                tab: 'wedding_os',
-                                subTab: 'retention',
-                                requiresWedding: true,
-                              },
-                            ].map((item) => {
-                              const toolLocked = Boolean((item as any).requiresWedding && !weddingHasActiveSlug);
-                              return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                disabled={toolLocked}
-                                aria-disabled={toolLocked || undefined}
-                                title={toolLocked ? 'Select a wedding from All Weddings to unlock' : undefined}
-                                onClick={() => {
-                                  if (toolLocked) return;
-                                  handleClose();
-                                  if (typeof window !== 'undefined') {
-                                    window.dispatchEvent(
-                                      new CustomEvent('tharo:wedding-navigate', {
-                                        detail: { tab: item.tab, subTab: item.subTab },
-                                      })
-                                    );
-                                  }
-                                }}
-                                className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors ${
-                                  toolLocked
-                                    ? 'opacity-45 cursor-not-allowed'
-                                    : 'hover:bg-slate-900/5 dark:hover:bg-white/8 cursor-pointer'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
-                                    {item.title}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
-                                    {item.subtitle}
-                                  </div>
-                                </div>
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
-                              </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                        {/* Multi-Workspace Switcher (only shown when user holds 2+ Workspaces) */}
-              {workspaces.length > 1 && onSwitchWorkspace && (
-                <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mb-2">
-                  <div className="px-2 py-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                    Workspaces
-                  </div>
-                  <div className="space-y-0.5 max-h-36 overflow-y-auto [scrollbar-width:thin]">
-                    {workspaces.map((ws) => {
-                      const isCurrent = ws.tenantId === activeTenantId;
-                      return (
-                        <button
-                          key={ws.tenantId}
-                          type="button"
-                          onClick={() => {
-                            handleClose();
-                            void onSwitchWorkspace(ws.tenantId);
-                          }}
-                          className={rowClass(isCurrent)}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[12px] font-medium truncate">{ws.name}</div>
-                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 capitalize truncate">
-                              {ws.vertical.replace(/_/g, ' ')} · {ws.role.replace(/_/g, ' ')}
-                            </div>
-                          </div>
-                          {isCurrent && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
+                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
                           <button
                             type="button"
                             onClick={() => {

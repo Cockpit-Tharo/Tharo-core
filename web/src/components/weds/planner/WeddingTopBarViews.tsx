@@ -98,10 +98,10 @@ import {
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import {
-  useSuggestionsEngine,
   type SuggestionItem,
   type SuggestionsEngineResult,
 } from '@/components/suggestions/useSuggestionsEngine';
+import { useWeddingSuggestions } from '@/components/weds/shell/useWeddingSuggestions';
 import type { SuggestionNavigationTarget } from '@/components/suggestions/NextStepPopup';
 import type { PageGuideEntry } from '@/components/suggestions/pageGuidanceCatalog';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
@@ -3177,10 +3177,9 @@ export function WeddingSuggestionsView({
   const [queueFilter, setQueueFilter] = useState<'recommended' | 'done' | 'dismissed'>('recommended');
   const [selectedPlaybookId, setSelectedPlaybookId] = useState<string>('lead_flow');
 
-  const fallbackEngine = useSuggestionsEngine({
-    tenant: engine ? null : (tenant ?? null),
+  const fallbackEngine = useWeddingSuggestions({
     activeTab: 'suggestions',
-    activeVertical: 'wedding_os',
+    currentSubTab: 'dashboard',
   });
 
   const {

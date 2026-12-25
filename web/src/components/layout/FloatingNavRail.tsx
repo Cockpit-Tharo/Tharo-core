@@ -27,13 +27,7 @@ import {
   ChevronDown,
   Sparkles,
   ShieldCheck,
-  ArrowRight,
-  MessageSquare,
-  Megaphone,
-  Users,
-  FileText,
-  Workflow,
-  Plug
+  ArrowRight
 } from 'lucide-react';
 import styles from './TahoeShell.module.css';
 
@@ -55,10 +49,6 @@ interface FloatingNavRailProps {
   onDeveloperSubTabChange?: (subTab: string) => void;
   brokerSubTab?: string;
   onBrokerSubTabChange?: (subTab: string) => void;
-  weddingSubTab?: string;
-  onWeddingSubTabChange?: (subTab: string) => void;
-  weddingHasActiveSlug?: boolean;
-  isWeddingHostLocked?: boolean;
   onSeedDemo: () => Promise<void>;
   isLoadingDemo: boolean;
   isMobileOpen: boolean;
@@ -171,10 +161,6 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onDeveloperSubTabChange,
   brokerSubTab = 'dashboard',
   onBrokerSubTabChange,
-  weddingSubTab = 'dashboard',
-  onWeddingSubTabChange,
-  weddingHasActiveSlug = false,
-  isWeddingHostLocked = false,
   onSeedDemo,
   isLoadingDemo,
   isMobileOpen,
@@ -258,7 +244,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     }
     return true;
   });
-  const isSalonVertical = activeVertical === 'salon' || activeVertical === 'wedding_os';
+  const isSalonVertical = activeVertical === 'salon';
   const salonNavGroups = React.useMemo(() => {
     if (!isSalonVertical || !currentVertical.navGroups?.length) return null;
     const pageMap = new Map(currentPages.map((p) => [p.id, p]));
@@ -281,48 +267,15 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     }
     return groups;
   }, [isSalonVertical, currentVertical.navGroups, currentPages]);
-  const [weddingAgencyName, setWeddingAgencyName] = useState<string>(() => {
-    if (typeof window === 'undefined') return '';
-    try {
-      return (window.localStorage.getItem('tharo_wedding_agency_name') || '').trim();
-    } catch {
-      return '';
-    }
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const syncAgencyName = (ev?: Event) => {
-      const detailName = (ev as CustomEvent<{ name?: string }>)?.detail?.name;
-      if (typeof detailName === 'string' && detailName.trim()) {
-        setWeddingAgencyName(detailName.trim());
-        return;
-      }
-      try {
-        setWeddingAgencyName((window.localStorage.getItem('tharo_wedding_agency_name') || '').trim());
-      } catch {}
-    };
-    syncAgencyName();
-    window.addEventListener('tharo:wedding-agency-updated', syncAgencyName);
-    return () => window.removeEventListener('tharo:wedding-agency-updated', syncAgencyName);
-  }, []);
-
   const activeOSMeta = OS_CATALOG.find((os) => os.id === activeVertical) || OS_CATALOG[2];
-  const branchDisplayName =
-    activeVertical === 'wedding_os'
-      ? weddingAgencyName || currentVertical.displayName
-      : currentBranch?.name?.trim() || currentVertical.displayName;
+  const branchDisplayName = currentBranch?.name?.trim() || currentVertical.displayName;
   const branchLocationLabel =
-    activeVertical === 'wedding_os'
-      ? isWeddingHostLocked
-        ? 'Host Portal'
-        : 'Event Planner Studio'
-      : [currentBranch?.city, currentBranch?.state]
-          .map((part) => part?.trim())
-          .filter(Boolean)
-          .join(', ') ||
-        currentBranch?.address?.trim() ||
-        '';
+    [currentBranch?.city, currentBranch?.state]
+      .map((part) => part?.trim())
+      .filter(Boolean)
+      .join(', ') ||
+    currentBranch?.address?.trim() ||
+    '';
 
   const checkScroll = () => {
     const el = desktopScrollRef.current;
@@ -406,13 +359,6 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const handlePageClick = (pageId: string) => {
     handleHideTooltip();
     const targetPage = currentVertical.navPages.find((p) => p.id === pageId);
-    if (
-      activeVertical === 'wedding_os' &&
-      !weddingHasActiveSlug &&
-      targetPage?.requiresActiveWedding
-    ) {
-      return;
-    }
     if (targetPage?.href) {
       try {
         localStorage.setItem('tharo_active_vertical', activeVertical);
@@ -424,8 +370,6 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     onTabChange(currentVertical.tabKey);
     if (activeVertical === 'salon') {
       onSalonSubTabChange?.(pageId);
-    } else if (activeVertical === 'wedding_os') {
-      onWeddingSubTabChange?.(pageId);
     } else if (activeVertical === 'developer_os') {
       onDeveloperSubTabChange?.(pageId);
     } else if (activeVertical === 'broker_os') {
@@ -439,11 +383,6 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const isPageActive = (pageId: string) => {
     if (activeVertical === 'salon') return activeTab === 'salon' && salonSubTab === pageId;
-    if (activeVertical === 'wedding_os') {
-      if (activeTab === 'wedding_os') return weddingSubTab === pageId;
-      if (activeTab === 'templates' && pageId === 'setup_templates') return true;
-      return false;
-    }
     if (activeVertical === 'developer_os') return activeTab === 'developer_os' && developerSubTab === pageId;
     if (activeVertical === 'broker_os') return activeTab === 'broker_os' && brokerSubTab === pageId;
     if (activeVertical === 'real_estate') return activeTab === 'real_estate' && realEstateSubTab === pageId;
@@ -477,20 +416,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const renderDesktopNavItem = (page: (typeof currentPages)[number]) => {
     const isActive = isPageActive(page.id);
-    const isLocked = Boolean(
-      activeVertical === 'wedding_os' && !weddingHasActiveSlug && page.requiresActiveWedding
-    );
-    const tooltipText = isLocked
-      ? `${page.label} — Select a wedding from All Weddings to unlock`
-      : page.label;
+    const tooltipText = page.label;
     return (
       <div key={page.id} className="relative">
         <button
           type="button"
-          disabled={isLocked}
-          aria-disabled={isLocked || undefined}
           onClick={() => {
-            if (!isLocked) handlePageClick(page.id);
+            handlePageClick(page.id);
           }}
           onMouseEnter={(e) => handleShowTooltip(tooltipText, e.currentTarget)}
           onMouseLeave={handleHideTooltip}
@@ -503,9 +435,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           aria-label={!isExpanded ? tooltipText : undefined}
           aria-current={isActive ? 'page' : undefined}
           data-no-tahoe-pill="true"
-          className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} ${
-            isLocked ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
-          } group w-full flex items-center ${
+          className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} cursor-pointer group w-full flex items-center ${
             isExpanded ? 'px-2.5 py-1.5 gap-2.5' : 'justify-center w-9 h-9 mx-auto'
           } rounded-xl border relative text-left`}
         >
@@ -559,24 +489,15 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const renderMobileNavItem = (page: (typeof currentPages)[number]) => {
     const isActive = isPageActive(page.id);
-    const isLocked = Boolean(
-      activeVertical === 'wedding_os' && !weddingHasActiveSlug && page.requiresActiveWedding
-    );
     return (
       <button
         key={page.id}
         type="button"
-        disabled={isLocked}
-        aria-disabled={isLocked || undefined}
-        title={isLocked ? 'Select a wedding from All Weddings to unlock' : undefined}
         onClick={() => {
-          if (isLocked) return;
           handlePageClick(page.id);
           onCloseMobile();
         }}
-        className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} ${
-          isLocked ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
-        } group w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-left relative`}
+        className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} cursor-pointer group w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-left relative`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <span
@@ -846,93 +767,6 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 ))
               : currentPages.map(renderMobileNavItem)}
           </div>
-
-          {activeVertical === 'wedding_os' && (
-            <div className="space-y-0.5 pt-2 border-t border-slate-900/[0.075] dark:border-white/[0.08]">
-              <div className="px-2 pb-1 text-[11px] font-semibold tracking-normal text-slate-400/95 dark:text-zinc-500">
-                Communication &amp; Studio
-              </div>
-              {(
-                [
-                  {
-                    id: 'chats',
-                    label: 'WhatsApp Chats',
-                    icon: <MessageSquare className="w-4 h-4" />,
-                    locked: false,
-                  },
-                  {
-                    id: 'broadcast',
-                    label: 'Broadcast',
-                    icon: <Megaphone className="w-4 h-4" />,
-                    locked: !weddingHasActiveSlug,
-                  },
-                  {
-                    id: 'contacts',
-                    label: 'Contacts',
-                    icon: <Users className="w-4 h-4" />,
-                    locked: false,
-                  },
-                  {
-                    id: 'templates',
-                    label: 'Templates',
-                    icon: <FileText className="w-4 h-4" />,
-                    locked: false,
-                  },
-                  {
-                    id: 'automation',
-                    label: 'Automate',
-                    icon: <Workflow className="w-4 h-4" />,
-                    locked: !weddingHasActiveSlug,
-                  },
-                  {
-                    id: 'connectors',
-                    label: 'Connectors',
-                    icon: <Plug className="w-4 h-4" />,
-                    locked: false,
-                  },
-                  {
-                    id: 'suggestions',
-                    label: 'Suggestions',
-                    icon: <Sparkles className="w-4 h-4" />,
-                    locked: false,
-                  },
-                ] as Array<{ id: TabType; label: string; icon: React.ReactNode; locked: boolean }>
-              ).map((item) => {
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={item.locked}
-                    aria-disabled={item.locked || undefined}
-                    onClick={() => {
-                      if (item.locked) return;
-                      onTabChange(item.id);
-                      onCloseMobile();
-                    }}
-                    className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} ${
-                      item.locked ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
-                    } group w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-left relative`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className={
-                          isActive
-                            ? 'text-current'
-                            : 'text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-zinc-100'
-                        }
-                      >
-                        {item.icon}
-                      </span>
-                      <span className="text-[13px] leading-snug whitespace-normal break-words">
-                        {item.label}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
 
           {process.env.NODE_ENV !== 'production' && (
             <div className="pt-2 border-t border-slate-200/70 dark:border-white/8 space-y-1">

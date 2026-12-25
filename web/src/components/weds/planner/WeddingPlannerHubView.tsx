@@ -22,8 +22,9 @@ import { Tenant } from '@/types';
 import { useBranch } from '@/context/BranchContext';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import '@/styles/tharo-platform.css';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
-import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
+import { WeddingWidgetGrid } from '@/components/weds/shell/WeddingWidgetGrid';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
@@ -275,6 +276,17 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     setPreviewMenuOpen(false);
   }, [currentSubTab, activeWeddingId]);
 
+  const controlledWeddingSlugRef = useRef(controlledWeddingSlug);
+  const onWeddingSlugChangeRef = useRef(onWeddingSlugChange);
+
+  useEffect(() => {
+    controlledWeddingSlugRef.current = controlledWeddingSlug;
+  }, [controlledWeddingSlug]);
+
+  useEffect(() => {
+    onWeddingSlugChangeRef.current = onWeddingSlugChange;
+  }, [onWeddingSlugChange]);
+
   const navigateSubTab = useCallback(
     (next: string) => {
       if (next === 'chats' || next === 'triage') {
@@ -329,14 +341,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
         } catch {}
         if (preferredMatch.subdomainSlug) {
-          onWeddingSlugChange?.(preferredMatch.subdomainSlug);
+          onWeddingSlugChangeRef.current?.(preferredMatch.subdomainSlug);
         }
         return;
       }
     }
 
+    const currentControlledSlug = controlledWeddingSlugRef.current;
     const targetSlug =
-      controlledWeddingSlug !== undefined ? controlledWeddingSlug : initialSlug || undefined;
+      currentControlledSlug !== undefined ? currentControlledSlug : initialSlug || undefined;
 
     if (targetSlug === null) {
       setActiveWeddingId(null);
@@ -356,7 +369,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         return preferred?._id ? String(preferred._id) : null;
       });
     }
-  }, [controlledWeddingSlug, initialSlug, onWeddingSlugChange]);
+  }, [initialSlug]);
 
   const selectWeddingContext = useCallback(
     (nextWeddingId: string | null, fallbackWeddingObj?: any) => {
@@ -1886,17 +1899,18 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                     )}
 
                     {/* Modular macOS 26 Tahoe Dashboard Bento Widget Grid */}
-                    <DashboardWidgetGrid
-                      vertical="wedding_os"
-                      isSuperAdmin={isSuperAdmin}
-                      branchId={currentBranch?.id}
+                    <WeddingWidgetGrid
                       weddingId={activeWeddingId || undefined}
-                      isMultiBranch={isMultiBranch}
                       timeScope={timeScope}
                       isDarkMode={isDarkMode}
                       liveData={weddingLiveWidgets}
                       handlers={{
                         onNavigateSubTab: navigateSubTab,
+                      }}
+                      onOpenEditWidgets={() => {
+                        if (typeof window !== 'undefined') {
+                          window.dispatchEvent(new CustomEvent('tharo:open-edit-widgets'));
+                        }
                       }}
                     />
                   </div>

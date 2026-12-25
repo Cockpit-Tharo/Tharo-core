@@ -180,24 +180,9 @@ const DENTAL_STARTER_PROMPTS = [
   'Add patient Rohan +91 9820111223'
 ];
 
-const WEDDING_STARTER_PROMPTS = [
-  'Summarize confirmed heads and Jain / Veg catering count',
-  'List pending families yet to RSVP',
-  'Show unassigned airport arrivals needing pickup batches',
-  'Draft WhatsApp reminder for pending households',
-];
-
-const WEDDING_QUICK_PRESETS = [
-  'Summarize confirmed heads and Jain / Veg catering count',
-  'List pending families yet to RSVP',
-  'Check unassigned stay-needing households & rooms inventory',
-  'Draft WhatsApp reminder for pending households',
-];
-
 function getStarterPromptsForVertical(vertical?: string): string[] {
   const v = (vertical || '').toLowerCase();
   if (v === 'salon') return SALON_STARTER_PROMPTS;
-  if (v === 'wedding_os') return WEDDING_STARTER_PROMPTS;
   if (v.includes('broker') || v === 'channel_partner') return BROKER_STARTER_PROMPTS;
   if (v.includes('developer')) return DEVELOPER_STARTER_PROMPTS;
   if (v.includes('dental') || v.includes('clinic')) return DENTAL_STARTER_PROMPTS;
@@ -207,7 +192,6 @@ function getStarterPromptsForVertical(vertical?: string): string[] {
 function getPresetsForVertical(vertical?: string): string[] {
   const v = (vertical || '').toLowerCase();
   if (v === 'salon') return SALON_QUICK_PRESETS;
-  if (v === 'wedding_os') return WEDDING_QUICK_PRESETS;
   return QUICK_PRESETS;
 }
 
@@ -230,7 +214,6 @@ const LEGACY_STORAGE_KEY = 'tharo_pipo_threads';
 function normalizeVerticalKey(vertical?: string): string {
   const v = String(vertical || '').trim().toLowerCase();
   if (v === 'salon') return 'salon';
-  if (v === 'wedding_os') return 'wedding_os';
   if (v.includes('broker') || v === 'channel_partner') return 'broker_os';
   if (v.includes('developer')) return 'developer_os';
   if (v.includes('dental') || v.includes('clinic')) return 'dental';
@@ -376,7 +359,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   }, [resolvedTenantKey, vertical, effectiveBranchId]);
 
   useEffect(() => {
-    if (!isOpen || vertical === 'wedding_os') return;
+    if (!isOpen) return;
     let active = true;
     const headers: Record<string, string> = {};
     if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
@@ -664,72 +647,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       createdAt: new Date().toISOString()
     };
 
-    if (normalizeVerticalKey(vertical) === 'wedding_os') {
-      try {
-        const { weddingApiFetch } = await import('@/weds/lib/apiClient');
-        let activeWeddingId =
-          typeof window !== 'undefined'
-            ? (window.localStorage.getItem('tharo_wedding_active_id') || '').trim()
-            : '';
-        if (!activeWeddingId) {
-          const wedList = await weddingApiFetch<{ weddings?: Array<{ _id: string }> }>(
-            '/planner/weddings'
-          ).catch(() => ({ weddings: [] }));
-          activeWeddingId = String(wedList?.weddings?.[0]?._id || '').trim();
-          if (activeWeddingId && typeof window !== 'undefined') {
-            window.localStorage.setItem('tharo_wedding_active_id', activeWeddingId);
-          }
-        }
-        if (!activeWeddingId) {
-          appendMessagesToThread(userMsg, {
-            id: nextMsgId('ast'),
-            role: 'assistant',
-            text: 'Select or create a wedding first so Pipo can inspect live RSVPs, catering counts, arrivals, or rooms.',
-            suggestedActions: [{ label: 'Open All Weddings', subTab: 'portfolio', prompt: '' } as any],
-            createdAt: new Date().toISOString(),
-          });
-          return;
-        }
-        const history = activeThread.messages.slice(-8).map((m) => ({
-          role: m.role === 'assistant' ? 'assistant' : 'user',
-          text: m.text,
-        }));
-        const data = await weddingApiFetch<any>(
-          `/planner/weddings/${encodeURIComponent(activeWeddingId)}/pipo/chat`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ message: trimmed, history }),
-          }
-        );
-        const previewBlock =
-          data?.stagedAction?.previewText || data?.stagedAction?.summary
-            ? `\n\nPreview: ${data.stagedAction.previewText || data.stagedAction.summary}`
-            : '';
-        appendMessagesToThread(userMsg, {
-          id: nextMsgId('ast'),
-          role: 'assistant',
-          text: `${String(data?.reply || 'Done.')}${previewBlock}`,
-          requiresConfirmation: Boolean(data?.requiresConfirmation && data?.stagedAction?.confirmToken),
-          stagedPayload: data?.stagedAction
-            ? { weddingId: activeWeddingId, ...data.stagedAction }
-            : undefined,
-          suggestedActions: Array.isArray(data?.suggestedActions) ? data.suggestedActions : [],
-          createdAt: new Date().toISOString(),
-        });
-      } catch (err: any) {
-        appendMessagesToThread(userMsg, {
-          id: nextMsgId('err'),
-          role: 'assistant',
-          text: err?.message || 'Unable to reach Wedding Pipo Copilot right now.',
-          isError: true,
-          createdAt: new Date().toISOString(),
-        });
-      } finally {
-        setIsSubmitting(false);
-      }
-      return;
-    }
-
     try {
       const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
@@ -821,78 +738,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   const handleConfirmStaged = async (msg: PipoMessage) => {
     if (!msg.stagedPayload || confirmingMsgId) return;
     setConfirmingMsgId(msg.id);
-    if (normalizeVerticalKey(vertical) === 'wedding_os' && msg.stagedPayload?.confirmToken) {
-      try {
-        const { weddingApiFetch } = await import('@/weds/lib/apiClient');
-        const targetWeddingId =
-          String(msg.stagedPayload.weddingId || '').trim() ||
-          (typeof window !== 'undefined'
-            ? (window.localStorage.getItem('tharo_wedding_active_id') || '').trim()
-            : '');
-        const res = await weddingApiFetch<any>(
-          `/planner/weddings/${encodeURIComponent(targetWeddingId)}/pipo/confirm-action`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ confirmToken: msg.stagedPayload.confirmToken }),
-          }
-        );
-        const nextThreads = threads.map((t) =>
-          t.id !== activeThread.id
-            ? t
-            : {
-                ...t,
-                messages: t.messages.map((m) =>
-                  m.id === msg.id ? { ...m, confirmed: true, requiresConfirmation: false } : m
-                ),
-              }
-        );
-        persistThreads(nextThreads);
-        if (res?.message) {
-          setThreads((prev) =>
-            prev.map((t) =>
-              t.id !== activeThread.id
-                ? t
-                : {
-                    ...t,
-                    messages: [
-                      ...t.messages,
-                      {
-                        id: nextMsgId('ast'),
-                        role: 'assistant',
-                        text: String(res.message),
-                        createdAt: new Date().toISOString(),
-                      },
-                    ],
-                  }
-            )
-          );
-        }
-        onActionComplete?.();
-      } catch (err: any) {
-        setThreads((prev) =>
-          prev.map((t) =>
-            t.id !== activeThread.id
-              ? t
-              : {
-                  ...t,
-                  messages: [
-                    ...t.messages,
-                    {
-                      id: nextMsgId('err'),
-                      role: 'assistant',
-                      text: err?.message || 'Confirmation failed or token expired.',
-                      isError: true,
-                      createdAt: new Date().toISOString(),
-                    },
-                  ],
-                }
-          )
-        );
-      } finally {
-        setConfirmingMsgId(null);
-      }
-      return;
-    }
     try {
       const headers: Record<string, string> = {};
       if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
@@ -1529,8 +1374,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                 <h3 className="text-[14px] font-semibold text-slate-900 dark:text-zinc-100">
                   {vKey === 'salon'
                     ? `Pipo Salon Copilot${currentBranch?.name ? ` · ${currentBranch.name}` : ''}`
-                    : vKey === 'wedding_os'
-                    ? 'Pipo Wedding Copilot'
                     : vKey === 'broker_os'
                     ? 'Pipo Brokerage Copilot'
                     : 'Pipo Voice & Action Copilot'}
@@ -1538,8 +1381,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                 <p className="text-[12px] leading-relaxed text-slate-500 dark:text-zinc-400">
                   {vKey === 'salon'
                     ? 'Issue natural instructions by text or voice (Alt+V) to book appointments, check floor status, update clients, track inventory, or log expenses with instant Undo'
-                    : vKey === 'wedding_os'
-                    ? 'Ask for live RSVP & Jain/Veg catering counts, pending households, unassigned arrivals & rooms, or stage WhatsApp reminders with preview confirmation'
                     : 'Issue natural instructions by text or voice (Alt+V) to update clients, schedule visits, or manage records with instant Undo'}
                 </p>
               </div>
@@ -1688,13 +1529,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                                 <Send className="w-3.5 h-3.5" />
                               )}
                               <span>
-                                {confirmingMsgId === msg.id
-                                  ? vKey === 'wedding_os'
-                                    ? 'Confirming'
-                                    : 'Sending'
-                                  : vKey === 'wedding_os'
-                                  ? 'Confirm & Execute'
-                                  : 'Confirm & Send'}
+                                {confirmingMsgId === msg.id ? 'Sending' : 'Confirm & Send'}
                               </span>
                             </button>
                             <button
@@ -1716,9 +1551,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
                         {msg.confirmed && (
                           <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                            {vKey === 'wedding_os'
-                              ? 'Confirmed and executed'
-                              : 'Confirmed and queued via Meta API'}
+                            Confirmed and queued via Meta API
                           </div>
                         )}
 

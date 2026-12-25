@@ -52,7 +52,6 @@ interface HeaderProps {
   isNotificationOpen?: boolean;
   isPipoOpen?: boolean;
   onTogglePipo?: () => void;
-  weddingHasActiveSlug?: boolean;
 }
 
 const WHATSAPP_TABS: { id: TabType; label: string }[] = [
@@ -152,8 +151,7 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigateSubTab,
   isNotificationOpen = false,
   isPipoOpen = false,
-  onTogglePipo,
-  weddingHasActiveSlug = false
+  onTogglePipo
 }) => {
   const [internalWorkspaceOpen, setInternalWorkspaceOpen] = useState(false);
   const setIsWorkspaceOpen = customSetIsWorkspaceOpen || setInternalWorkspaceOpen;
@@ -464,10 +462,6 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   {WHATSAPP_TABS.map((tab) => {
                     const isActive = activeTab === tab.id;
-                    const isWeddingOverviewLocked =
-                      activeVertical === 'wedding_os' &&
-                      !weddingHasActiveSlug &&
-                      tab.id === 'broadcast';
                     const isPersonaBroadcastHidden =
                       activeVertical === 'salon' &&
                       isExplicitSalonPersona &&
@@ -487,25 +481,17 @@ export const Header: React.FC<HeaderProps> = ({
                         key={tab.id}
                         type="button"
                         role="tab"
-                        disabled={isWeddingOverviewLocked}
-                        aria-disabled={isWeddingOverviewLocked || undefined}
                         aria-selected={isActive}
                         aria-label={tab.label}
-                        data-tahoe-tooltip={
-                          isWeddingOverviewLocked
-                            ? 'Select a wedding from All Weddings to unlock'
-                            : tab.label
-                        }
+                        data-tahoe-tooltip={tab.label}
                         onClick={() => {
-                          if (!isWeddingOverviewLocked) onTabChange(tab.id);
+                          onTabChange(tab.id);
                         }}
                         data-testid={`top-tab-${tab.id}`}
                         className={`relative w-8 h-8 sm:w-auto sm:h-auto ${
                           showExpandedSearchInput ? 'sm:px-2 lg:px-3' : 'sm:px-2.5 lg:px-3'
                         } sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
-                          isWeddingOverviewLocked
-                            ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
-                            : isActive
+                          isActive
                             ? isDarkMode
                               ? 'cursor-pointer text-white font-semibold'
                               : 'cursor-pointer text-slate-950 font-semibold'
@@ -551,7 +537,6 @@ export const Header: React.FC<HeaderProps> = ({
           />
 
           {(() => {
-            const automateLocked = activeVertical === 'wedding_os' && !weddingHasActiveSlug;
             const salonAutomatePersonaHidden =
               activeVertical === 'salon' &&
               isExplicitSalonPersona &&
@@ -560,26 +545,16 @@ export const Header: React.FC<HeaderProps> = ({
             return (
               <button
                 type="button"
-                disabled={automateLocked}
-                aria-disabled={automateLocked || undefined}
-                data-tahoe-tooltip={
-                  automateLocked
-                    ? 'Select a wedding from All Weddings to unlock'
-                    : showExpandedSearchInput
-                    ? 'Automate'
-                    : undefined
-                }
+                data-tahoe-tooltip={showExpandedSearchInput ? 'Automate' : undefined}
                 aria-label="Automate"
                 onClick={() => {
-                  if (!automateLocked) onTabChange('automation');
+                  onTabChange('automation');
                 }}
                 data-testid="top-tab-automation"
                 className={`h-7.5 ${
                   showExpandedSearchInput ? 'px-2 lg:px-2.5' : 'px-2.5'
                 } rounded-full text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors duration-150 shrink-0 ${
-                  automateLocked
-                    ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
-                    : activeTab === 'automation'
+                  activeTab === 'automation'
                     ? isDarkMode
                       ? 'cursor-pointer bg-white/14 text-white font-semibold'
                       : 'cursor-pointer bg-slate-900/8 text-slate-950 font-semibold'
@@ -680,18 +655,12 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="font-semibold text-slate-900 dark:text-zinc-100 leading-snug">
-                      {activeVertical === 'wedding_os'
-                        ? 'Event Studio Credits'
-                        : !isSuperAdmin || walletQuota?.pipoCredits?.scope === 'branch'
+                      {!isSuperAdmin || walletQuota?.pipoCredits?.scope === 'branch'
                         ? `${currentBranch?.name || 'Salon'} AI Credits`
                         : 'AI Credits'}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words">
-                      {activeVertical === 'wedding_os'
-                        ? walletQuota?.pipoCredits
-                          ? `WhatsApp & Event Studio balance · Used ${(walletQuota.pipoCredits.usedThisCycle ?? 0).toLocaleString('en-IN')} Cr`
-                          : 'WhatsApp & Event Studio balance'
-                        : !isSuperAdmin || walletQuota?.canViewOrgQuota === false
+                      {!isSuperAdmin || walletQuota?.canViewOrgQuota === false
                         ? walletQuota?.pipoCredits
                           ? `Allocated balance · Used ${(walletQuota.pipoCredits.usedThisCycle ?? 0).toLocaleString('en-IN')} Cr`
                           : 'Allocated salon balance'

@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { apiClient } from '@/lib/api';
-import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { Customer, MetaTemplate, TabType, Tenant } from '@/types';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { resolvePageGuidance, type PageGuideEntry } from './pageGuidanceCatalog';
@@ -452,155 +451,12 @@ export function getActiveWorkflowNextStep(params: {
   };
 }
 
-async function fetchWeddingTelemetrySnapshot(): Promise<TelemetrySnapshot> {
-  const emptySnapshot: TelemetrySnapshot = {
-    customers: [],
-    customersSummary: { total: 0, optedOut: 0, tagged: 0, unlabeled: 0, awaiting: 0, slaBreached: 0 },
-    workflowHealth: [],
-    workflowSummary: {
-      totalWorkflows: 4,
-      activeWorkflows: 4,
-      pausedWorkflows: 0,
-      failedLast24hTotal: 0,
-      activeWaitingTotal: 0,
-      stuckWaitingTotal: 0,
-      validatorErrorWorkflows: 0,
-    },
-    templates: [],
-    campaigns: [],
-    fetchedAt: Date.now(),
-    hadPartialError: false,
-  };
-
-  try {
-    interface WeddingSummaryRaw {
-      _id?: string;
-      title?: string;
-      isDemo?: boolean;
-      hostESign?: { approved?: boolean };
-      eSignApproval?: { approved?: boolean };
-      hostDesignRequest?: { status?: string };
-      rsvpConfig?: { prepReminderEnabled?: boolean };
-    }
-    interface WeddingsListRes {
-      weddings?: WeddingSummaryRaw[];
-      demoWedding?: WeddingSummaryRaw | null;
-    }
-    interface WeddingRoomRaw {
-      visibility?: string;
-    }
-    interface WeddingReplyItemRaw {
-      hasUnreviewedReply?: boolean;
-    }
-    interface WeddingTriageRes {
-      audioReplies?: WeddingReplyItemRaw[];
-      textReplies?: WeddingReplyItemRaw[];
-      unlinkedNumbers?: unknown[];
-    }
-    interface WeddingHouseholdRaw {
-      rsvpStatus?: string;
-    }
-    interface WeddingWabaConfigRes {
-      mode?: string;
-      brandName?: string;
-      coExEnabled?: boolean;
-    }
-    interface WeddingTemplateRaw {
-      status?: string;
-    }
-
-    let weddingsRes: WeddingsListRes;
-    try {
-      weddingsRes = await weddingApiFetch<WeddingsListRes>('/planner/weddings');
-    } catch {
-      await weddingApiFetch('/auth/dev-bootstrap', { method: 'POST' }).catch(() => null);
-      weddingsRes = await weddingApiFetch<WeddingsListRes>('/planner/weddings');
-    }
-    const list: WeddingSummaryRaw[] = weddingsRes?.weddings || [];
-    const demo: WeddingSummaryRaw | null = weddingsRes?.demoWedding || null;
-    const allKnown = demo ? [...list, demo] : list;
-    const activeId =
-      (typeof window !== 'undefined' && window.localStorage.getItem('tharo_wedding_active_id')) ||
-      String((list.find((w) => !w.isDemo) || list[0] || demo)?._id || '');
-    const selected = allKnown.find((w) => String(w._id) === activeId) || list[0] || demo || null;
-    if (!selected?._id) return emptySnapshot;
-
-    const wid = encodeURIComponent(String(selected._id));
-    const [hhRes, rmRes, trRes, wbRes, tplRes, cmpRes] = await Promise.allSettled([
-      weddingApiFetch<{ households?: WeddingHouseholdRaw[] }>(`/planner/weddings/${wid}/households`),
-      weddingApiFetch<{ rooms?: WeddingRoomRaw[] }>(`/planner/weddings/${wid}/rooms`),
-      weddingApiFetch<WeddingTriageRes>(`/planner/weddings/${wid}/replies/triage`),
-      weddingApiFetch<WeddingWabaConfigRes>('/planner/waba-config'),
-      weddingApiFetch<{ templates?: WeddingTemplateRaw[] }>('/planner/templates'),
-      weddingApiFetch<{ campaigns?: unknown[] }>(`/planner/weddings/${wid}/campaigns`),
-    ]);
-
-    const hadPartialError = [hhRes, rmRes, trRes, wbRes, tplRes, cmpRes].some((r) => r.status === 'rejected');
-    const households: WeddingHouseholdRaw[] = hhRes.status === 'fulfilled' ? hhRes.value.households || [] : [];
-    const rooms: WeddingRoomRaw[] = rmRes.status === 'fulfilled' ? rmRes.value.rooms || [] : [];
-    const triage: WeddingTriageRes = trRes.status === 'fulfilled' ? trRes.value : {};
-    const waba: WeddingWabaConfigRes = wbRes.status === 'fulfilled' ? wbRes.value : {};
-    const tpls: WeddingTemplateRaw[] = tplRes.status === 'fulfilled' ? tplRes.value.templates || [] : [];
-    const cmps = cmpRes.status === 'fulfilled' ? cmpRes.value.campaigns || [] : [];
-
-    const draftRooms = rooms.filter((r) => r.visibility === 'draft_assigned').length;
-    const publishedRooms = rooms.filter(
-      (r) => r.visibility === 'published' || r.visibility === 'checked_in'
-    ).length;
-    const audioPending = (triage?.audioReplies || []).filter((x) => x.hasUnreviewedReply).length;
-    const textPending = (triage?.textReplies || []).filter((x) => x.hasUnreviewedReply).length;
-    const unlinkedNums = (triage?.unlinkedNumbers || []).length;
-    const pendingRsvp = households.filter((h) => h.rsvpStatus === 'pending').length;
-    const confirmedRsvp = households.filter(
-      (h) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial'
-    ).length;
-
-    return {
-      ...emptySnapshot,
-      hadPartialError,
-      weddingMetrics: {
-        weddingId: String(selected._id),
-        weddingTitle: selected.title || 'Wedding Studio',
-        isDemo: Boolean(selected.isDemo),
-        householdsCount: households.length,
-        confirmedRsvp,
-        pendingRsvp,
-        roomsTotal: rooms.length,
-        draftRooms,
-        publishedRooms,
-        audioPending,
-        textPending,
-        unlinkedNums,
-        hostESignPending: !(selected.hostESign?.approved || selected.eSignApproval?.approved),
-        pendingHostDesign: selected.hostDesignRequest?.status === 'pending',
-        prepEnabled: selected.rsvpConfig?.prepReminderEnabled !== false,
-        wabaMode: waba?.mode || 'platform_shared',
-        wabaBrand: waba?.mode === 'agency_waba' ? waba.brandName || 'Own WABA' : 'Wedding Invite',
-        coExEnabled: waba?.coExEnabled !== false,
-        approvedTemplatesCount: tpls.filter((t) => t.status === 'APPROVED').length,
-        campaignsCount: cmps.length,
-      },
-      fetchedAt: Date.now(),
-    };
-  } catch {
-    return { ...emptySnapshot, hadPartialError: true };
-  }
-}
-
 async function fetchTenantTelemetry(
   tenant: Tenant,
   force = false,
   activeVertical?: IndustryVerticalId | string,
   branchId?: string
 ): Promise<TelemetrySnapshot> {
-  let weddingSuffix = '';
-  if (activeVertical === 'wedding_os' && typeof window !== 'undefined') {
-    try {
-      weddingSuffix = `:${window.localStorage.getItem('tharo_wedding_active_id') || 'default'}`;
-    } catch {
-      weddingSuffix = ':default';
-    }
-  }
   const verticalKey = activeVertical || tenant.vertical || 'general';
   const branchKey = branchId || 'main';
   const userScope =
@@ -612,10 +468,7 @@ async function fetchTenantTelemetry(
           .trim()
           .toLowerCase() || 'anon')
       : 'anon';
-  const cacheKey =
-    verticalKey === 'wedding_os'
-      ? `${tenant.id}:wedding_os:${userScope}${weddingSuffix}`
-      : `${tenant.id}:${verticalKey}:${branchKey}:${userScope}`;
+  const cacheKey = `${tenant.id}:${verticalKey}:${branchKey}:${userScope}`;
 
   const cached = telemetryCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.fetchedAt < TELEMETRY_TTL_MS) {
@@ -625,19 +478,6 @@ async function fetchTenantTelemetry(
   const existingPromise = inFlightTelemetry.get(cacheKey);
   if (!force && existingPromise) {
     return existingPromise;
-  }
-
-  if (verticalKey === 'wedding_os') {
-    const wedPromise = fetchWeddingTelemetrySnapshot().then((snap) => {
-      telemetryCache.set(cacheKey, snap);
-      return snap;
-    });
-    inFlightTelemetry.set(cacheKey, wedPromise);
-    try {
-      return await wedPromise;
-    } finally {
-      inFlightTelemetry.delete(cacheKey);
-    }
   }
 
   const loadPromise = (async (): Promise<TelemetrySnapshot> => {
@@ -831,17 +671,6 @@ function getVerticalDomainCopy(vertical: IndustryVerticalId | string | undefined
         verticalTab: 'real_estate',
         verticalTabLabel: 'Properties',
         starterLeadTemplateId: 'starter_re_site_visit',
-      };
-    case 'wedding_os':
-      return {
-        workspaceLabel: 'Event Planner OS',
-        leadNoun: 'household',
-        leadPlural: 'households',
-        leadPluralTitle: 'Households',
-        bookingNoun: 'ceremony & stay',
-        verticalTab: 'wedding_os',
-        verticalTabLabel: 'Planner Cockpit',
-        starterLeadTemplateId: 'tharo_wedding_invite_v1',
       };
     default:
       return {
@@ -1206,32 +1035,8 @@ export function useSuggestionsEngine({
     window.addEventListener('tharo:auth_changed', syncUser);
     return () => window.removeEventListener('tharo:auth_changed', syncUser);
   }, []);
-  const [weddingScope, setWeddingScope] = useState<string>(() => {
-    if (typeof window === 'undefined') return 'default';
-    try {
-      return window.localStorage.getItem('tharo_wedding_active_id') || 'default';
-    } catch {
-      return 'default';
-    }
-  });
-  useEffect(() => {
-    if (typeof window === 'undefined' || effectiveVertical !== 'wedding_os') return;
-    const onWeddingChanged = () => {
-      try {
-        const nextWedId = window.localStorage.getItem('tharo_wedding_active_id') || 'default';
-        setWeddingScope(nextWedId);
-      } catch {
-        setWeddingScope('default');
-      }
-      telemetryCache.clear();
-    };
-    window.addEventListener('tharo:wedding-active-changed', onWeddingChanged);
-    return () => window.removeEventListener('tharo:wedding-active-changed', onWeddingChanged);
-  }, [effectiveVertical]);
   const cacheKey = tenantId
-    ? effectiveVertical === 'wedding_os'
-      ? `${tenantId}:wedding_os:${userScope}:${weddingScope}`
-      : `${tenantId}:${effectiveVertical}:${branchScope}:${userScope}`
+    ? `${tenantId}:${effectiveVertical}:${branchScope}:${userScope}`
     : undefined;
 
   const [telemetryState, setTelemetryState] = useState<{
@@ -1579,7 +1384,7 @@ export function useSuggestionsEngine({
       teamSummary,
       workspaceStatus,
       verticalMetrics: telemetry?.verticalMetrics,
-      weddingMetrics: telemetry?.weddingMetrics,
+      weddingMetrics: undefined as WeddingTelemetryMetrics | undefined,
     };
   }, [telemetry, tenant]);
 
@@ -1594,53 +1399,6 @@ export function useSuggestionsEngine({
   );
 
   const readinessItems: ReadinessItem[] = useMemo(() => {
-    if (effectiveVertical === 'wedding_os') {
-      const wm = telemetry?.weddingMetrics;
-      const triageCount = (wm?.audioPending ?? 0) + (wm?.textPending ?? 0);
-      return [
-        {
-          id: 'wed_ready_waba',
-          label: 'WhatsApp Sender',
-          statusText: wm?.wabaBrand || 'Wedding Invite',
-          isReady: Boolean(wm),
-          targetTab: 'connectors',
-        },
-        {
-          id: 'wed_ready_hh',
-          label: 'Households Imported',
-          statusText: `${wm?.householdsCount ?? 0} families · ${wm?.confirmedRsvp ?? 0} confirmed`,
-          isReady: (wm?.householdsCount ?? 0) > 0,
-          targetTab: 'wedding_os',
-          weddingSubTab: 'households',
-        },
-        {
-          id: 'wed_ready_rooms',
-          label: 'Room Visibility',
-          statusText:
-            (wm?.draftRooms ?? 0) > 0
-              ? `${wm?.draftRooms} hidden from guests`
-              : 'All visible to guests',
-          isReady: (wm?.draftRooms ?? 0) === 0,
-          targetTab: 'wedding_os',
-          weddingSubTab: 'rooms',
-        },
-        {
-          id: 'wed_ready_triage',
-          label: 'Guest Replies',
-          statusText: triageCount > 0 ? `${triageCount} waiting` : 'Queue clear',
-          isReady: triageCount === 0,
-          targetTab: 'chats',
-        },
-        {
-          id: 'wed_ready_templates',
-          label: 'Meta Templates',
-          statusText: `${wm?.approvedTemplatesCount ?? 0} approved`,
-          isReady: (wm?.approvedTemplatesCount ?? 0) > 0,
-          targetTab: 'templates',
-        },
-      ];
-    }
-
     const chSum = metrics.channelsSummary;
     const hasChannelWarning =
       (chSum?.billingIssueCount ?? 0) > 0 ||
@@ -1712,128 +1470,9 @@ export function useSuggestionsEngine({
         openSettingsSection: 'integrations',
       },
     ];
-  }, [effectiveVertical, telemetry?.weddingMetrics, metrics]);
+  }, [effectiveVertical, metrics]);
 
   const allSuggestions: SuggestionItem[] = useMemo(() => {
-    if (effectiveVertical === 'wedding_os') {
-      const wm = telemetry?.weddingMetrics;
-      if (!wm) return [];
-      const wedItems: SuggestionItem[] = [];
-
-      if (wm.audioPending + wm.textPending + wm.unlinkedNums > 0) {
-        wedItems.push({
-          id: 'wed_triage',
-          phase: 'urgent',
-          contextLabel: 'Inbound Guest Replies Waiting',
-          category: 'Chats',
-          title: `Review ${wm.audioPending} Voice & ${wm.textPending} Text Replies${wm.unlinkedNums > 0 ? ` (${wm.unlinkedNums} unlinked)` : ''}`,
-          description: 'Open in Wedding WhatsApp Chats cleanly without server audio downloads and apply official RSVPs.',
-          actionLabel: 'Open Reply Inbox',
-          targetTab: 'chats',
-          relevantTabs: ['wedding_os', 'chats', 'suggestions'],
-          relevantSubTabs: ['dashboard'],
-          priorityScore: 98,
-        });
-      }
-
-      if (wm.draftRooms > 0) {
-        wedItems.push({
-          id: 'wed_rooms_lock',
-          phase: 'before',
-          contextLabel: 'Hidden from Guests',
-          category: 'Contacts',
-          title: `Show Assigned Rooms to Guests (${wm.draftRooms} Draft Suite${wm.draftRooms === 1 ? '' : 's'})`,
-          description: 'Rooms assigned in draft stay hidden from guest portals until you publish them to checked-in/arriving families.',
-          actionLabel: 'Open Rooms Studio',
-          targetTab: 'wedding_os',
-          weddingSubTab: 'rooms',
-          relevantTabs: ['wedding_os', 'suggestions'],
-          relevantSubTabs: ['dashboard', 'rooms'],
-          priorityScore: 92,
-        });
-      }
-
-      if (wm.pendingHostDesign) {
-        wedItems.push({
-          id: 'wed_host_design_review',
-          phase: 'urgent',
-          contextLabel: 'Host Review Requested',
-          category: 'Templates',
-          title: 'Approve Host Theme & Stationery Request',
-          description: 'The host family requested a stationery theme or crest update inside Theme & Design Studio.',
-          actionLabel: 'Review Theme',
-          targetTab: 'wedding_os',
-          weddingSubTab: 'theme_design',
-          relevantTabs: ['wedding_os', 'suggestions'],
-          relevantSubTabs: ['dashboard', 'theme_design'],
-          priorityScore: 91,
-        });
-      }
-
-      if (wm.pendingRsvp > 0) {
-        wedItems.push({
-          id: 'wed_nudge_pending',
-          phase: 'opportunity',
-          contextLabel: 'RSVP Follow-Up Opportunity',
-          category: 'Campaigns',
-          title: `Follow Up With ${wm.pendingRsvp} Undecided Household${wm.pendingRsvp === 1 ? '' : 's'}`,
-          description: `Send a targeted Gate-filtered reminder via ${wm.wabaBrand} in Broadcast Studio.`,
-          actionLabel: 'Open Broadcast',
-          targetTab: 'broadcast',
-          relevantTabs: ['broadcast', 'wedding_os', 'chats'],
-          relevantSubTabs: ['households', 'dashboard'],
-          priorityScore: 86,
-        });
-      }
-
-      if (wm.hostESignPending) {
-        wedItems.push({
-          id: 'wed_host_esign_pending',
-          phase: 'before',
-          contextLabel: 'Pre-Broadcast Governance',
-          category: 'Account',
-          title: 'Collect Host E-Sign Approval Before Full Launch',
-          description: 'Share the Host Portal link from Live Control so hosts sign off prior to large invite broadcasts.',
-          actionLabel: 'Open Live Control',
-          targetTab: 'wedding_os',
-          weddingSubTab: 'live_control',
-          relevantTabs: ['broadcast', 'wedding_os'],
-          relevantSubTabs: ['live_control', 'dashboard'],
-          priorityScore: 83,
-        });
-      }
-
-      if (!wm.prepEnabled) {
-        wedItems.push({
-          id: 'wed_enable_prep_reminders',
-          phase: 'before',
-          contextLabel: 'Ceremony Prep Automation Paused',
-          category: 'Automate',
-          title: 'Re-Enable Automated Ceremony Prep Reminders',
-          description: 'Automated T-2h ceremony reminders are currently paused for this wedding.',
-          actionLabel: 'Open Automate',
-          targetTab: 'automation',
-          relevantTabs: ['automation', 'wedding_os'],
-          priorityScore: 80,
-        });
-      }
-
-      wedItems.push({
-        id: 'wed_sender_connectors_check',
-        phase: 'after',
-        contextLabel: `Sender: ${wm.wabaBrand}`,
-        category: 'Account',
-        title: 'Configure Host CoEx QR or Branded WABA Sender',
-        description: 'Connect couple/host WhatsApp Business App via Meta v5 QR so automated invites show their own Name & DP.',
-        actionLabel: 'Open Connectors',
-        targetTab: 'connectors',
-        relevantTabs: ['connectors', 'broadcast', 'templates', 'chats'],
-        priorityScore: 68,
-      });
-
-      return wedItems.sort((a, b) => b.priorityScore - a.priorityScore);
-    }
-
     const items: SuggestionItem[] = [];
 
     // 0A. Workspace Subscription Lapsed Guard
@@ -2480,7 +2119,7 @@ export function useSuggestionsEngine({
     }
 
     return items.sort((a, b) => b.priorityScore - a.priorityScore);
-  }, [effectiveVertical, telemetry?.weddingMetrics, recentAction, clockMs, domainCopy, metrics, tenant?.billingStatus, tenant?.subscriptionStatus]);
+  }, [effectiveVertical, recentAction, clockMs, domainCopy, metrics, tenant?.billingStatus, tenant?.subscriptionStatus]);
 
   const activeSuggestions = useMemo(
     () =>
@@ -2523,89 +2162,6 @@ export function useSuggestionsEngine({
   }, [activeSuggestions, activeTab, currentSubTab]);
 
   const playbooks: VerticalPlaybook[] = useMemo(() => {
-    if (effectiveVertical === 'wedding_os') {
-      const wm = telemetry?.weddingMetrics;
-      const wabaReady = Boolean(wm);
-      const tplsReady = (wm?.approvedTemplatesCount ?? 0) > 0;
-      const hhReady = (wm?.householdsCount ?? 0) > 0;
-      const rsvpActive = (wm?.confirmedRsvp ?? 0) > 0;
-      const triageClear = (wm?.audioPending ?? 0) + (wm?.textPending ?? 0) === 0;
-      const roomsPublished = (wm?.publishedRooms ?? 0) > 0 && (wm?.draftRooms ?? 0) === 0;
-
-      return [
-        {
-          id: 'lead_flow',
-          title: 'Pre-Wedding Setup & WABA Sender',
-          subtitle: 'Lock your WhatsApp sender identity, approved invite templates, and family roster.',
-          steps: [
-            {
-              id: 'wed_pb_1',
-              stage: 'Before',
-              title: 'Configure Our Number or Host Own CoEx QR',
-              detail: `Active sender: ${wm?.wabaBrand || 'Wedding Invite'}. Tokens are encrypted at rest via AES-256-GCM.`,
-              actionLabel: 'Open Connectors',
-              targetTab: 'connectors',
-              isSatisfied: wabaReady,
-            },
-            {
-              id: 'wed_pb_2',
-              stage: 'Before',
-              title: 'Approve official invite & hospitality templates',
-              detail: 'Verify Header, Footer, and interactive buttons before launching family broadcasts.',
-              actionLabel: 'Open Templates',
-              targetTab: 'templates',
-              isSatisfied: tplsReady,
-            },
-            {
-              id: 'wed_pb_3',
-              stage: 'During',
-              title: 'Import families & assign Invite Tiers',
-              detail: `${wm?.householdsCount ?? 0} households staged in ${wm?.weddingTitle || 'Studio'}.`,
-              actionLabel: 'Open Households',
-              targetTab: 'wedding_os',
-              weddingSubTab: 'households',
-              isSatisfied: hhReady,
-            },
-          ],
-        },
-        {
-          id: 'broadcast_cycle',
-          title: 'RSVP, Ceremony Rules & Room Visibility Cycle',
-          subtitle: 'Collect split ceremony RSVPs, resolve WhatsApp replies, and lift room privacy locks.',
-          steps: [
-            {
-              id: 'wed_rc_1',
-              stage: 'Before',
-              title: 'Schedule Gate-filtered invite & RSVP broadcasts',
-              detail: `${wm?.pendingRsvp ?? 0} households awaiting RSVP confirmation.`,
-              actionLabel: 'Open Broadcast',
-              targetTab: 'broadcast',
-              isSatisfied: rsvpActive,
-            },
-            {
-              id: 'wed_rc_2',
-              stage: 'During',
-              title: 'Triage WhatsApp voice notes & direct family chats',
-              detail: 'Apply planner RSVP updates and private coordinator desk notes across all devices.',
-              actionLabel: 'Open Chats',
-              targetTab: 'chats',
-              isSatisfied: triageClear,
-            },
-            {
-              id: 'wed_rc_3',
-              stage: 'After',
-              title: 'Make assigned rooms visible to guests',
-              detail: `${wm?.publishedRooms ?? 0} visible to guests · ${wm?.draftRooms ?? 0} hidden in draft.`,
-              actionLabel: 'Open Rooms',
-              targetTab: 'wedding_os',
-              weddingSubTab: 'rooms',
-              isSatisfied: roomsPublished,
-            },
-          ],
-        },
-      ];
-    }
-
     const templateReady = metrics.approvedTemplatesCount > 0;
     const flowLive = metrics.activeWorkflowsCount > 0;
     const contactsReady = metrics.labeledCustomersCount > 0;
@@ -2854,7 +2410,7 @@ export function useSuggestionsEngine({
         ],
       },
     ];
-  }, [effectiveVertical, telemetry?.weddingMetrics, domainCopy, metrics, recentAction]);
+  }, [effectiveVertical, domainCopy, metrics, recentAction]);
 
   const triggerRefreshTelemetry = useCallback(
     () => refreshTelemetry(true, false),

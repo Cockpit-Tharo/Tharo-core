@@ -170,7 +170,7 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
 
     const measureSplitInspector = () => {
       const candidates = document.querySelectorAll<HTMLElement>(
-        '[data-paged-form-root="true"], [data-adaptive-right-inspector="true"], [data-wedding-right-drawer="true"]'
+        '[data-paged-form-root="true"], [data-adaptive-right-inspector="true"]'
       );
       if (candidates.length === 0) {
         setSplitInspectorOccupied(false);
@@ -236,13 +236,7 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
       if (target.customer && onSelectCustomer) {
         onSelectCustomer(target.customer);
       }
-      if (target.weddingSubTab && typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('tharo:wedding-navigate', {
-            detail: { tab: target.targetTab || 'wedding_os', subTab: target.weddingSubTab },
-          })
-        );
-      } else if (target.targetTab) {
+      if (target.targetTab) {
         onNavigateTab(target.targetTab);
       }
       if (target.studioCommand) {

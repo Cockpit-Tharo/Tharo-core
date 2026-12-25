@@ -91,7 +91,6 @@ interface DashboardWidgetGridProps {
   vertical: IndustryVerticalId;
   isSuperAdmin?: boolean;
   branchId?: string;
-  weddingId?: string;
   isMultiBranch?: boolean;
   timeScope?: string;
   onOpenUpgradeModal?: () => void;
@@ -105,7 +104,6 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
   vertical,
   isSuperAdmin = false,
   branchId,
-  weddingId,
   isMultiBranch = false,
   timeScope = 'week',
   onOpenEditWidgets,
@@ -154,10 +152,9 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
     vertical,
     isSuperAdmin,
     branchId,
-    weddingId,
     isMultiBranch,
     timeScope,
-    skipTelemetryFetch: Boolean(liveData && (vertical === 'salon' || vertical === 'wedding_os'))
+    skipTelemetryFetch: Boolean(liveData && vertical === 'salon')
   });
 
   const [stackPickerSourceId, setStackPickerSourceId] = useState<string | null>(null);
@@ -292,7 +289,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
           </button>
         </div>
       ) : (
-        <div className={`${styles.widgetBentoGrid} ${(vertical === 'salon' || vertical === 'wedding_os') ? styles.salonBentoGrid : ''}`}>
+        <div className={`${styles.widgetBentoGrid} ${vertical === 'salon' ? styles.salonBentoGrid : ''}`}>
           {renderUnits.map((unit) => {
             if (unit.type === 'stack') {
               const stackSize = unit.size || WIDGET_REGISTRY[unit.items[0]?.id]?.defaultSize || 'sm';

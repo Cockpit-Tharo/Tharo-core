@@ -27,7 +27,6 @@ import {
   Percent,
   Package,
   Headphones,
-  Utensils,
   LogOut
 } from 'lucide-react';
 import { useBranch, PresenceStatus } from '@/context/BranchContext';
@@ -41,7 +40,6 @@ import {
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { OS_SWITCH_ORDER } from './FloatingNavRail';
 
-import { isWeddingSubdomainHost } from '@/weds/lib/routing';
 import { isLocalDevHostname } from '@/lib/verticalHostConfig';
 
 interface MobileProfileViewProps {
@@ -55,7 +53,6 @@ interface MobileProfileViewProps {
   onOpenSystemLogs?: () => void;
   onSelectVertical?: (vertical: IndustryVerticalId) => void;
   canViewAuditLogs?: boolean;
-  isWeddingHostLocked?: boolean;
 }
 
 export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
@@ -65,8 +62,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
   onOpenSettings,
   onOpenSystemLogs,
   onSelectVertical,
-  canViewAuditLogs = false,
-  isWeddingHostLocked = false
+  canViewAuditLogs = false
 }) => {
   const router = useRouter();
   const {
@@ -169,7 +165,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
         })}`
       : 'Direct';
 
-  const sectionIcons: Record<SettingsSectionId, { icon: React.ReactNode; bg: string }> = {
+  const sectionIcons: Partial<Record<SettingsSectionId, { icon: React.ReactNode; bg: string }>> = {
     clinic: {
       icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
       bg: 'bg-sky-50 dark:bg-sky-950/50 border-sky-200/80 dark:border-sky-800/60'
@@ -196,10 +192,6 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
     },
     integrations: {
       icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
-    },
-    wedding_catalogs: {
-      icon: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
       bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
     },
     payments_gst: {
@@ -255,11 +247,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
     );
   }, [deepSearchItems, normalizedQuery]);
 
-  const isHostSubdomainLocked =
-    isWeddingHostLocked ||
-    (typeof window !== 'undefined' && isWeddingSubdomainHost(window.location.hostname));
   const canSwitchOsMode =
-    !isHostSubdomainLocked &&
     typeof window !== 'undefined' &&
     isLocalDevHostname(window.location.hostname);
 
@@ -536,7 +524,10 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
                 </div>
                 <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.09] bg-white/95 dark:bg-[#14161c]/95 divide-y divide-slate-200/70 dark:divide-white/[0.07] overflow-hidden">
                   {items.map((mod) => {
-                    const visual = sectionIcons[mod.id];
+                    const visual = sectionIcons[mod.id] ?? {
+                      icon: <Building2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+                      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
+                    };
                     return (
                       <button
                         key={mod.id}
@@ -597,7 +588,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
             </button>
           )}
 
-          {(activeVertical === 'salon' || activeVertical === 'wedding_os') && (
+          {activeVertical === 'salon' && (
             <>
               <button
                 type="button"
@@ -612,33 +603,18 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
                 <ChevronRight className="w-4 h-4 text-slate-400" />
               </button>
 
-              {(authUserProfile?.email || activeVertical === 'wedding_os') && (
+              {authUserProfile?.email && (
                 <button
                   type="button"
                   onClick={() => {
-                    if (activeVertical === 'wedding_os') {
-                      void fetch('/api/wedding/auth/logout', {
-                        method: 'POST',
-                        credentials: 'include',
-                      })
-                        .catch(() => {})
-                        .finally(() => {
-                          void logoutAndRedirect();
-                        });
-                    } else {
-                      void logoutAndRedirect();
-                    }
+                    void logoutAndRedirect();
                   }}
                   data-testid="mobile-sign-out-btn"
                   className="w-full min-h-[48px] px-3.5 rounded-2xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-3 hover:bg-rose-100/70 dark:hover:bg-rose-950/50 cursor-pointer"
                 >
                   <span className="flex items-center gap-3 text-[13px] font-semibold text-rose-700 dark:text-rose-300">
                     <LogOut className="w-4 h-4 shrink-0" />
-                    <span>
-                      {activeVertical === 'wedding_os' || activeVertical === 'salon'
-                        ? 'Sign Out'
-                        : 'Sign Out (Empty Mode)'}
-                    </span>
+                    <span>{activeVertical === 'salon' ? 'Sign Out' : 'Sign Out (Empty Mode)'}</span>
                   </span>
                   <ChevronRight className="w-4 h-4 text-rose-400" />
                 </button>

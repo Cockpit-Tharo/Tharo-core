@@ -34,6 +34,7 @@
     "salon_shell": [
       "web/src/app/page.tsx",
       "web/src/app/layout.tsx",
+      "web/src/components/layout/SalonAppShell.tsx",
       "web/src/lib/devicePerformanceTier.ts",
       "web/src/components/salon/shared/SalonSelect.tsx",
       "web/src/components/salon/shared/SalonPagedForm.tsx",
@@ -63,6 +64,7 @@
       "kernel-os/src/wedding/**",
       "kernel-os/src/core/pipo/wedding/**",
       "web/src/components/weds/**",
+      "web/src/components/weds/shell/**",
       "web/src/components/widgets/WeddingBento.module.css",
       "web/src/components/widgets/WeddingBentoWidgets.tsx",
       "web/src/weds/**",
