@@ -4,6 +4,11 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
+import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
   SALON_BENTO_STATUS_SURFACES,
@@ -154,16 +159,39 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const posTodayIso = (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  })();
+  const servicesCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/services');
+  const productsCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/products');
+  const pkgTemplatesCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/packages/templates');
+  const clientsCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/clients');
+  const staffCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/staff');
+  const apptsTodayCacheKey = buildSalonCacheKey(tenantCacheId, `/api/salon/appointments?date=${posTodayIso}`);
+
+  const cachedInitialServices = getSalonCached<SalonService[]>(servicesCacheKey);
+  const cachedInitialProducts = getSalonCached<SalonProduct[]>(productsCacheKey);
+  const cachedInitialPackages = getSalonCached<SalonPackageTemplate[]>(pkgTemplatesCacheKey);
+  const cachedInitialClients = getSalonCached<SalonClient[]>(clientsCacheKey);
+  const cachedInitialStaff = getSalonCached<SalonStaff[]>(staffCacheKey);
+  const cachedInitialAppts = getSalonCached<SalonAppointment[]>(apptsTodayCacheKey);
+
   const effectiveSearchQuery = searchQuery === '' ? '' : debouncedSearchQuery;
-  const [services, setServices] = useState<SalonService[]>([]);
-  const [products, setProducts] = useState<SalonProduct[]>([]);
-  const [packages, setPackages] = useState<SalonPackageTemplate[]>([]);
-  const [clients, setClients] = useState<SalonClient[]>([]);
-  const [staffList, setStaffList] = useState<SalonStaff[]>([]);
-  const [todayAppointments, setTodayAppointments] = useState<SalonAppointment[]>([]);
+  const [services, setServices] = useState<SalonService[]>(() => cachedInitialServices || []);
+  const [products, setProducts] = useState<SalonProduct[]>(() => cachedInitialProducts || []);
+  const [packages, setPackages] = useState<SalonPackageTemplate[]>(
+    () => (cachedInitialPackages ? cachedInitialPackages.filter((p) => p.isActive !== false) : [])
+  );
+  const [clients, setClients] = useState<SalonClient[]>(() => cachedInitialClients || []);
+  const [staffList, setStaffList] = useState<SalonStaff[]>(() => cachedInitialStaff || []);
+  const [todayAppointments, setTodayAppointments] = useState<SalonAppointment[]>(
+    () => cachedInitialAppts || []
+  );
   const [linkedAppointment, setLinkedAppointment] = useState<SalonAppointment | null>(null);
   const [queueNowMs, setQueueNowMs] = useState<number>(() => Date.now());
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !cachedInitialServices && !cachedInitialProducts);
   const [isMobileKeyboardOrSheetOpen, setIsMobileKeyboardOrSheetOpen] = useState(false);
 
   useEffect(() => {
@@ -326,7 +354,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   >(null);
 
   const loadPOSData = async () => {
-    setIsLoading(true);
+    if (!getSalonCached(servicesCacheKey) && !getSalonCached(productsCacheKey)) {
+      setIsLoading(true);
+    }
     try {
       const todayIso = getTodayIso();
       const [srvData, prodData, pkgData, cliData, stData, settingsData, apptData] = await Promise.all([
@@ -388,9 +418,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       }
 
       if (srvData && srvData.services && srvData.services.length > 0) {
+        setSalonCached(servicesCacheKey, srvData.services);
         setServices(srvData.services);
       }
       if (prodData && prodData.products && prodData.products.length > 0) {
+        setSalonCached(productsCacheKey, prodData.products);
         setProducts(prodData.products);
         try {
           const preselectId = sessionStorage.getItem('tharo_salon_pos_preselect_product');
@@ -406,6 +438,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         } catch {}
       }
       if (pkgData && Array.isArray(pkgData.templates)) {
+        setSalonCached(pkgTemplatesCacheKey, pkgData.templates);
         const activePkgs = pkgData.templates.filter(p => p.isActive !== false);
         setPackages(activePkgs);
         try {
@@ -424,12 +457,18 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         } catch {}
       }
       if (cliData && cliData.clients && cliData.clients.length > 0) {
+        setSalonCached(clientsCacheKey, cliData.clients);
         setClients(cliData.clients);
       }
       if (stData && stData.staff && stData.staff.length > 0) {
+        setSalonCached(staffCacheKey, stData.staff);
         setStaffList(stData.staff);
       }
       if (apptData?.success && Array.isArray(apptData.appointments)) {
+        setSalonCached(
+          buildSalonCacheKey(tenantCacheId, `/api/salon/appointments?date=${todayIso}`),
+          apptData.appointments
+        );
         setTodayAppointments(apptData.appointments);
       }
       try {

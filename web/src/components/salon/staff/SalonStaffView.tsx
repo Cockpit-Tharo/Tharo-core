@@ -4,6 +4,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
 import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
+import {
   SalonDateFilterSection,
   SalonDateFilterState,
   createDefaultSalonDateFilterState,
@@ -127,17 +132,29 @@ type StaffPanelMode = 'dossier' | 'form' | 'attendance' | null;
 const STAFF_LEFT_RAIL_STORAGE_KEY = 'salon_staff_left_rail_open';
 
 export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
+  tenant,
   showKpiWidgets = true,
   onNavigateToPayroll,
   drilldown,
   onConsumeDrilldown,
 }) => {
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const [todayIso] = useState<string>(() => toLocalIsoDateString(new Date()) || '');
+  const staffCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/staff');
+  const attCacheKey = buildSalonCacheKey(tenantCacheId, `/api/salon/attendance?date=${todayIso}&includeAll=true`);
+  const srvCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/services');
   const [activeTab, setActiveTab] = useState<StaffViewTab>('roster');
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
-  const [staffList, setStaffList] = useState<SalonStaff[]>([]);
-  const [servicesCatalog, setServicesCatalog] = useState<SalonService[]>([]);
-  const [attendanceRecords, setAttendanceRecords] = useState<SalonAttendance[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [staffList, setStaffList] = useState<SalonStaff[]>(() =>
+    getSalonCached<SalonStaff[]>(staffCacheKey) || []
+  );
+  const [servicesCatalog, setServicesCatalog] = useState<SalonService[]>(() =>
+    getSalonCached<SalonService[]>(srvCacheKey) || []
+  );
+  const [attendanceRecords, setAttendanceRecords] = useState<SalonAttendance[]>(() =>
+    getSalonCached<SalonAttendance[]>(attCacheKey) || []
+  );
+  const [isLoading, setIsLoading] = useState(() => !getSalonCached<SalonStaff[]>(staffCacheKey));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState('All');
@@ -145,7 +162,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const [employmentTypeFilter, setEmploymentTypeFilter] = useState<'all' | 'Full-Time' | 'Part-Time' | 'Consultant'>('all');
   const [kycFilter, setKycFilter] = useState<'all' | 'verified' | 'pending'>('all');
 
-  const [todayIso] = useState<string>(() => toLocalIsoDateString(new Date()) || '');
   const [attendanceDateFilter, setAttendanceDateFilter] = useState<SalonDateFilterState>(() =>
     createDefaultSalonDateFilterState()
   );
@@ -223,6 +239,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     try {
       const data = await apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff');
       if (data?.success && data.staff) {
+        setSalonCached(staffCacheKey, data.staff);
         setStaffList(data.staff);
         setSelectedStaff((prev) =>
           prev ? data.staff.find((s) => s._id === prev._id) || prev : null
@@ -231,7 +248,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     } catch (err) {
       console.error('Failed to fetch salon staff:', err);
     }
-  }, [isExplicitSalonPersona, salonPersona]);
+  }, [isExplicitSalonPersona, salonPersona, staffCacheKey]);
 
   const fetchAttendance = useCallback(async (dateStr: string) => {
     try {
@@ -239,12 +256,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         `/api/salon/attendance?date=${encodeURIComponent(dateStr)}&includeAll=true`
       );
       if (data?.success && data.records) {
+        setSalonCached(buildSalonCacheKey(tenantCacheId, `/api/salon/attendance?date=${dateStr}&includeAll=true`), data.records);
         setAttendanceRecords(data.records);
       }
     } catch (err) {
       console.error('Failed to fetch attendance:', err);
     }
-  }, []);
+  }, [tenantCacheId]);
 
   useEffect(() => {
     if (!isExplicitSalonPersona || salonPersona !== 'stylist') {
@@ -294,12 +312,15 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       .then(([staffRes, attRes, srvRes]) => {
         if (!active) return;
         if (staffRes?.success && staffRes.staff) {
+          setSalonCached(staffCacheKey, staffRes.staff);
           setStaffList(staffRes.staff);
         }
         if (attRes?.success && attRes.records) {
+          setSalonCached(attCacheKey, attRes.records);
           setAttendanceRecords(attRes.records);
         }
         if (srvRes?.success && srvRes.services) {
+          setSalonCached(srvCacheKey, srvRes.services);
           setServicesCatalog(srvRes.services);
         }
       })

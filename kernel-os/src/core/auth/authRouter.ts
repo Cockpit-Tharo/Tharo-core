@@ -273,9 +273,7 @@ router.post('/register', registerLimiter, async (req: Request, res: Response) =>
 
     const accessToken = signAccessToken(payload);
     const refreshToken = signRefreshToken(payload);
-    user.refreshTokenHash = hashRefreshToken(refreshToken);
-    user.previousRefreshTokenHash = undefined;
-    user.previousRefreshTokenValidUntil = undefined;
+    const refreshHash = hashRefreshToken(refreshToken);
     user.lastLogin = new Date();
     await user.save();
 
@@ -286,6 +284,7 @@ router.post('/register', registerLimiter, async (req: Request, res: Response) =>
       ipAddress,
       userAgent,
       deviceLabel: summarizeDeviceLabel(userAgent),
+      refreshTokenHash: refreshHash,
       lastActiveAt: new Date(),
     }).catch(() => {});
 
@@ -396,6 +395,7 @@ router.post('/login', async (req: Request, res: Response) => {
 
     const accessToken = signAccessToken(payload);
     const refreshToken = signRefreshToken(payload);
+    const refreshHash = hashRefreshToken(refreshToken);
 
     await UserSession.create({
       sid,
@@ -404,13 +404,10 @@ router.post('/login', async (req: Request, res: Response) => {
       ipAddress,
       userAgent,
       deviceLabel: summarizeDeviceLabel(userAgent),
+      refreshTokenHash: refreshHash,
       lastActiveAt: new Date(),
     }).catch(() => {});
 
-    // Store hashed refresh token (rotation on next use)
-    user.refreshTokenHash = hashRefreshToken(refreshToken);
-    user.previousRefreshTokenHash = undefined;
-    user.previousRefreshTokenValidUntil = undefined;
     user.lastLogin = new Date();
     await user.save();
 
@@ -469,34 +466,51 @@ router.post('/refresh', authRefreshLimiter, async (req: Request, res: Response) 
       return res.status(401).json({ error: 'User not found or inactive.' });
     }
 
-    // Verify stored hash matches incoming token (with 30s rotation grace window for dropped mobile responses)
     const incomingHash = hashRefreshToken(refreshToken);
-    const isGraceMatch =
-      Boolean(user.previousRefreshTokenHash) &&
-      user.previousRefreshTokenHash === incomingHash &&
-      Boolean(user.previousRefreshTokenValidUntil) &&
-      (user.previousRefreshTokenValidUntil as Date).getTime() > Date.now();
+    const REFRESH_GRACE_WINDOW_MS = 60_000;
+    const session = payload.sid
+      ? await UserSession.findOne({ sid: payload.sid }).select(
+          '+refreshTokenHash +previousRefreshTokenHash +previousRefreshTokenValidUntil'
+        )
+      : null;
 
-    if (user.refreshTokenHash !== incomingHash && !isGraceMatch) {
-      // Possible token theft :  invalidate all sessions
-      user.refreshTokenHash = undefined;
-      user.previousRefreshTokenHash = undefined;
-      user.previousRefreshTokenValidUntil = undefined;
-      await user.save();
-      return res.status(401).json({ error: 'Refresh token compromised. Please login again.' });
+    if (session?.revokedAt) {
+      invalidateAuthStatusCache({ sid: session.sid });
+      return res.status(401).json({ error: 'Session revoked. Please login again.', code: 'SESSION_REVOKED' });
     }
 
-    // Issue new token pair
-    if (payload.sid) {
-      const existingSess = await UserSession.findOne({ sid: payload.sid }).select('revokedAt').lean();
-      if (existingSess?.revokedAt) {
-        return res.status(401).json({ error: 'Session revoked. Please login again.', code: 'SESSION_REVOKED' });
+    if (session && (session.refreshTokenHash || session.previousRefreshTokenHash)) {
+      const isCurrentMatch = session.refreshTokenHash === incomingHash;
+      const isGraceMatch =
+        Boolean(session.previousRefreshTokenHash) &&
+        session.previousRefreshTokenHash === incomingHash &&
+        Boolean(session.previousRefreshTokenValidUntil) &&
+        (session.previousRefreshTokenValidUntil as Date).getTime() > Date.now();
+
+      if (!isCurrentMatch && !isGraceMatch) {
+        // Possible replay on this specific device session: revoke only this sid
+        session.revokedAt = new Date();
+        session.refreshTokenHash = null;
+        session.previousRefreshTokenHash = null;
+        session.previousRefreshTokenValidUntil = null;
+        await session.save();
+        invalidateAuthStatusCache({ sid: session.sid });
+        return res.status(401).json({ error: 'Refresh token compromised. Please login again.' });
       }
-      await UserSession.updateOne(
-        { sid: payload.sid },
-        { $set: { lastActiveAt: new Date(), ipAddress: extractClientIp(req) } }
-      ).catch(() => {});
+    } else {
+      // One-time migration fallback for legacy pre-per-session tokens stored on User
+      const isLegacyCurrentMatch = Boolean(user.refreshTokenHash) && user.refreshTokenHash === incomingHash;
+      const isLegacyGraceMatch =
+        Boolean(user.previousRefreshTokenHash) &&
+        user.previousRefreshTokenHash === incomingHash &&
+        Boolean(user.previousRefreshTokenValidUntil) &&
+        (user.previousRefreshTokenValidUntil as Date).getTime() > Date.now();
+
+      if (!isLegacyCurrentMatch && !isLegacyGraceMatch) {
+        return res.status(401).json({ error: 'Refresh token compromised. Please login again.' });
+      }
     }
+
     const sid = payload.sid || crypto.randomUUID();
     const targetTenantId = payload.tenantId ?? user.tenantId?.toString() ?? null;
     let effectiveRole = user.role;
@@ -529,13 +543,31 @@ router.post('/refresh', authRefreshLimiter, async (req: Request, res: Response) 
     };
     const newAccessToken = signAccessToken(newPayload);
     const newRefreshToken = signRefreshToken(newPayload);
+    const newRefreshHash = hashRefreshToken(newRefreshToken);
+    const graceUntil = new Date(Date.now() + REFRESH_GRACE_WINDOW_MS);
 
-    if (user.refreshTokenHash) {
-      user.previousRefreshTokenHash = user.refreshTokenHash;
-      user.previousRefreshTokenValidUntil = new Date(Date.now() + 30_000);
+    if (session) {
+      session.previousRefreshTokenHash = session.refreshTokenHash || incomingHash;
+      session.previousRefreshTokenValidUntil = graceUntil;
+      session.refreshTokenHash = newRefreshHash;
+      session.lastActiveAt = new Date();
+      session.ipAddress = extractClientIp(req);
+      await session.save();
+    } else {
+      const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
+      await UserSession.create({
+        sid,
+        userId: user._id,
+        tenantId: targetTenantId,
+        ipAddress: extractClientIp(req),
+        userAgent,
+        deviceLabel: summarizeDeviceLabel(userAgent),
+        refreshTokenHash: newRefreshHash,
+        previousRefreshTokenHash: incomingHash,
+        previousRefreshTokenValidUntil: graceUntil,
+        lastActiveAt: new Date(),
+      }).catch(() => {});
     }
-    user.refreshTokenHash = hashRefreshToken(newRefreshToken);
-    await user.save();
 
     res.cookie('refreshToken', newRefreshToken, getRefreshCookieOptions(true));
 
@@ -548,14 +580,26 @@ router.post('/refresh', authRefreshLimiter, async (req: Request, res: Response) 
 // ── POST /api/auth/logout ──────────────────────────────────────────────────
 router.post('/logout', requireAuth, async (req: Request, res: Response) => {
   try {
-    await User.findByIdAndUpdate(req.user!.userId, {
-      refreshTokenHash: null,
-      previousRefreshTokenHash: null,
-      previousRefreshTokenValidUntil: null,
-    });
-    invalidateAuthStatusCache({ userId: req.user!.userId });
     if (req.user?.sid) {
-      await UserSession.updateOne({ sid: req.user.sid }, { $set: { revokedAt: new Date() } }).catch(() => {});
+      await UserSession.updateOne(
+        { sid: req.user.sid },
+        {
+          $set: {
+            revokedAt: new Date(),
+            refreshTokenHash: null,
+            previousRefreshTokenHash: null,
+            previousRefreshTokenValidUntil: null,
+          },
+        }
+      ).catch(() => {});
+      invalidateAuthStatusCache({ sid: req.user.sid });
+    } else {
+      await User.findByIdAndUpdate(req.user!.userId, {
+        refreshTokenHash: null,
+        previousRefreshTokenHash: null,
+        previousRefreshTokenValidUntil: null,
+      });
+      invalidateAuthStatusCache({ userId: req.user!.userId });
     }
     res.clearCookie('refreshToken', getRefreshCookieOptions(false));
     return res.status(200).json({ message: 'Logged out successfully.' });
@@ -683,10 +727,7 @@ router.post('/switch-workspace', requireAuth, async (req: Request, res: Response
 
     const accessToken = signAccessToken(nextPayload);
     const refreshToken = signRefreshToken(nextPayload);
-    user.refreshTokenHash = hashRefreshToken(refreshToken);
-    user.previousRefreshTokenHash = undefined;
-    user.previousRefreshTokenValidUntil = undefined;
-    await user.save();
+    const refreshHash = hashRefreshToken(refreshToken);
 
     await UserSession.create({
       sid,
@@ -695,6 +736,7 @@ router.post('/switch-workspace', requireAuth, async (req: Request, res: Response
       ipAddress,
       userAgent,
       deviceLabel: summarizeDeviceLabel(userAgent),
+      refreshTokenHash: refreshHash,
       lastActiveAt: new Date(),
     }).catch(() => {});
 
@@ -756,7 +798,14 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
     // Revoke all active access sessions immediately on password change
     await UserSession.updateMany(
       { userId: user._id, revokedAt: null },
-      { $set: { revokedAt: new Date() } }
+      {
+        $set: {
+          revokedAt: new Date(),
+          refreshTokenHash: null,
+          previousRefreshTokenHash: null,
+          previousRefreshTokenValidUntil: null,
+        },
+      }
     );
     invalidateAuthStatusCache({ userId: user._id.toString() });
 
@@ -822,10 +871,14 @@ router.delete('/sessions/:sid', requireAuth, async (req: Request, res: Response)
     }
 
     session.revokedAt = new Date();
+    session.refreshTokenHash = null;
+    session.previousRefreshTokenHash = null;
+    session.previousRefreshTokenValidUntil = null;
     await session.save();
     invalidateAuthStatusCache({
       userId: session.userId.toString(),
       tenantId: session.tenantId ? session.tenantId.toString() : undefined,
+      sid,
     });
     return res.status(200).json({ success: true, sid, revokedAt: session.revokedAt });
   } catch (err: any) {

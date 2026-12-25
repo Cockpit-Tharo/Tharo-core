@@ -4,6 +4,11 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSelect } from '../shared/SalonSelect';
+import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
   SalonClientTierName,
@@ -143,8 +148,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   drilldown,
   onConsumeDrilldown,
 }) => {
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const waitlistCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/waitlist');
+  const cachedInitialWaitlist = getSalonCached<SalonWaitlistEntry[]>(waitlistCacheKey);
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
-  const [waitlist, setWaitlist] = useState<SalonWaitlistEntry[]>([]);
+  const [waitlist, setWaitlist] = useState<SalonWaitlistEntry[]>(() => cachedInitialWaitlist || []);
   const [stats, setStats] = useState<SalonWaitlistStats>({
     total: 0,
     waiting: 0,
@@ -153,7 +161,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     cancelled: 0,
     fillRate: 0
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedInitialWaitlist);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'Waiting' | 'Notified' | 'Booked' | 'Cancelled'>('all');
@@ -210,15 +218,23 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   }, []);
 
   // Live Services, Stylists & Clients Catalogs
-  const [serviceCatalog, setServiceCatalog] = useState<SalonService[]>([]);
-  const [stylistCatalog, setStylistCatalog] = useState<SalonStaff[]>([]);
-  const [clientCatalog, setClientCatalog] = useState<SalonClient[]>([]);
+  const [serviceCatalog, setServiceCatalog] = useState<SalonService[]>(
+    () => getSalonCached<SalonService[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/services')) || []
+  );
+  const [stylistCatalog, setStylistCatalog] = useState<SalonStaff[]>(() => {
+    const cached = getSalonCached<SalonStaff[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/staff'));
+    return cached ? cached.filter((s) => s.isActive !== false) : [];
+  });
+  const [clientCatalog, setClientCatalog] = useState<SalonClient[]>(
+    () => getSalonCached<SalonClient[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/clients')) || []
+  );
 
   // Form State
   const [formData, setFormData] = useState(() => ({
     clientName: '',
     clientPhone: '+91 ',
-    serviceName: '',
+    serviceName:
+      getSalonCached<SalonService[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/services'))?.[0]?.name || '',
     stylistName: 'Any Available Senior Stylist',
     requestedDate: getTodayIsoLocal(),
     preferredTime: 'Morning (10:00 AM - 1:00 PM)',
@@ -237,6 +253,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     ([svcRes, staffRes, clientRes]: Awaited<ReturnType<typeof loadCatalogsData>>) => {
       if (svcRes.status === 'fulfilled' && svcRes.value?.services) {
         const svcs = svcRes.value.services;
+        setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/services'), svcs);
         setServiceCatalog(svcs);
         setFormData((prev) => ({
           ...prev,
@@ -244,13 +261,15 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         }));
       }
       if (staffRes.status === 'fulfilled' && staffRes.value?.staff) {
+        setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/staff'), staffRes.value.staff);
         setStylistCatalog(staffRes.value.staff.filter((s) => s.isActive !== false));
       }
       if (clientRes.status === 'fulfilled' && Array.isArray(clientRes.value?.clients)) {
+        setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/clients'), clientRes.value.clients);
         setClientCatalog(clientRes.value.clients);
       }
     },
-    []
+    [tenantCacheId]
   );
 
   const loadWaitlistData = useCallback(async () => {
@@ -265,10 +284,15 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   }, [selectedStatus, selectedDate, debouncedSearchQuery]);
 
   const fetchWaitlist = useCallback(async () => {
-    setLoading(true);
+    if (!getSalonCached(waitlistCacheKey)) {
+      setLoading(true);
+    }
     try {
       const res = await loadWaitlistData();
       if (res && res.waitlist) {
+        if (selectedStatus === 'all' && !selectedDate && !debouncedSearchQuery) {
+          setSalonCached(waitlistCacheKey, res.waitlist);
+        }
         setWaitlist(res.waitlist);
         if (res.stats) setStats(res.stats);
       }
@@ -277,7 +301,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [loadWaitlistData]);
+  }, [loadWaitlistData, waitlistCacheKey, selectedStatus, selectedDate, debouncedSearchQuery]);
 
   const fetchWaitlistRef = useRef(fetchWaitlist);
   useEffect(() => {
@@ -291,6 +315,9 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         const res = await loadWaitlistData();
         if (!active) return;
         if (res && res.waitlist) {
+          if (selectedStatus === 'all' && !selectedDate && !debouncedSearchQuery) {
+            setSalonCached(waitlistCacheKey, res.waitlist);
+          }
           setWaitlist(res.waitlist);
           if (res.stats) setStats(res.stats);
         }
@@ -303,7 +330,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     return () => {
       active = false;
     };
-  }, [loadWaitlistData]);
+  }, [loadWaitlistData, waitlistCacheKey, selectedStatus, selectedDate, debouncedSearchQuery]);
 
   useEffect(() => {
     let active = true;

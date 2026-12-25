@@ -3,6 +3,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
 import { getFormSubmissionStatusMeta } from '../shared/SalonStatusTheme';
 import { SalonPhoneInline } from '../shared/salonPhone';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
@@ -118,13 +123,24 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   drilldown,
   onConsumeDrilldown,
 }) => {
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const templatesCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/forms/templates');
+  const submissionsCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/forms/submissions');
+  const clientsCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/clients');
+  const cachedInitialTemplates = getSalonCached<SalonFormTemplate[]>(templatesCacheKey);
+  const cachedInitialSubmissions = getSalonCached<SalonFormSubmission[]>(submissionsCacheKey);
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'submissions' | 'templates' | 'allergies'>('submissions');
-  const [templates, setTemplates] = useState<SalonFormTemplate[]>([]);
-  const [submissions, setSubmissions] = useState<SalonFormSubmission[]>([]);
+  const [templates, setTemplates] = useState<SalonFormTemplate[]>(() => cachedInitialTemplates || []);
+  const [submissions, setSubmissions] = useState<SalonFormSubmission[]>(() => cachedInitialSubmissions || []);
   const [crmClients, setCrmClients] = useState<
     Pick<SalonClient, '_id' | 'phone' | 'membershipTier'>[]
-  >([]);
+  >(() => {
+    const cachedClients = getSalonCached<SalonClient[]>(clientsCacheKey);
+    return cachedClients
+      ? cachedClients.map((c) => ({ _id: c._id, phone: c.phone, membershipTier: c.membershipTier }))
+      : [];
+  });
   const [stats, setStats] = useState<SalonFormsStats>({
     totalTemplates: 0,
     totalSubmissions: 0,
@@ -133,7 +149,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     flaggedAllergies: 0
   });
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedInitialTemplates && !cachedInitialSubmissions);
   const [deleteTargetTpl, setDeleteTargetTpl] = useState<{
     id: string;
     title: string;
@@ -535,6 +551,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     try {
       const res = await apiClient<{ clients?: SalonClient[] }>('/api/salon/clients');
       if (res && Array.isArray(res.clients)) {
+        setSalonCached(clientsCacheKey, res.clients);
         setCrmClients(
           res.clients.map((c) => ({
             _id: c._id,
@@ -546,7 +563,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     } catch {
       // Retain backend-enriched sub.membershipTier gracefully
     }
-  }, []);
+  }, [clientsCacheKey]);
 
   const getSubmissionTier = useCallback(
     (sub: SalonFormSubmission) =>
@@ -566,7 +583,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
   const fetchFormsData = useCallback(async (silent = false) => {
     try {
-      const shouldShowLoader = !silent && !hasLoadedOnceRef.current;
+      const hasCached = Boolean(cachedInitialTemplates || cachedInitialSubmissions);
+      const shouldShowLoader = !silent && !hasLoadedOnceRef.current && !hasCached;
       if (shouldShowLoader) setLoading(true);
       const queryParams = new URLSearchParams();
       if (activeTab !== 'allergies' && selectedStatus !== 'all') queryParams.append('status', selectedStatus);
@@ -590,9 +608,15 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
       ]);
 
       if (tplRes && tplRes.templates) {
+        if (!templateQuery) {
+          setSalonCached(templatesCacheKey, tplRes.templates);
+        }
         setTemplates(tplRes.templates);
       }
       if (subRes && subRes.submissions) {
+        if (!queryParams.toString()) {
+          setSalonCached(submissionsCacheKey, subRes.submissions);
+        }
         setSubmissions(subRes.submissions);
         setActiveViewSubmission(prev => {
           if (!prev) return null;
@@ -606,7 +630,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [activeTab, selectedStatus, selectedCategory, debouncedSearchQuery]);
+  }, [activeTab, selectedStatus, selectedCategory, debouncedSearchQuery, cachedInitialTemplates, cachedInitialSubmissions, templatesCacheKey, submissionsCacheKey]);
 
   useEffect(() => {
     const tabChangedOnly =
@@ -621,25 +645,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   }, [activeTab, selectedStatus, fetchFormsData]);
 
   useEffect(() => {
-    let active = true;
-    apiClient<{ clients?: SalonClient[] }>('/api/salon/clients')
-      .then((res) => {
-        if (!active) return;
-        if (res && Array.isArray(res.clients)) {
-          setCrmClients(
-            res.clients.map((c) => ({
-              _id: c._id,
-              phone: c.phone,
-              membershipTier: c.membershipTier,
-            }))
-          );
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+    void fetchCrmClients();
+  }, [fetchCrmClients]);
 
   useEffect(() => {
     const onSalonUpdate = () => {

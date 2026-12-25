@@ -6,6 +6,11 @@ import { RoleGuard } from '@/components/auth/RoleGuard';
 import { escapeCsvCell } from '@/lib/sanitizeCsv';
 import { SalonSelect } from '../shared/SalonSelect';
 import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
+import {
   SalonDateFilterSection,
   SalonDateFilterState,
   createDefaultSalonDateFilterState,
@@ -177,10 +182,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   drilldown,
   onConsumeDrilldown,
 }) => {
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const invoicesCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/invoices');
+  const cachedInvoices = getSalonCached<SalonInvoice[]>(invoicesCacheKey);
   // State
-  const [invoices, setInvoices] = useState<SalonInvoice[]>([]);
+  const [invoices, setInvoices] = useState<SalonInvoice[]>(() => cachedInvoices || []);
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(() => !cachedInvoices);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
 
@@ -257,11 +265,37 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     gstRate?: number;
     taxInclusive?: boolean;
     hsnSac?: string;
-  }>>([]);
-  const [availableProducts, setAvailableProducts] = useState<SalonProduct[]>([]);
-  const [availablePackages, setAvailablePackages] = useState<SalonPackageTemplate[]>([]);
-  const [availableStylists, setAvailableStylists] = useState<SalonStaff[]>([]);
-  const [crmClients, setCrmClients] = useState<SalonClient[]>([]);
+  }>>(() => {
+    const cachedSvcs = getSalonCached<SalonService[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/services'));
+    return cachedSvcs
+      ? cachedSvcs.map((s) => ({
+          id: s._id,
+          name: s.name,
+          price: s.price,
+          category: s.category,
+          gstRate: s.gstRate,
+          taxInclusive: s.taxInclusive,
+          hsnSac: s.hsnSac || s.sacCode,
+        }))
+      : [];
+  });
+  const [availableProducts, setAvailableProducts] = useState<SalonProduct[]>(() => {
+    const cachedProds = getSalonCached<SalonProduct[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/products'));
+    return cachedProds ? cachedProds.filter((p) => p.category === 'Retail') : [];
+  });
+  const [availablePackages, setAvailablePackages] = useState<SalonPackageTemplate[]>(() => {
+    const cachedPkgs = getSalonCached<SalonPackageTemplate[]>(
+      buildSalonCacheKey(tenantCacheId, '/api/salon/packages/templates')
+    );
+    return cachedPkgs ? cachedPkgs.filter((p) => p.isActive !== false) : [];
+  });
+  const [availableStylists, setAvailableStylists] = useState<SalonStaff[]>(() => {
+    const cachedStaff = getSalonCached<SalonStaff[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/staff'));
+    return cachedStaff ? cachedStaff.filter((s) => s.isActive !== false) : [];
+  });
+  const [crmClients, setCrmClients] = useState<SalonClient[]>(
+    () => getSalonCached<SalonClient[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/clients')) || []
+  );
   const [branchMeta, setBranchMeta] = useState<{
     gstin?: string;
     address?: string;
@@ -312,6 +346,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     try {
       const res = await apiClient<{ success: boolean; invoices: SalonInvoice[] }>('/api/salon/invoices');
       if (res && res.invoices) {
+        setSalonCached(invoicesCacheKey, res.invoices);
         setInvoices(res.invoices);
       }
     } catch (err) {
@@ -319,7 +354,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [invoicesCacheKey]);
 
   const fetchCatalogContext = useCallback(async () => {
     const [svcRes, prodRes, pkgRes, staffRes, clientRes, settingsRes] = await Promise.allSettled([
@@ -346,6 +381,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       }>('/api/salon/schedule/settings'),
     ]);
     if (svcRes.status === 'fulfilled' && svcRes.value?.services) {
+      setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/services'), svcRes.value.services);
       setAvailableServices(
         svcRes.value.services.map(s => ({
           id: s._id,
@@ -359,15 +395,19 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       );
     }
     if (prodRes.status === 'fulfilled' && Array.isArray(prodRes.value?.products)) {
+      setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/products'), prodRes.value.products);
       setAvailableProducts(prodRes.value.products.filter(p => p.category === 'Retail'));
     }
     if (pkgRes.status === 'fulfilled' && Array.isArray(pkgRes.value?.templates)) {
+      setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/packages/templates'), pkgRes.value.templates);
       setAvailablePackages(pkgRes.value.templates.filter(p => p.isActive !== false));
     }
     if (staffRes.status === 'fulfilled' && staffRes.value?.staff) {
+      setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/staff'), staffRes.value.staff);
       setAvailableStylists(staffRes.value.staff.filter(s => s.isActive !== false));
     }
     if (clientRes.status === 'fulfilled' && Array.isArray(clientRes.value?.clients)) {
+      setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/clients'), clientRes.value.clients);
       setCrmClients(clientRes.value.clients);
     }
     if (settingsRes.status === 'fulfilled' && settingsRes.value) {

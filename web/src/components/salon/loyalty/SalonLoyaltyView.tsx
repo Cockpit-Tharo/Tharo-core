@@ -4,6 +4,11 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
 import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
+import {
   SALON_BENTO_STATUS_SURFACES,
   SALON_STATUS_BADGE_BASE,
   getLoyaltyPassStatusMeta,
@@ -132,11 +137,22 @@ type LoyaltyTab = 'members' | 'templates' | 'active_packages' | 'coupons' | 'gif
 const LOYALTY_LEFT_RAIL_STORAGE_KEY = 'salon_loyalty_left_rail_open';
 
 export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
+  tenant,
   onNavigateToPOS,
   showKpiWidgets = true,
   drilldown,
   onConsumeDrilldown,
 }) => {
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const loyaltySummaryKey = buildSalonCacheKey(tenantCacheId, '/api/salon/loyalty/summary');
+  const loyaltyMembersKey = buildSalonCacheKey(tenantCacheId, '/api/salon/loyalty/members');
+  const pkgTemplatesKey = buildSalonCacheKey(tenantCacheId, '/api/salon/packages/templates');
+  const activePkgsKey = buildSalonCacheKey(tenantCacheId, '/api/salon/packages/active');
+  const servicesKey = buildSalonCacheKey(tenantCacheId, '/api/salon/services');
+  const couponsKey = buildSalonCacheKey(tenantCacheId, '/api/salon/coupons');
+  const giftCardsKey = buildSalonCacheKey(tenantCacheId, '/api/salon/gift-cards');
+  const cachedInitialSummary = getSalonCached<SalonLoyaltySummary>(loyaltySummaryKey);
+  const cachedInitialMembers = getSalonCached<SalonClient[]>(loyaltyMembersKey);
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<LoyaltyTab>(() => {
     try {
@@ -158,22 +174,30 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     } catch {}
     return 'members';
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedInitialSummary && !cachedInitialMembers);
 
   // Data states
-  const [summary, setSummary] = useState<SalonLoyaltySummary>({
-    totalClients: 0,
-    totalPointsOutstanding: 0,
-    totalWalletBalance: 0,
-    tierCounts: { Platinum: 0, Gold: 0, Silver: 0, None: 0 },
-    activePackagesCount: 0,
-    totalPackagesEnrolled: 0,
-    templatesCount: 0
-  });
-  const [members, setMembers] = useState<SalonClient[]>([]);
-  const [templates, setTemplates] = useState<SalonPackageTemplate[]>([]);
-  const [activePackages, setActivePackages] = useState<SalonActiveClientPackage[]>([]);
-  const [coupons, setCoupons] = useState<SalonCoupon[]>([]);
+  const [summary, setSummary] = useState<SalonLoyaltySummary>(() =>
+    cachedInitialSummary || {
+      totalClients: 0,
+      totalPointsOutstanding: 0,
+      totalWalletBalance: 0,
+      tierCounts: { Platinum: 0, Gold: 0, Silver: 0, None: 0 },
+      activePackagesCount: 0,
+      totalPackagesEnrolled: 0,
+      templatesCount: 0
+    }
+  );
+  const [members, setMembers] = useState<SalonClient[]>(() => cachedInitialMembers || []);
+  const [templates, setTemplates] = useState<SalonPackageTemplate[]>(
+    () => getSalonCached<SalonPackageTemplate[]>(pkgTemplatesKey) || []
+  );
+  const [activePackages, setActivePackages] = useState<SalonActiveClientPackage[]>(
+    () => getSalonCached<SalonActiveClientPackage[]>(activePkgsKey) || []
+  );
+  const [coupons, setCoupons] = useState<SalonCoupon[]>(
+    () => getSalonCached<SalonCoupon[]>(couponsKey) || []
+  );
   const [couponStats, setCouponStats] = useState<SalonCouponStats>({
     total: 0,
     active: 0,
@@ -203,7 +227,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [templatesViewMode, setTemplatesViewMode] = useState<SalonViewMode>('table');
   const [passesViewMode, setPassesViewMode] = useState<SalonViewMode>('table');
   const [couponsViewMode, setCouponsViewMode] = useState<SalonViewMode>('table');
-  const [giftCards, setGiftCards] = useState<SalonGiftCard[]>([]);
+  const [giftCards, setGiftCards] = useState<SalonGiftCard[]>(
+    () => getSalonCached<SalonGiftCard[]>(giftCardsKey) || []
+  );
   const [selectedGiftCardStatus, setSelectedGiftCardStatus] = useState<'all' | SalonGiftCardStatus>('all');
   const [giftCardsPage, setGiftCardsPage] = useState<number>(1);
   const [giftCardsViewMode, setGiftCardsViewMode] = useState<SalonViewMode>('table');
@@ -617,7 +643,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
   const fetchLoyaltyData = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!getSalonCached(loyaltySummaryKey) && !getSalonCached(loyaltyMembersKey)) {
+        setLoading(true);
+      }
       const {
         selectedTier: tierVal,
         selectedCouponStatus: cStatus,
@@ -646,19 +674,33 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         apiClient<{ success: boolean; giftCards?: SalonGiftCard[] }>('/api/salon/gift-cards'),
       ]);
 
-      if (sumRes.status === 'fulfilled' && sumRes.value?.summary) setSummary(sumRes.value.summary);
-      if (memRes.status === 'fulfilled' && memRes.value?.members) setMembers(memRes.value.members);
+      if (sumRes.status === 'fulfilled' && sumRes.value?.summary) {
+        setSalonCached(loyaltySummaryKey, sumRes.value.summary);
+        setSummary(sumRes.value.summary);
+      }
+      if (memRes.status === 'fulfilled' && memRes.value?.members) {
+        if (tierVal === 'all' && !searchVal) {
+          setSalonCached(loyaltyMembersKey, memRes.value.members);
+        }
+        setMembers(memRes.value.members);
+      }
       if (allMemRes.status === 'fulfilled' && allMemRes.value?.members) {
+        setSalonCached(loyaltyMembersKey, allMemRes.value.members);
         setAllClientsForEnroll(allMemRes.value.members);
       } else if (memRes.status === 'fulfilled' && memRes.value?.members) {
         setAllClientsForEnroll(memRes.value.members);
       }
-      if (templRes.status === 'fulfilled' && templRes.value?.templates) setTemplates(templRes.value.templates);
+      if (templRes.status === 'fulfilled' && templRes.value?.templates) {
+        setSalonCached(pkgTemplatesKey, templRes.value.templates);
+        setTemplates(templRes.value.templates);
+      }
       if (activeRes.status === 'fulfilled' && activeRes.value?.activePackages) {
+        setSalonCached(activePkgsKey, activeRes.value.activePackages);
         setActivePackages(activeRes.value.activePackages);
         setNowRefMs(Date.now());
       }
       if (svcRes.status === 'fulfilled' && svcRes.value?.services) {
+        setSalonCached(servicesKey, svcRes.value.services);
         setServiceOptions(svcRes.value.services);
         setTemplateForm(prev => ({
           ...prev,
@@ -666,6 +708,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         }));
       }
       if (couponRes.status === 'fulfilled' && couponRes.value?.coupons) {
+        if (!couponQuery.toString()) {
+          setSalonCached(couponsKey, couponRes.value.coupons);
+        }
         setCoupons(couponRes.value.coupons);
         if (couponRes.value.stats) setCouponStats(couponRes.value.stats);
       }
@@ -674,6 +719,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         if (Number.isFinite(rate) && rate >= 0) setPkgDefaultGstRate(rate);
       }
       if (giftCardRes.status === 'fulfilled' && Array.isArray(giftCardRes.value?.giftCards)) {
+        setSalonCached(giftCardsKey, giftCardRes.value.giftCards);
         setGiftCards(giftCardRes.value.giftCards);
       }
     } catch (err) {
@@ -682,7 +728,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       hasInitialLoadedRef.current = true;
       setLoading(false);
     }
-  }, []);
+  }, [loyaltySummaryKey, loyaltyMembersKey, pkgTemplatesKey, activePkgsKey, servicesKey, couponsKey, giftCardsKey]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

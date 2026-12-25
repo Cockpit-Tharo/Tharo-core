@@ -15,6 +15,32 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.14-dev (26 December 2026)
+
+### Instant Salon Tab Switching (SWR + Parallel Prefetch), Backend Query/Auth Latency Wins & Zero-Logout Per-Session Auth
+* **Author / Contributor**: Himank Lalani
+* **Date**: 26 December 2026
+* **Feature / Modification (21 files across `kernel-os` auth/salon, `api.ts`, `SalonAppShell.tsx`, and Salon OS views)**:
+  - **Per-Session Refresh Tokens & Deploy-Safe Retry (`UserSession.ts`, `authRouter.ts`, `api.ts`, `SalonAppShell.tsx`)**:
+    - Moved `refreshTokenHash` / `previousRefreshTokenHash` / `previousRefreshTokenValidUntil` (`60s` grace window) onto `UserSession` per `sid`, with one-time legacy fallback on `/api/auth/refresh`, so multi-device logins never invalidate each other and `/logout` revokes only the active device session.
+    - Added `[800, 2000, 4500]` ms deploy retry backoff in `web/src/lib/api.ts`, plus in-flight `GET` request deduplication (`inFlightGetRequests`).
+    - Updated `web/src/components/layout/SalonAppShell.tsx` (approved under `UNLOCK_ZONES=salon_shell`, zero visual changes) to schedule up to 3 automatic retries (`2s`, `4s`, `6s`) on transient `5xx`/`502`/`503`/network errors during `/api/auth/workspaces` instead of clearing `localStorage` and redirecting to `/login`.
+  - **Backend Auth & Salon Read Latency (`authStatusCache.ts`, `authMiddleware.ts`, `salonRouter.ts`)**:
+    - Added 45s TTL `sessionStatusCache` for `UserSession.revokedAt` checks inside `requireAuth` (invalidated immediately on logout/revocation/password change).
+    - Added 10-minute `nonEmptySeedMemo` guards across all 10 `countDocuments` / `seed*IfEmpty` paths in `salonRouter.ts` and `.lean()` across remaining read-only GET queries (`staff`, `expenses`, `expenses/stats`, `loyalty/summary`, `loyalty/members`, `packages/templates`, `packages/active`).
+  - **Shared Salon SWR Cache & Parallel Boot Prefetch (`salonDataCache.ts`, `SalonHubView.tsx`, 12 Salon views)**:
+    - Created `web/src/components/salon/shared/salonDataCache.ts` (`tenantId:branchId:endpoint` memory + bounded `localStorage` SWR store cleared on logout) with `prefetchSalonCoreData` warming all core endpoints simultaneously via `Promise.allSettled` after first paint.
+    - Wired synchronous frame-1 cache hydration + background revalidation across `SalonClientsView`, `SalonServicesView`, `SalonStaffView`, `SalonWaitlistView`, `SalonInvoicesView`, `SalonInventoryView`, `SalonExpensesView`, `SalonPayrollView`, `SalonLoyaltyView`, `SalonFormsView`, `SalonPOSView`, and `SalonScheduleView`.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon UNLOCK_ZONES=salon_shell npm run verify:zone`)**: PASS (`checked=67 files, activeOs=salon`).
+  - **Backend (`kernel-os`)**: `authStatusCache` smoke test (`AUTH_CACHE_SMOKE_OK`) + `npm run type-check && npm run build` — PASS (`exit 0`).
+  - **Frontend (`web`)**: `npx tsc --noEmit && npm run build` — PASS (`exit 0`, 19/19 static pages).
+  - **Zero edits** to `web/src/app/globals.css`, `wedding`, `clinic`, `real_estate`, or `.agents/rules/**`.
+* **Why Added / Business Necessity**: Removes the ~1s empty/spinner lag on every Salon tab switch by pre-warming core data simultaneously and caching per-branch views client-side, while stopping false multi-device or Render-deploy logouts.
+* **Decision Rationale & Architecture**: Paired non-visual `SalonAppShell` transient error retries and per-`sid` session rotation with an isolated `salonDataCache` SWR store + `apiClient` GET coalescing so UX feels instant (`0ms` switch) without requiring Redis/BullMQ or keeping heavy DOM trees mounted on phones.
+
+---
+
 ## Release: v3.14.13-dev (25 December 2026)
 
 ### Salon OS Audit Logs Obsidian Redesign, Full-Page Mobile Drawer & Mobile Data/Sheet Speed Polish

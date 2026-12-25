@@ -5,6 +5,11 @@ import { MotionConfig } from 'framer-motion';
 import { sanitizeHref } from '@/lib/sanitizeUrl';
 import { escapeCsvCell } from '@/lib/sanitizeCsv';
 import { SalonSelect } from '../shared/SalonSelect';
+import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
   SalonDateFilterSection,
@@ -167,11 +172,17 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   drilldown,
   onConsumeDrilldown,
 }) => {
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const expensesCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/expenses');
+  const statsCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/expenses/stats');
+  const cachedExpenses = getSalonCached<SalonExpense[]>(expensesCacheKey);
   // State
-  const [expenses, setExpenses] = useState<SalonExpense[]>([]);
+  const [expenses, setExpenses] = useState<SalonExpense[]>(() => cachedExpenses || []);
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
-  const [stats, setStats] = useState<SalonExpenseStats | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [stats, setStats] = useState<SalonExpenseStats | null>(
+    () => getSalonCached<SalonExpenseStats>(statsCacheKey) || null
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(() => !cachedExpenses);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
 
@@ -314,7 +325,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
   // Fetch Expenses & Stats
   const fetchData = async () => {
-    setIsLoading(true);
+    if (!getSalonCached<SalonExpense[]>(expensesCacheKey)) {
+      setIsLoading(true);
+    }
     try {
       const [expRes, statRes] = await Promise.all([
         apiClient<{ success: boolean; expenses: SalonExpense[] }>('/api/salon/expenses', { method: 'GET' }),
@@ -322,9 +335,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       ]);
 
       if (expRes && expRes.success) {
+        setSalonCached(expensesCacheKey, expRes.expenses);
         setExpenses(expRes.expenses);
       }
       if (statRes && statRes.success) {
+        setSalonCached(statsCacheKey, statRes.stats);
         setStats(statRes.stats);
       }
     } catch (err: unknown) {

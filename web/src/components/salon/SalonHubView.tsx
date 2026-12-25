@@ -67,6 +67,7 @@ import { SalonWaitlistView } from './waitlist/SalonWaitlistView';
 import { SalonLoyaltyView } from './loyalty/SalonLoyaltyView';
 import { SalonFormsView } from './forms/SalonFormsView';
 import { VerticalReportModal } from '@/components/reports/VerticalReportModal';
+import { invalidateSalonCache, prefetchSalonCoreData } from './shared/salonDataCache';
 
 interface SalonHubViewProps {
   tenant: Tenant | null;
@@ -1113,14 +1114,26 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         });
     };
     loadTelemetry();
-    window.addEventListener('salon-data-updated', loadTelemetry);
-    window.addEventListener('salon-inventory-updated', loadTelemetry);
+    const tenantKey = tenant?.id || tenant?.slug || '';
+    if (tenantKey) {
+      prefetchSalonCoreData({
+        tenantId: tenantKey,
+        branchId: currentBranch?.id,
+        todayIso: effectiveHeaderDate,
+      });
+    }
+    const handleDataInvalidation = () => {
+      invalidateSalonCache();
+      loadTelemetry();
+    };
+    window.addEventListener('salon-data-updated', handleDataInvalidation);
+    window.addEventListener('salon-inventory-updated', handleDataInvalidation);
     window.addEventListener('tharo:branch_changed', loadTelemetry);
     window.addEventListener('tharo:auth_changed', loadTelemetry);
     return () => {
       active = false;
-      window.removeEventListener('salon-data-updated', loadTelemetry);
-      window.removeEventListener('salon-inventory-updated', loadTelemetry);
+      window.removeEventListener('salon-data-updated', handleDataInvalidation);
+      window.removeEventListener('salon-inventory-updated', handleDataInvalidation);
       window.removeEventListener('tharo:branch_changed', loadTelemetry);
       window.removeEventListener('tharo:auth_changed', loadTelemetry);
     };

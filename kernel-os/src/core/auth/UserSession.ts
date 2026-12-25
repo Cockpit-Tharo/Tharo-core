@@ -11,6 +11,9 @@ export interface IUserSession extends Document {
   lastActiveAt: Date;
   expiresAt?: Date | null;
   revokedAt?: Date | null;
+  refreshTokenHash?: string | null;
+  previousRefreshTokenHash?: string | null;
+  previousRefreshTokenValidUntil?: Date | null;
 }
 
 const UserSessionSchema = new Schema<IUserSession>(
@@ -24,6 +27,9 @@ const UserSessionSchema = new Schema<IUserSession>(
     lastActiveAt: { type: Date, default: Date.now },
     expiresAt: { type: Date, default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
     revokedAt: { type: Date, default: null },
+    refreshTokenHash: { type: String, default: null, select: false },
+    previousRefreshTokenHash: { type: String, default: null, select: false },
+    previousRefreshTokenValidUntil: { type: Date, default: null, select: false },
   },
   { timestamps: true }
 );

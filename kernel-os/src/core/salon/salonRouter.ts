@@ -249,6 +249,27 @@ async function revokeSalonStaffUserAccess(tenantId: string, staffDoc: any): Prom
   }
 }
 
+const NON_EMPTY_SEED_MEMO_TTL_MS = 10 * 60 * 1000;
+const nonEmptySeedMemo = new Map<string, number>();
+
+function isSeedCheckMemoizedNonEmpty(collection: string, tenantKey: string): boolean {
+  const exp = nonEmptySeedMemo.get(`${collection}:${tenantKey}`);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    nonEmptySeedMemo.delete(`${collection}:${tenantKey}`);
+    return false;
+  }
+  return true;
+}
+
+function markSeedCheckNonEmpty(collection: string, tenantKey: string): void {
+  if (nonEmptySeedMemo.size > 4000) {
+    const first = nonEmptySeedMemo.keys().next().value;
+    if (first) nonEmptySeedMemo.delete(first);
+  }
+  nonEmptySeedMemo.set(`${collection}:${tenantKey}`, Date.now() + NON_EMPTY_SEED_MEMO_TTL_MS);
+}
+
 const router = Router();
 
 /**
@@ -2324,12 +2345,15 @@ router.get('/services', async (req: Request, res: Response) => {
     const { category, search } = req.query;
 
     const tenantScope = await getTenantQueryValue(tenantId);
-    if ((await isDemoTenantId(tenantId)) && !(await isSmallSeedMode(tenantId, 'salon'))) {
-      const totalCount = await SalonService.countDocuments({ tenantId: tenantScope });
-      if (totalCount === 0) {
-        const seeded = DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId, branchId: 'main' }));
-        await SalonService.insertMany(seeded);
+    if (!isSeedCheckMemoizedNonEmpty('services', tenantId)) {
+      if ((await isDemoTenantId(tenantId)) && !(await isSmallSeedMode(tenantId, 'salon'))) {
+        const totalCount = await SalonService.countDocuments({ tenantId: tenantScope });
+        if (totalCount === 0) {
+          const seeded = DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId, branchId: 'main' }));
+          await SalonService.insertMany(seeded);
+        }
       }
+      markSeedCheckNonEmpty('services', tenantId);
     }
 
     const extra: Record<string, any> = { isActive: true };
@@ -2522,12 +2546,15 @@ router.get('/clients', async (req: Request, res: Response) => {
     const { segment, search } = req.query;
 
     const tenantScope = await getTenantQueryValue(tenantId);
-    if ((await isDemoTenantId(tenantId)) && !(await isSmallSeedMode(tenantId, 'salon'))) {
-      const totalCount = await SalonClient.countDocuments({ tenantId: tenantScope });
-      if (totalCount === 0) {
-        const seeded = DEFAULT_SALON_CLIENTS.map(c => ({ ...c, tenantId, branchId: 'main' }));
-        await SalonClient.insertMany(seeded);
+    if (!isSeedCheckMemoizedNonEmpty('clients', tenantId)) {
+      if ((await isDemoTenantId(tenantId)) && !(await isSmallSeedMode(tenantId, 'salon'))) {
+        const totalCount = await SalonClient.countDocuments({ tenantId: tenantScope });
+        if (totalCount === 0) {
+          const seeded = DEFAULT_SALON_CLIENTS.map(c => ({ ...c, tenantId, branchId: 'main' }));
+          await SalonClient.insertMany(seeded);
+        }
       }
+      markSeedCheckNonEmpty('clients', tenantId);
     }
 
     const extra: Record<string, any> = {};
@@ -5453,9 +5480,17 @@ const DEFAULT_SALON_STYLISTS = [
  * Seed initial salon staff if empty
  */
 const seedStaffIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
+  if (isSeedCheckMemoizedNonEmpty('staff', tenantId)) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) {
+    markSeedCheckNonEmpty('staff', tenantId);
+    return;
+  }
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonStaff.countDocuments({ tenantId: tenantScope });
+  if (count > 0) {
+    markSeedCheckNonEmpty('staff', tenantId);
+    return;
+  }
   if (count === 0) {
     console.log(`[SalonRouter] Seeding initial salon staff for tenant: ${tenantId}...`);
     const initialStaff = [
@@ -5615,7 +5650,11 @@ const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
  * Seed initial salon retail products if empty
  */
 const seedProductsIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
+  if (isSeedCheckMemoizedNonEmpty('products', tenantId)) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) {
+    markSeedCheckNonEmpty('products', tenantId);
+    return;
+  }
   const tenantScope = await getTenantQueryValue(tenantId);
   const existingCount = await SalonProduct.countDocuments({ tenantId: tenantScope });
   if (existingCount > 0) {
@@ -5629,8 +5668,10 @@ const seedProductsIfEmpty = async (tenantId: string) => {
     await SalonProduct.updateMany({ tenantId: tenantScope, sku: 'RIC-WAX-012' }, { $set: { subCategory: 'Wax & Depilatory' } });
     await SalonProduct.updateMany({ tenantId: tenantScope, sku: { $in: ['DYS-ATT-001', 'BRB-DIS-1000'] } }, { $set: { subCategory: 'Sanitization & Tools' } });
     await SalonProduct.updateMany({ tenantId: tenantScope, sku: 'BRD-WAX-050' }, { $set: { subCategory: "Men's Grooming" } });
+    markSeedCheckNonEmpty('products', tenantId);
     return;
   }
+  markSeedCheckNonEmpty('products', tenantId);
 
   const initialProducts = [
     {
@@ -5923,9 +5964,14 @@ const seedProductsIfEmpty = async (tenantId: string) => {
  * Seed initial invoices if empty
  */
 const seedInvoicesIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
+  if (isSeedCheckMemoizedNonEmpty('invoices', tenantId)) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) {
+    markSeedCheckNonEmpty('invoices', tenantId);
+    return;
+  }
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonInvoice.countDocuments({ tenantId: tenantScope });
+  markSeedCheckNonEmpty('invoices', tenantId);
   if (count === 0) {
     const initialInvoices = [
       {
@@ -6188,9 +6234,14 @@ const seedInvoicesIfEmpty = async (tenantId: string) => {
  * Seed initial salon operational expenses if empty
  */
 const seedExpensesIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
+  if (isSeedCheckMemoizedNonEmpty('expenses', tenantId)) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) {
+    markSeedCheckNonEmpty('expenses', tenantId);
+    return;
+  }
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonExpense.countDocuments({ tenantId: tenantScope });
+  markSeedCheckNonEmpty('expenses', tenantId);
   if (count === 0) {
     const initialExpenses = [
       {
@@ -6306,9 +6357,14 @@ const seedExpensesIfEmpty = async (tenantId: string) => {
  * Seed initial salon appointments for today
  */
 const seedAppointmentsIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
+  if (isSeedCheckMemoizedNonEmpty('appointments', tenantId)) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) {
+    markSeedCheckNonEmpty('appointments', tenantId);
+    return;
+  }
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonAppointment.countDocuments({ tenantId: tenantScope });
+  markSeedCheckNonEmpty('appointments', tenantId);
   if (count === 0) {
     console.log(`[SalonRouter] Seeding initial appointment schedule for tenant: ${tenantId}...`);
     const todayIst = getIstComponents(new Date());
@@ -7718,7 +7774,7 @@ router.get('/staff', requireSalonManager, async (req: Request, res: Response) =>
     }
 
     const baseFilter = await buildSalonFilter(tenantId, { branchId });
-    const allStaff = await SalonStaff.find(baseFilter);
+    const allStaff = await SalonStaff.find(baseFilter).lean();
     const ABBREV_FALLBACK_NAMES = new Set(['Rahul M.', 'Simran K.', 'Arjun P.', 'Meera T.', 'Priya N.', 'Ananya S.']);
     const hasFullSeedStylists = allStaff.some((s) =>
       ['Ananya Sengupta', 'Meera Thomas', 'Priya Nair', 'Rahul Verma'].includes(s.name)
@@ -7742,7 +7798,7 @@ router.get('/staff', requireSalonManager, async (req: Request, res: Response) =>
     }
 
     const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
-    const staff = await SalonStaff.find(filter).sort({ name: 1 });
+    const staff = await SalonStaff.find(filter).sort({ name: 1 }).lean();
     return res.status(200).json({ success: true, staff });
   } catch (err: any) {
     console.error('[SalonRouter] GET /staff error:', err);
@@ -10443,8 +10499,11 @@ router.get('/invoices', blockExplicitSalonPersonas(['stylist']), async (req: Req
 });
 
 async function seedCouponsIfEmpty(tenantId: string, branchId?: string) {
+  const memoKey = `${tenantId}:${branchId || 'all'}`;
+  if (isSeedCheckMemoizedNonEmpty('coupons', memoKey)) return;
   const filter = await buildSalonFilter(tenantId, { branchId });
   const existingCount = await SalonCoupon.countDocuments(filter);
+  markSeedCheckNonEmpty('coupons', memoKey);
   if (existingCount > 0) return;
 
   const settings = await getOrCreateSalonSettings(tenantId, branchId);
@@ -12109,7 +12168,7 @@ router.get(
     else if (sort === 'title_asc') sortStage = { title: 1, expenseDate: -1 };
 
     const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
-    const expenses = await SalonExpense.find(filter).sort(sortStage);
+    const expenses = await SalonExpense.find(filter).sort(sortStage).lean();
     return res.status(200).json({ success: true, count: expenses.length, expenses });
   } catch (err: any) {
     console.error('[SalonRouter] GET /expenses error:', err);
@@ -12132,7 +12191,7 @@ router.get(
     await seedExpensesIfEmpty(tenantId);
 
     const filter = await buildSalonFilter(tenantId, { branchId });
-    const expenses = await SalonExpense.find(filter);
+    const expenses = await SalonExpense.find(filter).lean();
 
     const now = new Date();
     const currentMonth = now.getMonth();
@@ -12551,9 +12610,14 @@ const DEFAULT_SALON_WAITLIST = [
 ];
 
 async function seedWaitlistIfEmpty(tenantId: string) {
-  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
+  if (isSeedCheckMemoizedNonEmpty('waitlist', tenantId)) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) {
+    markSeedCheckNonEmpty('waitlist', tenantId);
+    return;
+  }
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonWaitlist.countDocuments({ tenantId: tenantScope });
+  markSeedCheckNonEmpty('waitlist', tenantId);
   if (count === 0) {
     const seeded = DEFAULT_SALON_WAITLIST.map(w => ({ ...w, tenantId, branchId: 'main' }));
     await SalonWaitlist.insertMany(seeded);
@@ -12983,9 +13047,14 @@ const DEFAULT_SALON_PACKAGE_TEMPLATES = [
 ];
 
 async function seedPackagesIfEmpty(tenantId: string) {
-  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
+  if (isSeedCheckMemoizedNonEmpty('packages', tenantId)) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) {
+    markSeedCheckNonEmpty('packages', tenantId);
+    return;
+  }
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonPackageTemplate.countDocuments({ tenantId: tenantScope });
+  markSeedCheckNonEmpty('packages', tenantId);
   if (count === 0) {
     const seeded = DEFAULT_SALON_PACKAGE_TEMPLATES.map(p => ({ ...p, tenantId, branchId: 'main' }));
     await SalonPackageTemplate.insertMany(seeded);
@@ -13004,7 +13073,7 @@ router.get('/loyalty/summary', async (req: Request, res: Response) => {
 
     const clientFilter = await buildSalonFilter(tenantId, { branchId });
     const tplFilter = await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } });
-    const clients = await SalonClient.find(clientFilter);
+    const clients = await SalonClient.find(clientFilter).lean();
 
     let totalPoints = 0;
     let totalWallet = 0;
@@ -13081,7 +13150,8 @@ router.get('/loyalty/members', async (req: Request, res: Response) => {
     const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const members = await SalonClient.find(filter)
       .sort({ loyaltyPoints: -1, totalSpent: -1 })
-      .limit(safeLimit);
+      .limit(safeLimit)
+      .lean();
 
     return res.status(200).json({ success: true, members });
   } catch (err: any) {
@@ -13299,7 +13369,7 @@ router.get(
     }
 
     const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
-    const templates = await SalonPackageTemplate.find(filter).sort({ price: -1 });
+    const templates = await SalonPackageTemplate.find(filter).sort({ price: -1 }).lean();
 
     return res.status(200).json({ success: true, templates });
   } catch (err: any) {
@@ -13475,7 +13545,7 @@ router.get('/packages/active', async (req: Request, res: Response) => {
       branchId,
       extra: { 'packages.0': { $exists: true } }
     });
-    const clientsWithPackages = await SalonClient.find(filter);
+    const clientsWithPackages = await SalonClient.find(filter).lean();
 
     const activeList: any[] = [];
     const nowMs = Date.now();

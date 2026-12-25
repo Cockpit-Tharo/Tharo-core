@@ -5,6 +5,11 @@ import { MotionConfig } from 'framer-motion';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { escapeCsvCell } from '@/lib/sanitizeCsv';
 import { apiClient } from '@/lib/api';
+import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
 import { Tenant } from '@/types';
 import {
   SalonPayrollPaymentMode,
@@ -147,6 +152,8 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   drilldown,
   onConsumeDrilldown,
 }) => {
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const staffCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/staff');
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [{ year: maxYear, monthIndex: maxMonthIndex }] = useState(() => {
     const now = new Date();
@@ -156,10 +163,16 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     () => `${maxYear}-${String(maxMonthIndex + 1).padStart(2, '0')}`
   );
   const [pickerYear, setPickerYear] = useState<number>(() => maxYear);
-  const [records, setRecords] = useState<SalonPayrollRecord[]>([]);
-  const [staffDirectory, setStaffDirectory] = useState<SalonStaff[]>([]);
-  const [summary, setSummary] = useState<SalonPayrollSummary | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const initialPayrollCacheKey = buildSalonCacheKey(tenantCacheId, `/api/salon/payroll?month=${selectedMonth}`);
+  const initialPayrollCached = getSalonCached<{ records: SalonPayrollRecord[]; summary: SalonPayrollSummary | null }>(
+    initialPayrollCacheKey
+  );
+  const [records, setRecords] = useState<SalonPayrollRecord[]>(() => initialPayrollCached?.records || []);
+  const [staffDirectory, setStaffDirectory] = useState<SalonStaff[]>(
+    () => getSalonCached<SalonStaff[]>(staffCacheKey) || []
+  );
+  const [summary, setSummary] = useState<SalonPayrollSummary | null>(() => initialPayrollCached?.summary || null);
+  const [isLoading, setIsLoading] = useState<boolean>(() => !initialPayrollCached);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedStaffFilter, setSelectedStaffFilter] = useState<{
     staffId?: string;
@@ -259,7 +272,8 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
 
   const fetchPayroll = useCallback(
     async (monthStr: string, showSpinner = true) => {
-      if (showSpinner) setIsLoading(true);
+      const monthCacheKey = buildSalonCacheKey(tenantCacheId, `/api/salon/payroll?month=${monthStr}`);
+      if (showSpinner && !getSalonCached(monthCacheKey)) setIsLoading(true);
       try {
         const res = await apiClient<{
           success: boolean;
@@ -268,11 +282,14 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
           records: SalonPayrollRecord[];
         }>(`/api/salon/payroll?month=${encodeURIComponent(monthStr)}`);
         if (res?.success) {
-          setRecords(res.records || []);
-          setSummary(res.summary || null);
+          const nextRecords = res.records || [];
+          const nextSummary = res.summary || null;
+          setSalonCached(monthCacheKey, { records: nextRecords, summary: nextSummary });
+          setRecords(nextRecords);
+          setSummary(nextSummary);
           setSelectedRecord((prev) => {
             if (!prev) return null;
-            const refreshed = (res.records || []).find((r) => r._id === prev._id) || null;
+            const refreshed = nextRecords.find((r) => r._id === prev._id) || null;
             if (refreshed) syncAdjustFromRecord(refreshed);
             return refreshed;
           });
@@ -283,7 +300,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
         setIsLoading(false);
       }
     },
-    [syncAdjustFromRecord]
+    [syncAdjustFromRecord, tenantCacheId]
   );
 
   useEffect(() => {
@@ -291,16 +308,18 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     apiClient<{ success: boolean; staff?: SalonStaff[] }>('/api/salon/staff')
       .then((res) => {
         if (!active || !res?.staff) return;
+        setSalonCached(staffCacheKey, res.staff);
         setStaffDirectory(res.staff);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [staffCacheKey]);
 
   useEffect(() => {
     let active = true;
+    const monthCacheKey = buildSalonCacheKey(tenantCacheId, `/api/salon/payroll?month=${selectedMonth}`);
     apiClient<{
       success: boolean;
       month: string;
@@ -309,11 +328,14 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     }>(`/api/salon/payroll?month=${encodeURIComponent(selectedMonth)}`)
       .then((res) => {
         if (!active || !res?.success) return;
-        setRecords(res.records || []);
-        setSummary(res.summary || null);
+        const nextRecords = res.records || [];
+        const nextSummary = res.summary || null;
+        setSalonCached(monthCacheKey, { records: nextRecords, summary: nextSummary });
+        setRecords(nextRecords);
+        setSummary(nextSummary);
         setSelectedRecord((prev) => {
           if (!prev) return null;
-          const refreshed = (res.records || []).find((r) => r._id === prev._id) || null;
+          const refreshed = nextRecords.find((r) => r._id === prev._id) || null;
           if (refreshed) syncAdjustFromRecord(refreshed);
           return refreshed;
         });
@@ -327,7 +349,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     return () => {
       active = false;
     };
-  }, [selectedMonth, syncAdjustFromRecord]);
+  }, [selectedMonth, syncAdjustFromRecord, tenantCacheId]);
 
   useEffect(() => {
     const onRefresh = () => {

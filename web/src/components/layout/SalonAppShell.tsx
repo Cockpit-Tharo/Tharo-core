@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
-import { apiClient, clearStoredAuth, getAuthToken, getStoredTenantId, setStoredTenantId, storeAuthSession } from '@/lib/api';
+import { apiClient, clearStoredAuth, didLastRefreshRejectAuth, getAuthToken, getStoredTenantId, setStoredTenantId, storeAuthSession } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
 import { FloatingNavRail } from '@/components/layout/FloatingNavRail';
 import { UtilityRail, UtilityPanelType } from '@/components/layout/UtilityRail';
@@ -141,6 +141,8 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
   const [brokerSubTab, setBrokerSubTab] = useState<string>('dashboard');
   const [realEstateSubTab, setRealEstateSubTab] = useState<string>('dashboard');
   const [tenant, setTenant] = useState<Tenant | null>(null);
+  const bootRetryTimerRef = useRef<number | null>(null);
+  const bootRetryAttemptRef = useRef<number>(0);
   const [activeWorkspaces, setActiveWorkspaces] = useState<WorkspaceSwitchOption[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingInviteSummary[]>([]);
   const [isLoadingDemo, setIsLoadingDemo] = useState(false);
@@ -702,9 +704,27 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
 
   const handleToggleTheme = onToggleDarkMode;
 
-  // Load tenant metadata, multi-workspace memberships & authentication
+  const scheduleBootRetry = (verticalForRetry: IndustryVerticalId) => {
+    const delays = [2000, 4000, 6000];
+    const attempt = bootRetryAttemptRef.current;
+    if (attempt >= delays.length || typeof window === 'undefined') return false;
+    bootRetryAttemptRef.current = attempt + 1;
+    if (bootRetryTimerRef.current) {
+      window.clearTimeout(bootRetryTimerRef.current);
+    }
+    bootRetryTimerRef.current = window.setTimeout(() => {
+      bootRetryTimerRef.current = null;
+      void fetchTenantData(false, verticalForRetry);
+    }, delays[attempt]);
+    return true;
+  };
+
   // Load tenant metadata, multi-workspace memberships & authentication
   const fetchTenantData = async (forceRefresh = false, verticalOverride?: IndustryVerticalId) => {
+    if (bootRetryTimerRef.current && typeof window !== 'undefined') {
+      window.clearTimeout(bootRetryTimerRef.current);
+      bootRetryTimerRef.current = null;
+    }
     try {
       let effectiveVertical: IndustryVerticalId = verticalOverride || activeVertical;
       if (!verticalOverride && typeof window !== 'undefined') {
@@ -726,6 +746,9 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
       });
 
       if (!token) {
+        if (!didLastRefreshRejectAuth() && scheduleBootRetry(effectiveVertical)) {
+          return;
+        }
         if (isSalonVertical || process.env.NODE_ENV === 'production') {
           clearStoredAuth();
           setAuthUser(null);
@@ -747,25 +770,38 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
         pendingInvites?: PendingInviteSummary[];
         activeTenantId?: string;
       } | null = null;
+      let wsAuthRejected = false;
+      let wsTransientFailure = false;
       try {
         wsResponse = await apiClient('/api/auth/workspaces');
-      } catch {
+      } catch (wsErr) {
+        const status = (wsErr as Error & { status?: number })?.status;
+        wsAuthRejected = status === 401 || status === 403 || didLastRefreshRejectAuth();
+        wsTransientFailure = !wsAuthRejected;
         wsResponse = null;
       }
 
       if (isSalonVertical) {
         if (!wsResponse || !wsResponse.user) {
+          if (wsTransientFailure && scheduleBootRetry(effectiveVertical)) {
+            return;
+          }
           clearStoredAuth();
           setAuthUser(null);
           setActiveWorkspaces([]);
           setPendingInvites([]);
           setTenant(null);
           setIsHoldingZeroAccess(false);
-          if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
+          if (
+            (wsAuthRejected || (wsResponse && !wsResponse.user)) &&
+            typeof window !== 'undefined' &&
+            process.env.NODE_ENV === 'production'
+          ) {
             window.location.replace('/login');
           }
           return;
         }
+        bootRetryAttemptRef.current = 0;
 
         const list: WorkspaceSwitchOption[] = Array.isArray(wsResponse.activeWorkspaces)
           ? wsResponse.activeWorkspaces
@@ -957,6 +993,10 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
     window.addEventListener('tharo:metadata_updated', handleMetaRefresh);
     return () => {
       window.removeEventListener('tharo:metadata_updated', handleMetaRefresh);
+      if (bootRetryTimerRef.current) {
+        window.clearTimeout(bootRetryTimerRef.current);
+        bootRetryTimerRef.current = null;
+      }
     };
   }, []);
 

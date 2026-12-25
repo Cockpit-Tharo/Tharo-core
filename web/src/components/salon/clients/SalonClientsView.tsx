@@ -5,6 +5,12 @@ import { createPortal } from 'react-dom';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { SalonSelect } from '../shared/SalonSelect';
 import {
+  buildSalonCacheKey,
+  getSalonCached,
+  invalidateSalonCache,
+  setSalonCached,
+} from '../shared/salonDataCache';
+import {
   SALON_BENTO_STATUS_SURFACES,
   SALON_STATUS_BADGE_BASE,
 } from '../shared/SalonStatusTheme';
@@ -291,14 +297,6 @@ function getSegmentDisplayLabel(segment: SalonClient['segment']): string {
   return segment;
 }
 
-let cachedSalonClients: { key: string; items: SalonClient[] } | null = null;
-
-function getSalonClientsCacheKey(tenantId?: string | null): string {
-  if (typeof window === 'undefined') return tenantId || 'default';
-  const branch = window.localStorage.getItem('tharo_active_branch_id') || 'main';
-  return `${tenantId || 'default'}:${branch}`;
-}
-
 export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   tenant,
   showKpiWidgets = true,
@@ -308,9 +306,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   onConsumeDrilldown,
   onBack,
 }) => {
-  const clientsCacheKey = getSalonClientsCacheKey(tenant?.id || tenant?.slug);
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const clientsCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/clients');
   const [clients, setClients] = useState<SalonClient[]>(() =>
-    cachedSalonClients?.key === clientsCacheKey ? cachedSalonClients.items : []
+    getSalonCached<SalonClient[]>(clientsCacheKey) || []
   );
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [selectedSegment, setSelectedSegment] = useState<string>('All');
@@ -401,14 +400,15 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   };
 
   const fetchClients = useCallback(async () => {
-    const key = getSalonClientsCacheKey(tenant?.id || tenant?.slug);
-    if (!cachedSalonClients || cachedSalonClients.key !== key || cachedSalonClients.items.length === 0) {
+    const key = buildSalonCacheKey(tenant?.id || tenant?.slug, '/api/salon/clients');
+    const cachedNow = getSalonCached<SalonClient[]>(key);
+    if (!cachedNow || cachedNow.length === 0) {
       setIsLoading(true);
     }
     try {
       const res = await apiClient<{ clients: SalonClient[] }>('/api/salon/clients');
       if (res && Array.isArray(res.clients)) {
-        cachedSalonClients = { key, items: res.clients };
+        setSalonCached(key, res.clients);
         setClients(res.clients);
         setSelectedClient((prev) =>
           prev ? res.clients.find((c) => c._id === prev._id) || prev : null
@@ -426,6 +426,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       try {
         const stfRes = await apiClient<{ staff?: SalonStaff[] }>('/api/salon/staff');
         if (stfRes?.staff?.length) {
+          setSalonCached(buildSalonCacheKey(tenant?.id || tenant?.slug, '/api/salon/staff'), stfRes.staff);
           setLiveStylists(stfRes.staff.filter((st) => st.isActive !== false).map((st) => st.name));
         }
       } catch {
@@ -437,6 +438,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       void loadCatalog();
     }, 0);
     const onUpdated = () => {
+      invalidateSalonCache('/api/salon/clients');
       void fetchClients();
       void loadCatalog();
     };

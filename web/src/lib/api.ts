@@ -4,7 +4,12 @@ let cachedToken: string | null = null;
 let cachedTenantId: string | null = null;
 let inFlightRefreshPromise: Promise<{ accessToken: string; authRejected: boolean }> | null = null;
 let lastRefreshAuthRejected = false;
+const inFlightGetRequests = new Map<string, Promise<unknown>>();
 let verifiedSessionRole: string | null = null;
+
+export function didLastRefreshRejectAuth(): boolean {
+  return lastRefreshAuthRejected;
+}
 let hasVerifiedSessionRole = false;
 let inFlightRolePromise: Promise<string> | null = null;
 
@@ -173,7 +178,7 @@ function redirectToLoginIfProtected(): void {
 async function tryRefreshAccessTokenDetailed(): Promise<{ accessToken: string; authRejected: boolean }> {
   if (inFlightRefreshPromise) return inFlightRefreshPromise;
   inFlightRefreshPromise = (async () => {
-    const retryDelaysMs = [350, 900];
+    const retryDelaysMs = [800, 2000, 4500];
     for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
       try {
         const res = await fetch('/api/auth/refresh', {
@@ -358,199 +363,233 @@ export function classifyApiMutation(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function apiClient<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  let token = await getAuthToken();
-  const tenantId = getStoredTenantId();
+  const methodUpper = (options.method || 'GET').toUpperCase();
+  const isDedupableGet = methodUpper === 'GET' && !options.signal && !options.headers;
+  const activeVerticalKey =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('tharo_active_vertical') ||
+        resolveVerticalFromHostname(window.location.hostname) ||
+        ''
+      : '';
+  const activeBranchKey =
+    typeof window !== 'undefined' ? localStorage.getItem('tharo_active_branch_id') || '' : '';
+  const tenantIdForKey = getStoredTenantId() || '';
+  const dedupKey = isDedupableGet
+    ? `${tenantIdForKey}|${activeBranchKey}|${activeVerticalKey}|${path}`
+    : '';
 
-  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (dedupKey) {
+    const existing = inFlightGetRequests.get(dedupKey);
+    if (existing) {
+      return existing as Promise<T>;
+    }
+  }
 
-  const buildHeaders = (authToken: string): Record<string, string> => {
-    const activeVertical =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('tharo_active_vertical') ||
-          resolveVerticalFromHostname(window.location.hostname) ||
-          ''
-        : '';
-    const activeBranchId =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('tharo_active_branch_id') || ''
-        : '';
-    let personaRole = '';
+  const executeRequest = async (): Promise<T> => {
+    let token = await getAuthToken();
+    const tenantId = getStoredTenantId();
+
+    const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+
+    const buildHeaders = (authToken: string): Record<string, string> => {
+      const activeVertical =
+        typeof window !== 'undefined'
+          ? localStorage.getItem('tharo_active_vertical') ||
+            resolveVerticalFromHostname(window.location.hostname) ||
+            ''
+          : '';
+      const activeBranchId =
+        typeof window !== 'undefined'
+          ? localStorage.getItem('tharo_active_branch_id') || ''
+          : '';
+      let personaRole = '';
+      if (typeof window !== 'undefined') {
+        try {
+          const rawPersona = localStorage.getItem('tharo_demo_persona');
+          if (rawPersona) {
+            const parsed = JSON.parse(rawPersona);
+            if (parsed?.id) personaRole = String(parsed.id);
+          }
+        } catch {}
+      }
+      return {
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+        ...(activeVertical ? { 'x-active-vertical': activeVertical } : {}),
+        ...(activeBranchId ? { 'x-branch-id': activeBranchId } : {}),
+        ...(personaRole ? { 'x-persona-role': personaRole } : {}),
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
+        ...((options.headers as Record<string, string>) || {}),
+      };
+    };
+
+    let res = await fetch(path, {
+      ...options,
+      credentials: options.credentials || 'include',
+      headers: buildHeaders(token),
+    });
+
+    // Auto-refresh on 401 (expired token), or metadata mismatch in local dev
+    const shouldAttemptRefresh =
+      res.status === 401 ||
+      (process.env.NODE_ENV !== 'production' &&
+        ((res.status === 403 && path.includes('/metadata')) ||
+          (res.status === 404 && path.includes('/metadata'))));
+
+    if (shouldAttemptRefresh) {
+      token = await getAuthToken(true);
+      if (token && !lastRefreshAuthRejected) {
+        res = await fetch(path, {
+          ...options,
+          credentials: options.credentials || 'include',
+          headers: buildHeaders(token),
+        });
+      } else if (res.status === 401 && lastRefreshAuthRejected) {
+        redirectToLoginIfProtected();
+      }
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    let data: unknown;
+    if (contentType.includes('text/csv') || contentType.includes('text/plain')) {
+      data = await res.text().catch(() => '');
+    } else {
+      data = await res.json().catch(() => ({}));
+    }
+
+    if (!res.ok) {
+      if (res.status === 401 && lastRefreshAuthRejected) {
+        redirectToLoginIfProtected();
+      }
+      const dataObj = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null;
+      const isProxyOrServerDown = res.status === 500 && (!dataObj || !dataObj.error);
+      const fallbackMsg = isProxyOrServerDown
+        ? 'Backend service is starting up or temporarily unreachable (HTTP 500). Please retry in a moment.'
+        : `HTTP error ${res.status}`;
+      const rawError = dataObj ? (dataObj.error ?? dataObj.message) : data;
+      let errorMsg = fallbackMsg;
+      if (typeof rawError === 'string' && rawError.trim()) {
+        errorMsg = rawError;
+      } else if (rawError && typeof rawError === 'object') {
+        const flattened = Object.entries(rawError as Record<string, unknown>)
+          .flatMap(([field, msgs]) => {
+            if (Array.isArray(msgs)) {
+              return msgs.filter((m): m is string => typeof m === 'string' && m.trim().length > 0).map((m) => `${field}: ${m}`);
+            }
+            if (typeof msgs === 'string' && msgs.trim()) return [`${field}: ${msgs}`];
+            return [];
+          })
+          .join('; ');
+        errorMsg = flattened || fallbackMsg;
+      }
+      const err = new Error(errorMsg) as Error & {
+        code?: string;
+        status?: number;
+        data?: unknown;
+      };
+      err.status = res.status;
+      err.data = data;
+      if (typeof data === 'object' && data !== null && typeof (data as { code?: unknown }).code === 'string') {
+        err.code = (data as { code: string }).code;
+      }
+
+      // Dispatch sanitized mutation failure signal for smart page-friction guidance
+      const methodName = (options.method || 'GET').toUpperCase();
+      if (
+        typeof window !== 'undefined' &&
+        methodName !== 'GET' &&
+        methodName !== 'HEAD' &&
+        res.status >= 400 &&
+        res.status < 500 &&
+        res.status !== 401
+      ) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('tharo:mutation_error', {
+              detail: {
+                path: path.split('?')[0],
+                status: res.status,
+                message: errorMsg.slice(0, 180),
+                timestamp: Date.now(),
+              },
+            })
+          );
+        } catch {
+          // Non-blocking
+        }
+      }
+
+      const errorCode =
+        typeof data === 'object' && data !== null && 'code' in data
+          ? String((data as { code?: unknown }).code || '')
+          : '';
+      if (
+        typeof window !== 'undefined' &&
+        res.status === 403 &&
+        (errorCode === 'PLAN_UPGRADE_REQUIRED' ||
+          errorCode === 'BRANCH_LIMIT_REACHED' ||
+          errorCode === 'STAFF_ROSTER_LIMIT_REACHED') &&
+        (options.method || 'GET').toUpperCase() !== 'GET'
+      ) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('tharo:plan-upgrade-required', {
+              detail: {
+                code: errorCode,
+                message: errorMsg,
+              },
+            })
+          );
+        } catch {
+          // Non-blocking
+        }
+      }
+
+      throw err;
+    }
+
+    // Classify non-CRM / vertical mutations automatically without touching vertical UI files
     if (typeof window !== 'undefined') {
       try {
-        const rawPersona = localStorage.getItem('tharo_demo_persona');
-        if (rawPersona) {
-          const parsed = JSON.parse(rawPersona);
-          if (parsed?.id) personaRole = String(parsed.id);
+        const classified = classifyApiMutation(options.method || 'GET', path);
+        if (classified) {
+          window.dispatchEvent(
+            new CustomEvent('tharo:action_completed', {
+              detail: {
+                type: classified.actionType,
+                timestamp: Date.now(),
+                source: 'api_client',
+                detail: classified.targetName ? { targetName: classified.targetName } : undefined,
+              },
+            })
+          );
         }
-      } catch {}
+      } catch {
+        // Non-blocking
+      }
     }
-    return {
-      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-      ...(activeVertical ? { 'x-active-vertical': activeVertical } : {}),
-      ...(activeBranchId ? { 'x-branch-id': activeBranchId } : {}),
-      ...(personaRole ? { 'x-persona-role': personaRole } : {}),
-      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
-      ...((options.headers as Record<string, string>) || {}),
-    };
+
+    if (
+      (!options.method || options.method.toUpperCase() === 'GET') &&
+      (path === '/api/auth/workspaces' || path.startsWith('/api/auth/workspaces?')) &&
+      typeof data === 'object' &&
+      data !== null &&
+      'user' in data
+    ) {
+      const wsUser = (data as { user?: { role?: unknown } }).user;
+      setVerifiedUserRole(wsUser?.role || 'VIEWER', true);
+    }
+
+    return data as T;
   };
 
-  let res = await fetch(path, {
-    ...options,
-    credentials: options.credentials || 'include',
-    headers: buildHeaders(token),
+  if (!dedupKey) {
+    return executeRequest();
+  }
+
+  const pending = executeRequest().finally(() => {
+    inFlightGetRequests.delete(dedupKey);
   });
-
-  // Auto-refresh on 401 (expired token), or metadata mismatch in local dev
-  const shouldAttemptRefresh =
-    res.status === 401 ||
-    (process.env.NODE_ENV !== 'production' &&
-      ((res.status === 403 && path.includes('/metadata')) ||
-        (res.status === 404 && path.includes('/metadata'))));
-
-  if (shouldAttemptRefresh) {
-    token = await getAuthToken(true);
-    if (token && !lastRefreshAuthRejected) {
-      res = await fetch(path, {
-        ...options,
-        credentials: options.credentials || 'include',
-        headers: buildHeaders(token),
-      });
-    } else if (res.status === 401 && lastRefreshAuthRejected) {
-      redirectToLoginIfProtected();
-    }
-  }
-
-  const contentType = res.headers.get('content-type') || '';
-  let data: unknown;
-  if (contentType.includes('text/csv') || contentType.includes('text/plain')) {
-    data = await res.text().catch(() => '');
-  } else {
-    data = await res.json().catch(() => ({}));
-  }
-
-  if (!res.ok) {
-    if (res.status === 401 && lastRefreshAuthRejected) {
-      redirectToLoginIfProtected();
-    }
-    const dataObj = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null;
-    const isProxyOrServerDown = res.status === 500 && (!dataObj || !dataObj.error);
-    const fallbackMsg = isProxyOrServerDown
-      ? 'Backend service is starting up or temporarily unreachable (HTTP 500). Please retry in a moment.'
-      : `HTTP error ${res.status}`;
-    const rawError = dataObj ? (dataObj.error ?? dataObj.message) : data;
-    let errorMsg = fallbackMsg;
-    if (typeof rawError === 'string' && rawError.trim()) {
-      errorMsg = rawError;
-    } else if (rawError && typeof rawError === 'object') {
-      const flattened = Object.entries(rawError as Record<string, unknown>)
-        .flatMap(([field, msgs]) => {
-          if (Array.isArray(msgs)) {
-            return msgs.filter((m): m is string => typeof m === 'string' && m.trim().length > 0).map((m) => `${field}: ${m}`);
-          }
-          if (typeof msgs === 'string' && msgs.trim()) return [`${field}: ${msgs}`];
-          return [];
-        })
-        .join('; ');
-      errorMsg = flattened || fallbackMsg;
-    }
-    const err = new Error(errorMsg) as Error & {
-      code?: string;
-      status?: number;
-      data?: unknown;
-    };
-    err.status = res.status;
-    err.data = data;
-    if (typeof data === 'object' && data !== null && typeof (data as { code?: unknown }).code === 'string') {
-      err.code = (data as { code: string }).code;
-    }
-
-    // Dispatch sanitized mutation failure signal for smart page-friction guidance
-    const methodName = (options.method || 'GET').toUpperCase();
-    if (
-      typeof window !== 'undefined' &&
-      methodName !== 'GET' &&
-      methodName !== 'HEAD' &&
-      res.status >= 400 &&
-      res.status < 500 &&
-      res.status !== 401
-    ) {
-      try {
-        window.dispatchEvent(
-          new CustomEvent('tharo:mutation_error', {
-            detail: {
-              path: path.split('?')[0],
-              status: res.status,
-              message: errorMsg.slice(0, 180),
-              timestamp: Date.now(),
-            },
-          })
-        );
-      } catch {
-        // Non-blocking
-      }
-    }
-
-    const errorCode =
-      typeof data === 'object' && data !== null && 'code' in data
-        ? String((data as { code?: unknown }).code || '')
-        : '';
-    if (
-      typeof window !== 'undefined' &&
-      res.status === 403 &&
-      (errorCode === 'PLAN_UPGRADE_REQUIRED' ||
-        errorCode === 'BRANCH_LIMIT_REACHED' ||
-        errorCode === 'STAFF_ROSTER_LIMIT_REACHED') &&
-      (options.method || 'GET').toUpperCase() !== 'GET'
-    ) {
-      try {
-        window.dispatchEvent(
-          new CustomEvent('tharo:plan-upgrade-required', {
-            detail: {
-              code: errorCode,
-              message: errorMsg,
-            },
-          })
-        );
-      } catch {
-        // Non-blocking
-      }
-    }
-
-    throw err;
-  }
-
-  // Classify non-CRM / vertical mutations automatically without touching vertical UI files
-  if (typeof window !== 'undefined') {
-    try {
-      const classified = classifyApiMutation(options.method || 'GET', path);
-      if (classified) {
-        window.dispatchEvent(
-          new CustomEvent('tharo:action_completed', {
-            detail: {
-              type: classified.actionType,
-              timestamp: Date.now(),
-              source: 'api_client',
-              detail: classified.targetName ? { targetName: classified.targetName } : undefined,
-            },
-          })
-        );
-      }
-    } catch {
-      // Non-blocking
-    }
-  }
-
-  if (
-    (!options.method || options.method.toUpperCase() === 'GET') &&
-    (path === '/api/auth/workspaces' || path.startsWith('/api/auth/workspaces?')) &&
-    typeof data === 'object' &&
-    data !== null &&
-    'user' in data
-  ) {
-    const wsUser = (data as { user?: { role?: unknown } }).user;
-    setVerifiedUserRole(wsUser?.role || 'VIEWER', true);
-  }
-
-  return data as T;
+  inFlightGetRequests.set(dedupKey, pending);
+  return pending;
 }

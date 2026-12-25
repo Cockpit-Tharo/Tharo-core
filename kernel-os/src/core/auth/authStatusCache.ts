@@ -14,14 +14,22 @@ interface CachedTenantAuthMeta {
   expiresAt: number;
 }
 
+interface CachedSessionAuthStatus {
+  userId?: string;
+  revoked: boolean;
+  expiresAt: number;
+}
+
 const AUTH_STATUS_TTL_MS = 45_000;
 const MAX_CACHE_SIZE = 2000;
+const MAX_SESSION_CACHE_SIZE = 4000;
 
 const userStatusCache = new Map<string, CachedUserStatus>();
 const tenantAuthMetaCache = new Map<string, CachedTenantAuthMeta>();
+const sessionStatusCache = new Map<string, CachedSessionAuthStatus>();
 
-function trimIfOversized<K, V>(map: Map<K, V>) {
-  if (map.size >= MAX_CACHE_SIZE) {
+function trimIfOversized<K, V>(map: Map<K, V>, maxSize = MAX_CACHE_SIZE) {
+  if (map.size >= maxSize) {
     const firstKey = map.keys().next().value;
     if (firstKey !== undefined) {
       map.delete(firstKey);
@@ -73,9 +81,41 @@ export function setCachedTenantAuthMeta(
   });
 }
 
-export function invalidateAuthStatusCache(target: { userId?: string | null; tenantId?: string | null }): void {
+export function getCachedSessionAuthStatus(sid: string): CachedSessionAuthStatus | null {
+  const entry = sessionStatusCache.get(sid);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    sessionStatusCache.delete(sid);
+    return null;
+  }
+  return entry;
+}
+
+export function setCachedSessionAuthStatus(sid: string, revoked: boolean, userId?: string): void {
+  trimIfOversized(sessionStatusCache, MAX_SESSION_CACHE_SIZE);
+  sessionStatusCache.set(sid, {
+    userId,
+    revoked,
+    expiresAt: Date.now() + AUTH_STATUS_TTL_MS,
+  });
+}
+
+export function invalidateAuthStatusCache(target: {
+  userId?: string | null;
+  tenantId?: string | null;
+  sid?: string | null;
+}): void {
+  if (target.sid) {
+    sessionStatusCache.delete(String(target.sid));
+  }
   if (target.userId) {
-    userStatusCache.delete(String(target.userId));
+    const uid = String(target.userId);
+    userStatusCache.delete(uid);
+    for (const [sidKey, entry] of sessionStatusCache.entries()) {
+      if (entry.userId === uid) {
+        sessionStatusCache.delete(sidKey);
+      }
+    }
   }
   if (target.tenantId) {
     tenantAuthMetaCache.delete(String(target.tenantId));
@@ -88,4 +128,8 @@ export function clearUserAuthStatusCache(): void {
 
 export function clearTenantAuthStatusCache(): void {
   tenantAuthMetaCache.clear();
+}
+
+export function clearSessionAuthStatusCache(): void {
+  sessionStatusCache.clear();
 }

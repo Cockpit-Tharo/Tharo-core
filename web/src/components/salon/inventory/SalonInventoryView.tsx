@@ -23,6 +23,11 @@ import {
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
+import {
   SalonInventoryBatch,
   SalonInventorySettings,
   SalonInventoryStats,
@@ -225,23 +230,41 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const canTransferStock = ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'OWNER'].includes(
     (authUserProfile?.role || getVerifiedUserRole() || '').toUpperCase()
   );
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const productsCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/products', selectedBranchId);
+  const invStatsCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/inventory/stats', selectedBranchId);
+  const invSettingsCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/inventory/settings', selectedBranchId);
+  const invSuppliersCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/inventory/suppliers', selectedBranchId);
+  const invPoCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/inventory/purchase-orders', selectedBranchId);
+  const staffCacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/staff', selectedBranchId);
+  const cachedInitialProducts = getSalonCached<SalonProduct[]>(productsCacheKey);
   // ── Core Domain State ──────────────────────────────────────────────────────
   const [activeSubPage, setActiveSubPage] = useState<InventorySubPage>('catalog');
   const [ordersSection, setOrdersSection] = useState<'purchase_orders' | 'suppliers'>('purchase_orders');
   const [usageSection, setUsageSection] = useState<'ledger' | 'recipes'>('ledger');
   const [viewMode, setViewMode] = useState<SalonViewMode>('table');
 
-  const [products, setProducts] = useState<SalonProduct[]>([]);
-  const [stats, setStats] = useState<SalonInventoryStats>(EMPTY_STATS);
-  const [settings, setSettings] = useState<SalonInventorySettings | null>(null);
-  const [suppliers, setSuppliers] = useState<SalonSupplier[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = useState<SalonPurchaseOrder[]>([]);
+  const [products, setProducts] = useState<SalonProduct[]>(() => cachedInitialProducts || []);
+  const [stats, setStats] = useState<SalonInventoryStats>(
+    () => getSalonCached<SalonInventoryStats>(invStatsCacheKey) || EMPTY_STATS
+  );
+  const [settings, setSettings] = useState<SalonInventorySettings | null>(
+    () => getSalonCached<SalonInventorySettings>(invSettingsCacheKey) || null
+  );
+  const [suppliers, setSuppliers] = useState<SalonSupplier[]>(
+    () => getSalonCached<SalonSupplier[]>(invSuppliersCacheKey) || []
+  );
+  const [purchaseOrders, setPurchaseOrders] = useState<SalonPurchaseOrder[]>(
+    () => getSalonCached<SalonPurchaseOrder[]>(invPoCacheKey) || []
+  );
   const [movements, setMovements] = useState<SalonStockMovementRecord[]>([]);
   const [recipes, setRecipes] = useState<SalonServiceRecipeSummary[]>([]);
   const [audits, setAudits] = useState<SalonStockAudit[]>([]);
-  const [staffList, setStaffList] = useState<StaffOption[]>([]);
+  const [staffList, setStaffList] = useState<StaffOption[]>(
+    () => getSalonCached<StaffOption[]>(staffCacheKey) || []
+  );
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedInitialProducts);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -342,7 +365,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
   // ── Data Fetching ──────────────────────────────────────────────────────────
   const fetchCoreInventory = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
+    const hasCached = Boolean(getSalonCached<SalonProduct[]>(productsCacheKey));
+    if (!silent && !hasCached) setLoading(true);
     else setIsRefreshing(true);
     try {
       const [prodRes, statsRes, settingsRes, supRes, poRes] = await Promise.allSettled([
@@ -354,20 +378,25 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       ]);
 
       if (prodRes.status === 'fulfilled' && prodRes.value?.success && Array.isArray(prodRes.value.products)) {
+        setSalonCached(productsCacheKey, prodRes.value.products);
         setProducts(prodRes.value.products);
       } else if (prodRes.status === 'rejected') {
         notify(prodRes.reason instanceof Error ? prodRes.reason.message : 'Unable to load salon inventory', 'error');
       }
       if (statsRes.status === 'fulfilled' && statsRes.value?.success && statsRes.value.stats) {
+        setSalonCached(invStatsCacheKey, statsRes.value.stats);
         setStats(statsRes.value.stats);
       }
       if (settingsRes.status === 'fulfilled' && settingsRes.value?.success && settingsRes.value.settings) {
+        setSalonCached(invSettingsCacheKey, settingsRes.value.settings);
         setSettings(settingsRes.value.settings);
       }
       if (supRes.status === 'fulfilled' && supRes.value?.success && Array.isArray(supRes.value.suppliers)) {
+        setSalonCached(invSuppliersCacheKey, supRes.value.suppliers);
         setSuppliers(supRes.value.suppliers);
       }
       if (poRes.status === 'fulfilled' && poRes.value?.success && Array.isArray(poRes.value.purchaseOrders)) {
+        setSalonCached(invPoCacheKey, poRes.value.purchaseOrders);
         setPurchaseOrders(poRes.value.purchaseOrders);
       }
       setReferenceNowMs(Date.now());
@@ -375,7 +404,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [notify]);
+  }, [notify, productsCacheKey, invStatsCacheKey, invSettingsCacheKey, invSuppliersCacheKey, invPoCacheKey]);
 
   const fetchSecondaryTabs = useCallback(async () => {
     const [movRes, recRes, audRes, staffRes] = await Promise.allSettled([
@@ -414,9 +443,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       staffRes.value?.success &&
       Array.isArray(staffRes.value.staff)
     ) {
+      setSalonCached(staffCacheKey, staffRes.value.staff);
       setStaffList(staffRes.value.staff);
     }
-  }, []);
+  }, [staffCacheKey]);
 
   const refreshAll = useCallback(async (silent = true) => {
     await Promise.all([fetchCoreInventory(silent), fetchSecondaryTabs()]);

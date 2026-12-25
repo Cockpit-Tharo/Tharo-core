@@ -11,6 +11,11 @@ import { SalonClientTierName, getClientTierLabel } from '../shared/SalonClientTi
 import { Tenant } from '@/types';
 import { SalonService, SalonAppointment, SalonStaff, SalonClient } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
   SALON_MINT_BOOK_BTN_CLASS,
@@ -344,11 +349,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   onBack
 }) => {
   void isDarkMode;
+  const tenantCacheId = tenant?.id || tenant?.slug;
   const isDemoTenant = tenant?.slug === 'tharo-demo';
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
-  const [services, setServices] = useState<SalonService[]>(() =>
-    tenant?.slug === 'tharo-demo' ? INITIAL_DEMO_SERVICES : []
-  );
+  const [services, setServices] = useState<SalonService[]>(() => {
+    const cached = getSalonCached<SalonService[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/services'));
+    if (cached) return cached;
+    return tenant?.slug === 'tharo-demo' ? INITIAL_DEMO_SERVICES : [];
+  });
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
@@ -396,12 +404,28 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     anchorRect: DOMRect | null;
   } | null>(null);
   const [isDeletingService, setIsDeletingService] = useState<boolean>(false);
-  const [liveStylists, setLiveStylists] = useState<Array<{ id: string; name: string; specialty: string; status?: string }>>(() =>
-    tenant?.slug === 'tharo-demo'
+  const [liveStylists, setLiveStylists] = useState<Array<{ id: string; name: string; specialty: string; status?: string }>>(() => {
+    const cachedStaff = getSalonCached<SalonStaff[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/staff'));
+    if (cachedStaff && cachedStaff.length > 0) {
+      return cachedStaff
+        .filter((st) => st.isActive !== false)
+        .map((st) => ({
+          id: st._id || st.name,
+          name: st.name,
+          specialty:
+            Array.isArray(st.specialties) && st.specialties.length > 0
+              ? st.specialties.slice(0, 2).join(', ')
+              : st.role || 'Stylist',
+          status: st.status,
+        }));
+    }
+    return tenant?.slug === 'tharo-demo'
       ? SALON_STYLISTS.map(s => ({ id: s.id, name: s.name, specialty: s.specialty, status: s.status }))
-      : []
+      : [];
+  });
+  const [clientsCatalog, setClientsCatalog] = useState<SalonClient[]>(() =>
+    getSalonCached<SalonClient[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/clients')) || []
   );
-  const [clientsCatalog, setClientsCatalog] = useState<SalonClient[]>([]);
   const [toastMessage, setToastMessage] = useState<{
     text: string;
     showScheduleBtn?: boolean;
@@ -410,6 +434,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   } | null>(null);
 
   const [appointments, setAppointments] = useState<SalonAppointment[]>(() => {
+    const cachedAppts = getSalonCached<SalonAppointment[]>(
+      buildSalonCacheKey(tenantCacheId, '/api/salon/appointments')
+    );
+    if (cachedAppts) return cachedAppts;
     return tenant?.slug === 'tharo-demo' ? getDemoAppointments() : [];
   });
 
@@ -462,6 +490,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     try {
       const res = await apiClient<{ staff?: SalonStaff[] }>('/api/salon/staff');
       if (res?.staff?.length) {
+        setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/staff'), res.staff);
         setLiveStylists(
           res.staff
             .filter(st => st.isActive !== false)
@@ -476,47 +505,55 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     } catch {
       // Fallback retains defaults
     }
-  }, []);
+  }, [tenantCacheId]);
 
   const fetchServices = useCallback(async () => {
-    setIsLoading(true);
+    const cacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/services');
+    const cached = getSalonCached<SalonService[]>(cacheKey);
+    if (!cached || cached.length === 0) {
+      setIsLoading(true);
+    }
     try {
       const res = await apiClient<{ services: SalonService[] }>('/api/salon/services');
       if (res && Array.isArray(res.services)) {
         if (res.services.length > 0 || !isDemoTenant) {
+          setSalonCached(cacheKey, res.services);
           setServices(res.services);
         }
       }
     } catch {
-      if (!isDemoTenant) setServices([]);
+      if (!isDemoTenant && !cached) setServices([]);
     } finally {
       setIsLoading(false);
     }
-  }, [isDemoTenant]);
+  }, [isDemoTenant, tenantCacheId]);
 
   const fetchAppointments = useCallback(async () => {
+    const cacheKey = buildSalonCacheKey(tenantCacheId, '/api/salon/appointments');
     try {
       const res = await apiClient<{ appointments: SalonAppointment[] }>('/api/salon/appointments');
       if (res && Array.isArray(res.appointments)) {
         if (res.appointments.length > 0 || !isDemoTenant) {
+          setSalonCached(cacheKey, res.appointments);
           setAppointments(res.appointments);
         }
       }
     } catch {
-      if (!isDemoTenant) setAppointments([]);
+      if (!isDemoTenant && !getSalonCached(cacheKey)) setAppointments([]);
     }
-  }, [isDemoTenant]);
+  }, [isDemoTenant, tenantCacheId]);
 
   const fetchClientsCatalog = useCallback(async () => {
     try {
       const res = await apiClient<{ clients?: SalonClient[] }>('/api/salon/clients');
       if (res?.clients && Array.isArray(res.clients)) {
+        setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/clients'), res.clients);
         setClientsCatalog(res.clients);
       }
     } catch {
       // Fallback gracefully when offline
     }
-  }, []);
+  }, [tenantCacheId]);
 
   useEffect(() => {
     const bootTimer = window.setTimeout(() => {

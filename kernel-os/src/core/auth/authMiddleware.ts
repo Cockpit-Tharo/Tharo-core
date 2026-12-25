@@ -10,6 +10,8 @@ import {
   setCachedUserAuthStatus,
   getCachedTenantAuthMeta,
   setCachedTenantAuthMeta,
+  getCachedSessionAuthStatus,
+  setCachedSessionAuthStatus,
   invalidateAuthStatusCache,
 } from './authStatusCache';
 
@@ -98,9 +100,15 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
 
   try {
     if (payload.sid) {
-      const sess = await UserSession.findOne({ sid: payload.sid }).select('revokedAt').lean();
-      if (sess?.revokedAt) {
-        invalidateAuthStatusCache({ userId: payload.userId, tenantId: payload.tenantId });
+      let cachedSess = getCachedSessionAuthStatus(payload.sid);
+      if (!cachedSess && mongoose.connection.readyState === 1) {
+        const sess = await UserSession.findOne({ sid: payload.sid }).select('revokedAt').lean();
+        const revoked = Boolean(sess?.revokedAt);
+        setCachedSessionAuthStatus(payload.sid, revoked, payload.userId);
+        cachedSess = { userId: payload.userId, revoked, expiresAt: Date.now() + 45_000 };
+      }
+      if (cachedSess?.revoked) {
+        invalidateAuthStatusCache({ sid: payload.sid });
         return res.status(401).json({
           error: 'Session has been revoked. Please sign in again.',
           code: 'SESSION_REVOKED',

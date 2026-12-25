@@ -3,6 +3,11 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { SalonSelect } from '../shared/SalonSelect';
+import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '../shared/salonDataCache';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonTimePicker } from '../shared/SalonTimePicker';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
@@ -565,17 +570,48 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [mobileStatusTarget, setMobileStatusTarget] = useState<string>(isDemoTenant ? 'Rahul M.' : '');
   const [mobileBookedOnly, setMobileBookedOnly] = useState<boolean>(false);
 
+  const tenantCacheId = tenant?.id || tenant?.slug;
+  const cachedScheduleStaff = getSalonCached<SalonStaff[]>(buildSalonCacheKey(tenantCacheId, '/api/salon/staff'));
+  const cachedScheduleServices = getSalonCached<SalonService[]>(
+    buildSalonCacheKey(tenantCacheId, '/api/salon/services')
+  );
+  const cachedScheduleProducts = getSalonCached<SalonProduct[]>(
+    buildSalonCacheKey(tenantCacheId, '/api/salon/products')
+  );
+  const cachedScheduleClients = getSalonCached<SalonClient[]>(
+    buildSalonCacheKey(tenantCacheId, '/api/salon/clients')
+  );
+  const cachedTodayAppts = getSalonCached<SalonAppointment[]>(
+    buildSalonCacheKey(tenantCacheId, `/api/salon/appointments?date=${toLocalIsoDate(new Date())}`)
+  );
+
   // Appointments & Catalog State
   const [appointments, setAppointments] = useState<SalonAppointment[]>(() => {
+    if (cachedTodayAppts) return cachedTodayAppts;
     return isDemoTenant ? getDemoAppointments() : [];
   });
   const [liveServices, setLiveServices] = useState<
     Array<{ id: string; name: string; price: number; durationMinutes: number; recommendedStylist: string; category?: string }>
-  >(() => (isDemoTenant ? ALL_SALON_SERVICES : []));
-  const [servicesRecords, setServicesRecords] = useState<SalonService[]>([]);
-  const [staffRecords, setStaffRecords] = useState<SalonStaff[]>([]);
-  const [productsCatalog, setProductsCatalog] = useState<SalonProduct[]>([]);
-  const [clientsRecords, setClientsRecords] = useState<SalonClient[]>([]);
+  >(() => {
+    if (cachedScheduleServices && cachedScheduleServices.length > 0) {
+      const defSty = cachedScheduleStaff?.[0]?.name || '';
+      return cachedScheduleServices.map((s) => ({
+        id: s._id || s.name,
+        name: s.name,
+        price: Number(s.price) || 0,
+        durationMinutes: Number(s.durationMinutes) || 45,
+        recommendedStylist: defSty,
+        category: s.category || 'Haircuts & Styling',
+      }));
+    }
+    return isDemoTenant ? ALL_SALON_SERVICES : [];
+  });
+  const [servicesRecords, setServicesRecords] = useState<SalonService[]>(() => cachedScheduleServices || []);
+  const [staffRecords, setStaffRecords] = useState<SalonStaff[]>(() =>
+    cachedScheduleStaff ? cachedScheduleStaff.filter((s) => s.isActive !== false) : []
+  );
+  const [productsCatalog, setProductsCatalog] = useState<SalonProduct[]>(() => cachedScheduleProducts || []);
+  const [clientsRecords, setClientsRecords] = useState<SalonClient[]>(() => cachedScheduleClients || []);
   const [salonPosMeta, setSalonPosMeta] = useState<{
     branchName: string;
     gstin: string;
@@ -1332,6 +1368,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
       const authData = await apiClient<{ success?: boolean; staff?: SalonStaff[] }>('/api/salon/staff');
       if (authData?.staff) {
+        setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/staff'), authData.staff);
         addStaffList(authData.staff);
         setStaffRecords(authData.staff.filter((s) => s.isActive !== false));
       }
@@ -1353,6 +1390,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     try {
       const res = await apiClient<{ success?: boolean; services?: SalonService[] }>('/api/salon/services');
       if (res?.services && (res.services.length > 0 || !isDemoTenant)) {
+        setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/services'), res.services);
         setServicesRecords(res.services);
         const defaultStylistName = stylistsRef.current[0]?.name || '';
         const mapped = res.services.map((s) => ({
@@ -1368,23 +1406,25 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } catch {
       if (!isDemoTenant) setLiveServices([]);
     }
-  }, [isDemoTenant]);
+  }, [isDemoTenant, tenantCacheId]);
 
   const fetchProductsCatalog = useCallback(async () => {
     try {
       const res = await apiClient<{ success?: boolean; products?: SalonProduct[] }>('/api/salon/products');
       if (res?.products) {
+        setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/products'), res.products);
         setProductsCatalog(res.products);
       }
     } catch {
       // Retain existing retail catalog
     }
-  }, []);
+  }, [tenantCacheId]);
 
   const fetchKnownClients = useCallback(async () => {
     try {
       const res = await apiClient<{ success?: boolean; clients?: SalonClient[] }>('/api/salon/clients');
       if (res?.clients && Array.isArray(res.clients)) {
+        setSalonCached(buildSalonCacheKey(tenantCacheId, '/api/salon/clients'), res.clients);
         setClientsRecords(res.clients);
         setKnownClients(
           res.clients
@@ -1395,7 +1435,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } catch {
       // Fallback gracefully to scheduled appointment client directory
     }
-  }, []);
+  }, [tenantCacheId]);
 
   const clientDirectoryOptions = useMemo(() => {
     const seen = new Map<string, { id: string; name: string; phone: string }>();
@@ -1429,27 +1469,33 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   // Fetch appointments scoped for current day / week / month
   const fetchAppointments = useCallback(async () => {
-    setIsLoading(true);
+    let queryStr = `date=${selectedDayIso}`;
+    if (calendarScale === 'week') {
+      const d = new Date(currentCalendarDate);
+      const day = d.getDay();
+      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+      const mon = new Date(d.getFullYear(), d.getMonth(), diff);
+      const sun = new Date(mon);
+      sun.setDate(mon.getDate() + 6);
+      queryStr = `startDate=${toLocalIsoDate(mon)}&endDate=${toLocalIsoDate(sun)}`;
+    } else if (calendarScale === 'month') {
+      const first = new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth(), 1);
+      const last = new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth() + 1, 0);
+      queryStr = `startDate=${toLocalIsoDate(first)}&endDate=${toLocalIsoDate(last)}`;
+    }
+    const cacheKey = buildSalonCacheKey(tenantCacheId, `/api/salon/appointments?${queryStr}`);
+    const cached = getSalonCached<SalonAppointment[]>(cacheKey);
+    if (cached) {
+      setAppointments(cached);
+    } else {
+      setIsLoading(true);
+    }
     try {
-      let queryStr = `date=${selectedDayIso}`;
-      if (calendarScale === 'week') {
-        const d = new Date(currentCalendarDate);
-        const day = d.getDay();
-        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-        const mon = new Date(d.getFullYear(), d.getMonth(), diff);
-        const sun = new Date(mon);
-        sun.setDate(mon.getDate() + 6);
-        queryStr = `startDate=${toLocalIsoDate(mon)}&endDate=${toLocalIsoDate(sun)}`;
-      } else if (calendarScale === 'month') {
-        const first = new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth(), 1);
-        const last = new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth() + 1, 0);
-        queryStr = `startDate=${toLocalIsoDate(first)}&endDate=${toLocalIsoDate(last)}`;
-      }
-
       const res = await apiClient<{ success?: boolean; appointments?: SalonAppointment[] }>(
         `/api/salon/appointments?${queryStr}`
       );
       if (res && Array.isArray(res.appointments)) {
+        setSalonCached(cacheKey, res.appointments);
         setAppointments(res.appointments);
       }
     } catch {
@@ -1457,7 +1503,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [selectedDayIso, calendarScale, currentCalendarDate]);
+  }, [selectedDayIso, calendarScale, currentCalendarDate, tenantCacheId]);
 
   const handleRefreshAll = async () => {
     await Promise.all([
