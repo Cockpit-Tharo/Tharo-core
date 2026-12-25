@@ -3911,17 +3911,46 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
           value={activeBalanceTab}
           onChange={(val) => setActiveBalanceTab(val as 'ai' | 'calling' | 'meta')}
           options={[
-            { value: 'ai', label: 'AI Credits' },
-            { value: 'calling', label: 'India Calling (+91)' },
-            { value: 'meta', label: 'Meta Direct Billing' }
+            {
+              value: 'ai',
+              title: 'AI Credits',
+              ariaLabel: 'AI Credits',
+              label: 'AI Credits',
+            },
+            {
+              value: 'calling',
+              title: 'India Calling (+91)',
+              ariaLabel: 'India Calling (+91)',
+              label: activeVertical === 'salon' ? (
+                <>
+                  <span className="md:hidden">+91 Calling</span>
+                  <span className="hidden md:inline truncate">India Calling (+91)</span>
+                </>
+              ) : (
+                'India Calling (+91)'
+              ),
+            },
+            {
+              value: 'meta',
+              title: 'Meta Direct Billing',
+              ariaLabel: 'Meta Direct Billing',
+              label: activeVertical === 'salon' ? (
+                <>
+                  <span className="md:hidden">Meta Billing</span>
+                  <span className="hidden md:inline truncate">Meta Direct Billing</span>
+                </>
+              ) : (
+                'Meta Direct Billing'
+              ),
+            }
           ]}
         />
 
         {activeBalanceTab === 'ai' && (
           <div className="space-y-4">
             {!isSuperAdmin || dualQuota?.canViewOrgQuota === false ? (
-              <div className="flex items-start justify-between gap-3">
-                <div>
+              <div className={activeVertical === 'salon' ? 'flex flex-col md:flex-row items-stretch md:items-start justify-between gap-2.5 md:gap-3' : 'flex items-start justify-between gap-3'}>
+                <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                     {currentBranch?.name || dualQuota?.pipoCredits.activeBranch?.branchName || 'Salon'} Pipo AI Credits
                   </div>
@@ -3932,7 +3961,13 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
                     </span>
                   </p>
                 </div>
-                <div className="text-right tabular-nums shrink-0">
+                <div
+                  className={
+                    activeVertical === 'salon'
+                      ? 'text-left md:text-right tabular-nums shrink-0 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] md:p-0 md:bg-transparent md:dark:bg-transparent md:border-0'
+                      : 'text-right tabular-nums shrink-0'
+                  }
+                >
                   <div className="text-xl font-bold text-slate-900 dark:text-zinc-100">
                     {(dualQuota?.pipoCredits.totalAvailable ?? 0).toLocaleString('en-IN')} Cr
                   </div>
@@ -3943,20 +3978,26 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
               </div>
             ) : (
               <>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
+                <div className={activeVertical === 'salon' ? 'flex flex-col md:flex-row items-stretch md:items-start justify-between gap-2.5 md:gap-3' : 'flex items-start justify-between gap-2'}>
+                  <div className="min-w-0">
                     <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                       Super Admin Pipo Credit Pool
                     </div>
-                    <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                    <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
                       Recharge once into the chain pool, then divide credits across individual salons below. Individual salons only see their own balance.
                     </p>
                   </div>
-                  <div className="text-right tabular-nums shrink-0">
+                  <div
+                    className={
+                      activeVertical === 'salon'
+                        ? 'text-left md:text-right tabular-nums shrink-0 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] md:p-0 md:bg-transparent md:dark:bg-transparent md:border-0'
+                        : 'text-right tabular-nums shrink-0'
+                    }
+                  >
                     <div className="text-xl font-bold text-slate-900 dark:text-zinc-100">
                       {(dualQuota?.pipoCredits.unallocatedPool ?? dualQuota?.pipoCredits.totalAvailable ?? 0).toLocaleString('en-IN')} Cr
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
                       Unallocated Pool · Allocated {(dualQuota?.pipoCredits.totalAllocatedAcrossBranches ?? 0).toLocaleString('en-IN')} Cr · Chain Total{' '}
                       {(dualQuota?.pipoCredits.chainTotalAvailable ?? dualQuota?.pipoCredits.totalAvailable ?? 0).toLocaleString('en-IN')} Cr
                     </div>
@@ -4076,17 +4117,23 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 
         {activeBalanceTab === 'calling' && (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
+            <div className={activeVertical === 'salon' ? 'flex flex-col md:flex-row items-stretch md:items-start justify-between gap-2.5 md:gap-3' : 'flex flex-wrap items-start justify-between gap-2'}>
+              <div className="min-w-0">
                 <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                   India Calling Balance ({dualQuota?.callingCredits.creditsPerMinute ?? 12} Cr/min)
                 </div>
-                <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums leading-relaxed">
                   +91 Line: ₹{dualQuota?.callingCredits.didMonthlyFeeInr ?? 279}/mo + ₹
                   {dualQuota?.callingCredits.didSetupFeeInr ?? 400} one-time setup (840 Cr / 70 mins included monthly).
                 </p>
               </div>
-              <div className="text-right tabular-nums shrink-0">
+              <div
+                className={
+                  activeVertical === 'salon'
+                    ? 'text-left md:text-right tabular-nums shrink-0 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] md:p-0 md:bg-transparent md:dark:bg-transparent md:border-0'
+                    : 'text-right tabular-nums shrink-0'
+                }
+              >
                 <div className="text-xl font-bold text-slate-900 dark:text-zinc-100">
                   {(dualQuota?.callingCredits.totalAvailable ?? 0).toLocaleString()} Cr
                 </div>
@@ -4156,8 +4203,8 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 
         {activeBalanceTab === 'meta' && (
           <div className="space-y-3.5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
+            <div className={activeVertical === 'salon' ? 'flex flex-col md:flex-row items-stretch md:items-start justify-between gap-2.5 md:gap-3' : 'flex flex-wrap items-start justify-between gap-2'}>
+              <div className="min-w-0">
                 <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                   Direct Meta Business Manager Billing
                 </div>
@@ -4165,7 +4212,13 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
                   Template and conversation fees are charged directly by Meta to your WABA payment card with ₹0 Tharo markup.
                 </p>
               </div>
-              <div className="text-right tabular-nums shrink-0">
+              <div
+                className={
+                  activeVertical === 'salon'
+                    ? 'text-left md:text-right tabular-nums shrink-0 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] md:p-0 md:bg-transparent md:dark:bg-transparent md:border-0'
+                    : 'text-right tabular-nums shrink-0'
+                }
+              >
                 <div className="text-xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">
                   {typeof dualQuota?.metaBilling?.syncedSpendAmount === 'number'
                     ? `${dualQuota.metaBilling.syncedCurrency === 'USD' ? '$' : '₹'}${dualQuota.metaBilling.syncedSpendAmount.toLocaleString('en-IN', {

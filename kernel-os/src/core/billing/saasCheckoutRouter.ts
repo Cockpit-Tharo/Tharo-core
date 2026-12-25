@@ -343,6 +343,7 @@ async function fulfillSaasCheckoutOrder(params: {
       tenant.entitlements.maxWhatsAppNumbers = spec.entitlements.maxWhatsAppNumbers;
       tenant.entitlements.maxAgentSeats = spec.entitlements.maxAgentSeats;
       tenant.entitlements.maxRosterStaff = spec.entitlements.maxRosterStaff;
+      tenant.entitlements.maxAutomationWorkflows = spec.entitlements.maxAutomationWorkflows;
       tenant.entitlements.hasMultiBranchRouting = spec.entitlements.hasMultiBranchRouting;
       tenant.entitlements.hasCustomDomainAdapter = spec.entitlements.hasCustomDomainAdapter;
       tenant.entitlements.hasVoiceTranscription = spec.entitlements.hasVoiceTranscription;
@@ -468,6 +469,7 @@ function resolveProvisioningEntitlements(planTier: SaasPlanTier) {
         maxWhatsAppNumbers: 2,
         maxAgentSeats: 5,
         maxRosterStaff: 45,
+        maxAutomationWorkflows: 15,
         hasMultiBranchRouting: false,
         hasCustomDomainAdapter: true,
         hasVoiceTranscription: true,

@@ -43,6 +43,7 @@ import { WorkflowRunLogsDrawer } from './WorkflowRunLogsDrawer';
 import { WorkflowSimulatorModal, SimulatorTraceState } from './WorkflowSimulatorModal';
 import { validateWorkflowClient } from './AutomationValidator';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
+import { useBranch } from '@/context/BranchContext';
 import { SalonToolbarOverflowMenu } from '@/components/salon/shared/SalonToolbarPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
@@ -232,6 +233,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   isDarkMode,
   onNavigateTab,
 }) => {
+  const { activeVertical: branchVertical, maxAutomationWorkflows, canonicalPlanTier, openUpgradeModal } = useBranch();
   const [workflows, setWorkflows] = useState<WorkflowDocument[]>([]);
   const [workflowHealthMap, setWorkflowHealthMap] = useState<Record<string, WorkflowHealthItem>>({});
   const [testedWorkflowMap, setTestedWorkflowMap] = useState<Record<string, boolean>>({});
@@ -447,6 +449,22 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     setStatusNotice(msg);
     setTimeout(() => setStatusNotice((prev) => (prev === msg ? null : prev)), 3200);
   }, []);
+
+  const isSalonWorkflowQuotaCapped =
+    branchVertical === 'salon' &&
+    maxAutomationWorkflows > 0 &&
+    maxAutomationWorkflows < 9000;
+  const isAtSalonWorkflowLimit =
+    isSalonWorkflowQuotaCapped && workflows.length >= maxAutomationWorkflows;
+
+  const ensureSalonWorkflowQuotaOrUpgrade = useCallback((): boolean => {
+    if (!isAtSalonWorkflowLimit) return true;
+    const nextTier = canonicalPlanTier === 'basic' ? 'Salon Pro (up to 15 workflows)' : 'Salon Ultra (unlimited workflows)';
+    openUpgradeModal(
+      `You have reached your ${maxAutomationWorkflows}-workflow limit on this plan. Upgrade to ${nextTier} to add more automations.`
+    );
+    return false;
+  }, [isAtSalonWorkflowLimit, canonicalPlanTier, maxAutomationWorkflows, openUpgradeModal]);
 
   const activeDraft = activeWorkflowId ? draftCache[activeWorkflowId] : undefined;
   const activeNodes = activeDraft?.nodes ?? EMPTY_NODES;
@@ -818,6 +836,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   }, [activeWorkflowId, activeDraft, showToast, refreshStudioHealth]);
 
   const handleCreateBlank = async () => {
+    if (!ensureSalonWorkflowQuotaOrUpgrade()) return;
     const tempName = `Custom Workflow ${workflows.length + 1}`;
     const starterNodes: WorkflowNodeData[] = [
       {
@@ -853,6 +872,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   };
 
   const handleCreateFromTemplate = async (tpl: StarterWorkflowTemplate) => {
+    if (!ensureSalonWorkflowQuotaOrUpgrade()) return;
     try {
       const res = await apiClient('/api/workflows', {
         method: 'POST',
@@ -875,6 +895,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   };
 
   const handleDuplicateWorkflow = async (wfId: string) => {
+    if (!ensureSalonWorkflowQuotaOrUpgrade()) return;
     try {
       const res = await apiClient(`/api/workflows/${wfId}/duplicate`, { method: 'POST' });
       const created: WorkflowDocument = res.workflow;
@@ -941,6 +962,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
       showToast('Imported JSON has no workflow nodes');
       return;
     }
+    if (!ensureSalonWorkflowQuotaOrUpgrade()) return;
 
     try {
       const normalized = normalizeWorkflowNodes(rawNodes);
@@ -2214,7 +2236,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   activeWorkflowId={activeWorkflowId}
                   initialViewTab={libraryLaunchConfig.tab}
                   initialTemplateId={libraryLaunchConfig.templateId}
-                  activeVertical={tenant?.vertical}
+                  activeVertical={tenant?.vertical || branchVertical}
+                  maxWorkflows={isSalonWorkflowQuotaCapped ? maxAutomationWorkflows : undefined}
                   onSelectWorkflow={(wf) => {
                     openWorkflowInTab(wf);
                     setLibraryOpen(false);

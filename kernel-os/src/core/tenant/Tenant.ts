@@ -171,6 +171,7 @@ export interface ITenant extends Document {
     maxWhatsAppNumbers: number;  // 1 basic, 3 pro, 15 ultra
     maxAgentSeats: number;       // 5 basic, 15 pro, 50 ultra
     maxRosterStaff?: number;     // 12 basic, 45 pro, unlimited ultra
+    maxAutomationWorkflows?: number; // 4 basic, 15 pro, unlimited ultra
     hasMultiBranchRouting: boolean;
     hasCustomDomainAdapter: boolean;
     hasVoiceTranscription: boolean;
@@ -646,6 +647,7 @@ const TenantSchema = new Schema<ITenant>({
     maxWhatsAppNumbers: { type: Number, default: 1 },
     maxAgentSeats: { type: Number, default: 5 },
     maxRosterStaff: { type: Number },
+    maxAutomationWorkflows: { type: Number },
     hasMultiBranchRouting: { type: Boolean, default: false },
     hasCustomDomainAdapter: { type: Boolean, default: true },
     hasVoiceTranscription: { type: Boolean, default: true },

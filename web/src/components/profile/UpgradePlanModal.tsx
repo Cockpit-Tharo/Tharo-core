@@ -105,6 +105,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
         '1 Primary Branch · 1 WhatsApp Number',
         'Up to 12 Staff Roster · 5 Login Seats',
         '1,000 Pipo AI Credits / month',
+        'WhatsApp Broadcasts & Up to 4 Automation Workflows',
         'Appointments, Clients, Services & Waitlist',
         'GST POS Checkout, Split Pay & Cash Shift Z-Report',
       ],
@@ -132,7 +133,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
         'Packages, Coupons, Loyalty Tiers & Gift Cards',
         'FEFO Purchase Orders, Audits & Photo Vault',
         'Statutory Payroll (EPF/ESIC/PT) & Period Reports',
-        'WhatsApp Broadcasts & Automated Follow-ups',
+        'Unlimited Broadcasts & Up to 15 Automation Workflows',
       ],
       notIncluded: [
         'Consolidated "All Branches" HQ Analytics',

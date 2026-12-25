@@ -316,7 +316,11 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
-      className={`@container ${styles.widgetHost} relative overflow-visible w-full h-full flex-1 rounded-[20px] sm:rounded-[22px] p-3 sm:p-4 select-none flex flex-col justify-between transition-transform duration-150 ${
+      className={`@container ${styles.widgetHost} relative overflow-visible w-full h-full flex-1 rounded-[20px] sm:rounded-[22px] ${
+        definition.vertical === 'salon' && isInStack && stackCount > 1
+          ? 'px-3 pt-3 pb-8 sm:p-4'
+          : 'p-3 sm:p-4'
+      } select-none flex flex-col justify-between transition-transform duration-150 ${
         canNavigate ? 'cursor-pointer hover:-translate-y-[1px]' : ''
       } ${cardSurfaceClass}`}
     >

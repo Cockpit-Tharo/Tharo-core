@@ -29,6 +29,7 @@ interface WorkflowsLibraryDrawerProps {
   initialViewTab?: 'saved' | 'templates' | 'import';
   initialTemplateId?: string | null;
   activeVertical?: string | null;
+  maxWorkflows?: number;
   onSelectWorkflow: (wf: WorkflowDocument) => void;
   onCreateBlank: () => void;
   onCreateFromTemplate: (tpl: StarterWorkflowTemplate) => void;
@@ -47,6 +48,7 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
   initialViewTab = 'saved',
   initialTemplateId = null,
   activeVertical,
+  maxWorkflows,
   onSelectWorkflow,
   onCreateBlank,
   onCreateFromTemplate,
@@ -114,7 +116,9 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
             Workflow Library
           </h3>
           <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
-            {workflows.length} saved {workflows.length === 1 ? 'automation' : 'automations'}
+            {maxWorkflows && maxWorkflows > 0 && maxWorkflows < 9000
+              ? `${workflows.length} of ${maxWorkflows} automations used`
+              : `${workflows.length} saved ${workflows.length === 1 ? 'automation' : 'automations'}`}
           </p>
         </div>
         <div className="flex items-center gap-1.5">

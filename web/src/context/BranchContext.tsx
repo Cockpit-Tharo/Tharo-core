@@ -136,6 +136,7 @@ export interface BranchContextType {
   maxWhatsAppNumbers: number;
   maxAgentSeats: number;
   maxRosterStaff: number;
+  maxAutomationWorkflows: number;
   monthlyPipoCredits: number;
   hasSalonFeature: (featureKey: string) => boolean;
   demoPlan: DemoPlanTier;
@@ -442,6 +443,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   const [maxWhatsAppNumbers, setMaxWhatsAppNumbers] = useState<number>(3);
   const [maxAgentSeats, setMaxAgentSeats] = useState<number>(15);
   const [maxRosterStaff, setMaxRosterStaff] = useState<number>(45);
+  const [maxAutomationWorkflows, setMaxAutomationWorkflows] = useState<number>(15);
   const [monthlyPipoCredits, setMonthlyPipoCredits] = useState<number>(2500);
   const [branchLimit, setBranchLimit] = useState<number>(3);
   const [canAddBranch, setCanAddBranch] = useState<boolean>(true);
@@ -891,6 +893,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         if (typeof res.maxWhatsAppNumbers === 'number') setMaxWhatsAppNumbers(res.maxWhatsAppNumbers);
         if (typeof res.maxAgentSeats === 'number') setMaxAgentSeats(res.maxAgentSeats);
         if (typeof res.maxRosterStaff === 'number') setMaxRosterStaff(res.maxRosterStaff);
+        if (typeof res.maxAutomationWorkflows === 'number') setMaxAutomationWorkflows(res.maxAutomationWorkflows);
         if (typeof res.monthlyPipoCredits === 'number') setMonthlyPipoCredits(res.monthlyPipoCredits);
 
         if (!res.canonicalPlanTier && demoPlan === 'BASIC') {
@@ -1987,6 +1990,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         maxWhatsAppNumbers,
         maxAgentSeats,
         maxRosterStaff,
+        maxAutomationWorkflows,
         monthlyPipoCredits,
         hasSalonFeature,
         demoPlan,

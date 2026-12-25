@@ -345,11 +345,40 @@ async function run() {
         name: 'Summer Promo',
         templateName: 'salon_offer',
         vertical: 'salon',
+        csvRecipients: [{ phone: '+919820001001', name: 'Neha VIP' }],
         scheduledAt: new Date(Date.now() + 3600_000).toISOString(),
       },
     });
-    assert.equal(campBasic.status, 403);
-    assert.equal(campBasic.data.code, 'PLAN_UPGRADE_REQUIRED');
+    assert.equal(campBasic.status, 201);
+
+    // Basic includes up to 4 automation workflows; the 5th is gated to Pro
+    for (let i = 1; i <= 4; i++) {
+      const wfOk = await httpJson(baseUrl, 'POST', '/api/workflows', {
+        headers: ownerHeaders,
+        body: {
+          name: `Basic Flow ${i}`,
+          triggerType: 'inbound_message',
+          enabled: false,
+          nodes: [{ id: `n-${i}`, type: 'trigger_message', category: 'trigger', label: 'Trigger', x: 100, y: 100 }],
+          edges: [],
+        },
+      });
+      assert.equal(wfOk.status, 201);
+    }
+    const wfBasicCap = await httpJson(baseUrl, 'POST', '/api/workflows', {
+      headers: ownerHeaders,
+      body: {
+        name: 'Basic Flow 5 (Blocked)',
+        triggerType: 'inbound_message',
+        enabled: false,
+        nodes: [{ id: 'n-5', type: 'trigger_message', category: 'trigger', label: 'Trigger', x: 100, y: 100 }],
+        edges: [],
+      },
+    });
+    assert.equal(wfBasicCap.status, 403);
+    assert.equal(wfBasicCap.data.code, 'PLAN_UPGRADE_REQUIRED');
+    assert.equal(wfBasicCap.data.feature, 'maxAutomationWorkflows');
+    assert.equal(wfBasicCap.data.maxAutomationWorkflows, 4);
 
     // Basic daily workflow (Service, Client, Appointment, POS Invoice, Cash Shift) works cleanly
     const svcRes = await httpJson(baseUrl, 'POST', '/api/salon/services', {

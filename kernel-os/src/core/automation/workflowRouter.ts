@@ -43,6 +43,49 @@ async function assertSalonAutomationAllowed(tenantId: string | undefined, res: R
   return true;
 }
 
+async function assertSalonWorkflowCreationQuota(
+  tenantId: string | undefined,
+  vertical: string | undefined,
+  res: Response
+): Promise<boolean> {
+  if (!tenantId) return true;
+  const targetTenant: any = await Tenant.findById(tenantId).select('vertical').lean().catch(() => null);
+  if (String(targetTenant?.vertical || '').toLowerCase() !== 'salon') return true;
+  const caps = await loadSalonTenantCapabilities(String(tenantId));
+  if (!caps.features.marketingBroadcastsAndAutomations) {
+    res.status(403).json({
+      success: false,
+      code: 'PLAN_UPGRADE_REQUIRED',
+      feature: 'marketingBroadcastsAndAutomations',
+      currentTier: caps.id,
+      requiredTier: 'pro',
+      error: 'Automated WhatsApp workflows require Salon Pro or higher.',
+    });
+    return false;
+  }
+  if (caps.maxAutomationWorkflows > 0 && caps.maxAutomationWorkflows < 9000) {
+    const query: any = { tenantId: new mongoose.Types.ObjectId(tenantId) };
+    if (vertical) query.vertical = vertical;
+    const currentCount = await Workflow.countDocuments(query);
+    if (currentCount >= caps.maxAutomationWorkflows) {
+      const nextTier = caps.id === 'basic' ? 'Pro' : 'Ultra';
+      const nextCapLabel = caps.id === 'basic' ? 'up to 15 automation workflows' : 'unlimited automation workflows';
+      res.status(403).json({
+        success: false,
+        code: 'PLAN_UPGRADE_REQUIRED',
+        feature: 'maxAutomationWorkflows',
+        currentTier: caps.id,
+        requiredTier: caps.id === 'basic' ? 'pro' : 'ultra',
+        currentWorkflows: currentCount,
+        maxAutomationWorkflows: caps.maxAutomationWorkflows,
+        error: `Your ${caps.label} plan includes up to ${caps.maxAutomationWorkflows} automation workflows. Upgrade to Salon ${nextTier} for ${nextCapLabel}.`,
+      });
+      return false;
+    }
+  }
+  return true;
+}
+
 const router = Router();
 
 /**
@@ -666,14 +709,14 @@ router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
-    if (!(await assertSalonAutomationAllowed(tenantId, res))) return;
+    const vertical = resolveActiveVertical(req);
+    if (!(await assertSalonWorkflowCreationQuota(tenantId, vertical || undefined, res))) return;
 
     const { name, description, triggerType, triggerConfig, nodes, edges, enabled } = req.body;
     if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'Workflow name is required.' });
     }
 
-    const vertical = resolveActiveVertical(req);
     const sanitizedNodes = normalizeIncomingNodes(nodes);
     const sanitizedEdges = Array.isArray(edges) ? edges : [];
     const shouldEnable = enabled !== undefined ? Boolean(enabled) : true;
@@ -808,6 +851,7 @@ router.post('/:id/duplicate', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async 
     if (!source) return res.status(404).json({ error: 'Workflow not found.' });
 
     const vertical = source.vertical || resolveActiveVertical(req);
+    if (!(await assertSalonWorkflowCreationQuota(tenantId, vertical || undefined, res))) return;
     const clone = await Workflow.create({
       tenantId: new mongoose.Types.ObjectId(tenantId),
       ...(vertical ? { vertical } : {}),

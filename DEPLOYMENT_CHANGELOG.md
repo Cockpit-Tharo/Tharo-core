@@ -15,6 +15,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.9-dev (25 December 2026)
+
+### Broadcast Access Across All Plans + Workflow Quotas & Salon Mobile Polish Pass #2
+* **Author / Contributor**: Himank Lalani
+* **Date**: 25 December 2026
+* **Feature / Modification**:
+  - **WhatsApp Broadcast Unlock + Per-Tier Automation Workflow Caps (`planCatalog.ts`, `Tenant.ts`, `workflowRouter.ts`, `salonRouter.ts`, `saasCheckoutRouter.ts`, `BranchContext.tsx`, `Header.tsx`, `page.tsx`, `AutomationView.tsx`, `WorkflowsLibraryDrawer.tsx`, `UpgradePlanModal.tsx`)**:
+    - Enabled `marketingBroadcastsAndAutomations: true` across all tiers (`Basic`, `Pro`, `Ultra`, `Custom`) so WhatsApp Broadcasts and Automation Studio are never grayed out on `Basic`.
+    - Replaced hard binary locking with `maxAutomationWorkflows` quotas (`4` on `Basic`, `15` on `Pro`, Unlimited/`9999` on `Ultra`/`Custom`), enforced via `assertSalonWorkflowCreationQuota` on `POST /api/workflows` and `POST /api/workflows/:id/duplicate` (`403 PLAN_UPGRADE_REQUIRED` when exceeded) and surfaced in `WorkflowsLibraryDrawer` + `UpgradePlanModal` (`openUpgradeModal` on limit).
+    - Removed legacy Pro-lock graying/alerts in `Header.tsx` (`Broadcast` & `Automate`) and `page.tsx` WA swipe guard while keeping Wedding overview & Salon persona RBAC checks intact.
+  - **Targeted Salon Mobile (`<= 767px`) Follow-Up Polish**:
+    - **`Plan, Wallet & Invoices` (`UserProfileModal.tsx`)**: Shortened mobile `< md` balance tabs (`AI Credits | +91 Calling | Meta Billing`) and stacked `Super Admin Pipo Credit Pool` + credit balance cards cleanly (`flex-col md:flex-row`) without narrow column crushing.
+    - **`Audit & System Logs` (`SystemLogsModal.tsx`)**: Scoped `< md` stacked header, horizontally scrollable `Status` row (`Resolved`/`Archived` accessible), hidden empty inspector placeholder when `selectedLog` is null, and full-pane detail inspector with `Back` button for `lockedVertical === 'salon'`.
+    - **`MobileProfileView.tsx`**: Simplified Salon mobile bottom sign-out button text to `Sign Out` alongside `Switch Account / Login`.
+    - **Dashboard Smart Stack Clearance (`WidgetWrapper.tsx`)**: Added `pb-8 sm:p-4` on phones inside stacked Salon widgets so bottom metrics sit cleanly above the `2/3` stack pill.
+    - **`Page Guide` Mobile Compaction (`NextStepPopup.tsx`)**: Hid desktop `popupWrapper` on `< md` when `isSalonMobileMode` and converted `showGuideView` (`frictionSignal` / `Page Guide`) into a compact `54px` bar with tap-to-expand bounded (`max-h-[42dvh]`) scrolling drawer.
+* **Verification**:
+  - `kernel-os`: `npm run type-check && npx ts-node src/scripts/testSalonPricingTiersAndDataAccess.ts` — **PASS (`exit 0`)**, verifying Basic Broadcast creation (`201`), 4 Basic workflows allowed (`201`), and 5th workflow blocked with `403 PLAN_UPGRADE_REQUIRED`.
+  - `web`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`, all static & dynamic routes)**.
+  - Live Chrome DevTools QA across `393×852`, `360×800` (Light & Dark), and `1440×900` Desktop (0 console errors).
+* **Why Added / Business Necessity**: WhatsApp automation and broadcasts are core platform capabilities that should not be disabled on Basic plans; capping total active/saved Automation Workflows (`4` on Basic, `15` on Pro, Unlimited on Ultra/Custom) gives a natural SaaS upgrade path while keeping Broadcasts usable everywhere. Simultaneously resolves the 6 remaining phone-only Salon layout/label issues without altering desktop UI or any other OS vertical.
+* **Decision Rationale & Architecture**: Used capability quotas (`maxAutomationWorkflows`) synced from `planCatalog.ts` -> `GET /api/salon/branches` -> `BranchContext` -> `AutomationView` + backend route guards, and strictly gated all visual adjustments under `< md` / Salon checks (`lockedVertical === 'salon'`, `activeVertical === 'salon'`, `definition.vertical === 'salon'`).
+
+---
+
 ## Release: v3.14.8-dev (25 December 2026)
 
 ### Salon OS Mobile (`<= 767px`) UI Overhaul, Interaction Stability, SWR Loading & Auth Resilience

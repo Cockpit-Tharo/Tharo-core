@@ -338,6 +338,173 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
                   }`
               }`}
           >
+            {isSalonMobileMode && showGuideView && pageGuide && (
+              <div className="md:hidden mobile-keyboard-hide">
+                {isMobileExpanded && (
+                  <div className={`${styles.surfaceGlass} mb-1.5 rounded-2xl p-3 space-y-2.5 max-h-[42dvh] overflow-y-auto overscroll-contain shadow-xl`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="text-[11px] font-semibold text-[#008069] dark:text-[#00a884]">
+                          Page Guide · {pageGuide.pageLabel}
+                        </span>
+                        <h3 className="text-[13px] font-semibold leading-snug text-slate-900 dark:text-zinc-50 whitespace-normal break-words">
+                          {frictionSignal ? frictionSignal.headline : pageGuide.headline}
+                        </h3>
+                      </div>
+                      {activeItem && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (frictionSignal && onDismissFriction) onDismissFriction(frictionSignal);
+                            setShowGuideMode(false);
+                          }}
+                          className="h-6 px-2 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] shrink-0 cursor-pointer"
+                        >
+                          Back
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="text-[11.5px] leading-snug text-slate-600 dark:text-zinc-300">
+                      {frictionSignal ? frictionSignal.detail : pageGuide.whenStuckHint}
+                    </p>
+
+                    <div className="space-y-1.5">
+                      {pageGuide.steps.slice(0, 3).map((step, idx) => (
+                        <div
+                          key={step.id}
+                          className="rounded-xl bg-black/[0.035] dark:bg-white/[0.05] px-2.5 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="text-[11.5px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words tabular-nums">
+                              {idx + 1}. {step.title}
+                            </div>
+                          </div>
+                          {step.actionLabel && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsMobileExpanded(false);
+                                dispatchTarget({
+                                  targetTab: step.targetTab,
+                                  verticalSubTab: step.verticalSubTab,
+                                  weddingSubTab: step.weddingSubTab,
+                                  openSettingsSection: step.openSettingsSection,
+                                  studioCommand: step.studioCommand,
+                                });
+                              }}
+                              className="h-7 px-2.5 rounded-lg bg-white/90 dark:bg-white/10 text-[11px] font-semibold text-[#008069] dark:text-[#00a884] shrink-0 cursor-pointer"
+                            >
+                              {step.actionLabel}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5 pt-0.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMobileExpanded(false);
+                          onNavigateTab('suggestions');
+                        }}
+                        className="h-7 px-3 rounded-full bg-[#008069] hover:bg-[#00705b] dark:bg-[#00a884] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Compass className="w-3 h-3" />
+                        <span>All Steps</span>
+                      </button>
+                      <div className="flex items-center gap-1">
+                        {onMutePageGuide && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsMobileExpanded(false);
+                              onMutePageGuide(currentPageKey);
+                              if (frictionSignal && onDismissFriction) onDismissFriction(frictionSignal);
+                              setShowGuideMode(false);
+                            }}
+                            className="h-7 px-2.5 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                          >
+                            Mute page
+                          </button>
+                        )}
+                        {activeItem && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (frictionSignal && onDismissFriction) onDismissFriction(frictionSignal);
+                              setShowGuideMode(false);
+                            }}
+                            className="h-7 px-2.5 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                          >
+                            Next Step
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div
+                  className={`${styles.surfaceGlass} h-[54px] max-h-[58px] px-2.5 rounded-2xl flex items-center justify-between gap-2 shadow-lg`}
+                >
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <div
+                      className="w-7 h-7 rounded-lg shrink-0 flex items-center justify-center bg-[#008069]/12 text-[#008069] dark:bg-[#00a884]/20 dark:text-[#00a884]"
+                      aria-hidden="true"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsMobileExpanded((prev) => !prev)}
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                      title={frictionSignal ? frictionSignal.headline : pageGuide.headline}
+                    >
+                      <div className="text-[12px] font-semibold text-slate-900 dark:text-zinc-50 truncate">
+                        <span className="text-[#008069] dark:text-[#00a884] mr-1">
+                          Guide ·
+                        </span>
+                        <span>{frictionSignal ? frictionSignal.headline : pageGuide.headline}</span>
+                      </div>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsMobileExpanded((prev) => !prev)}
+                      className="h-7 px-2.5 rounded-full bg-[#008069] hover:bg-[#00705b] dark:bg-[#00a884] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <span>{isMobileExpanded ? 'Hide' : 'Guide'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsMobileExpanded((prev) => !prev)}
+                      aria-label={isMobileExpanded ? 'Collapse page guide' : 'Expand page guide'}
+                      aria-expanded={isMobileExpanded}
+                      className="w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer shrink-0"
+                    >
+                      <ChevronUp
+                        className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                          isMobileExpanded ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCloseCard}
+                      aria-label="Dismiss page guide"
+                      className="w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {isSalonMobileMode && activeItem && !showGuideView && (
               <div className="md:hidden mobile-keyboard-hide">
                 {isMobileExpanded && (
@@ -382,7 +549,7 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setIsMobileExpanded(false);
+                            setIsMobileExpanded(true);
                             setShowGuideMode(true);
                           }}
                           className="h-7 px-2 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 cursor-pointer"
@@ -494,7 +661,7 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
               </div>
             )}
 
-            <div className={`${styles.popupWrapper} ${isSalonMobileMode && activeItem && !showGuideView ? 'hidden md:block' : ''}`}>
+            <div className={`${styles.popupWrapper} ${isSalonMobileMode ? 'hidden md:block' : ''}`}>
               {/* Stationary Top-Left Specular Glass Dismiss Button (zero hover scale/shift) */}
               <button
                 type="button"

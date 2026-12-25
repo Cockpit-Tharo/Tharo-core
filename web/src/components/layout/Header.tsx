@@ -468,10 +468,6 @@ export const Header: React.FC<HeaderProps> = ({
                       activeVertical === 'wedding_os' &&
                       !weddingHasActiveSlug &&
                       tab.id === 'broadcast';
-                    const isSalonBroadcastTierLocked =
-                      activeVertical === 'salon' &&
-                      tab.id === 'broadcast' &&
-                      !hasSalonFeature('marketingBroadcastsAndAutomations');
                     const isPersonaBroadcastHidden =
                       activeVertical === 'salon' &&
                       isExplicitSalonPersona &&
@@ -498,15 +494,9 @@ export const Header: React.FC<HeaderProps> = ({
                         data-tahoe-tooltip={
                           isWeddingOverviewLocked
                             ? 'Select a wedding from All Weddings to unlock'
-                            : isSalonBroadcastTierLocked
-                            ? 'Upgrade to Salon Pro to unlock Broadcast campaigns'
                             : tab.label
                         }
                         onClick={() => {
-                          if (isSalonBroadcastTierLocked) {
-                            openUpgradeModal('WhatsApp Marketing Broadcasts & Campaigns require Salon Pro or higher.');
-                            return;
-                          }
                           if (!isWeddingOverviewLocked) onTabChange(tab.id);
                         }}
                         data-testid={`top-tab-${tab.id}`}
@@ -515,8 +505,6 @@ export const Header: React.FC<HeaderProps> = ({
                         } sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
                           isWeddingOverviewLocked
                             ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
-                            : isSalonBroadcastTierLocked
-                            ? 'opacity-55 cursor-pointer text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300'
                             : isActive
                             ? isDarkMode
                               ? 'cursor-pointer text-white font-semibold'
@@ -564,8 +552,6 @@ export const Header: React.FC<HeaderProps> = ({
 
           {(() => {
             const automateLocked = activeVertical === 'wedding_os' && !weddingHasActiveSlug;
-            const salonAutomateTierLocked =
-              activeVertical === 'salon' && !hasSalonFeature('marketingBroadcastsAndAutomations');
             const salonAutomatePersonaHidden =
               activeVertical === 'salon' &&
               isExplicitSalonPersona &&
@@ -579,18 +565,12 @@ export const Header: React.FC<HeaderProps> = ({
                 data-tahoe-tooltip={
                   automateLocked
                     ? 'Select a wedding from All Weddings to unlock'
-                    : salonAutomateTierLocked
-                    ? 'Upgrade to Salon Pro to unlock Automate workflows'
                     : showExpandedSearchInput
                     ? 'Automate'
                     : undefined
                 }
                 aria-label="Automate"
                 onClick={() => {
-                  if (salonAutomateTierLocked) {
-                    openUpgradeModal('Automated WhatsApp Workflows require Salon Pro or higher.');
-                    return;
-                  }
                   if (!automateLocked) onTabChange('automation');
                 }}
                 data-testid="top-tab-automation"

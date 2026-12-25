@@ -1691,10 +1691,19 @@ function HomeContent() {
               }
 
               if (MOBILE_WA_SWIPE_ORDER.includes(activeTab)) {
-                const idx = MOBILE_WA_SWIPE_ORDER.indexOf(activeTab);
+                const isBroadcastSwipeLocked =
+                  (activeVertical === 'wedding_os' && !activeWeddingSlug) ||
+                  (activeVertical === 'salon' &&
+                    isExplicitSalonPersona &&
+                    (salonPersona === 'stylist' || salonPersona === 'accountant'));
+                const swipeOrder = isBroadcastSwipeLocked
+                  ? MOBILE_WA_SWIPE_ORDER.filter((t) => t !== 'broadcast')
+                  : MOBILE_WA_SWIPE_ORDER;
+                const idx = swipeOrder.indexOf(activeTab);
+                if (idx === -1) return;
                 const nextIdx = dx < 0 ? idx + 1 : idx - 1;
-                if (nextIdx >= 0 && nextIdx < MOBILE_WA_SWIPE_ORDER.length) {
-                  handleNavigateTab(MOBILE_WA_SWIPE_ORDER[nextIdx], dx < 0 ? 1 : -1);
+                if (nextIdx >= 0 && nextIdx < swipeOrder.length) {
+                  handleNavigateTab(swipeOrder[nextIdx], dx < 0 ? 1 : -1);
                 }
                 return;
               }

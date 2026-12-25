@@ -15450,6 +15450,7 @@ router.get('/branches', async (req: Request, res: Response) => {
       maxWhatsAppNumbers: caps.maxWhatsAppNumbers,
       maxAgentSeats: caps.maxAgentSeats,
       maxRosterStaff: caps.maxRosterStaff,
+      maxAutomationWorkflows: caps.maxAutomationWorkflows,
       monthlyPipoCredits: caps.monthlyPipoCredits,
       capabilities: caps.features,
       salonPersona: {
@@ -15503,6 +15504,7 @@ router.put('/plan', requireSalonAdmin, async (req: Request, res: Response) => {
     tenant.entitlements.maxWhatsAppNumbers = spec.entitlements.maxWhatsAppNumbers;
     tenant.entitlements.maxAgentSeats = spec.entitlements.maxAgentSeats;
     tenant.entitlements.maxRosterStaff = spec.entitlements.maxRosterStaff;
+    tenant.entitlements.maxAutomationWorkflows = spec.entitlements.maxAutomationWorkflows;
     tenant.entitlements.hasMultiBranchRouting = spec.entitlements.hasMultiBranchRouting;
     tenant.entitlements.featureOverrides = {};
     tenant.markModified('entitlements');
@@ -15526,6 +15528,7 @@ router.put('/plan', requireSalonAdmin, async (req: Request, res: Response) => {
       legacyPlanTier: updatedCaps.legacyUiTier,
       canonicalPlanTier: updatedCaps.id,
       branchLimit: updatedCaps.maxBranches,
+      maxAutomationWorkflows: updatedCaps.maxAutomationWorkflows,
       capabilities: updatedCaps.features,
     });
   } catch (err: any) {

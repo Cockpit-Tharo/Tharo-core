@@ -634,7 +634,11 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
                 >
                   <span className="flex items-center gap-3 text-[13px] font-semibold text-rose-700 dark:text-rose-300">
                     <LogOut className="w-4 h-4 shrink-0" />
-                    <span>{activeVertical === 'wedding_os' ? 'Sign Out' : 'Sign Out (Empty Mode)'}</span>
+                    <span>
+                      {activeVertical === 'wedding_os' || activeVertical === 'salon'
+                        ? 'Sign Out'
+                        : 'Sign Out (Empty Mode)'}
+                    </span>
                   </span>
                   <ChevronRight className="w-4 h-4 text-rose-400" />
                 </button>

@@ -38,6 +38,7 @@ export interface PlanDefinition {
   maxWhatsAppNumbers: number;
   maxAgentSeats: number;
   maxRosterStaff: number;
+  maxAutomationWorkflows: number;
   pipoTierKey: PipoQuotaTierKey;
   monthlyPipoCredits: number;
   hasMultiBranchRouting: boolean;
@@ -55,6 +56,7 @@ export interface EffectiveTenantCapabilities {
   maxWhatsAppNumbers: number;
   maxAgentSeats: number;
   maxRosterStaff: number;
+  maxAutomationWorkflows: number;
   pipoTierKey: PipoQuotaTierKey;
   monthlyPipoCredits: number;
   hasMultiBranchRouting: boolean;
@@ -133,7 +135,7 @@ const BASIC_FEATURES: Record<SalonPlanFeatureKey, boolean> = {
   fefoPurchaseOrdersAndAudits: false,
   recurringExpensesAndReceipts: false,
   statutoryPayrollAndSlabs: false,
-  marketingBroadcastsAndAutomations: false,
+  marketingBroadcastsAndAutomations: true,
   pipoVoiceCommands: false,
   consolidatedAllBranchesAnalytics: false,
   interBranchStockTransfers: false,
@@ -158,6 +160,7 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
     maxWhatsAppNumbers: 1,
     maxAgentSeats: 5,
     maxRosterStaff: 12,
+    maxAutomationWorkflows: 4,
     pipoTierKey: 'starter_2499',
     monthlyPipoCredits: 1000,
     hasMultiBranchRouting: false,
@@ -175,6 +178,7 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
     maxWhatsAppNumbers: 3,
     maxAgentSeats: 15,
     maxRosterStaff: 45,
+    maxAutomationWorkflows: 15,
     pipoTierKey: 'growth_4999',
     monthlyPipoCredits: 2500,
     hasMultiBranchRouting: true,
@@ -192,6 +196,7 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
     maxWhatsAppNumbers: 15,
     maxAgentSeats: 50,
     maxRosterStaff: 9999,
+    maxAutomationWorkflows: 9999,
     pipoTierKey: 'scale_9999',
     monthlyPipoCredits: 6000,
     hasMultiBranchRouting: true,
@@ -209,6 +214,7 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
     maxWhatsAppNumbers: 50,
     maxAgentSeats: 500,
     maxRosterStaff: 9999,
+    maxAutomationWorkflows: 9999,
     pipoTierKey: 'custom_19999',
     monthlyPipoCredits: 20000,
     hasMultiBranchRouting: true,
@@ -237,6 +243,7 @@ export function buildEntitlementsForPlanTier(tierRaw: string) {
       maxWhatsAppNumbers: spec.maxWhatsAppNumbers,
       maxAgentSeats: spec.maxAgentSeats,
       maxRosterStaff: spec.maxRosterStaff,
+      maxAutomationWorkflows: spec.maxAutomationWorkflows,
       hasMultiBranchRouting: spec.hasMultiBranchRouting,
       hasCustomDomainAdapter: true,
       hasVoiceTranscription: true,
@@ -261,6 +268,7 @@ export function resolveEffectiveTenantCapabilities(tenantDoc?: any | null): Effe
       maxWhatsAppNumbers: u.maxWhatsAppNumbers,
       maxAgentSeats: u.maxAgentSeats,
       maxRosterStaff: u.maxRosterStaff,
+      maxAutomationWorkflows: u.maxAutomationWorkflows,
       pipoTierKey: u.pipoTierKey,
       monthlyPipoCredits: u.monthlyPipoCredits,
       hasMultiBranchRouting: u.hasMultiBranchRouting,
@@ -311,6 +319,14 @@ export function resolveEffectiveTenantCapabilities(tenantDoc?: any | null): Effe
       ? explicitRoster
       : base.maxRosterStaff;
 
+  const explicitMaxWorkflows = Number(ent.maxAutomationWorkflows);
+  const maxAutomationWorkflows =
+    Number.isFinite(explicitMaxWorkflows) && explicitMaxWorkflows > 0
+      ? hasExplicitEntitlements || explicitMaxWorkflows > 4
+        ? explicitMaxWorkflows
+        : base.maxAutomationWorkflows
+      : base.maxAutomationWorkflows;
+
   return {
     id: canonical,
     rawPlanTier: rawTier,
@@ -322,6 +338,7 @@ export function resolveEffectiveTenantCapabilities(tenantDoc?: any | null): Effe
     maxWhatsAppNumbers,
     maxAgentSeats,
     maxRosterStaff,
+    maxAutomationWorkflows,
     pipoTierKey: base.pipoTierKey,
     monthlyPipoCredits: base.monthlyPipoCredits,
     hasMultiBranchRouting:
@@ -381,7 +398,7 @@ export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition>
         highlights: [
           '1 Salon Branch & 1 Official WhatsApp Number',
           'Up to 5 Dashboard Seats & 12 Stylists/Staff',
-          'Chair Calendar, POS Billing & Automated Reminders',
+          'WhatsApp Broadcasts & Up to 4 Automation Workflows',
           '1,000 Monthly Pipo AI Credits & 0% Meta Markup',
         ],
         limits: {
@@ -403,7 +420,7 @@ export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition>
         highlights: [
           'Up to 3 Salon Branches & 3 WhatsApp Numbers',
           '15 Dashboard Seats & 45 Stylists/Staff',
-          'Packages, Gift Cards, Broadcasts & Pipo Voice AI',
+          'Packages, Gift Cards & Up to 15 Automation Workflows',
           '2,500 Monthly Pipo AI Credits & Period PDF Reports',
         ],
         limits: {
