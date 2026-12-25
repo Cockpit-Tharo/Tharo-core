@@ -15,6 +15,32 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.12-dev (25 December 2026)
+
+### Wedding OS Family Host View (`HostCelebrationView`) Complete Overhaul & Live Dashboard
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 25 December 2026
+* **Feature / Modification (7 files strictly inside `zones.wedding`, `+3,768 / -2,770`)**:
+  - **Additive Host Dashboard Projection Hardening (`kernel-os/src/wedding/routes/hostRoutes.ts`)**:
+    - Extended `GET /api/wedding/host/weddings/:weddingId/dashboard` read-only projections with `households.accessibilityNeeds`, `gateCheckedInAt`, `members.isPrimary`, `members.invitedCeremonyIds`, `members.accessibilityTags`, ceremony `programNotes`/`mealTimings`/`poeticSubtitle`/`fullAddress`/`subRituals`, room `keyHandedOver`/`keyHandedOverAt`/`isAccessible`/`lateCheckoutReserved`/`checkInDate`/`checkOutDate`, travel batch `direction`/`mode`/`carrierCode`/`vehicleType`/`vehiclePlate`/`driverPhoneE164`/`pickupGate`/`memberStops.*`, wedding `agencyName`/`leadPartnerName`/`leadPartnerPhoneE164`/`hospitalityDeskPhoneE164`, and `viewer: { name, role, hostSide }`, while keeping `hostSideIsolation`, `hostPermissions`, and `idDocKey`/`ticketStorageKey` R2 stripping intact.
+  - **Isolated Warm Ivory & Antique Bronze Design System + Ambient Bento Pills (`web/src/app/weds/wedding.css`)**:
+    - Appended strictly scoped `.weds-host-*` tokens (`#F7F5F0` Warm Alabaster canvas, `#FFFFFF` elevated cards, `#8C5A2B` Antique Bronze accents, `.weds-host-pill-*` ambient gradient status pills, zero `backdrop-filter` on scrolling cards, `.weds-host-large` semantic typography scale insulated from Guest Portal `.weds-large-text`, `<1024px` `16px` input anti-zoom, and responsive 5-tab `.weds-host-dock-grid`).
+  - **Pure View-Model, UI Primitives & Minimal View-Only Info Sheet (`hostViewModel.ts`, `HostUiPrimitives.tsx`, `HostConciergeSheets.tsx`)**:
+    - Built a deterministic view-model enforcing cross-tab KPI parity (`buildHostMetrics`), multi-room `householdId`-keyed lookups, strict 4-state mutually exclusive Arrival state machine (`Arrived` / `Picked Up` / `Driver Assigned` / `Awaiting Driver` / `Details Pending`), and `0` `NaN%` guards.
+    - Replaced legacy Host sheets with a minimal, view-only `HostInfoSheet` (Logged-in Host Name, Access Scope, Wedding Name & Dates, and `View-Only Access · Managed by [Agency / Lead Planner Name]`).
+  - **5-Tab Live Host Dashboard & Sticky Chrome (`HostCelebrationView.tsx`, `HostTabViews.tsx`)**:
+    - Implemented minimalist sticky upper bar (`Aa` zoom, Globe language popover, `HostInfoSheet`, error-only SSE/refresh pill), edge-guarded horizontal swipe across 5 uniform full-page tabs (`Dashboard`, `Guests`, `Support`, `Stay & Travel`, `Events`), unified Option A toolbars, collapsible accordions, and live `EventSource` SSE sync.
+  - **Zero edits** to Salon OS (`salon`, `salon_shell`), `globals.css`, `tharo-platform.css`, shared shell files, or `.agents/rules/**`.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=wedding npm run verify:zone -- --staged`)**: **PASS (`exit 0`, `checked=7 files`)**.
+  - **Backend (`kernel-os`)**: `npm run type-check && npm run build`, `verify_host_routes_projection.ts`, `testSlice42LiveControl.ts` (18v), `testPhase81MetaSenderAndFlows.ts` (21v), `testPhase83DualModePipo.ts` (23v), `testPhase84CoupleStoryAndContactCleaner.ts` (24v), `testP2ScaleAndWeddingBridge.ts`, and `stressTestWeddingBackend.ts` (Suites 1–17.12v) — **ALL PASS (`exit 0`)**.
+  - **Frontend (`web`)**: `npx next typegen && npx tsc --noEmit && npm run build` (19/19 static pages) and `verify_host_view_model.ts` — **PASS (`exit 0`)**.
+  - **Headless Chrome Multi-Viewport QA**: Passed across `344px`, `390px`, `430px`, `768px`, and `1024px` in both Normal and `Aa` (`.weds-host-large`) modes across all 5 tabs, expanded accordions, dropdown popovers, `Stay & Travel` sub-tabs, and `HostInfoSheet` with 0 overflows, 0 label clips, 0 overlaps, and 0 console/runtime errors.
+* **Why Added / Business Necessity**: Gives paying parents and family heads a calm, instant, zero-jargon mobile live transparency dashboard during wedding week without exposing Planner CRUD controls, fabricated placeholders, or cluttered drawers.
+* **Decision Rationale & Architecture**: Isolated all styles and components inside `zones.wedding` (`web/src/components/weds/host/**` and `.weds-host-root` in `wedding.css`), sharing a single pure `hostViewModel.ts` calculation layer so Dashboard KPIs and inner tab counts stay mathematically identical under both Full Host and `hostSideIsolation` views.
+
+---
+
 ## Release: v3.14.11-dev (25 December 2026)
 
 ### Salon OS Mobile (`<= 767px`) Systemic Standardization & True List vs. Grid Overhaul

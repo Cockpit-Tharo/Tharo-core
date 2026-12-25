@@ -1722,3 +1722,25 @@
   - Zone guard: Bare `node scripts/verify-zone.mjs` blocked all 19 protected files as expected; `UNLOCK_ZONES=salon_shell,frozen_rules node scripts/verify-zone.mjs` passed for working tree and `--staged` (35 files).
   - Zero edits to `zones.salon`, `kernel-os/**`, `web/src/components/dental/**`, `web/src/components/real_estate/**`, `web/src/lib/api.ts`, `web/src/styles/salon-mobile.css`, or `web/src/app/globals.css`.
 
+---
+
+## Entry 045 — 2026-12-25 — Family Host View (`HostCelebrationView`) Complete Overhaul & Live Dashboard (`cb9a14e`)
+
+- **Who:** Ronak Rathod + AI Coding Assistant
+- **What Changed (7 files strictly inside `zones.wedding` — `0` Salon OS, `0` shared shell, `0` `globals.css` edits):**
+  1. **Backend Read-Only Host Projection (`kernel-os/src/wedding/routes/hostRoutes.ts`):**
+     - Added read-only fields to `GET /api/wedding/host/weddings/:weddingId/dashboard`: `households.accessibilityNeeds`, `gateCheckedInAt`, `members.isPrimary`, `members.invitedCeremonyIds`, `members.accessibilityTags`, ceremony `programNotes`/`mealTimings`/`poeticSubtitle`/`fullAddress`/`subRituals`, room `keyHandedOver`/`keyHandedOverAt`/`isAccessible`/`lateCheckoutReserved`/`checkInDate`/`checkOutDate`, travel batch `direction`/`mode`/`carrierCode`/`vehicleType`/`vehiclePlate`/`driverPhoneE164`/`pickupGate`/`memberStops.*`, wedding `agencyName`/`leadPartnerName`/`leadPartnerPhoneE164`/`hospitalityDeskPhoneE164`, and `viewer: { name, role, hostSide }`, preserving `hostSideIsolation` and R2 key stripping.
+  2. **Isolated Warm Ivory & Antique Bronze Styles + Ambient Bento Pills (`web/src/app/weds/wedding.css`):**
+     - Added `.weds-host-root` (`#F7F5F0` / `#FFFFFF` / `#8C5A2B`), `.weds-host-pill-*` ambient status gradients (zero `backdrop-filter` on scrolling cards), `.weds-host-large` semantic typography scale (`--host-fs-*`), `<1024px` `16px` input anti-zoom, and `.weds-host-dock-grid` (`1.15fr 0.80fr 0.84fr 1.41fr 0.80fr`).
+  3. **View-Model, UI Primitives & Minimal Info Sheet (`hostViewModel.ts`, `HostUiPrimitives.tsx`, `HostConciergeSheets.tsx`):**
+     - Created pure `hostViewModel.ts` for cross-tab KPI parity, multi-room `householdId` lookups, and strict 4-state mutually exclusive Arrival classification (`Arrived` / `Picked Up` / `Driver Assigned` / `Awaiting Driver` / `Details Pending`).
+     - Replaced old maroon sheets with minimal view-only `HostInfoSheet`.
+  4. **5-Tab Live Host Dashboard (`HostCelebrationView.tsx`, `HostTabViews.tsx`):**
+     - Built sticky upper bar (`Aa`, Globe popover, Person icon, error-only SSE/refresh pill), edge-guarded swipe, uniform 5-tab floating pill dock, and 5 full-page tabs (`Dashboard`, `Guests`, `Support`, `Stay & Travel`, `Events`).
+- **Verification Results (Observed 2026-12-25):**
+  - `ACTIVE_OS=wedding npm run verify:zone -- --staged`: **PASSED (`exit 0`, `checked=7 files`)**.
+  - `kernel-os`: `npm run type-check && npm run build`, `verify_host_routes_projection.ts`, `testSlice42LiveControl.ts` (18v), `testPhase81MetaSenderAndFlows.ts` (21v), `testPhase83DualModePipo.ts` (23v), `testPhase84CoupleStoryAndContactCleaner.ts` (24v), `testP2ScaleAndWeddingBridge.ts`, and `stressTestWeddingBackend.ts` (Suites 1–17.12v) — **ALL PASSED (`exit 0`)**.
+  - `web`: `npx next typegen && npx tsc --noEmit && npm run build` (19/19 static routes) and `verify_host_view_model.ts` — **PASSED (`exit 0`)**.
+  - Headless Chrome QA (`344px`, `390px`, `430px`, `768px`, `1024px` × Normal & `Aa` `.weds-host-large` across all 5 tabs, accordions, popovers, sub-tabs, and `HostInfoSheet`): **PASSED** with 0 overflows, 0 label clips, 0 overlaps, and 0 console errors.
+
+
