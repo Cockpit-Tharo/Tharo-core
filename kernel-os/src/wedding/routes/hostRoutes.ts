@@ -200,7 +200,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
     const households = await getHouseholdModel()
       .find(householdSideQuery)
       .select(
-        'householdName salutation side vipTier guestOrigin city customTags isIndividualGuest needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag roomIds familyInviteCode ticketAttachments members._id members.fullName members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.dietaryTags members.ceremonyRsvps members.travelLegs members.idDocKey'
+        'householdName salutation side vipTier guestOrigin city customTags isIndividualGuest needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag accessibilityNeeds gateCheckedInAt roomIds familyInviteCode ticketAttachments members._id members.fullName members.salutation members.isPrimary members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.invitedCeremonyIds members.dietaryTags members.accessibilityTags members.ceremonyRsvps members.travelLegs members.idDocKey'
       )
       .lean();
 
@@ -235,16 +235,16 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       ),
       getCeremonyModel()
         .find({ weddingId: wedding._id })
-        .select('title phaseKey sortOrder startTime endTime delayMinutes state isPrivate isSolemnRitual venueName venueMode wayfindingNote venueMapUrl backupVenueName backupVenueMapUrl usingBackupVenue contingencies activeContingencyId activeNoticeReason activeChangeNote dressCode dressColorSwatches')
+        .select('title phaseKey sortOrder startTime endTime delayMinutes state isPrivate isSolemnRitual venueName venueMode wayfindingNote venueMapUrl backupVenueName backupVenueMapUrl usingBackupVenue contingencies activeContingencyId activeNoticeReason activeChangeNote dressCode dressColorSwatches programNotes mealTimings poeticSubtitle fullAddress subRituals')
         .sort({ sortOrder: 1 })
         .lean(),
       getRoomModel()
         .find({ weddingId: wedding._id })
-        .select('hotelName wing floor unitType roomNumber roomType capacity visibility assignedHouseholdId hamperPlaced hostPreferenceNote elderFriendly preferredSide earlyArrivalReserved')
+        .select('hotelName wing floor unitType roomNumber roomType capacity visibility assignedHouseholdId hamperPlaced hostPreferenceNote elderFriendly isAccessible preferredSide earlyArrivalReserved lateCheckoutReserved checkInDate checkOutDate keyHandedOver keyHandedOverAt')
         .lean(),
       getTravelBatchModel()
         .find({ weddingId: wedding._id })
-        .select('batchLabel vehicleLabel driverName status windowStart memberStops.householdId memberStops.memberName memberStops.householdName')
+        .select('batchLabel direction mode carrierCode vehicleType vehicleLabel vehiclePlate driverName driverPhoneE164 pickupGate status windowStart memberStops.householdId memberStops.memberId memberStops.travelLegId memberStops.memberName memberStops.householdName memberStops.paxCount memberStops.arrivalTime')
         .sort({ windowStart: 1 })
         .lean(),
       getActivityLogModel()
@@ -448,6 +448,10 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         title: wedding.title,
         coupleNames: wedding.coupleNames,
         parentsNames: wedding.parentsNames || null,
+        agencyName: agency?.name || '',
+        leadPartnerName: wedding.leadPartnerName || '',
+        leadPartnerPhoneE164: wedding.leadPartnerPhoneE164 || '',
+        hospitalityDeskPhoneE164: wedding.hospitalityDeskPhoneE164 || '',
         weddingMode: wedding.weddingMode || 'destination',
         community: wedding.community || 'hindu',
         venueName: wedding.venueName || '',
@@ -500,6 +504,11 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
           String(wedding.agencyId),
           String(wedding._id)
         ),
+      },
+      viewer: {
+        name: req.weddingUser?.name || '',
+        role: req.weddingUser?.role || 'host',
+        hostSide: viewerHostSide,
       },
       ceremonies,
       catering,

@@ -666,3 +666,249 @@ body:has([data-rh-doors-locked='true']) {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   HOST VIEW — WARM IVORY & ANTIQUE BRONZE + AMBIENT BENTO PILLS
+   Strictly isolated under `.weds-host-root`. Zero blur on scrolling cards.
+   ========================================================================== */
+
+.weds-host-root {
+  --host-bg: #F7F5F0;
+  --host-card: #FFFFFF;
+  --host-border: #E7E2D8;
+  --host-well: #F4F1EA;
+  --host-ink: #1C1917;
+  --host-ink-2: #57534E;
+  --host-muted: #78716C;
+  --host-bronze: #8C5A2B;
+  --host-bronze-soft: #F5EFE6;
+  --host-bronze-border: #DECBB3;
+
+  --host-fs-page: 20px;
+  --host-fs-title: 15px;
+  --host-fs-body: 14px;
+  --host-fs-meta: 12.5px;
+  --host-fs-pill: 11.5px;
+  --host-fs-kpi: 24px;
+  --host-fs-dock: 10.5px;
+
+  background-color: var(--host-bg);
+  color: var(--host-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+.weds-host-root.weds-host-large {
+  --host-fs-page: 23px;
+  --host-fs-title: 18px;
+  --host-fs-body: 16.5px;
+  --host-fs-meta: 15px;
+  --host-fs-pill: 13.5px;
+  --host-fs-kpi: 28px;
+  --host-fs-dock: 11.25px;
+  line-height: 1.5;
+}
+
+/* Override any ancestor `.weds-large-text` Tailwind font rules inside Host View */
+.weds-host-root .host-fs-page {
+  font-size: var(--host-fs-page) !important;
+  line-height: 1.25 !important;
+}
+
+.weds-host-root .host-fs-title {
+  font-size: var(--host-fs-title) !important;
+  line-height: 1.32 !important;
+}
+
+.weds-host-root .host-fs-body {
+  font-size: var(--host-fs-body) !important;
+  line-height: 1.45 !important;
+}
+
+.weds-host-root .host-fs-meta {
+  font-size: var(--host-fs-meta) !important;
+  line-height: 1.4 !important;
+}
+
+.weds-host-root .host-fs-pill {
+  font-size: var(--host-fs-pill) !important;
+  line-height: 1.2 !important;
+}
+
+.weds-host-root .host-fs-kpi {
+  font-size: var(--host-fs-kpi) !important;
+  line-height: 1.12 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.weds-host-root .host-fs-dock {
+  font-size: var(--host-fs-dock) !important;
+  line-height: 1.15 !important;
+}
+
+.weds-host-root .host-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.weds-host-card {
+  background-color: var(--host-card);
+  border: 1px solid var(--host-border);
+  box-shadow:
+    0 1px 2px rgba(28, 25, 23, 0.04),
+    0 8px 24px -18px rgba(28, 25, 23, 0.14);
+}
+
+.weds-host-well {
+  background-color: var(--host-well);
+  border: 1px solid #ECE7DD;
+}
+
+/* Ambient Bento Status Pills — WCAG AA+ contrast, specular top hairline, ZERO blur on scroll */
+.weds-host-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  border-radius: 9999px;
+  padding: 0.1875rem 0.625rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.weds-host-pill-positive {
+  background: linear-gradient(
+    125deg,
+    rgba(163, 222, 199, 0.28) 0%,
+    rgba(124, 193, 167, 0.26) 55%,
+    rgba(87, 154, 130, 0.16) 100%
+  );
+  color: #047857;
+  border-color: rgba(4, 120, 87, 0.28);
+}
+
+.weds-host-pill-positive-rich {
+  background: linear-gradient(
+    125deg,
+    rgba(134, 239, 172, 0.34) 0%,
+    rgba(74, 222, 128, 0.26) 55%,
+    rgba(16, 185, 129, 0.18) 100%
+  );
+  color: #065F46;
+  border-color: rgba(4, 120, 87, 0.36);
+}
+
+.weds-host-pill-waiting {
+  background: linear-gradient(
+    125deg,
+    rgba(253, 230, 138, 0.40) 0%,
+    rgba(252, 211, 77, 0.28) 58%,
+    rgba(245, 158, 11, 0.16) 100%
+  );
+  color: #B45309;
+  border-color: rgba(180, 83, 9, 0.28);
+}
+
+.weds-host-pill-alert {
+  background: linear-gradient(
+    125deg,
+    rgba(254, 205, 211, 0.44) 0%,
+    rgba(253, 164, 175, 0.28) 58%,
+    rgba(244, 63, 94, 0.15) 100%
+  );
+  color: #BE123C;
+  border-color: rgba(190, 18, 60, 0.28);
+}
+
+.weds-host-pill-neutral {
+  background: linear-gradient(
+    125deg,
+    rgba(241, 245, 249, 0.84) 0%,
+    rgba(226, 232, 240, 0.68) 58%,
+    rgba(203, 213, 225, 0.46) 100%
+  );
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.28);
+}
+
+.weds-host-pill-bronze {
+  background-color: var(--host-bronze-soft);
+  color: var(--host-bronze);
+  border-color: var(--host-bronze-border);
+}
+
+/* Sticky Upper Bar & Floating 5-Tab Pill Dock (Liquid Glass strictly on fixed chrome) */
+.weds-host-topbar {
+  background-color: rgba(255, 255, 255, 0.85);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  border-bottom: 1px solid var(--host-border);
+}
+
+.weds-host-dock {
+  background-color: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--host-border);
+  box-shadow:
+    0 12px 32px -12px rgba(28, 25, 23, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.weds-host-dock-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.80fr 0.84fr 1.41fr 0.80fr;
+  align-items: center;
+  gap: 1px;
+}
+
+@media (max-width: 389px) {
+  .weds-host-root.weds-host-large {
+    --host-fs-dock: 10.25px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .weds-host-root input,
+  .weds-host-root select {
+    font-size: max(16px, 1em);
+  }
+}
+
+.weds-host-root :focus-visible {
+  outline: 2px solid var(--host-bronze);
+  outline-offset: 2px;
+}
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .weds-host-topbar,
+  .weds-host-dock {
+    background-color: #FFFFFF;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .weds-host-topbar,
+  .weds-host-dock {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: #FFFFFF;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weds-host-root * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
