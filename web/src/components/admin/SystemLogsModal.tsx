@@ -19,8 +19,9 @@ import {
   Terminal,
   Copy,
   Check,
-  Lock,
-  Save
+  Save,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { sanitizeHref } from '@/lib/sanitizeUrl';
@@ -191,6 +192,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
   const [isSavingResolution, setIsSavingResolution] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [modalTab, setModalTab] = useState<'events' | 'support_access'>('events');
+  const [showStatsSummary, setShowStatsSummary] = useState<boolean>(false);
   const backdropMouseDownRef = useRef(false);
 
   // Filters
@@ -222,6 +224,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
       setInspectorView('client');
       setErrorBanner(null);
       setSaveFeedback(null);
+      setShowStatsSummary(typeof window !== 'undefined' ? window.innerWidth >= 768 : false);
     });
   }, [isOpen, lockedVertical]);
 
@@ -352,82 +355,72 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
         }
         backdropMouseDownRef.current = false;
       }}
-        className={`fixed inset-0 z-50 flex items-center justify-center ${
-          lockedVertical === 'salon' ? 'p-2.5 sm:p-4 md:p-6' : 'p-3 sm:p-4 md:p-6'
-        } bg-black/[0.16] dark:bg-black/[0.32] animate-in fade-in duration-200`}
+      className="fixed inset-0 z-[140] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/40 dark:bg-black/65 backdrop-blur-[2px] animate-in fade-in duration-150"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="System Audit & Resolution Logs"
+        className="bg-white dark:bg-[#0e0f12] border-0 md:border md:border-zinc-200/90 md:dark:border-white/[0.10] rounded-none md:rounded-3xl h-[100dvh] md:h-[92vh] w-full max-w-5xl max-h-none md:max-h-[850px] shadow-2xl flex flex-col overflow-hidden font-sans"
       >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="System Audit & Resolution Logs"
-          className={`bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 ${
-            lockedVertical === 'salon' ? 'rounded-2xl md:rounded-3xl h-[92dvh]' : 'rounded-3xl h-[92vh]'
-          } w-full max-w-5xl max-h-[850px] shadow-2xl flex flex-col overflow-hidden font-sans`}
-        >
         {/* ── HEADER ── */}
         <div
           className={`${
             lockedVertical === 'salon'
-              ? 'px-3.5 py-3 md:px-7 md:py-4 flex-col md:flex-row md:items-center gap-2.5 md:gap-4'
-              : 'px-5 sm:px-7 py-4 flex-row items-center'
-          } border-b border-slate-200/80 dark:border-slate-800 flex justify-between shrink-0 bg-slate-50/70 dark:bg-slate-900/70 backdrop-blur-md`}
+              ? 'px-3.5 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:px-7 md:py-4 flex-col md:flex-row md:items-center gap-2.5 md:gap-4'
+              : 'px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-7 md:py-4 flex-col md:flex-row md:items-center gap-2.5 md:gap-4'
+          } border-b border-zinc-200/80 dark:border-white/[0.08] flex justify-between shrink-0 bg-zinc-50/90 dark:bg-[#121316]/95 backdrop-blur-md`}
         >
           <div className="flex items-start md:items-center justify-between gap-2.5 w-full md:w-auto min-w-0">
             <div className="flex items-start md:items-center gap-2.5 min-w-0 flex-1">
-              <div className="w-8 h-8 md:w-9 md:h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/80 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 shadow-2xs mt-0.5 md:mt-0">
+              <div className="w-8 h-8 md:w-9 md:h-9 rounded-xl bg-teal-50 dark:bg-teal-500/15 border border-teal-200/80 dark:border-teal-500/30 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0 mt-0.5 md:mt-0">
                 <Terminal className="w-4 h-4 md:w-5 md:h-5" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                  <h2 className="text-[15px] sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight leading-tight">
+                  <h2 className="text-[15px] sm:text-lg font-bold text-zinc-900 dark:text-zinc-50 tracking-tight leading-tight">
                     {osMeta.label} · Audit &amp; System Logs
                   </h2>
-                  <span className="px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold uppercase rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 whitespace-nowrap">
+                  <span className="px-2 py-0.5 text-[9.5px] sm:text-[10px] font-semibold uppercase rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30 whitespace-nowrap">
                     {roleBadgeLabel}
                   </span>
                 </div>
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                  {osMeta.subtitle} — scoped strictly to this operating system.
+                <p className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                  {osMeta.subtitle}
                 </p>
               </div>
             </div>
 
-            {lockedVertical === 'salon' && (
-              <div className="flex items-center gap-1.5 shrink-0 md:hidden">
-                <button
-                  onClick={fetchLogs}
-                  disabled={loading}
-                  className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer flex items-center justify-center"
-                  title="Refresh Logs"
-                  aria-label="Refresh Logs"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                </button>
-                <button
-                  onClick={onClose}
-                  className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition cursor-pointer flex items-center justify-center"
-                  title="Close"
-                  aria-label="Close"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0 md:hidden">
+              <button
+                onClick={fetchLogs}
+                disabled={loading}
+                className="p-2 rounded-xl bg-white dark:bg-white/[0.06] border border-zinc-200 dark:border-white/[0.10] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.10] transition cursor-pointer flex items-center justify-center"
+                title="Refresh Logs"
+                aria-label="Refresh Logs"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                onClick={onClose}
+                className="p-2 rounded-xl bg-zinc-100 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.10] hover:bg-zinc-200 dark:hover:bg-white/[0.12] text-zinc-500 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition cursor-pointer flex items-center justify-center"
+                title="Close"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
-          <div className={`flex items-center gap-2 ${lockedVertical === 'salon' ? 'w-full md:w-auto justify-between md:justify-end' : ''}`}>
-            <div
-              className={`${
-                lockedVertical === 'salon' ? 'grid grid-cols-2 w-full md:w-auto md:inline-flex' : 'inline-flex'
-              } items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs`}
-            >
+          <div className="flex items-center gap-2 w-full md:w-auto justify-between md:justify-end">
+            <div className="grid grid-cols-2 w-full md:w-auto md:inline-flex items-center p-0.5 rounded-xl bg-zinc-200/70 dark:bg-white/[0.06] border border-zinc-200/80 dark:border-white/[0.08] text-xs">
               <button
                 type="button"
                 onClick={() => setModalTab('events')}
                 className={`px-2.5 py-1.5 md:py-1 rounded-[9px] font-semibold transition cursor-pointer whitespace-nowrap text-center ${
                   modalTab === 'events'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-white dark:bg-[#22242a] text-zinc-900 dark:text-white shadow-2xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 System Events
@@ -437,8 +430,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                 onClick={() => setModalTab('support_access')}
                 className={`px-2.5 py-1.5 md:py-1 rounded-[9px] font-semibold transition cursor-pointer whitespace-nowrap text-center ${
                   modalTab === 'support_access'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-white dark:bg-[#22242a] text-zinc-900 dark:text-white shadow-2xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 Support &amp; Audit Access
@@ -448,7 +441,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
             <button
               onClick={fetchLogs}
               disabled={loading}
-              className={`${lockedVertical === 'salon' ? 'hidden md:flex' : 'flex'} p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer items-center gap-1.5 text-xs font-semibold shrink-0`}
+              className="hidden md:flex p-2 rounded-xl bg-white dark:bg-white/[0.06] border border-zinc-200 dark:border-white/[0.10] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.10] transition cursor-pointer items-center gap-1.5 text-xs font-semibold shrink-0"
               title="Refresh Logs"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -457,7 +450,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
 
             <button
               onClick={onClose}
-              className={`${lockedVertical === 'salon' ? 'hidden md:flex' : 'flex'} p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition cursor-pointer shrink-0`}
+              className="hidden md:flex p-2 rounded-xl bg-zinc-100 dark:bg-white/[0.06] border border-transparent dark:border-white/[0.08] hover:bg-zinc-200 dark:hover:bg-white/[0.12] text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition cursor-pointer shrink-0"
               title="Close"
             >
               <X className="w-4 h-4" />
@@ -466,12 +459,12 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
         </div>
 
         {modalTab === 'support_access' ? (
-          <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-4">
-            <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 space-y-2">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-7 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-7 space-y-4">
+            <div className="p-4 sm:p-5 rounded-2xl bg-zinc-50/80 dark:bg-[#141519] border border-zinc-200/80 dark:border-white/[0.08] space-y-2">
+              <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
                 Tharo Support Diagnostic &amp; Audit Log Access (JIT)
               </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 When our team requests temporary inspection access to help troubleshoot an issue, you can approve, deny, or immediately revoke access below and review every PII field reveal. You can also manage this anytime from Settings &rarr; Help &amp; Contact Support.
               </p>
               <SupportAccessAuditPanel />
@@ -479,30 +472,30 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
           </div>
         ) : (
           <>
-        {/* ── 24H KPI SUMMARY RIBBON ── */}
-        {stats && (
-          <div className="px-5 sm:px-7 py-2.5 bg-white dark:bg-[#0b141a] border-b border-slate-200/60 dark:border-slate-800/80 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs shrink-0">
-            <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-              <span className="text-slate-500 dark:text-slate-400 font-medium">Total Events (24h)</span>
-              <span className="text-sm font-bold text-slate-900 dark:text-white">{stats.totalEvents}</span>
+        {/* ── COLLAPSIBLE 24H KPI SUMMARY RIBBON ── */}
+        {stats && showStatsSummary && (
+          <div className="px-3.5 sm:px-7 py-2.5 bg-white dark:bg-[#0e0f12] border-b border-zinc-200/70 dark:border-white/[0.08] grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs shrink-0">
+            <div className="px-2.5 py-2 rounded-xl bg-zinc-50 dark:bg-[#16171c] border border-zinc-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2">
+              <span className="text-zinc-500 dark:text-zinc-400 font-medium text-[11px] leading-tight">Total Events (24h)</span>
+              <span className="text-sm font-bold text-zinc-900 dark:text-white tabular-nums shrink-0">{stats.totalEvents}</span>
             </div>
-            <div className="p-2 rounded-xl bg-rose-50/60 dark:bg-rose-950/30 border border-rose-200/60 dark:border-rose-900/40 flex items-center justify-between">
-              <span className="text-rose-600 dark:text-rose-400 font-medium">Critical Errors</span>
-              <span className="text-sm font-bold text-rose-700 dark:text-rose-300">{stats.errorCount}</span>
+            <div className="px-2.5 py-2 rounded-xl bg-rose-50/60 dark:bg-rose-500/[0.08] border border-rose-200/60 dark:border-rose-500/20 flex items-center justify-between gap-2">
+              <span className="text-rose-600 dark:text-rose-300 font-medium text-[11px] leading-tight">Critical Errors</span>
+              <span className="text-sm font-bold text-rose-700 dark:text-rose-300 tabular-nums shrink-0">{stats.errorCount}</span>
             </div>
-            <div className="p-2 rounded-xl bg-purple-50/60 dark:bg-purple-950/30 border border-purple-200/60 dark:border-purple-900/40 flex items-center justify-between">
-              <span className="text-purple-600 dark:text-purple-400 font-medium">Security Incidents</span>
-              <span className="text-sm font-bold text-purple-700 dark:text-purple-300">{stats.securityAlerts}</span>
+            <div className="px-2.5 py-2 rounded-xl bg-amber-50/60 dark:bg-amber-500/[0.08] border border-amber-200/60 dark:border-amber-500/20 flex items-center justify-between gap-2">
+              <span className="text-amber-700 dark:text-amber-300 font-medium text-[11px] leading-tight">Security Incidents</span>
+              <span className="text-sm font-bold text-amber-800 dark:text-amber-200 tabular-nums shrink-0">{stats.securityAlerts}</span>
             </div>
-            <div className="p-2 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/40 flex items-center justify-between">
-              <span className="text-emerald-600 dark:text-emerald-400 font-medium">Storage Safety</span>
-              <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">90-Day Auto TTL</span>
+            <div className="px-2.5 py-2 rounded-xl bg-emerald-50/60 dark:bg-emerald-500/[0.08] border border-emerald-200/60 dark:border-emerald-500/20 flex items-center justify-between gap-2">
+              <span className="text-emerald-700 dark:text-emerald-300 font-medium text-[11px] leading-tight">Storage Safety</span>
+              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">90-Day TTL</span>
             </div>
           </div>
         )}
 
         {/* ── FILTER TOOLBAR ── */}
-        <div className="px-5 sm:px-7 py-3 border-b border-slate-200/70 dark:border-slate-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 shrink-0 bg-slate-50/40 dark:bg-slate-900/40">
+        <div className="px-3.5 sm:px-7 py-2.5 sm:py-3 border-b border-zinc-200/70 dark:border-white/[0.08] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2 shrink-0 bg-zinc-50/60 dark:bg-[#121316]">
           {/* Level Filter Pills */}
           <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
             {['ALL', 'ERROR', 'SECURITY', 'WARN', 'INFO'].map((lvl) => {
@@ -513,8 +506,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                   onClick={() => setSelectedLevel(lvl)}
                   className={`px-3 py-1 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
                     isActive
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-2xs'
-                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-2xs'
+                      : 'bg-white dark:bg-white/[0.05] text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-white/[0.08] hover:bg-zinc-100 dark:hover:bg-white/[0.10]'
                   }`}
                 >
                   {lvl}
@@ -524,41 +517,43 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
           </div>
 
           {/* Search Box */}
-          <div className="relative flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="relative flex-1 md:max-w-sm">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search action, tenant, email, reference code..."
-              className="w-full pl-8 pr-3 py-1.5 text-base sm:text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-500 transition shadow-2xs"
+              className="w-full pl-8 pr-3 py-1.5 text-base sm:text-sm rounded-xl bg-white dark:bg-white/[0.05] border border-zinc-200/90 dark:border-white/[0.10] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 outline-none focus:border-zinc-400 dark:focus:border-white/25 transition"
             />
           </div>
         </div>
 
-        {/* Strict Active OS Isolation Bar + Resolution Status Filter */}
-        <div
-          className={`${
-            lockedVertical === 'salon'
-              ? 'px-3.5 py-2 md:px-7 flex-col items-stretch md:flex-row md:items-center md:justify-between gap-1.5 md:gap-2'
-              : 'px-5 sm:px-7 py-2 flex-row items-center justify-between gap-2 overflow-x-auto scrollbar-none'
-          } border-b border-slate-200/50 dark:border-slate-800/50 flex shrink-0 bg-slate-50/80 dark:bg-slate-900/60`}
-        >
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-indigo-600 text-white shadow-2xs">
-              <Lock className="w-3 h-3" />
-              <span>{osMeta.label} Only</span>
-            </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
-              Strict per-OS log isolation active
-            </span>
-          </div>
-          <div
-            className={`flex items-center gap-1 ${
-              lockedVertical === 'salon' ? 'overflow-x-auto scrollbar-none pb-0.5 md:pb-0 md:shrink-0' : 'shrink-0'
-            }`}
-          >
-            <span className="text-[10.5px] font-semibold text-slate-400 mr-1 shrink-0">Status:</span>
+        {/* Summary Toggle + Resolution Status Filter */}
+        <div className="px-3.5 sm:px-7 py-2 border-b border-zinc-200/60 dark:border-white/[0.07] flex items-center justify-between gap-2 shrink-0 bg-zinc-50/80 dark:bg-[#101114]">
+          {stats ? (
+            <button
+              type="button"
+              onClick={() => setShowStatsSummary((prev) => !prev)}
+              aria-expanded={showStatsSummary}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-white dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-200 border border-zinc-200/80 dark:border-white/[0.10] hover:bg-zinc-100 dark:hover:bg-white/[0.10] transition cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <span>Summary (24h)</span>
+              <span className="px-1.5 py-0.2 rounded-md bg-zinc-100 dark:bg-white/[0.08] text-zinc-600 dark:text-zinc-300 tabular-nums text-[10px] font-bold">
+                {stats.totalEvents}
+              </span>
+              {showStatsSummary ? (
+                <ChevronUp className="w-3.5 h-3.5 text-zinc-400" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+              )}
+            </button>
+          ) : (
+            <div />
+          )}
+
+          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5 md:pb-0">
+            <span className="text-[10.5px] font-semibold text-zinc-400 mr-1 shrink-0">Status:</span>
             {(['ALL', 'open', 'investigating', 'resolved', 'archived'] as const).map((statusKey) => {
               const active = selectedResolution === statusKey;
               return (
@@ -568,8 +563,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                   onClick={() => setSelectedResolution(statusKey)}
                   className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold capitalize transition cursor-pointer shrink-0 whitespace-nowrap ${
                     active
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
                   }`}
                 >
                   {statusKey === 'ALL' ? 'All' : statusKey}
@@ -580,8 +575,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
         </div>
 
         {/* Category Pills Strip */}
-        <div className="px-5 sm:px-7 py-2 border-b border-slate-200/50 dark:border-slate-800/50 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 bg-white dark:bg-[#0b141a]">
-          <span className="text-[11px] font-semibold text-slate-400 shrink-0 mr-1 flex items-center gap-1">
+        <div className="px-3.5 sm:px-7 py-2 border-b border-zinc-200/60 dark:border-white/[0.07] flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 bg-white dark:bg-[#0e0f12]">
+          <span className="text-[11px] font-semibold text-zinc-400 shrink-0 mr-1 flex items-center gap-1">
             <Filter className="w-3 h-3" />
             <span>Category:</span>
           </span>
@@ -591,10 +586,10 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer shrink-0 ${
+                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer shrink-0 border ${
                   isActive
-                    ? 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800 font-bold'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                    ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-500/30 font-semibold'
+                    : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
                 }`}
               >
                 {cat}
@@ -609,10 +604,10 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
           <div
             className={`${
               lockedVertical === 'salon' && selectedLog ? 'hidden md:block' : 'block'
-            } flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 space-y-2 border-b md:border-b-0 md:border-r border-slate-200/60 dark:border-slate-800/80`}
+            } flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-5 space-y-2 border-b md:border-b-0 md:border-r border-zinc-200/70 dark:border-white/[0.08] bg-white dark:bg-[#0e0f12]`}
           >
             {errorBanner ? (
-              <div className="p-4 rounded-2xl bg-rose-50/90 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-rose-800 dark:text-rose-200 text-xs flex items-start justify-between gap-3">
+              <div className="p-4 rounded-2xl bg-rose-50/90 dark:bg-rose-500/[0.08] border border-rose-200 dark:border-rose-500/25 text-rose-800 dark:text-rose-200 text-xs flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5">
                   <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                   <div>
@@ -623,16 +618,16 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => void fetchLogs()}
-                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 font-semibold hover:bg-rose-50 transition cursor-pointer shrink-0"
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-white/[0.08] border border-rose-200 dark:border-rose-500/30 font-semibold hover:bg-rose-50 dark:hover:bg-white/[0.12] transition cursor-pointer shrink-0"
                 >
                   Retry
                 </button>
               </div>
             ) : logs.length === 0 ? (
-              <div className="h-48 flex flex-col items-center justify-center text-center p-6 text-slate-400">
-                <Info className="w-8 h-8 text-slate-300 dark:text-slate-600 mb-2" />
-                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">No events matched your filters</p>
-                <p className="text-xs text-slate-400 mt-1">Try resetting the level or search query.</p>
+              <div className="h-48 flex flex-col items-center justify-center text-center p-6 text-zinc-400 dark:text-zinc-500">
+                <Info className="w-8 h-8 text-zinc-300 dark:text-zinc-700 mb-2" />
+                <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">No events matched your filters</p>
+                <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1">Try resetting the level or search query.</p>
               </div>
             ) : (
               logs.map((item) => {
@@ -647,35 +642,35 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                     onClick={() => handleSelectLog(item)}
                     className={`p-3 rounded-2xl border transition cursor-pointer select-none ${
                       isSelected
-                        ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700 shadow-xs'
-                        : 'bg-white dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
+                        ? 'bg-teal-50/70 dark:bg-teal-500/[0.10] border-teal-300/80 dark:border-teal-500/40 shadow-2xs'
+                        : 'bg-white dark:bg-[#141519] border-zinc-200/80 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/[0.14]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-1.5">
                       <div className="flex items-center gap-2 flex-wrap">
                         {/* Severity Badge */}
                         <span
-                          className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-md tracking-wider ${
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-md tracking-wider border ${
                             isError
-                              ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800'
+                              ? 'bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-300/80 dark:border-rose-500/30'
                               : isSecurity
-                              ? 'bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-800'
+                              ? 'bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-300/80 dark:border-amber-500/30'
                               : isWarn
-                              ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                              ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/25'
+                              : 'bg-zinc-100 dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.10]'
                           }`}
                         >
                           {item.level}
                         </span>
 
                         {/* Category Badge */}
-                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
                           {item.category}
                         </span>
 
-                        {/* Vertical Domain Tag */}
-                        {item.vertical && item.vertical !== 'core' && (
-                          <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 uppercase">
+                        {/* Vertical Domain Tag (only when distinct from locked OS) */}
+                        {item.vertical && item.vertical !== 'core' && item.vertical !== lockedVertical && (
+                          <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-500/25 uppercase">
                             {item.vertical}
                           </span>
                         )}
@@ -685,10 +680,10 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                           <span
                             className={`text-[9.5px] font-bold px-1.5 py-0.2 rounded uppercase ${
                               item.resolutionStatus === 'resolved'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70'
+                                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/25'
                                 : item.resolutionStatus === 'investigating'
-                                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/70'
-                                : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
+                                ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/25'
+                                : 'bg-zinc-100 dark:bg-white/[0.08] text-zinc-500 dark:text-zinc-300'
                             }`}
                           >
                             {item.resolutionStatus}
@@ -697,30 +692,30 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
 
                         {/* Tenant Slug */}
                         {item.tenantSlug && (
-                          <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700/60 text-[10.5px] font-mono text-slate-600 dark:text-slate-300">
+                          <span className="px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-white/[0.06] text-[10.5px] font-mono text-zinc-600 dark:text-zinc-300">
                             @{item.tenantSlug}
                           </span>
                         )}
                       </div>
 
                       {/* Timestamp */}
-                      <span className="text-[10.5px] text-slate-400 dark:text-slate-500 shrink-0 font-medium">
+                      <span className="text-[10.5px] text-zinc-400 dark:text-zinc-500 shrink-0 font-medium tabular-nums">
                         {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                       </span>
                     </div>
 
                     {/* Summary / Friendly Title */}
-                    <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 line-clamp-2">
+                    <div className="font-semibold text-xs text-zinc-900 dark:text-zinc-100 line-clamp-2">
                       {item.clientResolution?.friendlyTitle || item.summary || item.action}
                     </div>
 
                     {/* Secondary Detail Line */}
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className="truncate max-w-[260px]">
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <span className="truncate min-w-0">
                         {item.clientResolution?.plainExplanation || (item.target?.name ? `${item.action} • ${item.target.name}` : item.action)}
                       </span>
                       {item.clientResolution?.incidentReferenceCode && (
-                        <span className="font-mono text-[10px] font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
+                        <span className="font-mono text-[10px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
                           {item.clientResolution.incidentReferenceCode}
                         </span>
                       )}
@@ -735,30 +730,30 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
           <div
             className={`${
               lockedVertical === 'salon' && !selectedLog ? 'hidden md:flex' : 'flex'
-            } w-full md:w-[480px] lg:w-[520px] ${
+            } w-full md:w-[460px] lg:w-[500px] ${
               lockedVertical === 'salon' ? 'flex-1 md:flex-none max-h-full' : 'max-h-[55%] md:max-h-full'
-            } min-h-0 bg-slate-50/50 dark:bg-[#0c1322] flex-col overflow-hidden shrink-0`}
+            } min-h-0 bg-zinc-50/70 dark:bg-[#101114] flex-col overflow-hidden shrink-0`}
           >
             {selectedLog ? (
               <div className="flex-1 flex flex-col h-full overflow-hidden">
                 {/* Drawer Header & Mode Tabs */}
-                <div className="p-3 sm:p-4 border-b border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+                <div className="p-3 sm:p-4 border-b border-zinc-200/80 dark:border-white/[0.08] bg-white/80 dark:bg-[#141519]/90 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-3 shrink-0">
                   {lockedVertical === 'salon' && (
                     <button
                       type="button"
                       onClick={() => setSelectedLog(null)}
-                      className="md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer"
+                      className="md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-100 dark:bg-white/[0.08] text-xs font-semibold text-zinc-700 dark:text-zinc-200 shrink-0 cursor-pointer"
                     >
                       <span>Back</span>
                     </button>
                   )}
-                  <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700">
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08]">
                     <button
                       onClick={() => setInspectorView('client')}
                       className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
                         inspectorView === 'client'
-                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-bold'
-                          : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                          ? 'bg-white dark:bg-[#22242a] text-zinc-900 dark:text-white shadow-2xs font-bold'
+                          : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
                       }`}
                     >
                       <HelpCircle className="w-3.5 h-3.5" />
@@ -769,8 +764,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                         onClick={() => setInspectorView('technical')}
                         className={`px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
                           inspectorView === 'technical'
-                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-bold'
-                            : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
+                            ? 'bg-white dark:bg-[#22242a] text-zinc-900 dark:text-white shadow-2xs font-bold'
+                            : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
                         }`}
                       >
                         <Code2 className="w-3.5 h-3.5" />
@@ -783,7 +778,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                     {inspectorView === 'technical' && (
                       <button
                         onClick={() => setUnmaskPii(!unmaskPii)}
-                        className="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 transition cursor-pointer flex items-center gap-1"
+                        className="px-2 py-1 rounded-lg bg-white dark:bg-white/[0.06] border border-zinc-200 dark:border-white/[0.10] text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.10] transition cursor-pointer flex items-center gap-1"
                         title={unmaskPii ? "Mask PII" : "Unmask Super Admin View"}
                       >
                         {unmaskPii ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -792,7 +787,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                     )}
                     <button
                       onClick={() => setSelectedLog(null)}
-                      className="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 transition cursor-pointer md:hidden"
+                      className="p-1 rounded-lg hover:bg-zinc-200 dark:hover:bg-white/[0.10] text-zinc-400 transition cursor-pointer md:hidden"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -800,46 +795,46 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                 </div>
 
                 {/* Drawer Body */}
-                <div className="flex-1 overflow-y-auto p-5 space-y-4 font-sans text-xs">
+                <div className="flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 font-sans text-xs">
                   {inspectorView === 'client' || !canShowTechnicalStack ? (
                     // ── CLIENT RESOLUTION VIEW ──
                     <div className="space-y-4">
                       {selectedLog.clientResolution?.friendlyTitle ? (
                         <>
                           {/* Incident Reference Card */}
-                          <div className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                          <div className="p-4 rounded-2xl bg-white dark:bg-[#16171c] border border-zinc-200/80 dark:border-white/[0.08] space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
                                 Client Incident Reference
                               </span>
-                              <span className="px-2 py-0.5 rounded-full font-mono text-xs font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70">
+                              <span className="px-2 py-0.5 rounded-full font-mono text-xs font-bold bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-500/30">
                                 {selectedLog.clientResolution.incidentReferenceCode}
                               </span>
                             </div>
-                            <h3 className="text-base font-bold text-slate-900 dark:text-white leading-tight">
+                            <h3 className="text-base font-bold text-zinc-900 dark:text-white leading-tight">
                               {selectedLog.clientResolution.friendlyTitle}
                             </h3>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                            <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
                               {selectedLog.clientResolution.plainExplanation}
                             </p>
                           </div>
 
                           {/* Operational Impact Banner */}
-                          <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-start gap-2.5">
+                          <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-500/[0.08] border border-amber-200/80 dark:border-amber-500/25 flex items-start gap-2.5">
                             <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                             <div>
                               <div className="font-bold text-[11px] text-amber-900 dark:text-amber-200">
                                 Operational Impact
                               </div>
-                              <p className="text-xs text-amber-800 dark:text-amber-300/90 mt-0.5 leading-relaxed">
+                              <p className="text-xs text-amber-800 dark:text-amber-200/90 mt-0.5 leading-relaxed">
                                 {selectedLog.clientResolution.operationalImpact}
                               </p>
                             </div>
                           </div>
 
                           {/* Ordered Action Steps */}
-                          <div className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-2.5">
-                            <h4 className="font-bold text-xs text-slate-900 dark:text-white">
+                          <div className="p-4 rounded-2xl bg-white dark:bg-[#16171c] border border-zinc-200/80 dark:border-white/[0.08] space-y-2.5">
+                            <h4 className="font-bold text-xs text-zinc-900 dark:text-white">
                               {lockedVertical === 'salon'
                                 ? 'Resolution Checklist for Salon Team'
                                 : lockedVertical === 'dental'
@@ -848,8 +843,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                             </h4>
                             <div className="space-y-2">
                               {selectedLog.clientResolution.actionSteps.map((step, idx) => (
-                                <div key={idx} className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
-                                  <span className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center font-bold text-[10px] shrink-0 text-slate-600 dark:text-slate-300">
+                                <div key={idx} className="flex items-start gap-2 text-zinc-700 dark:text-zinc-300">
+                                  <span className="w-5 h-5 rounded-full bg-zinc-100 dark:bg-white/[0.08] flex items-center justify-center font-bold text-[10px] shrink-0 text-zinc-600 dark:text-zinc-300">
                                     {idx + 1}
                                   </span>
                                   <span className="text-xs leading-tight pt-0.5">{step}</span>
@@ -885,7 +880,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                                           void fetchLogs();
                                         }
                                       }}
-                                      className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold shadow-xs transition cursor-pointer"
+                                      className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-bold shadow-xs transition cursor-pointer"
                                     >
                                       {cta.label}
                                     </button>
@@ -898,55 +893,55 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                         </>
                       ) : (
                         /* Rich Milestone Event Detail Card for Clean & Standard Events */
-                        <div className="p-5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-4">
-                          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-700/60">
+                        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#16171c] border border-zinc-200/80 dark:border-white/[0.08] space-y-4">
+                          <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-100 dark:border-white/[0.07]">
                             <div className="flex items-center gap-2">
                               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                               <span className="font-bold text-xs uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                                 Milestone Completed Cleanly
                               </span>
                             </div>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-zinc-100 dark:bg-white/[0.08] text-zinc-600 dark:text-zinc-300">
                               {selectedLog.action}
                             </span>
                           </div>
 
                           <div>
-                            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                            <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1">
                               Event Summary
                             </div>
-                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white leading-relaxed">
+                            <h3 className="text-sm font-semibold text-zinc-900 dark:text-white leading-relaxed">
                               {selectedLog.summary}
                             </h3>
                           </div>
 
                           {/* Structured Operation Details Grid */}
-                          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/80 space-y-2">
-                            <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                          <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-100 dark:border-white/[0.07] space-y-2">
+                            <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
                               Operation Metadata
                             </div>
                             <div className="grid grid-cols-2 gap-2 text-xs">
                               <div>
-                                <span className="text-slate-400 text-[11px]">Category:</span>
-                                <div className="font-semibold text-slate-700 dark:text-slate-300">{selectedLog.category}</div>
+                                <span className="text-zinc-400 text-[11px]">Category:</span>
+                                <div className="font-semibold text-zinc-700 dark:text-zinc-200">{selectedLog.category}</div>
                               </div>
                               <div>
-                                <span className="text-slate-400 text-[11px]">Target:</span>
-                                <div className="font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                <span className="text-zinc-400 text-[11px]">Target:</span>
+                                <div className="font-semibold text-zinc-700 dark:text-zinc-200 truncate">
                                   {selectedLog.target?.name || selectedLog.target?.type || 'Platform'}
                                 </div>
                               </div>
                               {selectedLog.actor && (
                                 <div>
-                                  <span className="text-slate-400 text-[11px]">Initiated By:</span>
-                                  <div className="font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                  <span className="text-zinc-400 text-[11px]">Initiated By:</span>
+                                  <div className="font-semibold text-zinc-700 dark:text-zinc-200 truncate">
                                     {selectedLog.actor.name || selectedLog.actor.email || 'System Automated'}
                                   </div>
                                 </div>
                               )}
                               <div>
-                                <span className="text-slate-400 text-[11px]">Recorded At:</span>
-                                <div className="font-semibold text-slate-700 dark:text-slate-300">
+                                <span className="text-zinc-400 text-[11px]">Recorded At:</span>
+                                <div className="font-semibold text-zinc-700 dark:text-zinc-200 tabular-nums">
                                   {new Date(selectedLog.timestamp).toLocaleString([], {
                                     month: 'short',
                                     day: 'numeric',
@@ -961,8 +956,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
 
                           {/* Specific Clinical or Milestone Parameters */}
                           {selectedLog.details && Object.keys(selectedLog.details).length > 0 && (
-                            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/80 space-y-2">
-                              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                            <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-100 dark:border-white/[0.07] space-y-2">
+                              <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
                                 Operational Parameters
                               </div>
                               <div className="grid grid-cols-2 gap-2 text-xs">
@@ -970,10 +965,10 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                                   if (val === undefined || val === null || typeof val === 'object') return null;
                                   return (
                                     <div key={key}>
-                                      <span className="text-slate-400 text-[11px] capitalize">
+                                      <span className="text-zinc-400 text-[11px] capitalize">
                                         {key.replace(/([A-Z])/g, ' $1').toLowerCase()}:
                                       </span>
-                                      <div className="font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                      <div className="font-semibold text-zinc-700 dark:text-zinc-200 truncate">
                                         {String(val)}
                                       </div>
                                     </div>
@@ -983,19 +978,19 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                             </div>
                           )}
 
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed bg-emerald-50/60 dark:bg-emerald-950/20 p-3 rounded-xl border border-emerald-100 dark:border-emerald-900/40">
+                          <div className="text-[11px] text-zinc-600 dark:text-zinc-300 leading-relaxed bg-emerald-50/60 dark:bg-emerald-500/[0.08] p-3 rounded-xl border border-emerald-200/70 dark:border-emerald-500/20">
                             This {osMeta.label} milestone executed with zero system errors. No automated incident detected.
                           </div>
                         </div>
                       )}
 
                       {/* Resolution Triage & Investigation Note (RBAC gated by canEditEffective) */}
-                      <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-3">
+                      <div className="p-3.5 rounded-2xl bg-white dark:bg-[#16171c] border border-zinc-200/80 dark:border-white/[0.08] space-y-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                          <span className="text-[10.5px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
                             Resolution Status & Audit Notes
                           </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-zinc-100 dark:bg-white/[0.08] text-zinc-700 dark:text-zinc-200">
                             {selectedLog.resolutionStatus || 'open'}
                           </span>
                         </div>
@@ -1010,8 +1005,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                                   onClick={() => setEditStatus(statusOpt)}
                                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize transition cursor-pointer border ${
                                     editStatus === statusOpt
-                                      ? 'bg-indigo-600 text-white border-indigo-600'
-                                      : 'bg-slate-50 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                      ? 'bg-[#0f766e] text-white border-[#0f766e]'
+                                      : 'bg-zinc-50 dark:bg-white/[0.04] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.10] hover:bg-zinc-100 dark:hover:bg-white/[0.09]'
                                   }`}
                                 >
                                   {statusOpt}
@@ -1024,7 +1019,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                               value={editNote}
                               onChange={(e) => setEditNote(e.target.value)}
                               placeholder="Add investigation findings, root cause, or follow-up note..."
-                              className="w-full px-3 py-2 text-base sm:text-sm rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-500 resize-none"
+                              className="w-full px-3 py-2 text-base sm:text-sm rounded-xl bg-zinc-50 dark:bg-white/[0.04] border border-zinc-200 dark:border-white/[0.10] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 outline-none focus:border-zinc-400 dark:focus:border-white/25 resize-none"
                             />
 
                             <div className="flex items-center justify-between gap-2">
@@ -1035,7 +1030,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                                 type="button"
                                 disabled={isSavingResolution}
                                 onClick={() => void handleSaveResolution()}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold transition cursor-pointer shadow-2xs"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] disabled:opacity-60 text-white text-xs font-bold transition cursor-pointer shadow-2xs"
                               >
                                 <Save className="w-3.5 h-3.5" />
                                 <span>{isSavingResolution ? 'Saving...' : 'Save Resolution'}</span>
@@ -1043,13 +1038,13 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                             </div>
                           </div>
                         ) : (
-                          <div className="space-y-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                          <div className="space-y-1.5 text-[11px] text-zinc-600 dark:text-zinc-300">
                             {selectedLog.resolutionNote ? (
-                              <p className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700">
+                              <p className="p-2.5 rounded-xl bg-zinc-50 dark:bg-white/[0.04] border border-zinc-200/70 dark:border-white/[0.08]">
                                 {selectedLog.resolutionNote}
                               </p>
                             ) : (
-                              <p className="text-slate-400 italic">No resolution note recorded yet.</p>
+                              <p className="text-zinc-400 italic">No resolution note recorded yet.</p>
                             )}
                             <p className="text-[10.5px] text-amber-600 dark:text-amber-400 font-medium">
                               Read-only delegated view — request Edit Audit & Logs permission from an OS Super Admin to update resolution status.
@@ -1058,15 +1053,15 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                         )}
 
                         {selectedLog.editHistory && selectedLog.editHistory.length > 0 && (
-                          <div className="pt-2 border-t border-slate-100 dark:border-slate-700/70 space-y-1">
-                            <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Edit Trail</div>
+                          <div className="pt-2 border-t border-zinc-100 dark:border-white/[0.07] space-y-1">
+                            <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Edit Trail</div>
                             {selectedLog.editHistory.slice(-3).reverse().map((h, idx) => (
-                              <div key={idx} className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2">
+                              <div key={idx} className="text-[10.5px] text-zinc-500 dark:text-zinc-400 flex items-center justify-between gap-2">
                                 <span className="truncate">
-                                  <strong className="text-slate-700 dark:text-slate-300">{h.editedBy}</strong> · {h.action}
+                                  <strong className="text-zinc-700 dark:text-zinc-300">{h.editedBy}</strong> · {h.action}
                                   {h.note ? ` — "${h.note}"` : ''}
                                 </span>
-                                <span className="shrink-0 text-[10px]">
+                                <span className="shrink-0 text-[10px] tabular-nums">
                                   {new Date(h.editedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                 </span>
                               </div>
@@ -1079,26 +1074,26 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                     // ── TECHNICAL DIAGNOSTICS VIEW ──
                     <div className="space-y-4">
                       {/* Technical Summary Strip */}
-                      <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-2">
+                      <div className="p-3.5 rounded-2xl bg-white dark:bg-[#16171c] border border-zinc-200/80 dark:border-white/[0.08] space-y-2">
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
                           <div>
-                            <span className="text-slate-400">Action:</span>
-                            <div className="font-mono font-bold text-slate-800 dark:text-slate-200">{selectedLog.action}</div>
+                            <span className="text-zinc-400">Action:</span>
+                            <div className="font-mono font-bold text-zinc-800 dark:text-zinc-200">{selectedLog.action}</div>
                           </div>
                           <div>
-                            <span className="text-slate-400">Provider:</span>
-                            <div className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                            <span className="text-zinc-400">Provider:</span>
+                            <div className="font-mono font-bold text-zinc-800 dark:text-zinc-200">
                               {selectedLog.errorDetails?.upstreamProvider || selectedLog.source || 'internal'}
                             </div>
                           </div>
                           <div>
-                            <span className="text-slate-400">HTTP Status:</span>
-                            <div className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                            <span className="text-zinc-400">HTTP Status:</span>
+                            <div className="font-mono font-bold text-zinc-800 dark:text-zinc-200">
                               {selectedLog.errorDetails?.httpStatus || 200}
                             </div>
                           </div>
                           <div>
-                            <span className="text-slate-400">Error Code:</span>
+                            <span className="text-zinc-400">Error Code:</span>
                             <div className="font-mono font-bold text-rose-600 dark:text-rose-400">
                               {String(selectedLog.errorDetails?.code || 'None')}
                             </div>
@@ -1108,11 +1103,11 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
 
                       {/* Actor & Network Attribution */}
                       {selectedLog.actor && (
-                        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-1.5">
-                          <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">
+                        <div className="p-3.5 rounded-2xl bg-white dark:bg-[#16171c] border border-zinc-200/80 dark:border-white/[0.08] space-y-1.5">
+                          <span className="text-[10.5px] font-bold text-zinc-400 uppercase tracking-wider">
                             Actor & Network Origin
                           </span>
-                          <div className="text-[11px] text-slate-700 dark:text-slate-300 space-y-0.5">
+                          <div className="text-[11px] text-zinc-700 dark:text-zinc-300 space-y-0.5">
                             <div><strong>User:</strong> {selectedLog.actor.name || 'System / Automated'} ({selectedLog.actor.email || 'N/A'})</div>
                             <div><strong>Role:</strong> {selectedLog.actor.role || 'Service Worker'}</div>
                             {selectedLog.actor.ipAddress && <div><strong>IP:</strong> <span className="font-mono">{selectedLog.actor.ipAddress}</span></div>}
@@ -1124,18 +1119,18 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                       {selectedLog.errorDetails?.stack && (
                         <div className="space-y-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                            <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
                               Server Stack Trace
                             </span>
                             <button
                               onClick={() => handleCopy(selectedLog.errorDetails?.stack || '')}
-                              className="text-[10.5px] text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 transition cursor-pointer"
+                              className="text-[10.5px] text-zinc-500 hover:text-zinc-900 dark:hover:text-white flex items-center gap-1 transition cursor-pointer"
                             >
                               {copiedText ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
                               <span>{copiedText ? 'Copied' : 'Copy'}</span>
                             </button>
                           </div>
-                          <pre className="p-3 rounded-xl bg-slate-900 text-rose-300 font-mono text-[10px] overflow-x-auto max-h-48 leading-relaxed">
+                          <pre className="p-3 rounded-xl bg-zinc-950 border border-white/[0.08] text-rose-300 font-mono text-[10px] overflow-x-auto max-h-48 leading-relaxed">
                             {selectedLog.errorDetails.stack}
                           </pre>
                         </div>
@@ -1144,18 +1139,18 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                       {/* Raw Details JSON */}
                       <div className="space-y-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                          <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
                             Structured Payload Metadata
                           </span>
                           <button
                             onClick={() => handleCopy(JSON.stringify(selectedLog.details, null, 2))}
-                            className="text-[10.5px] text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 transition cursor-pointer"
+                            className="text-[10.5px] text-zinc-500 hover:text-zinc-900 dark:hover:text-white flex items-center gap-1 transition cursor-pointer"
                           >
                             <Copy className="w-3 h-3" />
                             <span>Copy JSON</span>
                           </button>
                         </div>
-                        <pre className="p-3 rounded-xl bg-slate-900 text-emerald-400 font-mono text-[10.5px] overflow-x-auto max-h-48 leading-relaxed">
+                        <pre className="p-3 rounded-xl bg-zinc-950 border border-white/[0.08] text-emerald-400 font-mono text-[10.5px] overflow-x-auto max-h-48 leading-relaxed">
                           {JSON.stringify(selectedLog.details || {}, null, 2)}
                         </pre>
                       </div>
@@ -1164,10 +1159,10 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-400">
-                <Layers className="w-10 h-10 text-slate-300 dark:text-slate-700 mb-3" />
-                <h4 className="font-bold text-sm text-slate-700 dark:text-slate-300">Select an Event to Inspect</h4>
-                <p className="text-xs text-slate-400 mt-1 max-w-[260px]">
+              <div className="h-full flex flex-col items-center justify-center text-center p-8 text-zinc-400 dark:text-zinc-500">
+                <Layers className="w-10 h-10 text-zinc-300 dark:text-zinc-700 mb-3" />
+                <h4 className="font-bold text-sm text-zinc-700 dark:text-zinc-300">Select an Event to Inspect</h4>
+                <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1 max-w-[260px]">
                   Click any entry on the left to review its client resolution playbook and technical diagnostics.
                 </p>
               </div>

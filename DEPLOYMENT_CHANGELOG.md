@@ -15,6 +15,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.13-dev (25 December 2026)
+
+### Salon OS Audit Logs Obsidian Redesign, Full-Page Mobile Drawer & Mobile Data/Sheet Speed Polish
+* **Author / Contributor**: Himank Lalani
+* **Date**: 25 December 2026
+* **Feature / Modification (4 files: `SystemLogsModal.tsx`, `SalonClientsView.tsx`, `SalonSplitInspector.tsx`, `salonRouter.ts`)**:
+  - **Audit & System Logs Neutral Obsidian Redesign & Full-Page Mobile Drawer (`web/src/components/admin/SystemLogsModal.tsx`)**:
+    - Replaced navy-blue dark surfaces (`#0f172a`, `#0b141a`, `#0c1322`, `dark:*-slate-*`) and `indigo-*` accents with Tharo OS Neutral Obsidian Dark (`#0e0f12`, `#101114`, `#121316`, `#141519`, `#16171c`, `white/[0.08]` hairlines) and calm monochrome/teal (`#0f766e` / `teal-*`) accents matching Daylight & Obsidian Dark Mode parity.
+    - Upgraded mobile (`< md`) presentation from a floating rounded popup to a full-page drawer (`p-0 md:p-6`, `rounded-none md:rounded-3xl`, `h-[100dvh] md:h-[92vh]`, `z-[140]`) with iOS/Android safe-area top/bottom padding; preserved centered modal on desktop (`>= md`).
+    - Removed redundant OS-isolation chrome: removed the purple `Salon & Spa OS Only` lock badge, `"Strict per-OS log isolation active"` text, `"— scoped strictly to this operating system."` subtitle suffix, and duplicate vertical tag when it matches `lockedVertical`.
+    - Made the 4-box 24h KPI summary ribbon collapsible (`Summary (24h)` toggle pill with event count + chevron), defaulting to collapsed on mobile (`< 768px`) and expanded on desktop (`>= 768px`).
+  - **Faster Salon Mobile Data Loading & Sheet Opening (`salonRouter.ts`, `SalonClientsView.tsx`, `SalonSplitInspector.tsx`)**:
+    - Added `.lean()` to `SalonService.find(...)` and `SalonClient.find(...)` queries in `kernel-os/src/core/salon/salonRouter.ts` to skip Mongoose hydration overhead.
+    - Added tenant+branch-scoped module-level SWR caching in `web/src/components/salon/clients/SalonClientsView.tsx`, deferred `loadClientHistory` by `220ms` after opening the drawer, and lazy-loaded `loadClientGallery` only when the Gallery tab is active.
+    - Switched `SalonSplitInspector.tsx` mobile phone sheet animation to a pure GPU `y: '100%' -> 0` slide (`0.18s`, no opacity crossfade) for smoother 60fps opening on mobile devices.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`exit 0`).
+  - **Backend (`kernel-os`)**: `npm run type-check` — PASS (`exit 0`).
+  - **Frontend (`web`)**: `npx tsc --noEmit && npm run build` — PASS (`exit 0`).
+  - **Zero edits** to `web/src/app/globals.css` or any non-Salon OS zone.
+* **Why Added / Business Necessity**: Aligns Audit & System Logs visually with Tharo OS's neutral Obsidian Dark theme, eliminates wasted mobile header space and redundant OS-lock chrome, and removes perceived lag when loading client lists and opening bottom-sheet drawers on phones.
+* **Decision Rationale & Architecture**: Used neutral Obsidian tokens with semantic severity highlights and a collapsible 24h KPI summary so logs are immediately scannable on compact mobile viewports while preserving full desktop density; paired `.lean()` backend queries with client SWR caching and GPU-only sheet transitions to keep opening interactions instant.
+
+---
+
 ## Release: v3.14.12-dev (25 December 2026)
 
 ### Wedding OS Family Host View (`HostCelebrationView`) Complete Overhaul & Live Dashboard

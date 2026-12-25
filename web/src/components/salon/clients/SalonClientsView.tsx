@@ -291,6 +291,14 @@ function getSegmentDisplayLabel(segment: SalonClient['segment']): string {
   return segment;
 }
 
+let cachedSalonClients: { key: string; items: SalonClient[] } | null = null;
+
+function getSalonClientsCacheKey(tenantId?: string | null): string {
+  if (typeof window === 'undefined') return tenantId || 'default';
+  const branch = window.localStorage.getItem('tharo_active_branch_id') || 'main';
+  return `${tenantId || 'default'}:${branch}`;
+}
+
 export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   tenant,
   showKpiWidgets = true,
@@ -300,7 +308,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   onConsumeDrilldown,
   onBack,
 }) => {
-  const [clients, setClients] = useState<SalonClient[]>([]);
+  const clientsCacheKey = getSalonClientsCacheKey(tenant?.id || tenant?.slug);
+  const [clients, setClients] = useState<SalonClient[]>(() =>
+    cachedSalonClients?.key === clientsCacheKey ? cachedSalonClients.items : []
+  );
   const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [selectedSegment, setSelectedSegment] = useState<string>('All');
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -390,10 +401,14 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   };
 
   const fetchClients = useCallback(async () => {
-    setIsLoading(true);
+    const key = getSalonClientsCacheKey(tenant?.id || tenant?.slug);
+    if (!cachedSalonClients || cachedSalonClients.key !== key || cachedSalonClients.items.length === 0) {
+      setIsLoading(true);
+    }
     try {
       const res = await apiClient<{ clients: SalonClient[] }>('/api/salon/clients');
       if (res && Array.isArray(res.clients)) {
+        cachedSalonClients = { key, items: res.clients };
         setClients(res.clients);
         setSelectedClient((prev) =>
           prev ? res.clients.find((c) => c._id === prev._id) || prev : null
@@ -404,7 +419,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [tenant?.id, tenant?.slug]);
 
   useEffect(() => {
     const loadCatalog = async () => {
@@ -678,11 +693,30 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [panelMode, detailsPage, deleteConfirmClient, isHeaderMenuOpen, lightboxPhoto]);
 
+  const deferredHistoryTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (deferredHistoryTimerRef.current !== null) {
+        window.clearTimeout(deferredHistoryTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (panelMode === 'details' && detailsPage === 'gallery' && selectedClient) {
+      void loadClientGallery(selectedClient);
+    }
+  }, [panelMode, detailsPage, selectedClient, loadClientGallery]);
+
   const handleSelectClient = (client: SalonClient) => {
     // Toggle closed when re-clicking the currently inspected client in details mode
     if (panelMode === 'details' && selectedClient?._id === client._id) {
       closeInspector();
       return;
+    }
+    if (deferredHistoryTimerRef.current !== null) {
+      window.clearTimeout(deferredHistoryTimerRef.current);
     }
     setSelectedClient(client);
     setEditingClient(null);
@@ -693,13 +727,19 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     setWalletAdjustOpen(false);
     setWalletAdjustError(null);
     setGalleryFilter('all');
+    setGalleryItems([]);
     setPhotoFile(null);
     setPhotoCaption('');
     setGalleryError(null);
     setFormError('');
+    setClientHistoryItems(client.treatmentHistory || []);
+    setHistoryPage(1);
     setPanelMode('details');
-    void loadClientHistory(client);
-    void loadClientGallery(client);
+    // Defer remote history fetch until the 180ms mobile drawer slide finishes cleanly
+    deferredHistoryTimerRef.current = window.setTimeout(() => {
+      deferredHistoryTimerRef.current = null;
+      void loadClientHistory(client);
+    }, 220);
   };
 
   const handleSelectClientRef = useRef(handleSelectClient);

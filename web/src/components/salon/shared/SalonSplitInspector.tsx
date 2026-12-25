@@ -258,12 +258,12 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                   data-salon-mobile-modal="true"
                   data-salon-os-sheet={workspaceId === 'salon-os-workspace' ? 'true' : undefined}
                   data-paged-form-root="true"
-                  initial={{ y: '100%', opacity: 0.96 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: '100%', opacity: 0.96 }}
+                  initial={isSalonPhoneSheet ? { y: '100%' } : { y: '100%', opacity: 0.96 }}
+                  animate={isSalonPhoneSheet ? { y: 0 } : { y: 0, opacity: 1 }}
+                  exit={isSalonPhoneSheet ? { y: '100%' } : { y: '100%', opacity: 0.96 }}
                   transition={
                     isSalonPhoneSheet
-                      ? { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+                      ? { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
                       : SALON_INSPECTOR_SPRING
                   }
                   drag="y"

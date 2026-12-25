@@ -2349,7 +2349,7 @@ router.get('/services', async (req: Request, res: Response) => {
     }
 
     const query = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
-    const services = await SalonService.find(query).sort({ category: 1, name: 1 });
+    const services = await SalonService.find(query).sort({ category: 1, name: 1 }).lean();
     return res.status(200).json({ success: true, count: services.length, services });
   } catch (err: any) {
     console.error('[SalonRouter] GET /services error:', err);
@@ -2577,7 +2577,7 @@ router.get('/clients', async (req: Request, res: Response) => {
       }
       (query as any).$and = [...((query as any).$and || []), { $or: scopedOr }];
     }
-    const clients = await SalonClient.find(query).sort({ updatedAt: -1 });
+    const clients = await SalonClient.find(query).sort({ updatedAt: -1 }).lean();
     return res.status(200).json({ success: true, count: clients.length, clients });
   } catch (err: any) {
     console.error('[SalonRouter] GET /clients error:', err);
