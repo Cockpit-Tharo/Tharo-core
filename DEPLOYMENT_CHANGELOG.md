@@ -15,6 +15,34 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.10-dev (25 December 2026)
+
+### Multi-OS Hard Zone Isolation Lock + Wedding Shell Bleed-Over Purge & `<SalonAppShell />` / `<WeddingAppShell />` Decoupling
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 25 December 2026
+* **Feature / Modification**:
+  - **Multi-OS Hard Zone Isolation Infrastructure (`64b6b6a` — `os-zones.json`, `scripts/verify-zone.mjs`, `scripts/os-lock.mjs`, `.githooks/pre-commit`, `.githooks/pre-push`, `.github/workflows/zone-guard.yml`, `.github/CODEOWNERS`, root `package.json`, `.agents/rules/00-ai-execution-guardrails.md`)**:
+    - Added repo-root `os-zones.json` defining explicit protected zones (`salon`, `salon_shell`, `wedding`, `frozen_rules`, etc.) using verified `Tharo-core` paths.
+    - Added zero-dependency Node ESM scripts `scripts/verify-zone.mjs` (pre-commit / `--staged` / `--push` zone verifier with explicit `UNLOCK_ZONES=...` human override) and `scripts/os-lock.mjs` (`npm run os:lock`, `os:unlock`, `os:status`) to enforce read-only locks on non-active vertical zones during focused sprints.
+    - Added tracked executable git hooks (`.githooks/pre-commit`, `.githooks/pre-push`) wired via root `package.json` (`"private": true`, scripts only, zero dependencies so Vercel `web/` and Render `kernel-os/` root-directory builds remain unaffected).
+    - Added `.github/workflows/zone-guard.yml` CI workflow and `.github/CODEOWNERS` enforcement rules.
+    - Upgraded `.agents/rules/00-ai-execution-guardrails.md` with `trigger: always_on` YAML frontmatter and replaced the old Zone 2 shared-shell branching rule with the strict **"Read & Fork, Never Refactor"** constitution forbidding cross-OS `if (activeVertical === ...)` branches inside Salon's live runtime shell.
+  - **Wedding Shell Bleed-Over Purge & Full Shell Decoupling (`f7c48d1` — 35 files changed, `+13,509 / -4,585`)**:
+    - **Created 14 isolated Wedding shell modules (`web/src/components/weds/shell/`)**: `WeddingAppShell.tsx`, `WeddingHeader.tsx`, `WeddingNavRail.tsx`, `WeddingUtilityRail.tsx`, `WeddingMobileDock.tsx`, `WeddingProfileSettingsModal.tsx`, `WeddingCommandSearchModal.tsx`, `WeddingPipoDrawer.tsx`, `WeddingNextStepPopup.tsx`, `WeddingWidgetGrid.tsx`, `WeddingEditWidgetsModal.tsx`, `useWeddingWidgets.ts`, `useWeddingNotifications.ts`, and `useWeddingSuggestions.ts` (replacing JSX-in-`.ts` icon rendering in `useWeddingWidgets.ts` with `WEDDING_WIDGET_ICON_MAP` + `React.createElement`).
+    - **Slimmed `web/src/app/page.tsx` to a thin vertical dispatcher** mounting `<WeddingAppShell />` vs `<SalonAppShell />` inside `<BranchProvider>`, removing `tharo-platform.css` from `web/src/app/layout.tsx` (preserving `globals.css`, `salon-mobile.css`, and `SALON_MOBILE_PREPAINT_SCRIPT`) and moving the `tharo-platform.css` import into `WeddingPlannerHubView.tsx`.
+    - **Extracted frozen `web/src/components/layout/SalonAppShell.tsx` & registered zones (`os-zones.json`)**: Registered `web/src/components/layout/SalonAppShell.tsx` under `zones.salon_shell` and `web/src/components/weds/shell/**` under `zones.wedding`. Preserved `dataset.app = 'salon'` + `dataset.perfTier` mount/unmount cleanup, `activeVertical` on `MobilePullToRefresh` and `NextStepPopup`, `tharo:pos_cart_bar_visibility` sync, and `isLocalDevHostname` localhost-only vertical switcher guards (`3cabdcd` / `v3.14.4-dev`).
+    - **Purged Wedding bleed-overs from Salon's shared shell**: Cleaned `UserProfileModal.tsx` (removed Wedding imports/state/listeners/JSX/sections, hoisted `settingsCatalog` above its `useEffect` reader, removed `activeVertical !== 'wedding_os'` guard around PII Unmask Audit Trail), `Header.tsx`, `FloatingNavRail.tsx` (retaining `OS_CATALOG`/`OS_SWITCH_ORDER` for localhost OS switching), `UtilitySidePanels.tsx` (also removing duplicate Multi-Workspace Switcher), `MobileProfileView.tsx`, `CommandSearchModal.tsx`, `PipoAIDrawer.tsx`, `useNotificationManager.ts`, `NextStepPopup.tsx`, `useSuggestionsEngine.ts`, `EditWidgetsModal.tsx`, `useDashboardWidgets.ts`, `DashboardWidgetGrid.tsx`, `WidgetWrapper.tsx`, and `WidgetRegistry.ts`.
+    - **Wedding Planner & Rebase Integration**: Switched `WeddingPlannerHubView.tsx` to `WeddingWidgetGrid` and stabilized `controlledWeddingSlug`/`onWeddingSlugChange` via refs in `loadPortfolio` to eliminate the workspace auto-reload loop; switched `WeddingTopBarViews.tsx` (`WeddingSuggestionsView`) fallback engine to `useWeddingSuggestions`. Rebased cleanly onto `a83eb95` (`v3.14.9-dev`), resolving 3 conflicts (`page.tsx`, `Header.tsx`, `MobileProfileView.tsx`) to preserve all `v3.14.9-dev` Salon broadcast/workflow-quota unlocks, `MOBILE_WA_SWIPE_ORDER` guards (Salon persona check in `SalonAppShell.tsx`, `!activeWeddingSlug` check in `WeddingAppShell.tsx`), and the `'Sign Out'` label for `salon` in `MobileProfileView.tsx`.
+    - **Zero edits** to `zones.salon`, `kernel-os/**`, `web/src/components/dental/**`, `web/src/components/real_estate/**`, `web/src/lib/api.ts`, `web/src/styles/salon-mobile.css`, or `web/src/app/globals.css`.
+* **Verification**:
+  - **Zone Guard (`verify-zone.mjs`)**: Bare run exited non-zero as expected on the 19 protected files; `UNLOCK_ZONES=salon_shell,frozen_rules node scripts/verify-zone.mjs` passed for working tree and `--staged` (35 files).
+  - **Pre-rebase build (`db30344`)**: `cd web && npm ci --no-audit --no-fund && npx next typegen && npx tsc --noEmit && npm run build` — **PASS (`exit 0`, 0 TS errors, 19/19 static pages)**.
+  - **Post-rebase typecheck (`f7c48d1` onto `a83eb95`)**: `cd web && npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)**; isolation greps confirmed zero `weds/`, `wedding_os`, or `tharo:wedding-` bleed-overs inside `SalonAppShell.tsx` and `isLocalDevHostname` intact across all 6 switcher files.
+* **Why Added / Business Necessity**: Eliminates accidental cross-OS regressions in Salon OS during Wedding OS (and future vertical) development by replacing convention-only rules with automated git hooks, CI checks, OS read-only locking, and a hard architectural shell split where Salon's runtime shell has zero Wedding branches or imports.
+* **Decision Rationale & Architecture**: Followed the **"Read & Fork, Never Refactor"** pattern — keeping `974406a` (`v3.14.8-dev`), `a83eb95` (`v3.14.9-dev`), `3cabdcd` (`v3.14.4-dev`), and `6e7e22ca` (`v3.14.2-dev`) completely intact inside the frozen `<SalonAppShell />` while duplicating and isolating all Wedding shell chrome, widgets, notifications, Pipo drawer, and suggestion engines under `web/src/components/weds/shell/`.
+
+---
+
 ## Release: v3.14.9-dev (25 December 2026)
 
 ### Broadcast Access Across All Plans + Workflow Quotas & Salon Mobile Polish Pass #2

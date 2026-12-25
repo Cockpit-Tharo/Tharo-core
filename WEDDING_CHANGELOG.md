@@ -1695,3 +1695,30 @@
   - `kernel-os`: `npx tsc --noEmit`, `npm run build`, Suite `20v` (`testPhase8bOcrAndHotelPack.ts`, 9/9 checks incl. Test 9 DOB/Age/Gender/PAN + `maskSensitiveIds` toggle ON/OFF verification), Suites `1–17.12v` (`stressTestWeddingBackend.ts`), and `testP2ScaleAndWeddingBridge.ts` — **ALL PASSED (`exit 0`)**.
   - `web`: `npx next typegen` & `npx tsc --noEmit` — **PASSED (`exit 0`)** (`next build` skipped while `next dev` daemon holds port `3000`).
   - Isolation check: **`0` Zone 1 or Zone 2 edits**; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Entry 044 — 2026-12-25 — Isolated Wedding App Shell Extraction (`web/src/components/weds/shell/`), Multi-OS Zone Lock & Workspace Reload Loop Fix
+
+- **Who:** Ronak Rathod + AI Coding Assistant
+- **What Changed (Commits `64b6b6a` & `f7c48d1`, rebased onto `a83eb95` / `v3.14.9-dev`):**
+  1. **Multi-OS Hard Zone Lock (`64b6b6a`):**
+     - Installed `os-zones.json`, `scripts/verify-zone.mjs`, `scripts/os-lock.mjs`, `.githooks/pre-commit`, `.githooks/pre-push`, `.github/workflows/zone-guard.yml`, `.github/CODEOWNERS`, root `package.json` (`verify:zone`, `os:lock`, `os:unlock`, `os:status`), and upgraded `.agents/rules/00-ai-execution-guardrails.md` with `trigger: always_on` + the **"Read & Fork, Never Refactor"** mandate.
+  2. **14 Isolated Wedding Shell Files (`web/src/components/weds/shell/`):**
+     - Extracted `WeddingAppShell.tsx`, `WeddingHeader.tsx`, `WeddingNavRail.tsx`, `WeddingUtilityRail.tsx`, `WeddingMobileDock.tsx`, `WeddingProfileSettingsModal.tsx`, `WeddingCommandSearchModal.tsx`, `WeddingPipoDrawer.tsx`, `WeddingNextStepPopup.tsx`, `WeddingWidgetGrid.tsx`, `WeddingEditWidgetsModal.tsx`, `useWeddingWidgets.ts`, `useWeddingNotifications.ts`, and `useWeddingSuggestions.ts`.
+     - Replaced JSX-in-`.ts` `switch` inside `useWeddingWidgets.ts` (`renderWeddingWidgetIcon`) with `WEDDING_WIDGET_ICON_MAP` + `React.createElement(Icon, { className })`.
+     - Ported `a83eb95` (`v3.14.9-dev`) `MOBILE_WA_SWIPE_ORDER` broadcast swipe guard (`!activeWeddingSlug` check) into `WeddingAppShell.tsx`.
+  3. **Wedding Planner Integration & Auto-Reload Loop Fix (`WeddingPlannerHubView.tsx`, `WeddingTopBarViews.tsx`):**
+     - Imported `@/styles/tharo-platform.css` directly inside `WeddingPlannerHubView.tsx` (removed from root `web/src/app/layout.tsx`).
+     - Swapped `DashboardWidgetGrid` for `WeddingWidgetGrid` (dispatching `tharo:open-edit-widgets` for `Edit Widgets`).
+     - Stabilized `controlledWeddingSlug` and `onWeddingSlugChange` via refs in `loadPortfolio` (dependency narrowed to `[initialSlug]`) to fix the workspace auto-reload loop.
+     - Switched `WeddingSuggestionsView` fallback engine in `WeddingTopBarViews.tsx` to `useWeddingSuggestions`.
+  4. **Zero-Bleed Shell Split (`web/src/app/page.tsx` & `os-zones.json`):**
+     - Slimmed `web/src/app/page.tsx` to a thin vertical dispatcher mounting `<WeddingAppShell />` vs frozen `<SalonAppShell />` inside `<BranchProvider>`, removing all Wedding imports/branches from Salon's shell while preserving `974406a`, `a83eb95`, `3cabdcd`, and `6e7e22ca`.
+     - Registered `web/src/components/weds/shell/**` under `zones.wedding` and `web/src/components/layout/SalonAppShell.tsx` under `zones.salon_shell` in `os-zones.json`.
+- **Verification Results (Observed 2026-12-25):**
+  - Pre-rebase (`db30344`): `cd web && npm ci --no-audit --no-fund && npx next typegen && npx tsc --noEmit && npm run build` — **PASSED (`exit 0`, 0 TS errors, 19/19 static pages)**.
+  - Post-rebase (`f7c48d1` onto `a83eb95`): `cd web && npx next typegen && npx tsc --noEmit` — **PASSED (`exit 0`)**.
+  - Zone guard: Bare `node scripts/verify-zone.mjs` blocked all 19 protected files as expected; `UNLOCK_ZONES=salon_shell,frozen_rules node scripts/verify-zone.mjs` passed for working tree and `--staged` (35 files).
+  - Zero edits to `zones.salon`, `kernel-os/**`, `web/src/components/dental/**`, `web/src/components/real_estate/**`, `web/src/lib/api.ts`, `web/src/styles/salon-mobile.css`, or `web/src/app/globals.css`.
+
