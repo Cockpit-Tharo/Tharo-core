@@ -2258,7 +2258,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </div>
 
           {/* Mobile Touch-Friendly Card View */}
-          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
             {paginatedInvoices.map(inv => {
               const invDate = new Date(inv.paidAt || inv.createdAt || invNowMs);
               const firstItem = inv.lineItems?.[0];

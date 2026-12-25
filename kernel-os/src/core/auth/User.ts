@@ -38,6 +38,8 @@ export interface IUser extends Document {
   
   // Refresh token rotation (single-device invalidation)
   refreshTokenHash?: string;
+  previousRefreshTokenHash?: string;
+  previousRefreshTokenValidUntil?: Date;
 
   // Per-user TOTP Two-Factor Authentication
   totpSecretEnc?: string;
@@ -112,6 +114,8 @@ const UserSchema = new Schema<IUser>({
   lastLogin: { type: Date },
   
   refreshTokenHash: { type: String, select: false }, // Never returned by default
+  previousRefreshTokenHash: { type: String, select: false },
+  previousRefreshTokenValidUntil: { type: Date, select: false },
   totpSecretEnc: { type: String, select: false },
   twoFactorEnabled: { type: Boolean, default: false },
 }, { timestamps: true });

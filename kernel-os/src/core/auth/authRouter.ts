@@ -274,6 +274,8 @@ router.post('/register', registerLimiter, async (req: Request, res: Response) =>
     const accessToken = signAccessToken(payload);
     const refreshToken = signRefreshToken(payload);
     user.refreshTokenHash = hashRefreshToken(refreshToken);
+    user.previousRefreshTokenHash = undefined;
+    user.previousRefreshTokenValidUntil = undefined;
     user.lastLogin = new Date();
     await user.save();
 
@@ -407,6 +409,8 @@ router.post('/login', async (req: Request, res: Response) => {
 
     // Store hashed refresh token (rotation on next use)
     user.refreshTokenHash = hashRefreshToken(refreshToken);
+    user.previousRefreshTokenHash = undefined;
+    user.previousRefreshTokenValidUntil = undefined;
     user.lastLogin = new Date();
     await user.save();
 
@@ -458,16 +462,26 @@ router.post('/refresh', authRefreshLimiter, async (req: Request, res: Response) 
 
   try {
     const payload = verifyRefreshToken(refreshToken);
-    const user = await User.findById(payload.userId).select('+refreshTokenHash');
+    const user = await User.findById(payload.userId).select(
+      '+refreshTokenHash +previousRefreshTokenHash +previousRefreshTokenValidUntil'
+    );
     if (!user || !user.isActive) {
       return res.status(401).json({ error: 'User not found or inactive.' });
     }
 
-    // Verify stored hash matches incoming token (rotation security)
+    // Verify stored hash matches incoming token (with 30s rotation grace window for dropped mobile responses)
     const incomingHash = hashRefreshToken(refreshToken);
-    if (user.refreshTokenHash !== incomingHash) {
+    const isGraceMatch =
+      Boolean(user.previousRefreshTokenHash) &&
+      user.previousRefreshTokenHash === incomingHash &&
+      Boolean(user.previousRefreshTokenValidUntil) &&
+      (user.previousRefreshTokenValidUntil as Date).getTime() > Date.now();
+
+    if (user.refreshTokenHash !== incomingHash && !isGraceMatch) {
       // Possible token theft :  invalidate all sessions
       user.refreshTokenHash = undefined;
+      user.previousRefreshTokenHash = undefined;
+      user.previousRefreshTokenValidUntil = undefined;
       await user.save();
       return res.status(401).json({ error: 'Refresh token compromised. Please login again.' });
     }
@@ -516,6 +530,10 @@ router.post('/refresh', authRefreshLimiter, async (req: Request, res: Response) 
     const newAccessToken = signAccessToken(newPayload);
     const newRefreshToken = signRefreshToken(newPayload);
 
+    if (user.refreshTokenHash) {
+      user.previousRefreshTokenHash = user.refreshTokenHash;
+      user.previousRefreshTokenValidUntil = new Date(Date.now() + 30_000);
+    }
     user.refreshTokenHash = hashRefreshToken(newRefreshToken);
     await user.save();
 
@@ -530,7 +548,11 @@ router.post('/refresh', authRefreshLimiter, async (req: Request, res: Response) 
 // ── POST /api/auth/logout ──────────────────────────────────────────────────
 router.post('/logout', requireAuth, async (req: Request, res: Response) => {
   try {
-    await User.findByIdAndUpdate(req.user!.userId, { refreshTokenHash: null });
+    await User.findByIdAndUpdate(req.user!.userId, {
+      refreshTokenHash: null,
+      previousRefreshTokenHash: null,
+      previousRefreshTokenValidUntil: null,
+    });
     invalidateAuthStatusCache({ userId: req.user!.userId });
     if (req.user?.sid) {
       await UserSession.updateOne({ sid: req.user.sid }, { $set: { revokedAt: new Date() } }).catch(() => {});
@@ -662,6 +684,8 @@ router.post('/switch-workspace', requireAuth, async (req: Request, res: Response
     const accessToken = signAccessToken(nextPayload);
     const refreshToken = signRefreshToken(nextPayload);
     user.refreshTokenHash = hashRefreshToken(refreshToken);
+    user.previousRefreshTokenHash = undefined;
+    user.previousRefreshTokenValidUntil = undefined;
     await user.save();
 
     await UserSession.create({
@@ -725,6 +749,8 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
 
     user.passwordHash = await hashPassword(parse.data.newPassword);
     user.refreshTokenHash = undefined; // Invalidate refresh token
+    user.previousRefreshTokenHash = undefined;
+    user.previousRefreshTokenValidUntil = undefined;
     await user.save();
 
     // Revoke all active access sessions immediately on password change

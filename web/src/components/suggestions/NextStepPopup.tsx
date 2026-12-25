@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
+  ChevronUp,
   Compass,
   HelpCircle,
   MessageSquare,
@@ -42,6 +43,7 @@ interface NextStepPopupProps {
   isVisible: boolean;
   isDarkMode?: boolean;
   activeTab?: TabType;
+  activeVertical?: string;
   isMobileChat?: boolean;
   suggestions: SuggestionItem[];
   pageGuide?: PageGuideEntry;
@@ -98,6 +100,7 @@ function getAnchorVisuals(category: SuggestionCategory): {
 export const NextStepPopup: React.FC<NextStepPopupProps> = ({
   isVisible,
   activeTab,
+  activeVertical,
   isMobileChat = false,
   suggestions,
   pageGuide,
@@ -113,6 +116,18 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
 }) => {
   const [studioRightOccupied, setStudioRightOccupied] = useState(false);
   const [splitInspectorOccupied, setSplitInspectorOccupied] = useState(false);
+  const [posCartBarVisible, setPosCartBarVisible] = useState(false);
+  const [isMobileExpanded, setIsMobileExpanded] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePosCartBar = (evt: Event) => {
+      const customEvt = evt as CustomEvent<{ visible?: boolean }>;
+      setPosCartBarVisible(Boolean(customEvt.detail?.visible));
+    };
+    window.addEventListener('tharo:pos_cart_bar_visibility', handlePosCartBar);
+    return () => window.removeEventListener('tharo:pos_cart_bar_visibility', handlePosCartBar);
+  }, []);
   const currentPageKey = frictionSignal?.pageKey ?? pageGuide?.key ?? String(activeTab || '');
   const currentSignalId = frictionSignal?.id ?? null;
   const [manualGuideState, setManualGuideState] = useState<{
@@ -274,6 +289,8 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
   const showGuideView = isGuideMode && Boolean(pageGuide);
   const shouldRender = isVisible && (activeItem !== null || (Boolean(frictionSignal) && Boolean(pageGuide)));
 
+  const isSalonMobileMode = activeVertical === 'salon';
+
   return (
     <MotionConfig reducedMotion="user">
       <AnimatePresence>
@@ -305,14 +322,179 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
             role="complementary"
             aria-label="Next step guide"
             data-testid="next-step-popup"
-            className={`fixed z-30 w-[372px] max-w-[calc(100vw-2rem)] select-none transform-gpu will-change-transform transition-[right,bottom] duration-200 ${shouldYieldRightPanel
-                ? 'bottom-24 right-4 sm:right-5 lg:bottom-5 lg:right-[436px] xl:right-[440px] block'
-                : isMobileChat
-                  ? 'hidden xl:block xl:bottom-5 xl:right-5'
-                  : 'bottom-24 right-4 sm:right-5 lg:bottom-5 lg:right-5 block'
+            className={`fixed z-30 select-none transform-gpu will-change-transform transition-[right,bottom] duration-200 ${
+              isSalonMobileMode
+                ? shouldYieldRightPanel
+                  ? `left-3 right-3 ${posCartBarVisible ? 'bottom-[calc(62px+max(0.75rem,env(safe-area-inset-bottom))+78px)]' : 'bottom-[calc(62px+max(0.75rem,env(safe-area-inset-bottom))+10px)]'} md:left-auto md:w-[372px] md:right-5 md:bottom-24 lg:bottom-5 lg:right-[436px] xl:right-[440px] block`
+                  : isMobileChat
+                    ? 'hidden xl:block xl:bottom-5 xl:right-5 xl:w-[372px]'
+                    : `left-3 right-3 ${posCartBarVisible ? 'bottom-[calc(62px+max(0.75rem,env(safe-area-inset-bottom))+78px)]' : 'bottom-[calc(62px+max(0.75rem,env(safe-area-inset-bottom))+10px)]'} md:left-auto md:w-[372px] md:right-5 md:bottom-24 lg:bottom-5 lg:right-5 block`
+                : `w-[372px] max-w-[calc(100vw-2rem)] ${
+                    shouldYieldRightPanel
+                      ? 'bottom-24 right-4 sm:right-5 lg:bottom-5 lg:right-[436px] xl:right-[440px] block'
+                      : isMobileChat
+                        ? 'hidden xl:block xl:bottom-5 xl:right-5'
+                        : 'bottom-24 right-4 sm:right-5 lg:bottom-5 lg:right-5 block'
+                  }`
               }`}
           >
-            <div className={styles.popupWrapper}>
+            {isSalonMobileMode && activeItem && !showGuideView && (
+              <div className="md:hidden mobile-keyboard-hide">
+                {isMobileExpanded && (
+                  <div className={`${styles.surfaceGlass} mb-1.5 rounded-2xl p-2.5 space-y-2 shadow-xl`}>
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                      <span className="truncate">{activeItem.contextLabel}</span>
+                      {suggestions.length > 1 && (
+                        <span className="shrink-0 tabular-nums">
+                          {safeIndex + 1} of {suggestions.length}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[12px] leading-snug text-slate-700 dark:text-zinc-200">
+                      {activeItem.description}
+                    </p>
+                    <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMobileExpanded(false);
+                          onMarkStepDone(activeItem.id);
+                        }}
+                        className={`${styles.subtleAction} h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 text-slate-700 dark:text-zinc-200 cursor-pointer`}
+                      >
+                        <Check className="w-3 h-3 shrink-0" />
+                        <span>Done</span>
+                      </button>
+                      {onSnoozeStep && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsMobileExpanded(false);
+                            onSnoozeStep(activeItem.id, 2 * 60 * 60 * 1000);
+                          }}
+                          className="h-7 px-2 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span>2h</span>
+                        </button>
+                      )}
+                      {pageGuide && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsMobileExpanded(false);
+                            setShowGuideMode(true);
+                          }}
+                          className="h-7 px-2 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <HelpCircle className="w-3 h-3 shrink-0" />
+                          <span>Guide</span>
+                        </button>
+                      )}
+                      {suggestions.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCursorState((prev) => ({
+                              topId,
+                              index: ((prev.topId === topId ? prev.index : 0) + 1) % suggestions.length,
+                            }))
+                          }
+                          className="h-7 px-2 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <span>Next</span>
+                          <ChevronRight className="w-3 h-3 shrink-0" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMobileExpanded(false);
+                          onNavigateTab('suggestions');
+                        }}
+                        className="h-7 px-2 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Compass className="w-3 h-3 shrink-0" />
+                        <span>All</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(() => {
+                  const { squircleClass, Icon } = getAnchorVisuals(activeItem.category);
+                  const compactPrefix = /sla/i.test(activeItem.contextLabel)
+                    ? 'SLA'
+                    : activeItem.contextLabel;
+                  return (
+                    <div
+                      className={`${styles.surfaceGlass} h-[54px] max-h-[58px] px-2.5 rounded-2xl flex items-center justify-between gap-2 shadow-lg`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <div
+                          className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center ${squircleClass}`}
+                          aria-hidden="true"
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsMobileExpanded((prev) => !prev)}
+                          className="min-w-0 flex-1 text-left cursor-pointer"
+                          title={activeItem.title}
+                        >
+                          <div className="text-[12px] font-semibold text-slate-900 dark:text-zinc-50 truncate">
+                            <span
+                              className={
+                                activeItem.phase === 'urgent'
+                                  ? 'text-rose-600 dark:text-rose-400 mr-1'
+                                  : 'text-[#008069] dark:text-[#00a884] mr-1'
+                              }
+                            >
+                              {compactPrefix} ·
+                            </span>
+                            <span>{activeItem.title}</span>
+                          </div>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handlePrimaryAction}
+                          className="h-7 px-2.5 rounded-full bg-[#008069] hover:bg-[#00705b] dark:bg-[#00a884] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <span>{activeItem.actionLabel}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsMobileExpanded((prev) => !prev)}
+                          aria-label={isMobileExpanded ? 'Collapse details' : 'Expand controls'}
+                          aria-expanded={isMobileExpanded}
+                          className="w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer shrink-0"
+                        >
+                          <ChevronUp
+                            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                              isMobileExpanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCloseCard}
+                          aria-label="Dismiss notification"
+                          className="w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            <div className={`${styles.popupWrapper} ${isSalonMobileMode && activeItem && !showGuideView ? 'hidden md:block' : ''}`}>
               {/* Stationary Top-Left Specular Glass Dismiss Button (zero hover scale/shift) */}
               <button
                 type="button"

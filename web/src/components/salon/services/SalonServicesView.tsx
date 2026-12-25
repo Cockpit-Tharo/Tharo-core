@@ -2483,7 +2483,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 </div>
 
                 {/* Mobile Table Cards (Zero Horizontal Overflow) */}
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
                   {paginatedServices.map(srv => {
                     const isSelected =
                       (liveViewingService?._id === srv._id && !isModalOpen && !isDirectBookOpen) ||

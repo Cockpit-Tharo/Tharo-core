@@ -266,7 +266,11 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 >
                   {/* Apple HIG Sheet Grabber (phones only; centered sheet uses X + Esc/backdrop) */}
                   <div
-                    onPointerDown={(e) => dragControls.start(e)}
+                    onPointerDown={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+                      dragControls.start(e);
+                    }}
                     className="sm:hidden pt-3 pb-2 min-h-[36px] flex justify-center items-center shrink-0 cursor-grab active:cursor-grabbing touch-none"
                     aria-hidden="true"
                   >

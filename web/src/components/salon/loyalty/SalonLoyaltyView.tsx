@@ -2542,167 +2542,353 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           </SalonAdaptiveFilterDrawer>
 
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
-            {/* Unified Responsive Loyalty Toolbar */}
-            <SalonToolbarBar compactThreshold={980} className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                {!filterController.isInlineDocked && (
-                  <SalonFiltersToggleButton
-                    isOpen={filterController.isFilterVisible}
-                    compact={filterController.isToolbarCompact}
-                    onClick={filterController.toggleFilters}
-                    activeCount={activeLoyaltyFilterCount}
-                  />
-                )}
+            {/* Unified Responsive Loyalty Toolbar (Desktop/Tablet >= 768px untouched) */}
+            <div className="hidden md:block shrink-0">
+              <SalonToolbarBar compactThreshold={980} className="shrink-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {!filterController.isInlineDocked && (
+                    <SalonFiltersToggleButton
+                      isOpen={filterController.isFilterVisible}
+                      compact={filterController.isToolbarCompact}
+                      onClick={filterController.toggleFilters}
+                      activeCount={activeLoyaltyFilterCount}
+                    />
+                  )}
 
+                  <SalonSegmentedControl
+                    layoutId="salon-loyalty-tabs"
+                    ariaLabel="Loyalty and package views"
+                    equalWidth={false}
+                    className="w-fit self-start max-w-full shrink-0"
+                    buttonClassName="whitespace-nowrap px-2.5 sm:px-3"
+                    value={activeTab}
+                    onChange={setActiveTab}
+                    options={[
+                      { value: 'members', label: 'Members' },
+                      { value: 'templates', label: 'Templates' },
+                      { value: 'active_packages', label: 'Active Passes' },
+                      { value: 'coupons', label: 'Coupons' },
+                      { value: 'gift_cards', label: 'Gift Cards' },
+                    ]}
+                  />
+
+                  {filterController.showToolbarSearch && (
+                    <SalonToolbarSearch
+                      value={searchQuery}
+                      onChange={handleSearchChange}
+                      placeholder={
+                        activeTab === 'members'
+                          ? 'Search member, phone'
+                          : activeTab === 'templates'
+                          ? 'Search templates'
+                          : activeTab === 'coupons'
+                          ? 'Search coupon code'
+                          : activeTab === 'gift_cards'
+                          ? 'Search card code, recipient'
+                          : 'Search passes, client'
+                      }
+                      enableSlashShortcut={false}
+                      compact={filterController.isSearchCompact}
+                      className="flex-1 min-w-0 max-w-[320px]"
+                    />
+                  )}
+                  <SalonDrilldownFilterPill
+                    label={activeDrilldownLabel}
+                    onClear={handleResetLoyaltyFilters}
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  <SalonListPagination
+                    totalItems={
+                      activeTab === 'members'
+                        ? sortedMembers.length
+                        : activeTab === 'templates'
+                        ? filteredTemplates.length
+                        : activeTab === 'coupons'
+                        ? sortedCoupons.length
+                        : activeTab === 'gift_cards'
+                        ? sortedGiftCards.length
+                        : filteredActivePackages.length
+                    }
+                    currentPage={
+                      activeTab === 'members'
+                        ? safeMembersPage
+                        : activeTab === 'templates'
+                        ? safeTemplatesPage
+                        : activeTab === 'coupons'
+                        ? safeCouponsPage
+                        : activeTab === 'gift_cards'
+                        ? safeGiftCardsPage
+                        : safePassesPage
+                    }
+                    pageSize={dynamicPageSize}
+                    onPageChange={(next) => {
+                      if (activeTab === 'members') setCurrentPage(next);
+                      else if (activeTab === 'templates') setTemplatesPage(next);
+                      else if (activeTab === 'coupons') setCouponsPage(next);
+                      else if (activeTab === 'gift_cards') setGiftCardsPage(next);
+                      else setPassesPage(next);
+                    }}
+                    onOpenAtlas={() => setActiveLoyaltyViewMode('atlas')}
+                  />
+                  <SalonToolbarOverflowMenu
+                    items={[
+                      {
+                        id: 'sell-package',
+                        label: 'Sell Package to Client',
+                        title: 'Sell Package to Client',
+                        icon: <Gift className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />,
+                        onClick: handleToggleSellPackage,
+                        isActive: isSellPackageModalOpen,
+                      },
+                      {
+                        id: 'refresh-loyalty',
+                        label: 'Refresh Loyalty Data',
+                        title: 'Refresh Loyalty Data',
+                        icon: (
+                          <RefreshCw
+                            className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                          />
+                        ),
+                        onClick: fetchLoyaltyData,
+                      },
+                    ]}
+                    viewToggle={{
+                      layoutId: 'salon-loyalty-view-mode',
+                      ariaLabel: 'Loyalty view layout',
+                      value: activeLoyaltyViewMode,
+                      onChange: (next) => setActiveLoyaltyViewMode(next as SalonViewMode),
+                      options: appendAtlasViewOption([
+                        { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                        { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                      ]),
+                    }}
+                  />
+                  {activeTab === 'coupons' ? (
+                    !(isCouponModalOpen && !editingCoupon) && coupons.length > 0 && (
+                      <SalonToolbarPrimaryButton
+                        icon={<Plus className="w-3.5 h-3.5" />}
+                        label="New Coupon"
+                        mobileLabel="New"
+                        compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
+                        onClick={handleToggleCreateCoupon}
+                        isActive={isCouponModalOpen}
+                      />
+                    )
+                  ) : activeTab === 'gift_cards' ? (
+                    !isIssueGiftCardOpen && giftCards.length > 0 && (
+                      <SalonToolbarPrimaryButton
+                        icon={<Plus className="w-3.5 h-3.5" />}
+                        label="Issue Gift Card"
+                        mobileLabel="Issue"
+                        compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
+                        onClick={handleToggleIssueGiftCard}
+                        isActive={isIssueGiftCardOpen}
+                      />
+                    )
+                  ) : (
+                    !(isCreateTemplateModalOpen && !editingTemplate) &&
+                    ((activeTab === 'templates' && templates.length > 0) ||
+                      (activeTab === 'active_packages' && activePackages.length > 0) ||
+                      (activeTab === 'members' && clientDirectory.length > 0)) && (
+                      <SalonToolbarPrimaryButton
+                        icon={<Plus className="w-3.5 h-3.5" />}
+                        label="New Package"
+                        mobileLabel="New"
+                        compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
+                        onClick={handleToggleCreateTemplate}
+                        isActive={isCreateTemplateModalOpen}
+                      />
+                    )
+                  )}
+                </div>
+              </SalonToolbarBar>
+            </div>
+
+            {/* Mobile Non-Overlapping 2-Tier Loyalty Toolbar (< 768px) */}
+            <div className="md:hidden shrink-0 space-y-2">
+              <div data-no-ptr="true" className="w-full overflow-x-auto scrollbar-none pb-0.5">
                 <SalonSegmentedControl
-                  layoutId="salon-loyalty-tabs"
+                  layoutId="salon-loyalty-tabs-mobile"
                   ariaLabel="Loyalty and package views"
                   equalWidth={false}
-                  className="w-fit self-start max-w-full shrink-0"
-                  buttonClassName="whitespace-nowrap px-2.5 sm:px-3"
+                  className="w-fit min-w-full shrink-0"
+                  buttonClassName="whitespace-nowrap px-2.5"
                   value={activeTab}
                   onChange={setActiveTab}
                   options={[
                     { value: 'members', label: 'Members' },
                     { value: 'templates', label: 'Templates' },
-                    { value: 'active_packages', label: 'Active Passes' },
+                    { value: 'active_packages', label: 'Passes' },
                     { value: 'coupons', label: 'Coupons' },
                     { value: 'gift_cards', label: 'Gift Cards' },
                   ]}
                 />
-
-                {filterController.showToolbarSearch && (
-                  <SalonToolbarSearch
-                    value={searchQuery}
-                    onChange={handleSearchChange}
-                    placeholder={
-                      activeTab === 'members'
-                        ? 'Search member, phone'
-                        : activeTab === 'templates'
-                        ? 'Search templates'
-                        : activeTab === 'coupons'
-                        ? 'Search coupon code'
-                        : activeTab === 'gift_cards'
-                        ? 'Search card code, recipient'
-                        : 'Search passes, client'
-                    }
-                    enableSlashShortcut={false}
-                    compact={filterController.isSearchCompact}
-                    className="flex-1 min-w-0 max-w-[320px]"
-                  />
-                )}
-                <SalonDrilldownFilterPill
-                  label={activeDrilldownLabel}
-                  onClear={handleResetLoyaltyFilters}
-                />
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                <SalonListPagination
-                  totalItems={
-                    activeTab === 'members'
-                      ? sortedMembers.length
-                      : activeTab === 'templates'
-                      ? filteredTemplates.length
-                      : activeTab === 'coupons'
-                      ? sortedCoupons.length
-                      : activeTab === 'gift_cards'
-                      ? sortedGiftCards.length
-                      : filteredActivePackages.length
-                  }
-                  currentPage={
-                    activeTab === 'members'
-                      ? safeMembersPage
-                      : activeTab === 'templates'
-                      ? safeTemplatesPage
-                      : activeTab === 'coupons'
-                      ? safeCouponsPage
-                      : activeTab === 'gift_cards'
-                      ? safeGiftCardsPage
-                      : safePassesPage
-                  }
-                  pageSize={dynamicPageSize}
-                  onPageChange={(next) => {
-                    if (activeTab === 'members') setCurrentPage(next);
-                    else if (activeTab === 'templates') setTemplatesPage(next);
-                    else if (activeTab === 'coupons') setCouponsPage(next);
-                    else if (activeTab === 'gift_cards') setGiftCardsPage(next);
-                    else setPassesPage(next);
-                  }}
-                  onOpenAtlas={() => setActiveLoyaltyViewMode('atlas')}
-                />
-                <SalonToolbarOverflowMenu
-                  items={[
-                    {
-                      id: 'sell-package',
-                      label: 'Sell Package to Client',
-                      title: 'Sell Package to Client',
-                      icon: <Gift className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />,
-                      onClick: handleToggleSellPackage,
-                      isActive: isSellPackageModalOpen,
-                    },
-                    {
-                      id: 'refresh-loyalty',
-                      label: 'Refresh Loyalty Data',
-                      title: 'Refresh Loyalty Data',
-                      icon: (
-                        <RefreshCw
-                          className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+              <SalonToolbarBar compact className="!flex-col !items-stretch !gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0 w-full">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <SalonFiltersToggleButton
+                      isOpen={filterController.isFilterVisible}
+                      compact
+                      onClick={filterController.toggleFilters}
+                      activeCount={activeLoyaltyFilterCount}
+                    />
+                    <SalonToolbarOverflowMenu
+                      compact
+                      items={[
+                        {
+                          id: 'sell-package-mobile',
+                          label: 'Sell Package to Client',
+                          title: 'Sell Package to Client',
+                          icon: <Gift className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />,
+                          onClick: handleToggleSellPackage,
+                          isActive: isSellPackageModalOpen,
+                        },
+                        {
+                          id: 'refresh-loyalty-mobile',
+                          label: 'Refresh Loyalty Data',
+                          title: 'Refresh Loyalty Data',
+                          icon: (
+                            <RefreshCw
+                              className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                            />
+                          ),
+                          onClick: fetchLoyaltyData,
+                        },
+                      ]}
+                      viewToggle={{
+                        layoutId: 'salon-loyalty-view-mode-mobile',
+                        ariaLabel: 'Loyalty view layout',
+                        value: activeLoyaltyViewMode,
+                        onChange: (next) => setActiveLoyaltyViewMode(next as SalonViewMode),
+                        options: appendAtlasViewOption([
+                          { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                          { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                        ]),
+                      }}
+                    />
+                    <SalonToolbarSearch
+                      value={searchQuery}
+                      onChange={handleSearchChange}
+                      placeholder={
+                        activeTab === 'members'
+                          ? 'Search member, phone'
+                          : activeTab === 'templates'
+                          ? 'Search templates'
+                          : activeTab === 'coupons'
+                          ? 'Search coupon code'
+                          : activeTab === 'gift_cards'
+                          ? 'Search card code'
+                          : 'Search passes'
+                      }
+                      enableSlashShortcut={false}
+                      compact
+                      className="min-w-0 max-w-full"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-1 shrink-0 ml-auto">
+                    <SalonListPagination
+                      totalItems={
+                        activeTab === 'members'
+                          ? sortedMembers.length
+                          : activeTab === 'templates'
+                          ? filteredTemplates.length
+                          : activeTab === 'coupons'
+                          ? sortedCoupons.length
+                          : activeTab === 'gift_cards'
+                          ? sortedGiftCards.length
+                          : filteredActivePackages.length
+                      }
+                      currentPage={
+                        activeTab === 'members'
+                          ? safeMembersPage
+                          : activeTab === 'templates'
+                          ? safeTemplatesPage
+                          : activeTab === 'coupons'
+                          ? safeCouponsPage
+                          : activeTab === 'gift_cards'
+                          ? safeGiftCardsPage
+                          : safePassesPage
+                      }
+                      pageSize={dynamicPageSize}
+                      onPageChange={(next) => {
+                        if (activeTab === 'members') setCurrentPage(next);
+                        else if (activeTab === 'templates') setTemplatesPage(next);
+                        else if (activeTab === 'coupons') setCouponsPage(next);
+                        else if (activeTab === 'gift_cards') setGiftCardsPage(next);
+                        else setPassesPage(next);
+                      }}
+                      onOpenAtlas={() => setActiveLoyaltyViewMode('atlas')}
+                    />
+                    {activeTab === 'coupons' ? (
+                      !(isCouponModalOpen && !editingCoupon) && coupons.length > 0 && (
+                        <SalonToolbarPrimaryButton
+                          icon={<Plus className="w-3.5 h-3.5" />}
+                          label="New Coupon"
+                          mobileLabel="New"
+                          compact
+                          onClick={handleToggleCreateCoupon}
+                          isActive={isCouponModalOpen}
                         />
-                      ),
-                      onClick: fetchLoyaltyData,
-                    },
-                  ]}
-                  viewToggle={{
-                    layoutId: 'salon-loyalty-view-mode',
-                    ariaLabel: 'Loyalty view layout',
-                    value: activeLoyaltyViewMode,
-                    onChange: (next) => setActiveLoyaltyViewMode(next as SalonViewMode),
-                    options: appendAtlasViewOption([
-                      { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                    ]),
-                  }}
-                />
-                {activeTab === 'coupons' ? (
-                  !(isCouponModalOpen && !editingCoupon) && coupons.length > 0 && (
-                    <SalonToolbarPrimaryButton
-                      icon={<Plus className="w-3.5 h-3.5" />}
-                      label="New Coupon"
-                      mobileLabel="New"
-                      compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
-                      onClick={handleToggleCreateCoupon}
-                      isActive={isCouponModalOpen}
-                    />
-                  )
-                ) : activeTab === 'gift_cards' ? (
-                  !isIssueGiftCardOpen && giftCards.length > 0 && (
-                    <SalonToolbarPrimaryButton
-                      icon={<Plus className="w-3.5 h-3.5" />}
-                      label="Issue Gift Card"
-                      mobileLabel="Issue"
-                      compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
-                      onClick={handleToggleIssueGiftCard}
-                      isActive={isIssueGiftCardOpen}
-                    />
-                  )
-                ) : (
-                  !(isCreateTemplateModalOpen && !editingTemplate) &&
-                  ((activeTab === 'templates' && templates.length > 0) ||
-                    (activeTab === 'active_packages' && activePackages.length > 0) ||
-                    (activeTab === 'members' && clientDirectory.length > 0)) && (
-                    <SalonToolbarPrimaryButton
-                      icon={<Plus className="w-3.5 h-3.5" />}
-                      label="New Package"
-                      mobileLabel="New"
-                      compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
-                      onClick={handleToggleCreateTemplate}
-                      isActive={isCreateTemplateModalOpen}
-                    />
-                  )
+                      )
+                    ) : activeTab === 'gift_cards' ? (
+                      !isIssueGiftCardOpen && giftCards.length > 0 && (
+                        <SalonToolbarPrimaryButton
+                          icon={<Plus className="w-3.5 h-3.5" />}
+                          label="Issue Gift Card"
+                          mobileLabel="Issue"
+                          compact
+                          onClick={handleToggleIssueGiftCard}
+                          isActive={isIssueGiftCardOpen}
+                        />
+                      )
+                    ) : (
+                      !(isCreateTemplateModalOpen && !editingTemplate) &&
+                      ((activeTab === 'templates' && templates.length > 0) ||
+                        (activeTab === 'active_packages' && activePackages.length > 0) ||
+                        (activeTab === 'members' && clientDirectory.length > 0)) && (
+                        <SalonToolbarPrimaryButton
+                          icon={<Plus className="w-3.5 h-3.5" />}
+                          label="New Package"
+                          mobileLabel="New"
+                          compact
+                          onClick={handleToggleCreateTemplate}
+                          isActive={isCreateTemplateModalOpen}
+                        />
+                      )
+                    )}
+                  </div>
+                </div>
+
+                {(Boolean(activeDrilldownLabel) || activeLoyaltyFilterCount > 0) && (
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] min-w-0 w-full">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none">
+                      {activeDrilldownLabel ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-500/12 text-teal-800 dark:text-teal-300 text-[11px] font-semibold truncate">
+                          Showing: {activeDrilldownLabel}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold truncate">
+                          {activeLoyaltyFilterCount} filter{activeLoyaltyFilterCount === 1 ? '' : 's'} active
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleResetLoyaltyFilters}
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white bg-slate-900/[0.05] dark:bg-white/[0.08] cursor-pointer"
+                    >
+                      <span>Clear</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
                 )}
-              </div>
-            </SalonToolbarBar>
+              </SalonToolbarBar>
+            </div>
 
       {/* ── TAB 1: MEMBERS & LOYALTY TIERS ── */}
       {activeTab === 'members' && (
@@ -2788,19 +2974,46 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             ) : membersViewMode === 'grid' && sortedMembers.length > 0 ? (
               <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas @container">
                 <SalonZoomCanvas modeKey="loyalty-members-grid">
-                <div className={SALON_STANDARD_GRID_COLS_CLASS}>
+                <div className={`${SALON_STANDARD_GRID_COLS_CLASS} pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
                 {paginatedMembers.map(client => {
                   const isMemberSelected = activeMemberId === client._id;
                   return (
                   <div
                     key={`grid_${client._id}`}
                     data-salon-selected={isMemberSelected ? 'true' : undefined}
-                    className={`@container h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
+                    className={`@container h-full p-3 md:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
                       isMemberSelected ? 'salon-card-selected' : ''
                     } ${highlightedLoyaltyId === `member-${client._id}` ? 'salon-atlas-target-ring' : ''}`}
                   >
                     <div className="space-y-1.5 min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                      {/* Mobile 2-row header (eliminates name badge / phone collision) */}
+                      <div className="md:hidden pb-1.5 border-b border-slate-100 dark:border-white/[0.06] space-y-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <SalonClientTierName
+                            name={client.name}
+                            tier={client.membershipTier}
+                            variant="card"
+                            className="max-w-[65%] truncate shrink-0"
+                          />
+                          <span
+                            className={`text-[11px] font-semibold shrink-0 whitespace-nowrap ${
+                              client.membershipTier && client.membershipTier !== 'None'
+                                ? 'text-slate-700 dark:text-zinc-200'
+                                : 'text-slate-400 dark:text-zinc-500'
+                            }`}
+                          >
+                            {getClientTierLabel(client.membershipTier)}
+                          </span>
+                        </div>
+                        <SalonPhoneInline
+                          phone={client.phone}
+                          className="text-xs text-slate-500 dark:text-zinc-400"
+                          iconClassName="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0"
+                        />
+                      </div>
+
+                      {/* Desktop/Tablet 1-row header (>= 768px untouched) */}
+                      <div className="hidden md:flex items-center gap-1.5 min-w-0">
                         <SalonClientTierName
                           name={client.name}
                           tier={client.membershipTier}
@@ -3017,40 +3230,41 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 <p className="font-semibold text-xs">No client members match your filter.</p>
               </div>
             ) : (
-              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
                 {paginatedMembers.map(client => {
                   const isMemberSelected = activeMemberId === client._id;
                   return (
                 <div
                   key={client._id}
                   data-salon-selected={isMemberSelected ? 'true' : undefined}
-                  className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 ${
+                  className={`p-3 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
                     isMemberSelected ? 'salon-card-selected' : ''
                   }`}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div className="min-w-0">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] space-y-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
                         <SalonClientTierName
                           name={client.name}
                           tier={client.membershipTier}
                           variant="card"
+                          className="max-w-[65%] truncate shrink-0"
                         />
-                        <SalonPhoneInline
-                          phone={client.phone}
-                          className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5"
-                          iconClassName="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0"
-                        />
+                        <span
+                          className={`text-[11px] font-semibold shrink-0 whitespace-nowrap ${
+                            client.membershipTier && client.membershipTier !== 'None'
+                              ? 'text-slate-700 dark:text-zinc-200'
+                              : 'text-slate-400 dark:text-zinc-500'
+                          }`}
+                        >
+                          {getClientTierLabel(client.membershipTier)}
+                        </span>
                       </div>
-                      <span
-                        className={`text-[10.5px] font-semibold shrink-0 ${
-                          client.membershipTier && client.membershipTier !== 'None'
-                            ? 'text-slate-700 dark:text-zinc-200'
-                            : 'text-slate-400 dark:text-zinc-500'
-                        }`}
-                      >
-                        {getClientTierLabel(client.membershipTier)}
-                      </span>
+                      <SalonPhoneInline
+                        phone={client.phone}
+                        className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5"
+                        iconClassName="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0"
+                      />
                     </div>
 
                     <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] text-[11px] tabular-nums">
@@ -3276,7 +3490,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             </div>
 
             {/* Mobile Cards for Package Templates */}
-            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
               {paginatedTemplates.length === 0 ? (
                 <div className="col-span-full py-10 text-center text-slate-400">
                   <Gift className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
@@ -3352,7 +3566,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           </div>
           </div>
         ) : (
-        <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
+        <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 salon-grid-shadow-canvas @container">
         <SalonZoomCanvas modeKey="loyalty-templates-grid">
         <div className={SALON_STANDARD_GRID_COLS_CLASS}>
           {paginatedTemplates.map(tmpl => {
@@ -3521,7 +3735,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           ) : passesViewMode === 'grid' && filteredActivePackages.length > 0 ? (
             <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas @container">
               <SalonZoomCanvas modeKey="loyalty-passes-grid">
-              <div className={SALON_STANDARD_GRID_COLS_CLASS}>
+              <div className={`${SALON_STANDARD_GRID_COLS_CLASS} pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
               {paginatedActivePackages.map((pkg, idx) => {
                 const expired = isPassExpired(pkg);
                 const exhausted = pkg.remainingSessions <= 0;
@@ -3762,7 +3976,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <p className="font-semibold text-xs">No matching package enrollments found</p>
             </div>
           ) : (
-            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
               {paginatedActivePackages.map((pkg, idx) => {
                 const expired = isPassExpired(pkg);
                 const exhausted = pkg.remainingSessions <= 0;
@@ -4161,7 +4375,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <Crown className="w-4 h-4 text-purple-500 shrink-0" />
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">Assign Membership Tier</h3>
+              <h3 className="text-base md:text-sm font-semibold text-slate-900 dark:text-white truncate">Assign Membership Tier</h3>
             </div>
             <button
               type="button"
@@ -4187,15 +4401,16 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 </div>
               ) : undefined
             }
-            submitButtonClassName="px-4 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            cancelButtonClassName="h-10 md:h-9 px-4 text-sm md:text-xs font-medium"
+            submitButtonClassName="h-10 md:h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm md:text-xs font-medium cursor-pointer disabled:opacity-50"
             footerClassName="!bg-transparent !border-t-0"
             blocks={[
               {
                 id: 'tier-client',
                 content: (
-                  <div className="p-3 rounded-2xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-xs">
-                    <div className="font-bold text-slate-900 dark:text-white">{selectedClient.name}</div>
-                    <div className="text-slate-400 tabular-nums text-[11px]">{selectedClient.phone}</div>
+                  <div className="px-3.5 py-2.5 md:p-3 rounded-2xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-0.5">
+                    <div className="text-sm md:text-xs font-semibold text-slate-900 dark:text-white truncate">{selectedClient.name}</div>
+                    <div className="text-xs md:text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">{selectedClient.phone}</div>
                   </div>
                 ),
               },
@@ -4203,13 +4418,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 id: 'tier-select',
                 content: (
                   <div className="min-w-0">
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block text-xs md:text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1.5 md:mb-1">
                       Select Membership Tier
                     </label>
                     <SalonSelect
                       value={newTier}
                       onChange={e => setNewTier(e.target.value as 'Platinum' | 'Gold' | 'Silver' | 'None')}
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-bold text-base sm:text-xs cursor-pointer"
+                      className="w-full min-w-0 min-h-[44px] md:min-h-[36px] h-auto py-2.5 px-3 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-medium text-sm md:text-xs leading-snug cursor-pointer"
                     >
                       <option value="Platinum">Platinum Tier (25% discount, complimentary valet)</option>
                       <option value="Gold">Gold Tier (Priority bookings, 15% discount, free blowout)</option>

@@ -1,0 +1,69 @@
+/* ==========================================================================
+   SALON OS MOBILE-ONLY ISOLATED STYLESHEET (<= 767px)
+   Strictly scoped to html[data-app="salon"] AND @media (max-width: 767px).
+   Zero bleed to desktop/tablet (>= 768px) or any non-Salon vertical.
+   ========================================================================== */
+
+@media (max-width: 767px) {
+  html[data-app="salon"],
+  html[data-app="salon"] body {
+    overscroll-behavior-y: none;
+  }
+
+  html[data-app="salon"] .salon-app-viewport-root {
+    min-height: 100dvh;
+  }
+
+  html[data-app="salon"] .salon-mobile-dvh-shell,
+  html[data-app="salon"] [data-inspector-mode="sheet"],
+  html[data-app="salon"] [data-salon-mobile-modal="true"] {
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Prevent vertical 1-character-per-line wrapping on dense queue/card titles */
+  html[data-app="salon"] .salon-mobile-no-char-wrap {
+    word-break: normal;
+    overflow-wrap: normal;
+  }
+
+  /* Standardize Salon mobile modal select triggers (no vertical text clipping) */
+  html[data-app="salon"] [data-inspector-mode="sheet"] button[data-salon-select="true"][aria-haspopup="listbox"],
+  html[data-app="salon"] [data-salon-mobile-modal="true"] button[data-salon-select="true"][aria-haspopup="listbox"] {
+    height: auto;
+    min-height: 44px;
+    font-size: 14px;
+    line-height: 1.35;
+    padding-top: 0.55rem;
+    padding-bottom: 0.55rem;
+  }
+
+  /* Scoped Adaptive GPU Lite Tier (strips heavy stacked backdrop-filters on Salon mobile only) */
+  html[data-app="salon"][data-perf-tier="lite"] .salon-tahoe-header,
+  html[data-app="salon"][data-perf-tier="lite"] .tahoe-golden-gate-dock,
+  html[data-app="salon"][data-perf-tier="lite"] .salon-tahoe-drawer-glass-floating,
+  html[data-app="salon"][data-perf-tier="lite"] .salon-liquid-glass {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-image: none !important;
+    background-color: rgba(255, 255, 255, 0.96) !important;
+  }
+
+  html.dark[data-app="salon"][data-perf-tier="lite"] .salon-tahoe-header,
+  html.dark[data-app="salon"][data-perf-tier="lite"] .tahoe-golden-gate-dock,
+  html.dark[data-app="salon"][data-perf-tier="lite"] .salon-tahoe-drawer-glass-floating,
+  html.dark[data-app="salon"][data-perf-tier="lite"] .salon-liquid-glass,
+  html[data-app="salon"][data-perf-tier="lite"] .dark .salon-tahoe-header,
+  html[data-app="salon"][data-perf-tier="lite"] .dark .tahoe-golden-gate-dock,
+  html[data-app="salon"][data-perf-tier="lite"] .dark .salon-tahoe-drawer-glass-floating,
+  html[data-app="salon"][data-perf-tier="lite"] .dark .salon-liquid-glass {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-image: none !important;
+    background-color: rgba(18, 18, 22, 0.96) !important;
+  }
+
+  html[data-app="salon"][data-perf-tier="balanced"] .salon-tahoe-drawer-glass-floating {
+    -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+    backdrop-filter: blur(12px) saturate(140%) !important;
+  }
+}

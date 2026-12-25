@@ -366,7 +366,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   // Client Add / Edit form state (every field bound cleanly to UI)
   const [formData, setFormData] = useState({
     name: '',
-    phone: '+91 ',
+    phone: '',
     email: '',
     gender: 'female' as 'female' | 'male' | 'other',
     dateOfBirth: '',
@@ -742,7 +742,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     setFormError('');
     setFormData({
       name: '',
-      phone: '+91 ',
+      phone: '',
       email: '',
       gender: 'female',
       dateOfBirth: '',
@@ -766,9 +766,13 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     setDeleteConfirmClient(null);
     setDeleteConfirmAnchorRect(null);
     setFormError('');
+    const strippedPhone = (client.phone || '')
+      .trim()
+      .replace(/^\+91[\s-]*/, '')
+      .replace(/^91(?=\d{10}$)/, '');
     setFormData({
       name: client.name,
-      phone: client.phone,
+      phone: strippedPhone,
       email: client.email || '',
       gender: client.gender || 'female',
       dateOfBirth: client.dateOfBirth || '',
@@ -788,17 +792,21 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   const handleSaveClient = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = formData.name.trim();
-    const cleanPhone = formData.phone.trim();
+    const rawPhone = formData.phone.trim();
     const cleanDob = formData.dateOfBirth.trim();
     const cleanAnniversary = formData.anniversaryDate.trim();
     if (!cleanName) {
       setFormError('Client name is required');
       return;
     }
-    if (cleanPhone.replace(/\D/g, '').length < 7) {
+    if (rawPhone.replace(/\D/g, '').length < 7) {
       setFormError('Enter a valid phone number');
       return;
     }
+    const strippedPhone = rawPhone
+      .replace(/^\+91[\s-]*/, '')
+      .replace(/^91(?=\d{10}$)/, '');
+    const cleanPhone = rawPhone.startsWith('+') ? rawPhone : `+91 ${strippedPhone}`;
     if (cleanDob && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
       setFormError('Enter a valid date of birth (YYYY-MM-DD)');
       return;
@@ -1096,15 +1104,30 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                 WhatsApp Phone *
               </label>
-              <input
-                type="tel"
-                required
-                data-salon-phone="true"
-                placeholder="+91 98201 11223"
-                value={formData.phone}
-                onChange={(e) => setFormData((p) => ({ ...p, phone: e.target.value }))}
-                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-slate-400"
-              />
+              <div className="flex items-stretch w-full min-h-[44px] md:min-h-[34px] rounded-xl bg-white/82 focus-within:bg-white dark:bg-white/[0.06] dark:focus-within:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus-within:border-slate-400 overflow-hidden transition-colors">
+                <span
+                  aria-hidden="true"
+                  className="select-none pointer-events-none shrink-0 inline-flex items-center px-2.5 text-base md:text-xs font-semibold text-slate-600 dark:text-zinc-300 bg-slate-100/80 dark:bg-white/[0.06] border-r border-slate-200/80 dark:border-white/10 tabular-nums"
+                >
+                  +91
+                </span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  required
+                  data-salon-phone="true"
+                  placeholder="98201 11223"
+                  value={formData.phone}
+                  onChange={(e) => {
+                    const cleaned = e.target.value
+                      .replace(/^\+91[\s-]*/, '')
+                      .replace(/^91(?=\d{10}$)/, '');
+                    setFormData((p) => ({ ...p, phone: cleaned }));
+                  }}
+                  className="flex-1 min-w-0 px-3 py-1.5 text-base md:text-xs bg-transparent text-slate-900 dark:text-white tabular-nums focus:outline-none"
+                />
+              </div>
             </div>
             <div className="min-w-0">
               <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
@@ -1451,20 +1474,20 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
     const bookBtnClass =
       variant === 'grid'
-        ? `tahoe-touch-target relative h-[30px] px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_MINT_BOOK_BTN_CLASS}`
-        : `tahoe-touch-target relative min-h-[34px] px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_MINT_BOOK_BTN_CLASS}`;
+        ? `tahoe-touch-target relative min-h-[38px] md:min-h-0 md:h-[30px] px-2 rounded-lg text-[11px] md:text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_MINT_BOOK_BTN_CLASS}`
+        : `tahoe-touch-target relative min-h-[38px] md:min-h-[34px] px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_MINT_BOOK_BTN_CLASS}`;
     const btnClass =
       variant === 'grid'
-        ? `tahoe-touch-target relative h-[30px] px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_TRANSLUCENT_ACTION_BTN_CLASS}`
-        : `tahoe-touch-target relative min-h-[40px] lg:min-h-[34px] px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_TRANSLUCENT_ACTION_BTN_CLASS}`;
+        ? `tahoe-touch-target relative min-h-[38px] md:min-h-0 md:h-[30px] px-2 rounded-lg text-[11px] md:text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_TRANSLUCENT_ACTION_BTN_CLASS}`
+        : `tahoe-touch-target relative min-h-[38px] md:min-h-[40px] lg:min-h-[34px] px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_TRANSLUCENT_ACTION_BTN_CLASS}`;
 
     return (
       <div
-        className={`pt-2.5 border-t ${
+        className={`pt-2 md:pt-2.5 border-t ${
           variant === 'grid'
             ? 'border-slate-100 dark:border-white/[0.06]'
             : 'border-slate-100/80 dark:border-white/[0.06]'
-        } grid ${actionCount === 2 ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5`}
+        } grid ${actionCount === 2 ? 'grid-cols-2' : 'grid-cols-1'} gap-2 md:gap-2.5`}
         onClick={(e) => e.stopPropagation()}
       >
         {onNavigateToSchedule && (
@@ -2629,102 +2652,230 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
           {/* Main Catalog Column (Toolbar + List/Grid) */}
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-            {/* Unified Full-Width Controls Toolbar (Pinned & Never Shifts) */}
-            <SalonToolbarBar className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                {onBack && (
-                  <button
-                    type="button"
-                    onClick={onBack}
-                    title="Back"
-                    className="tahoe-touch-target relative w-8 h-8 flex items-center justify-center rounded-full text-slate-600 dark:text-zinc-300 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                  </button>
-                )}
+            {/* Unified Full-Width Controls Toolbar (Desktop/Tablet >= 768px untouched) */}
+            <div className="hidden md:block shrink-0">
+              <SalonToolbarBar className="shrink-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {onBack && (
+                    <button
+                      type="button"
+                      onClick={onBack}
+                      title="Back"
+                      className="tahoe-touch-target relative w-8 h-8 flex items-center justify-center rounded-full text-slate-600 dark:text-zinc-300 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                    </button>
+                  )}
 
-                {!filterController.isInlineDocked && (
-                  <SalonFiltersToggleButton
-                    isOpen={filterController.isFilterVisible}
-                    compact={filterController.isToolbarCompact}
-                    onClick={filterController.toggleFilters}
-                    activeCount={activeClientFilterCount}
+                  {!filterController.isInlineDocked && (
+                    <SalonFiltersToggleButton
+                      isOpen={filterController.isFilterVisible}
+                      compact={filterController.isToolbarCompact}
+                      onClick={filterController.toggleFilters}
+                      activeCount={activeClientFilterCount}
+                    />
+                  )}
+
+                  {filterController.showToolbarSearch && (
+                    <SalonToolbarSearch
+                      value={searchQuery}
+                      onChange={setSearchQuery}
+                      placeholder="Search name, phone, email, formula, notes"
+                      compact={filterController.isSearchCompact}
+                      enableSlashShortcut={false}
+                      className="flex-1 min-w-0 max-w-[320px]"
+                    />
+                  )}
+                  <SalonDrilldownFilterPill
+                    label={activeDrilldownLabel}
+                    onClear={handleResetClientFilters}
                   />
-                )}
+                </div>
 
-                {filterController.showToolbarSearch && (
-                  <SalonToolbarSearch
-                    value={searchQuery}
-                    onChange={setSearchQuery}
-                    placeholder="Search name, phone, email, formula, notes"
-                    compact={filterController.isSearchCompact}
-                    enableSlashShortcut={false}
-                    className="flex-1 min-w-0 max-w-[320px]"
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
+                  <SalonListPagination
+                    totalItems={visibleClients.length}
+                    currentPage={safeClientPage}
+                    pageSize={dynamicPageSize}
+                    onPageChange={setCurrentPage}
+                    onOpenAtlas={() => setViewMode('atlas')}
                   />
-                )}
-                <SalonDrilldownFilterPill
-                  label={activeDrilldownLabel}
-                  onClear={handleResetClientFilters}
-                />
-              </div>
 
-              <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
-                <SalonListPagination
-                  totalItems={visibleClients.length}
-                  currentPage={safeClientPage}
-                  pageSize={dynamicPageSize}
-                  onPageChange={setCurrentPage}
-                  onOpenAtlas={() => setViewMode('atlas')}
-                />
-
-                <SalonToolbarOverflowMenu
-                  compact={filterController.isToolbarCompact || isAnyPanelOpen ? true : undefined}
-                  items={[
-                    {
-                      id: 'refresh-clients',
-                      label: 'Refresh client records',
-                      title: 'Refresh client records',
-                      icon: (
-                        <RotateCw
-                          className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                        />
-                      ),
-                      onClick: fetchClients,
-                    },
-                  ]}
-                  viewToggle={{
-                    layoutId: 'salon-clients-view-mode',
-                    ariaLabel: 'View layout',
-                    value: viewMode,
-                    onChange: (next) => setViewMode(next as ViewMode),
-                    options: appendAtlasViewOption([
+                  <SalonToolbarOverflowMenu
+                    compact={filterController.isToolbarCompact || isAnyPanelOpen ? true : undefined}
+                    items={[
                       {
-                        value: 'list',
-                        label: 'List View',
-                        icon: <List className="w-3.5 h-3.5 shrink-0" />,
+                        id: 'refresh-clients',
+                        label: 'Refresh client records',
+                        title: 'Refresh client records',
+                        icon: (
+                          <RotateCw
+                            className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                          />
+                        ),
+                        onClick: fetchClients,
                       },
-                      {
-                        value: 'grid',
-                        label: 'Grid View',
-                        icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
-                      },
-                    ]),
-                  }}
-                />
-
-                {!(panelMode === 'form' && !editingClient) && clients.length > 0 && (
-                  <SalonToolbarPrimaryButton
-                    icon={<Plus className="w-3.5 h-3.5" />}
-                    label="Add Client"
-                    mobileLabel="Add"
-                    compact={filterController.isToolbarCompact || isAnyPanelOpen}
-                    onClick={handleOpenAdd}
-                    isActive={panelMode === 'form' && !editingClient}
-                    title={panelMode === 'form' && !editingClient ? 'Close Add Client' : 'Add Client'}
+                    ]}
+                    viewToggle={{
+                      layoutId: 'salon-clients-view-mode',
+                      ariaLabel: 'View layout',
+                      value: viewMode,
+                      onChange: (next) => setViewMode(next as ViewMode),
+                      options: appendAtlasViewOption([
+                        {
+                          value: 'list',
+                          label: 'List View',
+                          icon: <List className="w-3.5 h-3.5 shrink-0" />,
+                        },
+                        {
+                          value: 'grid',
+                          label: 'Grid View',
+                          icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
+                        },
+                      ]),
+                    }}
                   />
+
+                  {!(panelMode === 'form' && !editingClient) && clients.length > 0 && (
+                    <SalonToolbarPrimaryButton
+                      icon={<Plus className="w-3.5 h-3.5" />}
+                      label="Add Client"
+                      mobileLabel="Add"
+                      compact={filterController.isToolbarCompact || isAnyPanelOpen}
+                      onClick={handleOpenAdd}
+                      isActive={panelMode === 'form' && !editingClient}
+                      title={panelMode === 'form' && !editingClient ? 'Close Add Client' : 'Add Client'}
+                    />
+                  )}
+                </div>
+              </SalonToolbarBar>
+            </div>
+
+            {/* Mobile Non-Overlapping 2-Tier Toolbar (< 768px) */}
+            <div className="md:hidden shrink-0">
+              <SalonToolbarBar compact className="!flex-col !items-stretch !gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0 w-full">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    {onBack && (
+                      <button
+                        type="button"
+                        onClick={onBack}
+                        title="Back"
+                        className="tahoe-touch-target relative w-8 h-8 flex items-center justify-center rounded-full text-slate-600 dark:text-zinc-300 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    <SalonFiltersToggleButton
+                      isOpen={filterController.isFilterVisible}
+                      compact
+                      onClick={filterController.toggleFilters}
+                      activeCount={activeClientFilterCount}
+                    />
+
+                    <SalonToolbarOverflowMenu
+                      compact
+                      items={[
+                        {
+                          id: 'refresh-clients-mobile',
+                          label: 'Refresh client records',
+                          title: 'Refresh client records',
+                          icon: (
+                            <RotateCw
+                              className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                            />
+                          ),
+                          onClick: fetchClients,
+                        },
+                      ]}
+                      viewToggle={{
+                        layoutId: 'salon-clients-view-mode-mobile',
+                        ariaLabel: 'View layout',
+                        value: viewMode,
+                        onChange: (next) => setViewMode(next as ViewMode),
+                        options: appendAtlasViewOption([
+                          {
+                            value: 'list',
+                            label: 'List View',
+                            icon: <List className="w-3.5 h-3.5 shrink-0" />,
+                          },
+                          {
+                            value: 'grid',
+                            label: 'Grid View',
+                            icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
+                          },
+                        ]),
+                      }}
+                    />
+
+                    <SalonToolbarSearch
+                      value={searchQuery}
+                      onChange={setSearchQuery}
+                      placeholder="Search name, phone, email"
+                      compact
+                      enableSlashShortcut={false}
+                      className="min-w-0 max-w-full"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-1 shrink-0 ml-auto">
+                    <SalonListPagination
+                      totalItems={visibleClients.length}
+                      currentPage={safeClientPage}
+                      pageSize={dynamicPageSize}
+                      onPageChange={setCurrentPage}
+                      onOpenAtlas={() => setViewMode('atlas')}
+                    />
+
+                    {!(panelMode === 'form' && !editingClient) && clients.length > 0 && (
+                      <SalonToolbarPrimaryButton
+                        icon={<Plus className="w-3.5 h-3.5" />}
+                        label="Add Client"
+                        mobileLabel="Add"
+                        compact
+                        onClick={handleOpenAdd}
+                        isActive={panelMode === 'form' && !editingClient}
+                        title={panelMode === 'form' && !editingClient ? 'Close Add Client' : 'Add Client'}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {(Boolean(activeDrilldownLabel) ||
+                  selectedSegment !== 'All' ||
+                  sortField !== 'lastVisit' ||
+                  sortDirection !== 'desc') && (
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] min-w-0 w-full">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none">
+                      {activeDrilldownLabel && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-500/12 text-teal-800 dark:text-teal-300 text-[11px] font-semibold truncate">
+                          Showing: {activeDrilldownLabel}
+                        </span>
+                      )}
+                      {selectedSegment !== 'All' && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 text-[11px] font-medium shrink-0">
+                          {selectedSegment === 'At-Risk' ? 'Follow-Up' : selectedSegment}
+                        </span>
+                      )}
+                      {(sortField !== 'lastVisit' || sortDirection !== 'desc') && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300 text-[11px] font-medium shrink-0">
+                          Sort: {SORT_OPTIONS.find((o) => o.value === sortField)?.label || sortField} ({sortDirection === 'asc' ? '↑' : '↓'})
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleResetClientFilters}
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white bg-slate-900/[0.05] dark:bg-white/[0.08] cursor-pointer"
+                    >
+                      <span>Clear</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
                 )}
-              </div>
-            </SalonToolbarBar>
+              </SalonToolbarBar>
+            </div>
 
           {/* Main Scrollable Client List / Cards Container */}
           <div
@@ -2784,7 +2935,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             ) : viewMode === 'grid' ? (
               /* ── GRID VIEW (Clean Monochrome Clickable Cards Matching Reference Stack) ── */
               <SalonZoomCanvas modeKey="clients-grid">
-                <div className={SALON_STANDARD_GRID_COLS_CLASS}>
+                <div className={`${SALON_STANDARD_GRID_COLS_CLASS} pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2.5`}>
                   {pagedClients.map((client) => {
                     const isSelected = selectedClient?._id === client._id && panelMode !== null;
                     const genderLabel = formatClientGenderLabel(client.gender);
@@ -2803,13 +2954,27 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             handleSelectClient(client);
                           }
                         }}
-                        className={`h-full group rounded-2xl p-2.5 salon-tahoe-grid-card flex flex-col justify-between gap-2.5 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                        className={`h-full group rounded-2xl p-3 md:p-2.5 salon-tahoe-grid-card flex flex-col justify-between gap-2 md:gap-2.5 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
                           isSelected ? 'salon-card-selected' : ''
                         } ${highlightedClientId === client._id ? 'salon-atlas-target-ring' : ''}`}
                       >
-                        <div className="space-y-1 min-w-0">
-                          {/* Header Band: Metallic Tier Name | Gender | Age (left) + Segment (right) */}
-                          <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-baseline justify-between gap-2 min-w-0">
+                        <div className="space-y-1.5 md:space-y-1 min-w-0">
+                          {/* Header Band (< 768px compact truncated; >= 768px untouched) */}
+                          <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex md:hidden items-center justify-between gap-2 min-w-0">
+                            <h3 className="min-w-0 flex-1 truncate leading-snug text-xs">
+                              {renderClientTierName(client, 'card')}
+                              {(genderLabel || clientAge !== null) && (
+                                <span className="text-[11px] font-normal text-slate-500 dark:text-zinc-400 tabular-nums">
+                                  {genderLabel ? ` · ${genderLabel}` : ''}
+                                  {clientAge !== null ? ` · ${clientAge}` : ''}
+                                </span>
+                              )}
+                            </h3>
+                            <span className={`text-[11px] leading-snug font-semibold shrink-0 whitespace-nowrap ${getSegmentTextClass(client.segment)}`}>
+                              {getSegmentDisplayLabel(client.segment)}
+                            </span>
+                          </div>
+                          <div className="hidden md:flex pb-1.5 border-b border-slate-100 dark:border-white/[0.06] items-baseline justify-between gap-2 min-w-0">
                             <h3 className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
                               {renderClientTierName(client, 'card')}
                               {genderLabel && (
@@ -2830,7 +2995,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             </span>
                           </div>
 
-                          <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                          <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 md:block md:space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
                             <div className="min-w-0">
                               <SalonPhoneInline
                                 phone={client.phone}
@@ -2838,8 +3003,34 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                 iconClassName="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0"
                               />
                             </div>
+                            <div className="text-slate-800 dark:text-zinc-200 truncate">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Stylist: </span>
+                              <span className="font-medium">{client.preferredStylist || 'Any'}</span>
+                            </div>
+                            <div className="text-slate-800 dark:text-zinc-200 truncate">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Last: </span>
+                              <span className="font-medium">
+                                {client.lastVisit && !Number.isNaN(new Date(client.lastVisit).getTime())
+                                  ? new Date(client.lastVisit).toLocaleDateString('en-GB')
+                                  : 'No visits'}
+                              </span>
+                            </div>
+                            <div className="text-slate-800 dark:text-zinc-200 truncate">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal md:hidden">Pts: </span>
+                              <span className="hidden md:inline text-slate-500 dark:text-zinc-400 font-normal">Loyalty Point: </span>
+                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                                {(client.loyaltyPoints || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                            <div className="text-slate-800 dark:text-zinc-200 truncate">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal md:hidden">Wallet: </span>
+                              <span className="hidden md:inline text-slate-500 dark:text-zinc-400 font-normal">Wallet Balance: </span>
+                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                                ₹{(client.walletBalance || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
                             {client.email && (
-                              <div className="min-w-0">
+                              <div className="min-w-0 col-span-2 md:col-span-1">
                                 <SalonEmailInline
                                   email={client.email}
                                   className="text-slate-600 dark:text-zinc-300 max-w-full"
@@ -2847,31 +3038,11 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                 />
                               </div>
                             )}
-                            <div className="text-slate-800 dark:text-zinc-200 truncate">
-                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Stylist: </span>
-                              <span className="font-medium">{client.preferredStylist || 'Any'}</span>
-                            </div>
-                            <div className="text-slate-800 dark:text-zinc-200">
-                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Last: </span>
-                              <span className="font-medium">
-                                {client.lastVisit && !Number.isNaN(new Date(client.lastVisit).getTime())
-                                  ? new Date(client.lastVisit).toLocaleDateString('en-GB')
-                                  : 'No visits yet'}
-                              </span>
-                            </div>
-                            <div className="text-slate-800 dark:text-zinc-200">
-                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Loyalty Point: </span>
-                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                                {(client.loyaltyPoints || 0).toLocaleString('en-IN')}
-                              </span>
-                            </div>
-                            <div className="text-slate-800 dark:text-zinc-200">
-                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Wallet Balance: </span>
-                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                                ₹{(client.walletBalance || 0).toLocaleString('en-IN')}
-                              </span>
-                            </div>
-                            {renderClientAllergyAlert(client, 'card')}
+                            {client.patchTestAlert?.trim() && (
+                              <div className="col-span-2 md:col-span-1 min-w-0">
+                                {renderClientAllergyAlert(client, 'card')}
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -3130,7 +3301,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 </div>
 
                 {/* Mobile Responsive Client Cards (Zero Horizontal Overflow) */}
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
                   {pagedClients.map((client) => {
                     const isSelected =
                       selectedClient?._id === client._id && panelMode !== null;
@@ -3149,12 +3320,26 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             handleSelectClient(client);
                           }
                         }}
-                        className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-2.5 transition cursor-pointer ${
+                        className={`p-3 md:p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-2 md:gap-2.5 transition cursor-pointer ${
                           isSelected ? 'salon-card-selected' : ''
                         }`}
                       >
-                        <div className="space-y-1 min-w-0">
-                          <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-baseline justify-between gap-2 min-w-0">
+                        <div className="space-y-1.5 md:space-y-1 min-w-0">
+                          <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex md:hidden items-center justify-between gap-2 min-w-0">
+                            <div className="min-w-0 flex-1 truncate leading-snug text-xs">
+                              {renderClientTierName(client, 'card')}
+                              {(genderLabel || clientAge !== null) && (
+                                <span className="text-[11px] font-normal text-slate-500 dark:text-zinc-400 tabular-nums">
+                                  {genderLabel ? ` · ${genderLabel}` : ''}
+                                  {clientAge !== null ? ` · ${clientAge}` : ''}
+                                </span>
+                              )}
+                            </div>
+                            <span className={`text-[11px] leading-snug font-semibold shrink-0 whitespace-nowrap ${getSegmentTextClass(client.segment)}`}>
+                              {getSegmentDisplayLabel(client.segment)}
+                            </span>
+                          </div>
+                          <div className="hidden md:flex pb-1.5 border-b border-slate-100 dark:border-white/[0.06] items-baseline justify-between gap-2 min-w-0">
                             <div className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
                               {renderClientTierName(client, 'card')}
                               {genderLabel && (
@@ -3175,7 +3360,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             </span>
                           </div>
 
-                          <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                          <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 md:block md:space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
                             <div className="min-w-0">
                               <SalonPhoneInline
                                 phone={client.phone}
@@ -3183,8 +3368,34 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                 iconClassName="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0"
                               />
                             </div>
+                            <div className="text-slate-800 dark:text-zinc-200 truncate">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Stylist: </span>
+                              <span className="font-medium">{client.preferredStylist || 'Any'}</span>
+                            </div>
+                            <div className="text-slate-800 dark:text-zinc-200 truncate">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Last: </span>
+                              <span className="font-medium">
+                                {client.lastVisit && !Number.isNaN(new Date(client.lastVisit).getTime())
+                                  ? new Date(client.lastVisit).toLocaleDateString('en-GB')
+                                  : 'No visits'}
+                              </span>
+                            </div>
+                            <div className="text-slate-800 dark:text-zinc-200 truncate">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal md:hidden">Pts: </span>
+                              <span className="hidden md:inline text-slate-500 dark:text-zinc-400 font-normal">Loyalty Point: </span>
+                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                                {(client.loyaltyPoints || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                            <div className="text-slate-800 dark:text-zinc-200 truncate">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal md:hidden">Wallet: </span>
+                              <span className="hidden md:inline text-slate-500 dark:text-zinc-400 font-normal">Wallet Balance: </span>
+                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                                ₹{(client.walletBalance || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
                             {client.email && (
-                              <div className="min-w-0">
+                              <div className="min-w-0 col-span-2 md:col-span-1">
                                 <SalonEmailInline
                                   email={client.email}
                                   className="text-slate-600 dark:text-zinc-300 max-w-full"
@@ -3192,31 +3403,11 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                 />
                               </div>
                             )}
-                            <div className="text-slate-800 dark:text-zinc-200 truncate">
-                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Stylist: </span>
-                              <span className="font-medium">{client.preferredStylist || 'Any'}</span>
-                            </div>
-                            <div className="text-slate-800 dark:text-zinc-200">
-                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Last: </span>
-                              <span className="font-medium">
-                                {client.lastVisit && !Number.isNaN(new Date(client.lastVisit).getTime())
-                                  ? new Date(client.lastVisit).toLocaleDateString('en-GB')
-                                  : 'No visits yet'}
-                              </span>
-                            </div>
-                            <div className="text-slate-800 dark:text-zinc-200">
-                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Loyalty Point: </span>
-                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                                {(client.loyaltyPoints || 0).toLocaleString('en-IN')}
-                              </span>
-                            </div>
-                            <div className="text-slate-800 dark:text-zinc-200">
-                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Wallet Balance: </span>
-                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                                ₹{(client.walletBalance || 0).toLocaleString('en-IN')}
-                              </span>
-                            </div>
-                            {renderClientAllergyAlert(client, 'card')}
+                            {client.patchTestAlert?.trim() && (
+                              <div className="col-span-2 md:col-span-1 min-w-0">
+                                {renderClientAllergyAlert(client, 'card')}
+                              </div>
+                            )}
                           </div>
                         </div>
 

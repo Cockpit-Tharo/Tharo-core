@@ -2,7 +2,8 @@ import { resolveVerticalFromHostname } from './verticalHostConfig';
 
 let cachedToken: string | null = null;
 let cachedTenantId: string | null = null;
-let inFlightRefreshPromise: Promise<string> | null = null;
+let inFlightRefreshPromise: Promise<{ accessToken: string; authRejected: boolean }> | null = null;
+let lastRefreshAuthRejected = false;
 let verifiedSessionRole: string | null = null;
 let hasVerifiedSessionRole = false;
 let inFlightRolePromise: Promise<string> | null = null;
@@ -169,31 +170,59 @@ function redirectToLoginIfProtected(): void {
   window.location.replace('/login');
 }
 
-export async function tryRefreshAccessToken(): Promise<string> {
+async function tryRefreshAccessTokenDetailed(): Promise<{ accessToken: string; authRejected: boolean }> {
   if (inFlightRefreshPromise) return inFlightRefreshPromise;
   inFlightRefreshPromise = (async () => {
-    try {
-      const res = await fetch('/api/auth/refresh', {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (!res.ok) return '';
-      const data = await res.json().catch(() => ({}));
-      if (typeof data?.accessToken === 'string' && data.accessToken) {
-        cachedToken = data.accessToken;
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('tharo_jwt_token', data.accessToken);
+    const retryDelaysMs = [350, 900];
+    for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+      try {
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          credentials: 'include',
+        });
+        if (res.status === 401 || res.status === 403) {
+          lastRefreshAuthRejected = true;
+          clearStoredAuth();
+          return { accessToken: '', authRejected: true };
         }
-        return data.accessToken;
+        if (!res.ok) {
+          if (attempt < retryDelaysMs.length && (res.status >= 500 || res.status === 429)) {
+            await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
+            continue;
+          }
+          lastRefreshAuthRejected = false;
+          return { accessToken: '', authRejected: false };
+        }
+        const data = await res.json().catch(() => ({}));
+        if (typeof data?.accessToken === 'string' && data.accessToken) {
+          lastRefreshAuthRejected = false;
+          cachedToken = data.accessToken;
+          if (typeof window !== 'undefined') {
+            localStorage.setItem('tharo_jwt_token', data.accessToken);
+          }
+          return { accessToken: data.accessToken, authRejected: false };
+        }
+        lastRefreshAuthRejected = false;
+        return { accessToken: '', authRejected: false };
+      } catch {
+        if (attempt < retryDelaysMs.length) {
+          await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
+          continue;
+        }
+        lastRefreshAuthRejected = false;
+        return { accessToken: '', authRejected: false };
       }
-      return '';
-    } catch {
-      return '';
-    } finally {
-      inFlightRefreshPromise = null;
     }
-  })();
+    return { accessToken: '', authRejected: false };
+  })().finally(() => {
+    inFlightRefreshPromise = null;
+  });
   return inFlightRefreshPromise;
+}
+
+export async function tryRefreshAccessToken(): Promise<string> {
+  const result = await tryRefreshAccessTokenDetailed();
+  return result.accessToken;
 }
 
 function isSalonVerticalActive(): boolean {
@@ -209,10 +238,6 @@ export async function getAuthToken(
   forceRefresh = false,
   options?: { allowDevDemoToken?: boolean }
 ): Promise<string> {
-  if (forceRefresh) {
-    clearStoredAuth();
-  }
-
   if (!forceRefresh && cachedToken) return cachedToken;
   if (!forceRefresh && typeof window !== 'undefined') {
     const stored = localStorage.getItem('tharo_jwt_token');
@@ -222,10 +247,14 @@ export async function getAuthToken(
     }
   }
 
-  // 1. Attempt HttpOnly refresh cookie rotation
-  const refreshed = await tryRefreshAccessToken();
-  if (refreshed) {
-    return refreshed;
+  // 1. Attempt single-flight HttpOnly refresh cookie rotation with transient network retry
+  const refreshResult = await tryRefreshAccessTokenDetailed();
+  if (refreshResult.accessToken) {
+    return refreshResult.accessToken;
+  }
+  if (forceRefresh && !refreshResult.authRejected) {
+    // Transient offline/timeout drop: keep existing cached token so we don't prematurely log out mobile users
+    return cachedToken || (typeof window !== 'undefined' ? localStorage.getItem('tharo_jwt_token') || '' : '');
   }
 
   // 2. Non-Salon verticals in development keep tharo-demo auto-token behavior untouched; Salon requires explicit sign-in
@@ -381,13 +410,13 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
 
   if (shouldAttemptRefresh) {
     token = await getAuthToken(true);
-    if (token) {
+    if (token && !lastRefreshAuthRejected) {
       res = await fetch(path, {
         ...options,
         credentials: options.credentials || 'include',
         headers: buildHeaders(token),
       });
-    } else if (res.status === 401) {
+    } else if (res.status === 401 && lastRefreshAuthRejected) {
       redirectToLoginIfProtected();
     }
   }
@@ -401,7 +430,7 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   }
 
   if (!res.ok) {
-    if (res.status === 401) {
+    if (res.status === 401 && lastRefreshAuthRejected) {
       redirectToLoginIfProtected();
     }
     const dataObj = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null;

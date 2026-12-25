@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
@@ -130,6 +131,7 @@ type CatalogTab = 'all' | 'services' | 'products' | 'packages';
 
 export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   tenant,
+  isDarkMode,
   showKpiWidgets = true,
   onOpenSettings,
   drilldown,
@@ -162,6 +164,50 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const [linkedAppointment, setLinkedAppointment] = useState<SalonAppointment | null>(null);
   const [queueNowMs, setQueueNowMs] = useState<number>(() => Date.now());
   const [isLoading, setIsLoading] = useState(true);
+  const [isMobileKeyboardOrSheetOpen, setIsMobileKeyboardOrSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    let baselineHeight = window.innerHeight;
+
+    const syncKeyboardOrSheetState = () => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isEditableFocused = Boolean(
+        activeEl &&
+          (activeEl.isContentEditable ||
+            activeEl.tagName === 'INPUT' ||
+            activeEl.tagName === 'TEXTAREA' ||
+            activeEl.tagName === 'SELECT')
+      );
+      if (!isEditableFocused && window.innerHeight > baselineHeight) {
+        baselineHeight = window.innerHeight;
+      }
+      const vvHeight = window.visualViewport?.height ?? window.innerHeight;
+      const iosShrink = Math.max(0, window.innerHeight - vvHeight);
+      const androidShrink = isEditableFocused ? Math.max(0, baselineHeight - vvHeight) : 0;
+      const isKeyboardUp = iosShrink > 80 || androidShrink > 110 || document.documentElement.dataset.keyboardOpen === 'true';
+      const isSheetOpen = document.documentElement.dataset.salonSheetOpen === 'true';
+      setIsMobileKeyboardOrSheetOpen(isEditableFocused || isKeyboardUp || isSheetOpen);
+    };
+
+    syncKeyboardOrSheetState();
+    const sheetObserver = new MutationObserver(syncKeyboardOrSheetState);
+    sheetObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-salon-sheet-open', 'data-keyboard-open'],
+    });
+    window.addEventListener('focusin', syncKeyboardOrSheetState);
+    window.addEventListener('focusout', syncKeyboardOrSheetState);
+    window.visualViewport?.addEventListener('resize', syncKeyboardOrSheetState);
+    window.addEventListener('resize', syncKeyboardOrSheetState);
+    return () => {
+      sheetObserver.disconnect();
+      window.removeEventListener('focusin', syncKeyboardOrSheetState);
+      window.removeEventListener('focusout', syncKeyboardOrSheetState);
+      window.visualViewport?.removeEventListener('resize', syncKeyboardOrSheetState);
+      window.removeEventListener('resize', syncKeyboardOrSheetState);
+    };
+  }, []);
 
   // Cart State
   const [cartItems, setCartItems] = useState<SalonCartItem[]>([]);
@@ -1494,6 +1540,27 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     }
   };
 
+  const isPosCartBarVisible =
+    mobilePosTab === 'catalog' &&
+    totalCartQuantity > 0 &&
+    !isMobileKeyboardOrSheetOpen;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent('tharo:pos_cart_bar_visibility', {
+        detail: { visible: isPosCartBarVisible },
+      })
+    );
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent('tharo:pos_cart_bar_visibility', {
+          detail: { visible: false },
+        })
+      );
+    };
+  }, [isPosCartBarVisible]);
+
   const posPanelKey =
     isReceiptModalOpen && completedInvoice
       ? `pos-receipt-${completedInvoice._id}`
@@ -2289,7 +2356,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   <p className="font-semibold text-xs">No matching catalog items</p>
                 </div>
               ) : (
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+                <div
+                  className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 ${
+                    totalCartQuantity > 0
+                      ? 'pb-[calc(10rem+env(safe-area-inset-bottom))] md:pb-2'
+                      : 'pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2'
+                  }`}
+                >
                   {paginatedCatalogItems.map((entry) => {
                     if (entry.kind === 'service') {
                       const srv = entry.item;
@@ -3351,30 +3424,41 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         </div>
       </div>
 
-      {/* Floating Sticky Bottom Cart Action Bar on Mobile */}
-      {mobilePosTab === 'catalog' && totalCartQuantity > 0 && (
-        <div className="lg:hidden [@media(horizontal-viewport-segments:2)]:hidden mobile-keyboard-hide sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-3 z-20 mx-auto w-full px-1 animate-in slide-in-from-bottom-2 duration-200">
-          <button
-            type="button"
-            onClick={() => setMobilePosTab('cart')}
-            className="tahoe-touch-target w-full bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white p-3 rounded-2xl shadow-xl flex items-center justify-between gap-2 font-bold text-xs border border-teal-400/30 backdrop-blur-md cursor-pointer"
+      {/* Portaled Fixed Bottom Cart Action Bar on Mobile (<= 767px docked flush above 62px dock, hidden when keyboard/sheet open) */}
+      {isPosCartBarVisible &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className={`${isDarkMode ? 'dark' : ''} fixed md:hidden [@media(horizontal-viewport-segments:2)]:hidden left-3 right-3 bottom-[calc(62px+max(0.75rem,env(safe-area-inset-bottom))+10px)] z-20 animate-in slide-in-from-bottom-2 duration-200`}
           >
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-                <ShoppingBag className="w-4 h-4 text-white" />
+            <button
+              type="button"
+              onClick={() => setMobilePosTab('cart')}
+              className="tahoe-touch-target w-full bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white p-3 rounded-2xl shadow-xl flex items-center justify-between gap-2 font-bold text-xs border border-teal-400/30 cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                  <ShoppingBag className="w-4 h-4 text-white" />
+                </div>
+                <div className="text-left min-w-0">
+                  <div className="font-black text-sm truncate">
+                    {totalCartQuantity} {totalCartQuantity === 1 ? 'Item' : 'Items'} in Cart
+                  </div>
+                  <div className="text-[10px] text-teal-100 font-normal truncate">
+                    Tap to review cart &amp; checkout
+                  </div>
+                </div>
               </div>
-              <div className="text-left">
-                <div className="font-black text-sm">{totalCartQuantity} {totalCartQuantity === 1 ? 'Item' : 'Items'} in Cart</div>
-                <div className="text-[10px] text-teal-100 font-normal">Tap to review cart & checkout</div>
+              <div className="flex items-center gap-2 tabular-nums shrink-0">
+                <span className="text-sm font-black">
+                  ₹{netPayableAfterGiftCard.toLocaleString('en-IN')}
+                </span>
+                <ArrowRight className="w-4 h-4" />
               </div>
-            </div>
-            <div className="flex items-center gap-2 tabular-nums shrink-0">
-              <span className="text-sm font-black">₹{netPayableAfterGiftCard.toLocaleString('en-IN')}</span>
-              <ArrowRight className="w-4 h-4" />
-            </div>
-          </button>
-        </div>
-      )}
+            </button>
+          </div>,
+          document.body
+        )}
       </div>
 
       <SalonSplitInspector

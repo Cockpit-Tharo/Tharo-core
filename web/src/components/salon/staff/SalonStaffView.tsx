@@ -1783,7 +1783,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   </div>
                 ) : rosterViewMode === 'table' ? (
                   <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-                    <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
+                    <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
                       {paginatedStaff.map((st) => {
                         const isPresent = st.status === 'available' || st.status === 'in_chair';
                         const floorMeta = getFloorStatusDisplay(st.status);
@@ -2246,7 +2246,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   />
                 ) : (
                   <>
-                  <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
+                  <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
                     {paginatedAttendance.map((rec) => {
                       const isOff =
                         rec.status === 'Absent' ||

@@ -1597,7 +1597,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
               </div>
             ) : viewMode === 'table' ? (
               <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
+                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
                   {pagedItems.map((rec) => {
                     const totalComm = rec.serviceCommissionEarned + rec.productCommissionEarned;
                     const statusMeta = getPayrollStatusBadge(rec.status);

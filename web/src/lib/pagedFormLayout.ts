@@ -132,7 +132,10 @@ export function resolveInspectorCeilingHeight(
   if (inspectorRoot?.getAttribute('data-inspector-mode') === 'sheet') {
     const kbRaw = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--keyboard-inset') || '0');
     const kbInset = Number.isFinite(kbRaw) ? kbRaw : 0;
-    parentCeiling = Math.max(240, Math.round(vpHeight - kbInset - 28));
+    const innerH = window.innerHeight || vpHeight;
+    // visualViewport.height already reflects keyboard shrink on iOS/Android; avoid double-subtracting kbInset
+    const effectiveHeight = Math.min(innerH - kbInset, vpHeight);
+    parentCeiling = Math.max(240, Math.round(effectiveHeight - 28));
   } else if (inspectorRoot?.getAttribute('data-adaptive-right-inspector') === 'true') {
     parentCeiling =
       workspaceRoot && workspaceRoot.clientHeight > 180

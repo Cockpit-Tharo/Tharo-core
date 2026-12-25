@@ -156,6 +156,55 @@ const subscribeWidgetsStorage = (callback: () => void) => {
   };
 };
 
+const SALON_WIDGETS_MEM_CACHE = new Map<string, Record<string, Record<string, unknown>>>();
+
+function buildSalonWidgetsCacheKey(parts: {
+  tenantId?: string | null;
+  branchId?: string | null;
+  timeScope: string;
+  selectedDate?: string | null;
+  roleId?: string | null;
+  staffId?: string | null;
+}): string {
+  return [
+    'tharo_salon_widgets_swr_v1',
+    parts.tenantId || 'default',
+    parts.branchId || 'main',
+    parts.timeScope || 'day',
+    parts.selectedDate || 'today',
+    parts.roleId || 'owner',
+    parts.staffId || 'all',
+  ].join(':');
+}
+
+function readCachedSalonWidgets(cacheKey: string): Record<string, Record<string, unknown>> | null {
+  const mem = SALON_WIDGETS_MEM_CACHE.get(cacheKey);
+  if (mem) return mem;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(cacheKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+    if (parsed && typeof parsed === 'object') {
+      SALON_WIDGETS_MEM_CACHE.set(cacheKey, parsed);
+      return parsed;
+    }
+  } catch {
+    // Ignore cache read failures
+  }
+  return null;
+}
+
+function writeCachedSalonWidgets(cacheKey: string, telemetry: Record<string, Record<string, unknown>>): void {
+  SALON_WIDGETS_MEM_CACHE.set(cacheKey, telemetry);
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(cacheKey, JSON.stringify(telemetry));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 export const SalonHubView: React.FC<SalonHubViewProps> = ({
   tenant,
   isDarkMode,
@@ -933,6 +982,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   } = useBranch();
   const { isToolbarCompact: isHubCompact, isPipoOpen } = useAdaptiveWorkspaceLayout('salon-os-workspace');
   const [liveSalonWidgets, setLiveSalonWidgets] = useState<Record<string, Record<string, unknown>> | null>(null);
+  const [isTelemetryLoading, setIsTelemetryLoading] = useState<boolean>(true);
   const [authOperator, setAuthOperator] = useState<AuthOperatorProfile | null>(null);
   const [greetingNow, setGreetingNow] = useState<Date>(() => new Date());
   const [usageTick, setUsageTick] = useState(0);
@@ -1013,8 +1063,29 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     }
   }, [resolvedIdentity.isolationKey, localTodayIso, usageTick]);
 
+  const telemetryCacheKey = useMemo(
+    () =>
+      buildSalonWidgetsCacheKey({
+        tenantId: tenant?.id,
+        branchId: currentBranch?.id,
+        timeScope,
+        selectedDate: effectiveHeaderDate,
+        roleId: resolvedIdentity.roleId,
+        staffId: resolvedIdentity.staffId,
+      }),
+    [tenant?.id, currentBranch?.id, timeScope, effectiveHeaderDate, resolvedIdentity.roleId, resolvedIdentity.staffId]
+  );
+
   useEffect(() => {
     let active = true;
+    const cached = readCachedSalonWidgets(telemetryCacheKey);
+    if (cached) {
+      setLiveSalonWidgets(cached);
+      setIsTelemetryLoading(false);
+    } else {
+      setIsTelemetryLoading(true);
+    }
+
     const loadTelemetry = () => {
       const params = new URLSearchParams();
       params.set('timeScope', timeScope);
@@ -1032,10 +1103,14 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       )
         .then((res) => {
           if (active && res?.success && res.telemetry) {
+            writeCachedSalonWidgets(telemetryCacheKey, res.telemetry);
             setLiveSalonWidgets(res.telemetry);
           }
         })
-        .catch(() => { });
+        .catch(() => { })
+        .finally(() => {
+          if (active) setIsTelemetryLoading(false);
+        });
     };
     loadTelemetry();
     window.addEventListener('salon-data-updated', loadTelemetry);
@@ -1051,6 +1126,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     };
   }, [
     currentSubTab,
+    telemetryCacheKey,
     timeScope,
     tenant?.id,
     currentBranch?.id,
@@ -1475,10 +1551,15 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             </div>
           ) : (
             <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+              <h1 className="text-lg sm:text-2xl font-semibold sm:font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
                 {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
                 {currentSubTab === 'clients' && 'Client CRM & Dossier'}
-                {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
+                {currentSubTab === 'schedule' && (
+                  <>
+                    <span className="md:hidden">Stylist Schedule</span>
+                    <span className="hidden md:inline">Stylist Schedule & Appointments</span>
+                  </>
+                )}
                 {currentSubTab === 'staff' && 'Staff Roster, Shifts & Attendance'}
                 {currentSubTab === 'payroll' && 'Payroll, Commissions & Payslips'}
                 {currentSubTab === 'pos' && 'Point of Sale (POS)'}
@@ -1721,6 +1802,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   isSuperAdmin={isSuperAdmin}
                   timeScope={timeScope}
                   isDarkMode={isDarkMode}
+                  isLoading={isTelemetryLoading}
                 />
 
                 {/* ── MODULAR SUPPORTING OPERATIONAL WIDGET GRID (S/M/L/XL, STACKS & GALLERY) ── */}

@@ -32,6 +32,7 @@ export interface SalonSelectProps {
   hoverHighlightTone?: 'default' | 'mint';
   searchable?: boolean;
   searchPlaceholder?: string;
+  structuredOptionLayout?: boolean;
   disabled?: boolean;
   required?: boolean;
   title?: string;
@@ -39,6 +40,20 @@ export interface SalonSelectProps {
   name?: string;
   'aria-label'?: string;
   'aria-labelledby'?: string;
+}
+
+function parseStructuredOptionLabel(rawLabel: string): {
+  primary: string;
+  secondary?: string;
+  status?: string;
+} | null {
+  const m = rawLabel.match(/^([^(·]+?)(?:\s*\(([^)]+)\))?(?:\s*·\s*(.+))?$/);
+  if (!m) return null;
+  const primary = (m[1] || '').trim();
+  const secondary = m[2]?.trim();
+  const status = m[3]?.trim();
+  if (!secondary && !status) return null;
+  return { primary, secondary, status };
 }
 
 function extractText(node: React.ReactNode): string {
@@ -133,6 +148,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   hoverHighlightTone,
   searchable = false,
   searchPlaceholder,
+  structuredOptionLayout = false,
   disabled = false,
   required = false,
   title,
@@ -580,11 +596,41 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
           onKeyDown={handleKeyDown}
           className="flex-1 min-w-0 bg-transparent border-0 p-0 text-inherit font-inherit placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-zinc-500 !outline-none !ring-0 !shadow-none focus:!outline-none focus-visible:!outline-none focus:!ring-0 focus:!shadow-none"
         />
-      ) : (
-        <span className="flex-1 min-w-0 text-left whitespace-normal break-words leading-snug">
-          {selectedOption?.label ?? ''}
-        </span>
-      )}
+      ) : (() => {
+        const structuredTrigger = structuredOptionLayout && selectedOption?.label
+          ? parseStructuredOptionLabel(selectedOption.label)
+          : null;
+        if (structuredTrigger) {
+          return (
+            <span className="flex-1 min-w-0 flex flex-col gap-0.5 text-left leading-snug">
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span className="font-semibold truncate">{structuredTrigger.primary}</span>
+                {structuredTrigger.status && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 whitespace-nowrap ${
+                      /absent|off/i.test(structuredTrigger.status)
+                        ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                        : 'bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                    }`}
+                  >
+                    {structuredTrigger.status}
+                  </span>
+                )}
+              </span>
+              {structuredTrigger.secondary && (
+                <span className="text-[11px] font-normal opacity-75 truncate">
+                  {structuredTrigger.secondary}
+                </span>
+              )}
+            </span>
+          );
+        }
+        return (
+          <span className="flex-1 min-w-0 text-left whitespace-normal break-words leading-snug">
+            {selectedOption?.label ?? ''}
+          </span>
+        );
+      })()}
       {searchQuery && (
         <button
           type="button"
@@ -692,6 +738,9 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
             const { option, index } = entry;
             const isSelected = option.value === activeValue;
             const isHighlighted = index === highlightedIdx;
+            const structured = structuredOptionLayout
+              ? parseStructuredOptionLabel(option.label)
+              : null;
 
             return (
               <button
@@ -727,7 +776,31 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
                     : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] font-medium cursor-pointer'
                 }`}
               >
-                <span className="flex-1 min-w-0 whitespace-normal break-words">{option.label}</span>
+                {structured ? (
+                  <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                    <span className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="font-semibold truncate">{structured.primary}</span>
+                      {structured.status && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 whitespace-nowrap ${
+                            /absent|off/i.test(structured.status)
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                              : 'bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                          }`}
+                        >
+                          {structured.status}
+                        </span>
+                      )}
+                    </span>
+                    {structured.secondary && (
+                      <span className="text-[11px] font-normal opacity-75 truncate">
+                        {structured.secondary}
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="flex-1 min-w-0 whitespace-normal break-words">{option.label}</span>
+                )}
                 {isSelected && (
                   <Check
                     className={`w-3.5 h-3.5 mt-[1px] shrink-0 ${

@@ -141,6 +141,7 @@ interface SalonDashboardHeroProps {
   isSuperAdmin: boolean;
   timeScope: string;
   isDarkMode?: boolean;
+  isLoading?: boolean;
 }
 
 function fmtCompactInr(val: number): string {
@@ -832,7 +833,8 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
   handlers,
   isSuperAdmin,
   timeScope,
-  isDarkMode = false
+  isDarkMode = false,
+  isLoading = false
 }) => {
   const {
     heroRenderUnits,
@@ -1292,7 +1294,13 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   isDarkMode ? 'light' : 'dark'
                 )}`}
               >
-                {unbilledCount > 0 ? `${unbilledCount} unbilled` : `${conversionPct}% billed`}
+                {isLoading ? (
+                  <span className="inline-block h-3 w-12 rounded bg-current opacity-25 animate-pulse align-middle" />
+                ) : unbilledCount > 0 ? (
+                  `${unbilledCount} unbilled`
+                ) : (
+                  `${conversionPct}% billed`
+                )}
               </span>
             </div>
 
@@ -1302,7 +1310,11 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   <span>{heroConversionCaption}</span>
                 </div>
                 <div className="text-[28px] @[480px]:text-[32px] @[560px]:text-[38px] font-bold tabular-nums tracking-[-0.03em] text-white dark:text-[#141514] leading-none">
-                  {heroConversionDisplay}
+                  {isLoading ? (
+                    <span className="inline-block h-8 w-20 rounded-lg bg-white/15 dark:bg-[#141514]/15 animate-pulse" />
+                  ) : (
+                    heroConversionDisplay
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] text-white/55 dark:text-[#5A5E5A] tabular-nums pt-1 border-t border-white/10 dark:border-[#141514]/10">
                   <span>WhatsApp: <strong className="text-white/90 dark:text-[#141514]">{Number(bookings.whatsappConfirmedCount || 0)}</strong></span>
@@ -1391,7 +1403,11 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                             className={`text-[24px] sm:text-[26px] font-bold tabular-nums tracking-[-0.03em] leading-none ${isNeg ? 'text-[#991B1B]' : 'text-[#141514]'
                               }`}
                           >
-                            {activeFinance.heroValue}
+                            {isLoading ? (
+                              <span className="inline-block h-7 w-20 rounded-lg bg-[#141514]/12 animate-pulse" />
+                            ) : (
+                              activeFinance.heroValue
+                            )}
                           </span>
                           <span className="inline-flex items-center gap-1">
                             <span
@@ -1573,7 +1589,22 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                     </div>
                   </div>
 
-                  {nextUpTickets.length > 0 ? (
+                  {isLoading ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
+                      {[0, 1].map((skIdx) => (
+                        <div
+                          key={skIdx}
+                          className="px-3 py-2.5 rounded-[14px] border bg-white/70 dark:bg-white/[0.04] border-[#E1E4DD] dark:border-white/[0.08] flex items-center justify-between gap-2"
+                        >
+                          <div className="space-y-1.5 flex-1 min-w-0">
+                            <div className="h-3 w-24 rounded bg-slate-200/80 dark:bg-white/10 animate-pulse" />
+                            <div className="h-2.5 w-32 rounded bg-slate-200/60 dark:bg-white/[0.07] animate-pulse" />
+                          </div>
+                          <div className="h-3.5 w-10 rounded bg-slate-200/80 dark:bg-white/10 animate-pulse shrink-0" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : nextUpTickets.length > 0 ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
                       {nextUpTickets.map((tk, idx) => {
                         const statusNorm = String(tk.status || '').toLowerCase();
@@ -1583,21 +1614,21 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                             key={`${tk.id}-${idx}`}
                             className="px-3 py-2 rounded-[14px] border bg-white/80 dark:bg-white/[0.05] border-[#E1E4DD] dark:border-white/[0.08] flex items-start justify-between gap-2 min-w-0"
                           >
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <span
                                   className="w-1.5 h-1.5 rounded-full shrink-0"
                                   style={{ backgroundColor: isChair ? '#10B981' : '#F59E0B' }}
                                 />
-                                <span className="text-[11.5px] font-semibold text-[#141514] dark:text-zinc-100 leading-snug break-words">
+                                <span className="salon-mobile-no-char-wrap text-[12px] md:text-[11.5px] font-semibold text-[#141514] dark:text-zinc-100 leading-snug truncate md:whitespace-normal md:break-words">
                                   {tk.clientName}
                                 </span>
                               </div>
-                              <div className="text-[10px] text-[#5A5E5A] dark:text-zinc-400 leading-snug break-words mt-0.5">
+                              <div className="salon-mobile-no-char-wrap text-[10.5px] md:text-[10px] text-[#5A5E5A] dark:text-zinc-400 leading-snug truncate md:whitespace-normal md:break-words mt-0.5">
                                 {tk.service} · {tk.stylist}
                               </div>
                             </div>
-                            <div className="text-right shrink-0 tabular-nums">
+                            <div className="text-right shrink-0 tabular-nums whitespace-nowrap">
                               <div className="text-[11px] font-bold text-[#141514] dark:text-white">
                                 {fmtCompactInr(tk.price)}
                               </div>
@@ -1621,26 +1652,41 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
 
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`${bentoStyles.heroInsetStrip} px-3 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 min-w-0`}
+              className={`${bentoStyles.heroInsetStrip} px-3 py-2.5 flex flex-col gap-2 md:flex-row md:items-center md:justify-between min-w-0`}
             >
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <span className="w-2 h-2 rounded-full shrink-0 bg-[#10B981]" />
-                {activeTicket ? (
-                  <div className="min-w-0 text-[12px] text-[#141514] dark:text-zinc-100 leading-snug break-words tabular-nums">
-                    <strong className="font-semibold">{activeTicket.clientName}</strong>
-                    <span className="text-[#5A5E5A] dark:text-zinc-400">
-                      {' · '}{fmtCompactInr(activeTicket.price)}{' · '}{activeTicket.time}
+              <div className="flex items-center justify-between gap-2 min-w-0 md:flex-1">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="w-2 h-2 rounded-full shrink-0 bg-[#10B981]" />
+                  {isLoading ? (
+                    <div className="h-3.5 w-32 rounded bg-slate-200/80 dark:bg-white/10 animate-pulse" />
+                  ) : activeTicket ? (
+                    <div className="salon-mobile-no-char-wrap min-w-0 flex-1 flex items-center gap-1.5 text-[13px] md:text-[12px] text-[#141514] dark:text-zinc-100 leading-snug tabular-nums">
+                      <strong className="font-semibold truncate min-w-0">
+                        {activeTicket.clientName}
+                      </strong>
+                      <span className="hidden md:inline text-[#5A5E5A] dark:text-zinc-400 shrink-0 whitespace-nowrap">
+                        · {fmtCompactInr(activeTicket.price)} · {activeTicket.time}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="salon-mobile-no-char-wrap text-[12px] text-[#5A5E5A] dark:text-zinc-400 truncate">
+                      Floor is clear for this filter — tap to open live schedule
                     </span>
+                  )}
+                </div>
+
+                {activeTicket && !isLoading && (
+                  <div className="flex md:hidden items-center gap-1 shrink-0 whitespace-nowrap text-[11px] font-medium text-[#5A5E5A] dark:text-zinc-300 tabular-nums">
+                    <span className="font-semibold text-[#141514] dark:text-white">
+                      {fmtCompactInr(activeTicket.price)}
+                    </span>
+                    <span>· {activeTicket.time}</span>
                   </div>
-                ) : (
-                  <span className="text-[12px] text-[#5A5E5A] dark:text-zinc-400 truncate">
-                    Floor is clear for this filter — tap to open live schedule
-                  </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <div className="inline-flex items-center p-[2.5px] rounded-lg bg-slate-900/[0.05] dark:bg-white/[0.08] border border-slate-900/[0.08] dark:border-white/12 text-[10px] font-semibold">
+              <div className="flex items-center justify-between md:justify-end gap-2 shrink-0 min-w-0">
+                <div className="inline-flex items-center p-[2.5px] rounded-lg bg-slate-900/[0.05] dark:bg-white/[0.08] border border-slate-900/[0.08] dark:border-white/12 text-[10px] font-semibold shrink-0">
                   {(
                     [
                       { id: 'all', label: 'All' },
@@ -1665,6 +1711,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   ))}
                 </div>
 
+                  <div className="flex items-center gap-1.5 shrink-0">
                 {activeTicket && (activeTicket.status === 'in_chair' || activeTicket.isUnbilled) && handlers?.onNavigateSubTab && (
                   <button
                     type="button"
@@ -1760,6 +1807,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                     </div>
                   )}
                 </div>
+                  </div>
               </div>
             </div>
           </article>
@@ -1907,7 +1955,11 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                       {safeRescueIdx === 0 ? 'Recoverable pipeline' : activeSlide.tag}
                     </div>
                     <div className="text-[22px] @[440px]:text-[25px] @[540px]:text-[28px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-none mt-1">
-                      {activeSlide.heroValue}
+                      {isLoading ? (
+                        <span className="inline-block h-6 w-20 rounded-md bg-[#141514]/12 animate-pulse" />
+                      ) : (
+                        activeSlide.heroValue
+                      )}
                     </div>
                   </div>
                   <button

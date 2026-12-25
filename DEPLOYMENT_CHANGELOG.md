@@ -15,6 +15,33 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.8-dev (25 December 2026)
+
+### Salon OS Mobile (`<= 767px`) UI Overhaul, Interaction Stability, SWR Loading & Auth Resilience
+* **Author / Contributor**: Himank Lalani
+* **Date**: 25 December 2026
+* **Feature / Modification**:
+  - **Strict Salon Mobile Isolation (`web/src/styles/salon-mobile.css`, `web/src/lib/devicePerformanceTier.ts`, `web/src/app/layout.tsx`, `web/src/app/page.tsx`)**:
+    - Left `web/src/app/globals.css` completely untouched (0 diff). Scoped all mobile overscroll (`overscroll-behavior-y: none`), `100dvh` sheet bounds, `word-break: normal` queue text guards, modal dropdown trigger auto-height, and adaptive GPU performance tier (`data-perf-tier="high|balanced|lite"`) blur fallbacks strictly under `html[data-app="salon"]` inside `@media (max-width: 767px)`, cleaning up `data-app` and `data-perf-tier` on unmount or vertical switch.
+  - **Deliberate Pull-to-Refresh, Dashboard Speed & Mobile Session Persistence (`kernel-os/src/core/auth/User.ts`, `authRouter.ts`, `kernel-os/src/core/salon/salonRouter.ts`, `web/src/lib/api.ts`, `MobilePullToRefresh.tsx`, `SalonHubView.tsx`)**:
+    - Gated Salon mobile pull-to-refresh to `scrollTop <= 0`, vertical swipe dominance (`|deltaY| > |deltaX| * 1.8`), `>= 135px` raw pull threshold, open-sheet/focused-input/horizontal-strip pause guards, and soft revalidation (never a full browser reload).
+    - Added a 30s refresh-token rotation grace window (`previousRefreshTokenHash` + `previousRefreshTokenValidUntil`) and single-flight network/`5xx` refresh retries in `api.ts` (never clearing auth or redirecting on transient mobile network drops unless `/api/auth/refresh` returns `401`/`403`).
+    - Parallelized `GET /api/salon/widgets-telemetry` DB lookups and added `sessionStorage` + in-memory SWR telemetry caching with animated hero loading skeletons in `SalonHubView.tsx` and `SalonDashboardHero.tsx`.
+  - **Page-by-Page Mobile UI Fixes (`SalonDashboardHero.tsx`, `ChatsView.tsx`, `ChatsView.module.css`, `NextStepPopup.tsx`, `SalonClientsView.tsx`, `SalonLoyaltyView.tsx`, `SalonScheduleView.tsx`, `SalonPOSView.tsx`, `SalonSelect.tsx`, `SalonPagedForm.tsx`, `SalonSplitInspector.tsx`, `pagedFormLayout.ts`, and Salon view grids)**:
+    - `Live Floor & Queue`: 2-row stacked `< md` active ticket card layout eliminating 1-char vertical wrapping.
+    - `WhatsApp Inbox & Chat`: compact `54px` mobile SLA/NextStep banner (`NextStepPopup.tsx`) that shifts above the POS cart bar when both are visible; slim inline text branch tabs with active underline; compact mobile chat composer (`text-base` textarea, `Tools` popover, single-line `Send via` pill); `@container` header compaction preventing `360px` truncation & `768px` split-pane overlap; removed `visualViewport.scroll` ↔ `scrollIntoView` feedback loop; and scoped `ChatsView.module.css` mobile blur fast-paths.
+    - `Client CRM & Loyalty`: 2-tier non-overlapping mobile toolbars (`Showing:` active filter strip + `Clear ×` on Row 2), compact 2-column CRM client cards, static non-editable `+91` phone addon + keyboard-safe `SalonPagedForm` layout freeze on focus, 2-row Loyalty member card headers, and standardized `Assign Membership Tier` modal typography.
+    - `Stylist Schedule & Booking`: `< md` `Stylist Schedule` title, non-overlapping summary row, tappable **Appointment Quick-View Bottom Sheet**, `structuredOptionLayout` 2-line stylist options without clipping in `SalonSelect`, and live `cartLines` price/duration sync in `Book Appointment`.
+    - `POS & Clearance`: portaled `position: fixed` keyboard/sheet-aware mobile POS cart bar docked above the `62px` bottom dock + `calc(96px–10rem + env(safe-area-inset-bottom))` clearance across Salon mobile card grids.
+* **Verification**:
+  - `kernel-os`: `npm run type-check` — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`, 48 routes)**.
+  - Live multi-viewport browser QA across `360×800`, `393×852` (iPhone 16), `412×915` (Pixel 6a), `430×932` (OnePlus R) in Light & Dark modes, plus `768×1024`, `1440×900`, and `?vertical=wedding_os` isolation verification.
+* **Why Added / Business Necessity**: Eliminates mobile UI overlap, vertical 1-char text wrapping, keyboard focus/blur dismissals, oversized chat overlays, accidental pull-to-refresh reloads, slow dashboard zero flashes, and premature mobile logouts on phones while keeping Salon desktop/tablet and all non-Salon OS verticals strictly untouched.
+* **Decision Rationale & Architecture**: Used isolated `salon-mobile.css` (`html[data-app="salon"]` + `@media (max-width: 767px)`) and component-level `< md` / `isSalonInbox` / `activeVertical === 'salon'` scoping rather than global CSS overrides so desktop Liquid Glass and all other verticals remain 100% invariant.
+
+---
+
 ## Release: v3.14.7-dev (24 December 2026)
 
 ### Founder HQ People & Leads Full CRUD (`hqRouter.ts`, `HqUsersPanel.tsx`, `HqLeadsPanel.tsx`)

@@ -1628,7 +1628,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           </div>
 
           {/* Mobile Touch-Friendly Card View */}
-          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2`}>
             {paginatedExpenses.map(expense => {
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                 label: expense.paymentMethod,

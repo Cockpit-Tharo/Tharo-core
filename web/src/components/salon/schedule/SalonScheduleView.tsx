@@ -117,7 +117,8 @@ import {
   Check,
   PanelLeftClose,
   Clock,
-  Receipt
+  Receipt,
+  Phone
 } from 'lucide-react';
 
 interface BookingCartLine {
@@ -631,6 +632,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [isSubmittingBooking, setIsSubmittingBooking] = useState<boolean>(false);
   const [bookingSubmitError, setBookingSubmitError] = useState<string | null>(null);
   const [selectedAppointment, setSelectedAppointment] = useState<SalonAppointment | null>(null);
+  const [mobileQuickViewAppt, setMobileQuickViewAppt] = useState<SalonAppointment | null>(null);
 
   const [bookingForm, setBookingForm] = useState<{
     clientName: string;
@@ -2773,9 +2775,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
-  // Compact Mobile Appointment Card: tap-to-inspect opens the Details View Drawer
+  // Compact Mobile Appointment Card: tap opens compact Quick-View Bottom Sheet on phones (< 768px)
   const renderMobileAppointmentCard = (a: SalonAppointment) => {
-    const isSelected = selectedAppointment?._id === a._id && activeSidePanel === 'details';
+    const isSelected =
+      (selectedAppointment?._id === a._id && activeSidePanel === 'details') ||
+      mobileQuickViewAppt?._id === a._id;
     const apptTier = resolveClientMembershipTier(clientsRecords, {
       clientId: a.clientId,
       clientPhone: a.clientPhone,
@@ -2788,11 +2792,21 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         key={a._id}
         role="button"
         tabIndex={0}
-        onClick={() => openDetailsPanel(a)}
+        onClick={() => {
+          if (typeof window !== 'undefined' && window.innerWidth < 768) {
+            setMobileQuickViewAppt(a);
+          } else {
+            openDetailsPanel(a);
+          }
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            openDetailsPanel(a);
+            if (typeof window !== 'undefined' && window.innerWidth < 768) {
+              setMobileQuickViewAppt(a);
+            } else {
+              openDetailsPanel(a);
+            }
           }
         }}
         className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 text-left cursor-pointer transition focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
@@ -2894,9 +2908,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     const headerCloseBtnClass =
       'tahoe-touch-target relative w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0';
     const fieldClass =
-      'w-full h-11 lg:h-8 px-3 lg:px-2.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base lg:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 transition-colors';
+      'w-full min-h-[44px] lg:min-h-[32px] h-auto px-3 lg:px-2.5 py-2 lg:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-sm lg:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 transition-colors';
     const selectClass =
-      'w-full h-11 lg:h-8 px-3 lg:px-2.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white/95 focus:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-base lg:text-xs text-slate-900 dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 cursor-pointer transition-colors';
+      'w-full min-h-[44px] lg:min-h-[32px] h-auto py-2.5 px-3 lg:py-1.5 lg:px-2.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white/95 focus:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-sm lg:text-xs font-medium leading-snug text-slate-900 dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 cursor-pointer transition-colors';
     const bookingDateHoliday = isDateHoliday(bookingForm.date);
 
     const renderClientSuggestions = (
@@ -3265,8 +3279,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             return (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Service Cart ({lines.length}) *
+                  <label className="text-sm md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Service Queue ({lines.length}) *
                   </label>
                   <button
                     type="button"
@@ -3297,7 +3311,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       };
                       syncCart([...lines, nextLine]);
                     }}
-                    className="h-7 px-2.5 rounded-lg bg-slate-900/6 hover:bg-slate-900/12 dark:bg-white/10 dark:hover:bg-white/16 text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer transition"
+                    className="h-8 md:h-7 px-3 md:px-2.5 rounded-lg bg-slate-900/6 hover:bg-slate-900/12 dark:bg-white/10 dark:hover:bg-white/16 text-xs md:text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer transition shrink-0"
                   >
                     <Plus className="w-3 h-3" />
                     <span>Add Service</span>
@@ -3404,6 +3418,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           <SalonSelect
                             required
                             searchable
+                            structuredOptionLayout
                             searchPlaceholder="Select stylist"
                             aria-label={`Stylist ${idx + 1}`}
                             hoverHighlightTone="mint"
@@ -3672,15 +3687,33 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         },
       ];
 
+      const activeBookingLines =
+        bookingForm.cartLines && bookingForm.cartLines.length > 0 ? bookingForm.cartLines : null;
+      const liveBookingPrice = activeBookingLines
+        ? activeBookingLines.reduce((acc, l) => acc + Math.max(0, Number(l.price) || 0), 0)
+        : Math.max(0, Number(bookingForm.price) || 0);
+      const liveBookingDuration = activeBookingLines
+        ? activeBookingLines.reduce((acc, l, idx) => {
+            const sDur = Math.min(240, Math.max(10, Number(l.durationMinutes) || 30));
+            const sBuf = idx < activeBookingLines.length - 1 ? Math.max(0, Number(l.bufferMinutes) || 0) : 0;
+            return acc + sDur + sBuf;
+          }, 0)
+        : Math.max(10, Number(bookingForm.durationMinutes) || 30);
+      const liveBookingServiceLabel = activeBookingLines
+        ? activeBookingLines.length > 1
+          ? activeBookingLines.map((l) => l.serviceName).join(' + ')
+          : activeBookingLines[0]?.serviceName || bookingForm.serviceName
+        : bookingForm.serviceName;
+
       return (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
-              <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
+              <h3 className="text-base md:text-sm font-semibold md:font-bold text-slate-900 dark:text-white truncate">
                 Book Appointment
               </h3>
               <p className="text-xs md:text-[11px] text-slate-600 dark:text-slate-400 truncate tabular-nums">
-                {bookingForm.serviceName} · ₹{bookingForm.price.toLocaleString('en-IN')} ({bookingForm.durationMinutes}m)
+                {liveBookingServiceLabel} · ₹{Math.round(liveBookingPrice).toLocaleString('en-IN')} ({liveBookingDuration}m)
               </p>
             </div>
             <button
@@ -3698,10 +3731,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             resetKey={`booking-modal-${isBookingModalOpen ? 'open' : 'closed'}`}
             onSubmit={handleSaveBooking}
             onCancel={closeAllPanels}
-            submitLabel={`Confirm ₹${bookingForm.price}`}
+            submitLabel={`Confirm ₹${Math.round(liveBookingPrice).toLocaleString('en-IN')}`}
             submittingLabel="Confirming..."
             isSubmitting={isSubmittingBooking}
             submitDisabled={isSelectedSlotBusy || isSelectedStylistOffDuty}
+            cancelButtonClassName="h-10 md:h-9 px-4 text-sm md:text-xs font-medium"
+            submitButtonClassName="h-10 md:h-9 px-4 text-sm md:text-xs font-medium"
             footerClassName="!bg-transparent !border-t-0 pt-1 pb-3.5"
             topBanner={
               bookingBannerMessage ? (
@@ -5060,155 +5095,286 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           </SalonAdaptiveFilterDrawer>
 
           <div className="flex-1 min-w-0 w-full @container space-y-3 sm:space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-            {/* ── UNIFIED SINGLE-ROW TOOLBAR (Maintains strict horizontal alignment) ── */}
-            <SalonToolbarBar
-              compact={isOverflowMenuCompact}
-              nowrap={effectiveToolbarWidth >= 600}
-              onWidthChange={setToolbarWidth}
-              className="shrink-0"
-            >
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
-                {!filterController.isInlineDocked && (
-                  <SalonFiltersToggleButton
-                    isOpen={filterController.isFilterVisible}
-                    compact={isFilterToggleCompact}
-                    onClick={filterController.toggleFilters}
-                    activeCount={activeScheduleFilterCount}
-                  />
-                )}
+            {/* ── UNIFIED SINGLE-ROW TOOLBAR (Desktop/Tablet >= 768px untouched) ── */}
+            <div className="hidden md:block shrink-0">
+              <SalonToolbarBar
+                compact={isOverflowMenuCompact}
+                nowrap={effectiveToolbarWidth >= 600}
+                onWidthChange={setToolbarWidth}
+                className="shrink-0"
+              >
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+                  {!filterController.isInlineDocked && (
+                    <SalonFiltersToggleButton
+                      isOpen={filterController.isFilterVisible}
+                      compact={isFilterToggleCompact}
+                      onClick={filterController.toggleFilters}
+                      activeCount={activeScheduleFilterCount}
+                    />
+                  )}
 
-                {viewMode === 'calendar' && (
-                  <SalonSegmentedControl
-                    layoutId="salon-schedule-calendar-scale"
-                    ariaLabel="Calendar scale"
-                    compact={isScaleControlCompact}
-                    className="w-fit self-start max-w-full shrink-0"
-                    buttonClassName="px-2.5 @[620px]:px-3"
-                    value={calendarScale}
-                    onChange={setCalendarScale}
-                    options={[
-                      { value: 'day', label: 'Day' },
-                      { value: 'week', label: 'Week' },
-                      { value: 'month', label: 'Month' },
+                  {viewMode === 'calendar' && (
+                    <SalonSegmentedControl
+                      layoutId="salon-schedule-calendar-scale"
+                      ariaLabel="Calendar scale"
+                      compact={isScaleControlCompact}
+                      className="w-fit self-start max-w-full shrink-0"
+                      buttonClassName="px-2.5 @[620px]:px-3"
+                      value={calendarScale}
+                      onChange={setCalendarScale}
+                      options={[
+                        { value: 'day', label: 'Day' },
+                        { value: 'week', label: 'Week' },
+                        { value: 'month', label: 'Month' },
+                      ]}
+                    />
+                  )}
+
+                  {filterController.showToolbarSearch && (
+                    <SalonToolbarSearch
+                      value={searchTerm}
+                      onChange={setSearchTerm}
+                      placeholder="Search client, phone, service..."
+                      compact={filterController.isSearchCompact}
+                      surface="toolbar"
+                      enableSlashShortcut={false}
+                      className="flex-1 min-w-0 max-w-[300px]"
+                    />
+                  )}
+
+                  <SalonDrilldownFilterPill
+                    label={activeDrilldownLabel}
+                    onClear={handleResetScheduleFilters}
+                  />
+
+                  {viewMode === 'calendar' && calendarScale === 'day' && selectedDayHoliday && (
+                    <div className="hidden sm:flex items-center gap-1 px-2 h-8 rounded-xl bg-slate-100 dark:bg-white/[0.08] border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-200 shrink-0">
+                      <CalendarOff className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
+                      <span className="hidden @[740px]:inline truncate max-w-[110px]">
+                        {selectedDayHoliday.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDateHoliday(selectedDayIso)}
+                        className="tahoe-touch-target relative ml-0.5 p-0.5 rounded-md hover:bg-slate-200 dark:hover:bg-white/15 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                        title={`Unmark Holiday: ${selectedDayHoliday.name} (Open Today)`}
+                        aria-label={`Unmark Holiday: ${selectedDayHoliday.name}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Trailing Edge Strict Order: Pagination → Utilities / Overflow → +Book */}
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
+                  {viewMode === 'table' && (
+                    <SalonListPagination
+                      totalItems={filteredAppointments.length}
+                      currentPage={safeTablePage}
+                      pageSize={dynamicPageSize}
+                      onPageChange={setTablePage}
+                    />
+                  )}
+
+                  <SalonToolbarOverflowMenu
+                    compact={isOverflowMenuCompact}
+                    items={[
+                      {
+                        id: 'send-booking-link',
+                        label:
+                          activeSidePanel === 'dispatch'
+                            ? 'Close Send Booking Link'
+                            : 'Send Booking Link',
+                        title:
+                          activeSidePanel === 'dispatch'
+                            ? 'Close Send Booking Link'
+                            : 'Send Booking Link',
+                        icon: <Send className="w-4 h-4 shrink-0" />,
+                        onClick: openDispatchPanel,
+                        isActive: activeSidePanel === 'dispatch',
+                      },
+                      {
+                        id: 'manage-holidays',
+                        label:
+                          activeSidePanel === 'holidays'
+                            ? 'Close Holidays & Offs'
+                            : 'Working Days & Holidays',
+                        title:
+                          activeSidePanel === 'holidays'
+                            ? 'Close Holidays & Offs'
+                            : 'Working Days & Holidays',
+                        icon: <CalendarOff className="w-4 h-4 shrink-0" />,
+                        onClick: () => openHolidayPanel(),
+                        isActive: activeSidePanel === 'holidays',
+                      },
+                      {
+                        id: 'refresh-schedule',
+                        label: 'Refresh Schedule & Staff',
+                        title: 'Refresh Schedule & Staff',
+                        icon: (
+                          <RefreshCw
+                            className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                          />
+                        ),
+                        onClick: handleRefreshAll,
+                      },
                     ]}
+                    viewToggle={{
+                      layoutId: 'salon-schedule-view-mode',
+                      ariaLabel: 'Schedule view mode',
+                      value: viewMode,
+                      onChange: (next) => setViewMode(next as 'table' | 'calendar'),
+                      options: [
+                        { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                        { value: 'calendar', label: 'Calendar View', icon: <CalendarIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      ],
+                    }}
                   />
-                )}
 
-                {filterController.showToolbarSearch && (
-                  <SalonToolbarSearch
-                    value={searchTerm}
-                    onChange={setSearchTerm}
-                    placeholder="Search client, phone, service..."
-                    compact={filterController.isSearchCompact}
-                    surface="toolbar"
-                    enableSlashShortcut={false}
-                    className="flex-1 min-w-0 max-w-[300px]"
-                  />
-                )}
+                  {activeSidePanel !== 'booking' && (viewMode === 'calendar' || appointments.length > 0) && (
+                    <SalonToolbarPrimaryButton
+                      icon={<Plus className="w-3.5 h-3.5" />}
+                      label="Book Appointment"
+                      mobileLabel="Book"
+                      compact={isPrimaryButtonCompact || isAnyPanelOpen}
+                      onClick={() => handleOpenBooking()}
+                      isActive={false}
+                      title="Book Appointment"
+                    />
+                  )}
+                </div>
+              </SalonToolbarBar>
+            </div>
 
-                <SalonDrilldownFilterPill
-                  label={activeDrilldownLabel}
-                  onClear={handleResetScheduleFilters}
-                />
+            {/* Mobile Non-Overlapping 2-Tier Schedule Toolbar (< 768px) */}
+            <div className="md:hidden shrink-0">
+              <SalonToolbarBar compact className="!flex-col !items-stretch !gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0 w-full">
+                  <div className="flex items-center gap-1 min-w-0 flex-1">
+                    <SalonFiltersToggleButton
+                      isOpen={filterController.isFilterVisible}
+                      compact
+                      onClick={filterController.toggleFilters}
+                      activeCount={activeScheduleFilterCount}
+                    />
+                    {viewMode === 'calendar' && (
+                      <SalonSegmentedControl
+                        layoutId="salon-schedule-calendar-scale-mobile"
+                        ariaLabel="Calendar scale"
+                        compact
+                        className="w-fit shrink-0"
+                        buttonClassName="px-2 text-[11px]"
+                        value={calendarScale}
+                        onChange={setCalendarScale}
+                        options={[
+                          { value: 'day', label: 'Day' },
+                          { value: 'week', label: 'Wk' },
+                          { value: 'month', label: 'Mo' },
+                        ]}
+                      />
+                    )}
+                    <SalonToolbarSearch
+                      value={searchTerm}
+                      onChange={setSearchTerm}
+                      placeholder="Search client, phone..."
+                      compact
+                      surface="toolbar"
+                      enableSlashShortcut={false}
+                      className="min-w-0 max-w-full"
+                    />
+                  </div>
 
-                {viewMode === 'calendar' && calendarScale === 'day' && selectedDayHoliday && (
-                  <div className="hidden sm:flex items-center gap-1 px-2 h-8 rounded-xl bg-slate-100 dark:bg-white/[0.08] border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-200 shrink-0">
-                    <CalendarOff className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
-                    <span className="hidden @[740px]:inline truncate max-w-[110px]">
-                      {selectedDayHoliday.name}
-                    </span>
+                  <div className="flex items-center justify-end gap-1 shrink-0 ml-auto">
+                    {viewMode === 'table' && (
+                      <SalonListPagination
+                        totalItems={filteredAppointments.length}
+                        currentPage={safeTablePage}
+                        pageSize={dynamicPageSize}
+                        onPageChange={setTablePage}
+                      />
+                    )}
+                    <SalonToolbarOverflowMenu
+                      compact
+                      items={[
+                        {
+                          id: 'send-booking-link-mobile',
+                          label: activeSidePanel === 'dispatch' ? 'Close Send Booking Link' : 'Send Booking Link',
+                          title: activeSidePanel === 'dispatch' ? 'Close Send Booking Link' : 'Send Booking Link',
+                          icon: <Send className="w-4 h-4 shrink-0" />,
+                          onClick: openDispatchPanel,
+                          isActive: activeSidePanel === 'dispatch',
+                        },
+                        {
+                          id: 'manage-holidays-mobile',
+                          label: activeSidePanel === 'holidays' ? 'Close Holidays & Offs' : 'Working Days & Holidays',
+                          title: activeSidePanel === 'holidays' ? 'Close Holidays & Offs' : 'Working Days & Holidays',
+                          icon: <CalendarOff className="w-4 h-4 shrink-0" />,
+                          onClick: () => openHolidayPanel(),
+                          isActive: activeSidePanel === 'holidays',
+                        },
+                        {
+                          id: 'refresh-schedule-mobile',
+                          label: 'Refresh Schedule & Staff',
+                          title: 'Refresh Schedule & Staff',
+                          icon: (
+                            <RefreshCw
+                              className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                            />
+                          ),
+                          onClick: handleRefreshAll,
+                        },
+                      ]}
+                      viewToggle={{
+                        layoutId: 'salon-schedule-view-mode-mobile',
+                        ariaLabel: 'Schedule view mode',
+                        value: viewMode,
+                        onChange: (next) => setViewMode(next as 'table' | 'calendar'),
+                        options: [
+                          { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                          { value: 'calendar', label: 'Calendar View', icon: <CalendarIcon className="w-3.5 h-3.5 shrink-0" /> },
+                        ],
+                      }}
+                    />
+                    {activeSidePanel !== 'booking' && (viewMode === 'calendar' || appointments.length > 0) && (
+                      <SalonToolbarPrimaryButton
+                        icon={<Plus className="w-3.5 h-3.5" />}
+                        label="Book Appointment"
+                        mobileLabel="Book"
+                        compact
+                        onClick={() => handleOpenBooking()}
+                        isActive={false}
+                        title="Book Appointment"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {(Boolean(activeDrilldownLabel) || activeScheduleFilterCount > 0) && (
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] min-w-0 w-full">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none">
+                      {activeDrilldownLabel ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-500/12 text-teal-800 dark:text-teal-300 text-[11px] font-semibold truncate">
+                          Showing: {activeDrilldownLabel}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold truncate">
+                          {activeScheduleFilterCount} filter{activeScheduleFilterCount === 1 ? '' : 's'} active
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleToggleDateHoliday(selectedDayIso)}
-                      className="tahoe-touch-target relative ml-0.5 p-0.5 rounded-md hover:bg-slate-200 dark:hover:bg-white/15 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                      title={`Unmark Holiday: ${selectedDayHoliday.name} (Open Today)`}
-                      aria-label={`Unmark Holiday: ${selectedDayHoliday.name}`}
+                      onClick={handleResetScheduleFilters}
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white bg-slate-900/[0.05] dark:bg-white/[0.08] cursor-pointer"
                     >
+                      <span>Clear</span>
                       <X className="w-3 h-3" />
                     </button>
                   </div>
                 )}
-              </div>
-
-              {/* Trailing Edge Strict Order: Pagination → Utilities / Overflow → +Book */}
-              <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
-                {viewMode === 'table' && (
-                  <SalonListPagination
-                    totalItems={filteredAppointments.length}
-                    currentPage={safeTablePage}
-                    pageSize={dynamicPageSize}
-                    onPageChange={setTablePage}
-                  />
-                )}
-
-                <SalonToolbarOverflowMenu
-                  compact={isOverflowMenuCompact}
-                  items={[
-                    {
-                      id: 'send-booking-link',
-                      label:
-                        activeSidePanel === 'dispatch'
-                          ? 'Close Send Booking Link'
-                          : 'Send Booking Link',
-                      title:
-                        activeSidePanel === 'dispatch'
-                          ? 'Close Send Booking Link'
-                          : 'Send Booking Link',
-                      icon: <Send className="w-4 h-4 shrink-0" />,
-                      onClick: openDispatchPanel,
-                      isActive: activeSidePanel === 'dispatch',
-                    },
-                    {
-                      id: 'manage-holidays',
-                      label:
-                        activeSidePanel === 'holidays'
-                          ? 'Close Holidays & Offs'
-                          : 'Working Days & Holidays',
-                      title:
-                        activeSidePanel === 'holidays'
-                          ? 'Close Holidays & Offs'
-                          : 'Working Days & Holidays',
-                      icon: <CalendarOff className="w-4 h-4 shrink-0" />,
-                      onClick: () => openHolidayPanel(),
-                      isActive: activeSidePanel === 'holidays',
-                    },
-                    {
-                      id: 'refresh-schedule',
-                      label: 'Refresh Schedule & Staff',
-                      title: 'Refresh Schedule & Staff',
-                      icon: (
-                        <RefreshCw
-                          className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                        />
-                      ),
-                      onClick: handleRefreshAll,
-                    },
-                  ]}
-                  viewToggle={{
-                    layoutId: 'salon-schedule-view-mode',
-                    ariaLabel: 'Schedule view mode',
-                    value: viewMode,
-                    onChange: (next) => setViewMode(next as 'table' | 'calendar'),
-                    options: [
-                      { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                      { value: 'calendar', label: 'Calendar View', icon: <CalendarIcon className="w-3.5 h-3.5 shrink-0" /> },
-                    ],
-                  }}
-                />
-
-                {activeSidePanel !== 'booking' && (viewMode === 'calendar' || appointments.length > 0) && (
-                  <SalonToolbarPrimaryButton
-                    icon={<Plus className="w-3.5 h-3.5" />}
-                    label="Book Appointment"
-                    mobileLabel="Book"
-                    compact={isPrimaryButtonCompact || isAnyPanelOpen}
-                    onClick={() => handleOpenBooking()}
-                    isActive={false}
-                    title="Book Appointment"
-                  />
-                )}
-              </div>
-            </SalonToolbarBar>
+              </SalonToolbarBar>
+            </div>
 
             {/* ── WORKSPACE VIEW 1: CALENDAR VIEW ── */}
             {viewMode === 'calendar' && (
@@ -5658,7 +5824,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         </div>
 
                         {/* 1B. MOBILE DAY VIEW (Zero Horizontal Sliding - Clean Vertical Timeline) */}
-                        <div className="lg:hidden p-3 space-y-2.5">
+                        <div className="lg:hidden p-3 pb-[calc(96px+env(safe-area-inset-bottom))] space-y-2.5">
                           {/* Mobile Holiday / Half-Day Alert Banner */}
                           {selectedDayClosure && selectedDayIso >= todayIso && (
                             <div className="p-2.5 rounded-xl border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#181920]/95 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
@@ -5688,16 +5854,25 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           )}
 
                           {/* Clean View Subheader: Count + Booked Only Toggle */}
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 min-w-0">
-                              {mobileSelectedStylist === 'all'
-                                ? `${dayAppointments.length} appointment${dayAppointments.length === 1 ? '' : 's'} · ${stylists.length} stylists`
-                                : `${dayAppointments.length} booking${dayAppointments.length === 1 ? '' : 's'} with ${mobileSelectedStylist}`}
+                          <div className="flex items-center justify-between gap-2 min-w-0">
+                            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 min-w-0 truncate tabular-nums">
+                              {mobileSelectedStylist === 'all' ? (
+                                <>
+                                  <span className="md:hidden">
+                                    {dayAppointments.length} appt{dayAppointments.length === 1 ? '' : 's'} · {stylists.length} stylists
+                                  </span>
+                                  <span className="hidden md:inline">
+                                    {dayAppointments.length} appointment{dayAppointments.length === 1 ? '' : 's'} · {stylists.length} stylists
+                                  </span>
+                                </>
+                              ) : (
+                                `${dayAppointments.length} booking${dayAppointments.length === 1 ? '' : 's'} with ${mobileSelectedStylist}`
+                              )}
                             </span>
                             <button
                               type="button"
                               onClick={() => setMobileBookedOnly(!mobileBookedOnly)}
-                              className={`tahoe-touch-target relative min-h-[32px] h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 border ${mobileBookedOnly
+                              className={`tahoe-touch-target relative min-h-[32px] h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 whitespace-nowrap border ${mobileBookedOnly
                                 ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 font-bold'
                                 : 'bg-slate-50 dark:bg-[#181920] border-slate-200 dark:border-white/15 text-slate-600 dark:text-zinc-300'
                                 }`}
@@ -5707,7 +5882,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           </div>
 
                           {/* Stylist Selector Filter Pills (Edge-to-edge horizontal scroll) */}
-                          <div className="-mx-3 px-3 flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-1 scrollbar-none text-xs">
+                          <div data-no-ptr="true" className="-mx-3 px-3 flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-1 scrollbar-none text-xs">
                             <button
                               type="button"
                               onClick={() => handleSelectStylistFilter('all')}
@@ -6594,7 +6769,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 </div>
 
                 {/* Mobile Table Cards (Zero Horizontal Sliding) */}
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
                   {filteredAppointments.length === 0 ? (
                     <div className="col-span-full p-8 text-center text-slate-400 text-xs">
                       No appointments match your criteria.
@@ -6609,6 +6784,206 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             )}
 
           </div>
+
+          {/* ── MOBILE APPOINTMENT QUICK-VIEW BOTTOM SHEET (<= 767px Salon Only) ── */}
+          {typeof document !== 'undefined' &&
+            createPortal(
+              <MotionConfig reducedMotion="user">
+                <AnimatePresence>
+                  {mobileQuickViewAppt && (() => {
+                    const qvAppt = mobileQuickViewAppt;
+                    const qvTier = resolveClientMembershipTier(clientsRecords, {
+                      clientId: qvAppt.clientId,
+                      clientPhone: qvAppt.clientPhone,
+                      fallbackTier: qvAppt.membershipTier,
+                    });
+                    const qvStatus = String(qvAppt.status || 'booked').toLowerCase();
+                    const canSeatOrCheckIn =
+                      qvStatus === 'booked' || qvStatus === 'confirmed' || qvStatus === 'checked_in';
+                    const nextSeatStatus = qvStatus === 'checked_in' ? 'in_chair' : 'checked_in';
+                    const nextSeatLabel = qvStatus === 'checked_in' ? 'Seat' : 'Check In';
+
+                    return (
+                      <motion.div
+                        key="salon-mobile-appt-quick-view"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.16 }}
+                        onClick={() => setMobileQuickViewAppt(null)}
+                        className={`${isDarkMode ? 'dark' : ''} fixed inset-0 z-[120] md:hidden bg-black/25 dark:bg-black/45 flex items-end justify-center p-0`}
+                      >
+                        <motion.div
+                          role="dialog"
+                          aria-modal="true"
+                          aria-label="Appointment Quick View"
+                          data-salon-mobile-modal="true"
+                          initial={{ y: '100%', opacity: 0.96 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          exit={{ y: '100%', opacity: 0.96 }}
+                          transition={{ type: 'spring', stiffness: 420, damping: 36, mass: 0.85 }}
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-full max-h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] flex flex-col rounded-t-[24px] salon-tahoe-drawer-glass-floating overflow-hidden pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] text-slate-900 dark:text-zinc-100"
+                        >
+                          <div className="pt-3 pb-1 flex justify-center shrink-0" aria-hidden="true">
+                            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
+                          </div>
+
+                          <div className="px-4 py-2.5 flex items-start justify-between gap-2 border-b border-slate-200/70 dark:border-white/10">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <SalonClientTierName
+                                  name={qvAppt.clientName}
+                                  tier={qvTier}
+                                  variant="card"
+                                  className="text-base font-semibold truncate"
+                                />
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 whitespace-nowrap ${getStatusBadgeStyles(
+                                    qvAppt.status
+                                  )}`}
+                                >
+                                  {formatScheduleStatusLabel(qvAppt.status)}
+                                </span>
+                              </div>
+                              {qvAppt.clientPhone && (
+                                <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300 tabular-nums">
+                                  <span className="truncate">{qvAppt.clientPhone}</span>
+                                  <a
+                                    href={`tel:${qvAppt.clientPhone.replace(/\s+/g, '')}`}
+                                    aria-label="Call client"
+                                    className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-white/10 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 shrink-0"
+                                  >
+                                    <Phone className="w-3.5 h-3.5" />
+                                  </a>
+                                  {onNavigateToChats && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const phone = qvAppt.clientPhone;
+                                        setMobileQuickViewAppt(null);
+                                        onNavigateToChats(phone);
+                                      }}
+                                      aria-label="Message on WhatsApp"
+                                      className="w-7 h-7 rounded-lg bg-[#008069]/12 dark:bg-emerald-500/20 inline-flex items-center justify-center text-[#008069] dark:text-emerald-300 cursor-pointer shrink-0"
+                                    >
+                                      <MessageSquare className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setMobileQuickViewAppt(null)}
+                              aria-label="Close quick view"
+                              className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="p-4 space-y-3 overflow-y-auto scrollbar-none text-xs">
+                            <div className="grid grid-cols-2 gap-2.5 p-3 rounded-2xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/75 dark:border-white/10">
+                              <div className="min-w-0 col-span-2">
+                                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block">
+                                  Service(s)
+                                </span>
+                                <span className="text-sm font-semibold text-slate-900 dark:text-white break-words">
+                                  {qvAppt.serviceName}
+                                </span>
+                              </div>
+                              <div className="min-w-0">
+                                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block">
+                                  Date &amp; Time
+                                </span>
+                                <span className="font-semibold tabular-nums text-slate-800 dark:text-zinc-100">
+                                  {new Date(qvAppt.scheduledTime).toLocaleDateString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                  })}{' '}
+                                  · {formatTimeDisplay(qvAppt.scheduledTime)} ({qvAppt.durationMinutes}m)
+                                </span>
+                              </div>
+                              <div className="min-w-0 text-right">
+                                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block">
+                                  Bill Amount
+                                </span>
+                                <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                                  ₹{Number(qvAppt.price || 0).toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                              <div className="min-w-0">
+                                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block">
+                                  Stylist
+                                </span>
+                                <span className="font-semibold text-slate-800 dark:text-zinc-100 truncate block">
+                                  {qvAppt.stylistName}
+                                </span>
+                              </div>
+                              <div className="min-w-0 text-right">
+                                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block">
+                                  Station / Chair
+                                </span>
+                                <span className="font-semibold text-slate-800 dark:text-zinc-100 truncate block">
+                                  {qvAppt.chairNumber || 'Floor Chair'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              {canSeatOrCheckIn && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void handleUpdateStatus(qvAppt._id, nextSeatStatus);
+                                    setMobileQuickViewAppt(null);
+                                  }}
+                                  className="h-10 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium cursor-pointer"
+                                >
+                                  {nextSeatLabel}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const target = qvAppt;
+                                  setMobileQuickViewAppt(null);
+                                  openDetailsPanel(target);
+                                  setDetailsTab('reschedule');
+                                }}
+                                className="h-10 px-3 rounded-xl bg-slate-100 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-sm font-medium cursor-pointer"
+                              >
+                                Reschedule
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const target = qvAppt;
+                                  setMobileQuickViewAppt(null);
+                                  openDetailsPanel(target);
+                                }}
+                                className="h-10 px-3 rounded-xl bg-slate-100 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-sm font-medium cursor-pointer"
+                              >
+                                Open Full Dossier
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setMobileQuickViewAppt(null)}
+                                className="h-10 px-3 rounded-xl bg-white dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 text-sm font-medium cursor-pointer"
+                              >
+                                Close
+                              </button>
+                            </div>
+                          </div>
+                        </motion.div>
+                      </motion.div>
+                    );
+                  })()}
+                </AnimatePresence>
+              </MotionConfig>,
+              document.body
+            )}
 
           {/* ── RIGHT SIDE INSPECTOR DRAWER / MOBILE BOTTOM SHEET ── */}
           <SalonSplitInspector

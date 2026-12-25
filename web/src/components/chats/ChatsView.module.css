@@ -531,3 +531,76 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Salon OS Mobile-Only (<= 767px) Adaptive GPU Fast Path — Zero Desktop or Non-Salon Bleed */
+@media (max-width: 767px) {
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .trayGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .trayGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .sidebarGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .sidebarGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .floatingHeaderLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .floatingHeaderDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .floatingComposerLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .floatingComposerDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .inspectorGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .inspectorGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .modalGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .modalGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .specularPillLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .specularPillDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .trayGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .trayGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .sidebarGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .sidebarGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .floatingHeaderLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .floatingHeaderDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .floatingComposerLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .floatingComposerDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .inspectorGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .inspectorGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .modalGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .modalGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .specularPillLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .specularPillDark {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .trayGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .trayGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .scrollViewport {
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .sidebarGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .floatingHeaderLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .floatingComposerLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .inspectorGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .modalGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .sidebarGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .floatingHeaderLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .floatingComposerLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .inspectorGlassLight,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .modalGlassLight {
+    background-color: rgba(255, 255, 255, 0.94) !important;
+  }
+
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .sidebarGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .floatingHeaderDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .floatingComposerDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .inspectorGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="balanced"]) .modalGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .sidebarGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .floatingHeaderDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .floatingComposerDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .inspectorGlassDark,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .modalGlassDark {
+    background-color: rgba(20, 20, 24, 0.95) !important;
+  }
+
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .chatCanvasSalonLight::before,
+  :global(html[data-app="salon"][data-perf-tier="lite"]) .chatCanvasSalonDark::before {
+    mix-blend-mode: normal !important;
+  }
+}

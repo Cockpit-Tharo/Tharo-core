@@ -550,8 +550,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [magicReplyBtnEl, setMagicReplyBtnEl] = useState<HTMLButtonElement | null>(null);
   const [scheduleSendBtnEl, setScheduleSendBtnEl] = useState<HTMLButtonElement | null>(null);
   const [locationBtnEl, setLocationBtnEl] = useState<HTMLButtonElement | null>(null);
+  const [mobileToolsBtnEl, setMobileToolsBtnEl] = useState<HTMLButtonElement | null>(null);
+  const [isMobileToolsOpen, setIsMobileToolsOpen] = useState(false);
   const [viewsBtnEl, setViewsBtnEl] = useState<HTMLButtonElement | null>(null);
   const noteTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const focusScrollTimersRef = useRef<number[]>([]);
   const lastTypingSentRef = useRef<{ customerId: string; sentAt: number } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => nowEpochMs());
 
@@ -3363,17 +3366,36 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const isNearBottomRef = useRef<boolean>(true);
   const prevScrollCustomerIdRef = useRef<string | null>(null);
 
-  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
+  const scrollToBottom = (behavior: ScrollBehavior = 'smooth', allowWindowScroll = true) => {
     if (messagesContainerRef.current) {
       messagesContainerRef.current.scrollTo({
         top: messagesContainerRef.current.scrollHeight,
         behavior
       });
     }
-    if (messagesEndRef.current) {
+    if (allowWindowScroll && messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior, block: 'end' });
     }
   };
+
+  const clearFocusScrollTimers = () => {
+    if (focusScrollTimersRef.current.length > 0) {
+      focusScrollTimersRef.current.forEach((id) => window.clearTimeout(id));
+      focusScrollTimersRef.current = [];
+    }
+  };
+
+  const scheduleKeyboardPinScroll = () => {
+    clearFocusScrollTimers();
+    scrollToBottom('auto', false);
+    const t1 = window.setTimeout(() => scrollToBottom('smooth', false), 140);
+    const t2 = window.setTimeout(() => scrollToBottom('smooth', false), 320);
+    focusScrollTimersRef.current = [t1, t2];
+  };
+
+  useEffect(() => {
+    return () => clearFocusScrollTimers();
+  }, []);
 
   useEffect(() => {
     const curCustId = activeCustomer?._id || null;
@@ -3381,31 +3403,39 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     if (isThreadSwitch) {
       prevScrollCustomerIdRef.current = curCustId;
       isNearBottomRef.current = true;
-      scrollToBottom('auto');
+      scrollToBottom('auto', false);
       return;
     }
     if (isNearBottomRef.current) {
-      scrollToBottom('auto');
+      scrollToBottom('auto', false);
     }
   }, [messages, activeCustomer?._id]);
 
-  // Keep chat pinned to bottom when mobile keyboard opens or visualViewport changes
+  // Keep chat pinned to bottom when mobile keyboard opens or visualViewport shrinks (without scrollIntoView viewport pan loop)
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let resizeRaf: number | null = null;
+    let lastHeight = window.visualViewport?.height ?? window.innerHeight;
 
     const handleViewportChange = () => {
-      scrollToBottom('auto');
-      setTimeout(() => scrollToBottom('smooth'), 120);
-      setTimeout(() => scrollToBottom('smooth'), 300);
+      const nextHeight = window.visualViewport?.height ?? window.innerHeight;
+      if (Math.abs(nextHeight - lastHeight) < 8) return;
+      lastHeight = nextHeight;
+      if (resizeRaf !== null) return;
+      resizeRaf = window.requestAnimationFrame(() => {
+        resizeRaf = null;
+        if (isNearBottomRef.current) {
+          scrollToBottom('auto', false);
+        }
+      });
     };
 
     window.visualViewport?.addEventListener('resize', handleViewportChange);
-    window.visualViewport?.addEventListener('scroll', handleViewportChange);
     window.addEventListener('resize', handleViewportChange);
 
     return () => {
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
       window.visualViewport?.removeEventListener('resize', handleViewportChange);
-      window.visualViewport?.removeEventListener('scroll', handleViewportChange);
       window.removeEventListener('resize', handleViewportChange);
     };
   }, []);
@@ -4470,35 +4500,78 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       {/* Inner Content Container: Optional Multi-Branch Toggle Strip + Split Inbox Columns */}
       <div className="relative z-10 flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         {hasBranchChannelSwitcher && (
-          <div
-            className={`shrink-0 px-3 pt-2.5 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2.5 bg-white/55 dark:bg-[#14151a]/55 backdrop-blur-md ${
-              activeCustomer || activeGroup ? 'hidden md:flex' : 'flex'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto scrollbar-none">
-              <SalonSegmentedControl
-                layoutId="chats-branch-channel-tabs"
-                ariaLabel="WhatsApp branch inbox switcher"
-                compact={false}
-                equalWidth={false}
-                className="shrink-0"
-                buttonClassName="px-3 text-[12px] whitespace-nowrap"
-                value={activeChannelKey}
-                onChange={handleSelectBranchChannel}
-                options={visibleTenantChannels.map((ch) => ({
-                  value: ch.phoneNumberId || ch.channelId,
-                  label: ch.label || ch.displayPhoneNumber,
-                  title: `${ch.label}${ch.displayPhoneNumber ? ` (${ch.displayPhoneNumber})` : ''}`,
-                }))}
-              />
-            </div>
-            {activeBranchChannel?.displayPhoneNumber && (
-              <div className="hidden sm:flex items-center gap-1.5 shrink-0 text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 tabular-nums">
-                <Smartphone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
-                <span>{activeBranchChannel.displayPhoneNumber}</span>
+          <>
+            {isSalonInbox && (
+              <div
+                data-no-ptr="true"
+                className={`flex md:hidden shrink-0 h-9 px-3 border-b border-slate-200/70 dark:border-white/10 items-center gap-4 overflow-x-auto scrollbar-none bg-white/90 dark:bg-[#14151a]/90 ${
+                  activeCustomer || activeGroup ? 'hidden' : ''
+                }`}
+                role="tablist"
+                aria-label="WhatsApp branch inbox switcher"
+              >
+                {visibleTenantChannels.map((ch) => {
+                  const key = ch.phoneNumberId || ch.channelId;
+                  const isActive = activeChannelKey === key || activeBranchChannel?.channelId === ch.channelId;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => handleSelectBranchChannel(key)}
+                      className={`relative h-full inline-flex items-center text-[12.5px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        isActive
+                          ? 'font-semibold text-[#0f766e] dark:text-emerald-300'
+                          : 'font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      <span>{ch.label || ch.displayPhoneNumber}</span>
+                      {isActive && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute bottom-0 inset-x-0 h-[2px] rounded-full bg-[#008069] dark:bg-emerald-400"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
-          </div>
+            <div
+              className={`shrink-0 px-3 pt-2.5 pb-2 border-b border-slate-200/60 dark:border-white/10 items-center justify-between gap-2.5 bg-white/55 dark:bg-[#14151a]/55 backdrop-blur-md ${
+                isSalonInbox
+                  ? 'hidden md:flex'
+                  : activeCustomer || activeGroup
+                  ? 'hidden md:flex'
+                  : 'flex'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto scrollbar-none">
+                <SalonSegmentedControl
+                  layoutId="chats-branch-channel-tabs"
+                  ariaLabel="WhatsApp branch inbox switcher"
+                  compact={false}
+                  equalWidth={false}
+                  className="shrink-0"
+                  buttonClassName="px-3 text-[12px] whitespace-nowrap"
+                  value={activeChannelKey}
+                  onChange={handleSelectBranchChannel}
+                  options={visibleTenantChannels.map((ch) => ({
+                    value: ch.phoneNumberId || ch.channelId,
+                    label: ch.label || ch.displayPhoneNumber,
+                    title: `${ch.label}${ch.displayPhoneNumber ? ` (${ch.displayPhoneNumber})` : ''}`,
+                  }))}
+                />
+              </div>
+              {activeBranchChannel?.displayPhoneNumber && (
+                <div className="hidden sm:flex items-center gap-1.5 shrink-0 text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 tabular-nums">
+                  <Smartphone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+                  <span>{activeBranchChannel.displayPhoneNumber}</span>
+                </div>
+              )}
+            </div>
+          </>
         )}
 
         <div className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
@@ -5214,7 +5287,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           }}
           data-scroll-top={listScrollTop}
           data-scroll-bottom={listScrollBottom}
-          className={`flex-1 px-2 py-2 space-y-0.5 ${styles.scrollViewport}`}
+          className={`flex-1 px-2 py-2 ${isSalonInbox ? 'pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2' : ''} space-y-0.5 ${styles.scrollViewport}`}
         >
           {effectiveQueue === 'groups' ? (
             isLoadingGroups ? (
@@ -5572,7 +5645,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             }`}
           >
             {/* Customer Info & Mobile Back Button */}
-            <div className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0 overflow-hidden">
               <button
                 type="button"
                 onClick={() => onSelectCustomer(null)}
@@ -5587,7 +5660,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
               <div
                 onClick={() => setIsDrawerOpen(true)}
-                className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0 cursor-pointer hover:opacity-90 transition"
+                className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0 overflow-hidden cursor-pointer hover:opacity-90 transition"
                 title={`View ${verticalProfile.contactNoun.toLowerCase()} details`}
               >
                 <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold text-xs shrink-0 shadow-xs">
@@ -5596,7 +5669,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 <div className="flex-1 min-w-0">
                   <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-1.5 sm:gap-2 min-w-0">
                     <span className="truncate min-w-0">{activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone || (activeCustomer.whatsappUsername ? `@${activeCustomer.whatsappUsername}` : activeCustomer.bsuid)}</span>
-                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden sm:inline shrink-0">
+                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden @[560px]:inline truncate max-w-[132px]">
                       {unmaskedCustomers[activeCustomer._id]?.phone ?? activeCustomer.phone ?? (activeCustomer.whatsappUsername ? `@${activeCustomer.whatsappUsername}` : activeCustomer.bsuid)}
                     </span>
                     {!unmaskedCustomers[activeCustomer._id]?.phone &&
@@ -5705,29 +5778,31 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       disabled={updatingBotMode}
                       onClick={() => void handleToggleBotMode('pipo')}
                       aria-pressed={!showHumanActive}
-                      className={`relative px-2 sm:px-2.5 py-1 rounded-full text-[10.5px] sm:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
+                      aria-label="Switch to Pipo 24x7 AI mode"
+                      className={`relative px-1.5 @[560px]:px-2.5 py-1 rounded-full text-[10.5px] @[560px]:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
                         !showHumanActive
                           ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950 shadow-2xs'
                           : 'text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10'
                       }`}
                     >
                       <Bot className="w-3 h-3 shrink-0" />
-                      <span className="hidden sm:inline">Pipo 24×7</span>
-                      <span className="sm:hidden">Pipo</span>
+                      <span className="hidden @[560px]:inline">Pipo 24×7</span>
+                      <span className="@[560px]:hidden">AI</span>
                     </button>
                     <button
                       type="button"
                       disabled={updatingBotMode}
                       onClick={() => void handleToggleBotMode('human')}
                       aria-pressed={showHumanActive}
-                      className={`relative px-2 sm:px-2.5 py-1 rounded-full text-[10.5px] sm:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
+                      aria-label="Switch to Human mode"
+                      className={`relative px-1.5 @[560px]:px-2.5 py-1 rounded-full text-[10.5px] @[560px]:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
                         showHumanActive
                           ? 'bg-amber-500/20 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200 border border-amber-400/40'
                           : 'text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10'
                       }`}
                     >
                       <User className="w-3 h-3 shrink-0" />
-                      <span>Human</span>
+                      <span className="hidden @[420px]:inline">Human</span>
                     </button>
                   </div>
                 );
@@ -7237,7 +7312,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           </div>
 
           {/* Floating Tahoe Liquid Glass Composer Area (Overlaying scroll viewport) */}
-          <div className="px-3 sm:px-4 pt-1 pb-3 absolute bottom-0 inset-x-0 z-20 pointer-events-none">
+          <div className={isSalonInbox ? 'px-2.5 sm:px-4 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3 absolute bottom-0 inset-x-0 z-20 pointer-events-none' : 'px-3 sm:px-4 pt-1 pb-3 absolute bottom-0 inset-x-0 z-20 pointer-events-none'}>
             <div className="pointer-events-auto">
             {sendError && (
               <div className="mb-2 px-3 py-1.5 bg-rose-50/95 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/60 rounded-xl text-[11px] text-rose-700 dark:text-rose-200 flex items-center justify-between gap-2">
@@ -7656,15 +7731,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           value={inputText}
                           onChange={(e) => handleInputChange(e.target.value, e.target.selectionStart ?? undefined)}
                           onKeyDown={handleKeyDown}
-                          onFocus={() => {
-                            scrollToBottom('auto');
-                            setTimeout(() => scrollToBottom('smooth'), 120);
-                            setTimeout(() => scrollToBottom('smooth'), 300);
-                            setTimeout(() => scrollToBottom('smooth'), 500);
-                          }}
+                          onFocus={scheduleKeyboardPinScroll}
+                          onBlur={clearFocusScrollTimers}
                           placeholder="Write a private note (@name to mention team, @remind in 30m or tomorrow 10am)"
                           maxLength={1024}
-                          className="w-full px-3.5 py-2 text-sm rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60 focus:outline-none resize-none leading-snug transition"
+                          className="w-full px-3.5 py-2 text-base md:text-sm rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60 focus:outline-none resize-none leading-snug transition"
                         />
                       </div>
                       <button
@@ -7753,7 +7824,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     )}
                     <form
                       onSubmit={handleSendMessage}
-                      className={`px-2.5 py-2 rounded-[22px] space-y-1.5 ${
+                      className={`${isSalonInbox ? 'px-2 py-1.5 sm:px-2.5 sm:py-2 rounded-[20px] sm:rounded-[22px] space-y-1 sm:space-y-1.5' : 'px-2.5 py-2 rounded-[22px] space-y-1.5'} ${
                         isDark ? styles.floatingComposerDark : styles.floatingComposerLight
                       }`}
                     >
@@ -7945,15 +8016,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 }
                               }
                             }}
-                            onFocus={() => {
-                              scrollToBottom('auto');
-                              setTimeout(() => scrollToBottom('smooth'), 120);
-                              setTimeout(() => scrollToBottom('smooth'), 300);
-                              setTimeout(() => scrollToBottom('smooth'), 500);
-                            }}
+                            onFocus={scheduleKeyboardPinScroll}
+                            onBlur={clearFocusScrollTimers}
                             placeholder="Type a message or / for snippets"
                             maxLength={1024}
-                            className="w-full min-h-[36px] max-h-[124px] px-2.5 py-1.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug overflow-y-auto"
+                            className={`w-full ${isSalonInbox ? 'min-h-[34px] sm:min-h-[36px] text-base md:text-sm' : 'min-h-[36px] text-sm'} max-h-[124px] px-2.5 py-1.5 bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug overflow-y-auto`}
                           />
                           {inputText.length > 800 && (
                             <span
@@ -8011,8 +8078,66 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         )}
                       </div>
 
-                      {/* Secondary Composer Tool Row: Compact Tools (< 540px pane) + Polish Draft + Tone + Multi-Number Send Via */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5">
+                      {/* Compact Single-Strip Mobile Composer Tools (< 768px Salon Only) */}
+                      {isSalonInbox && (
+                        <div
+                          data-no-ptr="true"
+                          className="flex md:hidden flex-nowrap items-center justify-between gap-1.5 h-8 pt-1 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5 overflow-x-auto scrollbar-none"
+                        >
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={handlePolishDraft}
+                              disabled={!inputText.trim() || isPolishingDraft || isSending}
+                              className="h-7 px-2.5 rounded-xl bg-[#008069]/12 hover:bg-[#008069]/20 dark:bg-emerald-500/18 text-[#008069] dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              {isPolishingDraft ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Wand2 className="w-3 h-3" />
+                              )}
+                              <span>{isPolishingDraft ? 'Polishing' : 'Polish'}</span>
+                            </button>
+
+                            <button
+                              ref={setMobileToolsBtnEl}
+                              type="button"
+                              onClick={() => setIsMobileToolsOpen((prev) => !prev)}
+                              aria-expanded={isMobileToolsOpen}
+                              className="h-7 px-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <Sparkles className="w-3 h-3 text-[#008069] dark:text-emerald-400" />
+                              <span>Tools</span>
+                              <ChevronDown className="w-3 h-3 opacity-70" />
+                            </button>
+                          </div>
+
+                          {multiNumberEnabled && visibleTenantChannels.length > 1 && (
+                            <div className="flex items-center gap-1 shrink-0 min-w-0">
+                              <div className="w-[126px] max-w-[40vw] shrink-0">
+                                <SalonSelect
+                                  aria-label="Reply from WhatsApp line"
+                                  value={replyChannelId}
+                                  onValueChange={(val) => setReplyChannelId(val)}
+                                  className="w-full [@media(pointer:coarse)]:!min-h-[28px] !min-h-[28px] !h-7 !py-0 px-2 rounded-xl text-[11px] font-semibold bg-white/88 dark:bg-[#14151a]/88 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 [&>span:first-child]:!truncate [&>span:first-child]:!whitespace-nowrap"
+                                >
+                                  <option value="auto">
+                                    Auto ({activeCustomer.channelLabel || activeBranchChannel?.label || 'Line'})
+                                  </option>
+                                  {visibleTenantChannels.map((ch) => (
+                                    <option key={ch.channelId} value={ch.channelId}>
+                                      {ch.label} ({ch.displayPhoneNumber})
+                                    </option>
+                                  ))}
+                                </SalonSelect>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Secondary Composer Tool Row (Desktop/Tablet or non-Salon untouched) */}
+                      <div className={`${isSalonInbox ? 'hidden md:flex' : 'flex'} flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5`}>
                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                           <div className="flex @[540px]:hidden items-center gap-1 shrink-0 mr-0.5">
                             <button
@@ -8143,6 +8268,102 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       onClose={() => setIsEmojiPickerOpen(false)}
                       onSelectEmoji={handleInsertEmoji}
                     />
+
+                    {isSalonInbox && (
+                      <TahoeAnchoredPopover
+                        open={isMobileToolsOpen}
+                        anchorEl={mobileToolsBtnEl}
+                        onClose={() => setIsMobileToolsOpen(false)}
+                        preferredPlacement="top-start"
+                        width={272}
+                        showArrow={false}
+                        role="dialog"
+                        ariaLabel="Composer tools"
+                      >
+                        <div className="p-2.5 space-y-2 text-xs">
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsMobileToolsOpen(false);
+                                setIsInternalNote(true);
+                              }}
+                              className="h-9 px-2.5 rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Lock className="w-3.5 h-3.5 shrink-0" />
+                              <span>Private Note</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsMobileToolsOpen(false);
+                                setMobileToolsBtnEl((prev) => prev);
+                                handleOpenMagicReplies();
+                              }}
+                              className="h-9 px-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100 font-semibold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Sparkles className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+                              <span>Quick Replies</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsMobileToolsOpen(false);
+                                setShowQuickActions(false);
+                                setIsMagicReplyOpen(false);
+                                setIsScheduleSendOpen(false);
+                                setIsEmojiPickerOpen(false);
+                                setLocationError(null);
+                                setIsLocationPopoverOpen(true);
+                              }}
+                              className="h-9 px-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100 font-semibold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <MapPin className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+                              <span>Location Pin</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsMobileToolsOpen(false);
+                                handleOpenSchedulePopover();
+                              }}
+                              className="h-9 px-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100 font-semibold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Clock className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+                              <span>Schedule</span>
+                            </button>
+                          </div>
+                          <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/10 space-y-1">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                              Polish Tone
+                            </span>
+                            <div className="grid grid-cols-2 gap-1">
+                              {(
+                                [
+                                  { id: 'professional', label: 'Professional' },
+                                  { id: 'friendly', label: 'Friendly' },
+                                  { id: 'concise', label: 'Concise' },
+                                  { id: 'fix_grammar', label: 'Fix Grammar' },
+                                ] as const
+                              ).map((t) => (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  onClick={() => setPolishTone(t.id)}
+                                  className={`h-8 px-2 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                                    polishTone === t.id
+                                      ? 'bg-[#008069] text-white dark:bg-emerald-500 dark:text-slate-950'
+                                      : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300'
+                                  }`}
+                                >
+                                  {t.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </TahoeAnchoredPopover>
+                    )}
 
                     <TahoeAnchoredPopover
                       open={isLocationPopoverOpen}

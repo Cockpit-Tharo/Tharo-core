@@ -1760,7 +1760,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               </div>
 
               {/* Mobile Submission Cards */}
-              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
                 {paginatedSubmissions.map((sub) => {
                   const tier = getSubmissionTier(sub);
                   const isSelected = activeViewSubmission?._id === sub._id;
@@ -2167,7 +2167,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </div>
 
             {/* Mobile Template Cards */}
-            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
               {paginatedTemplates.map((tpl) => {
                 const isTplActive =
                   activeDispatchTemplate?._id === tpl._id ||
@@ -2426,7 +2426,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               </div>
 
               {/* Mobile Allergy Watchlist Cards */}
-              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-2 min-h-0 overflow-y-auto scrollbar-none`}>
                 {paginatedAllergies.map((s) => {
                   const tier = getSubmissionTier(s);
                   return (

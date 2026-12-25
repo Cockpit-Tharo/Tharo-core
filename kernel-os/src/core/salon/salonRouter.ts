@@ -3582,7 +3582,6 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         });
       }
     }
-    const wtPersonaCtx = await resolveSalonPersonaContext(req);
     const timeScope = normalizeWidgetTimeScope(req.query.timeScope, 'day');
     const wallNow = new Date();
     const parseSelectedAnchorDate = (raw: unknown): Date => {
@@ -3602,6 +3601,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const currentMonthKey = `${nowIst.year}-${String(nowIst.month + 1).padStart(2, '0')}`;
 
     const [
+      wtPersonaCtx,
       apptFilter,
       invFilter,
       expFilter,
@@ -3616,11 +3616,14 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       poFilter,
       auditFilter,
       pkgTplFilter,
+      movementFilter,
       branchSettings,
       inventorySettings,
       allSettingsDocs,
-      jwtUserDoc
+      jwtUserDoc,
+      resolvedTenantInfo
     ] = await Promise.all([
+      resolveSalonPersonaContext(req),
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId }),
@@ -3635,12 +3638,20 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId }),
+      buildSalonFilter(tenantId, {
+        branchId,
+        extra: {
+          createdAt: { $gte: win.scopeStart, $lte: win.scopeEnd },
+          type: { $in: ['pos_sale', 'pos_return', 'service_consumption', 'backbar_usage', 'wastage', 'audit_adjustment'] },
+        },
+      }),
       getOrCreateSalonSettings(tenantId, branchId),
       getResolvedInventorySettings(tenantId, branchId),
       SalonSettings.find({ tenantId }).lean(),
       (req as any).user?.userId
         ? User.findById((req as any).user.userId).select('name displayName email role').lean().catch(() => null)
-        : Promise.resolve(null)
+        : Promise.resolve(null),
+      resolveMongoTenantId(tenantId)
     ]);
 
     const [
@@ -3658,8 +3669,8 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       purchaseOrders,
       stockAudits,
       packageTemplates,
-      resolvedTenantInfo,
-      scopedMovementDocs
+      scopedMovementDocs,
+      tenantSettingsDoc
     ] = await Promise.all([
       SalonAppointment.find(apptFilter).lean(),
       SalonInvoice.find(invFilter).lean(),
@@ -3675,27 +3686,17 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       SalonPurchaseOrder.find(poFilter).sort({ expectedDeliveryDate: 1 }).lean(),
       SalonStockAudit.find(auditFilter).sort({ createdAt: -1 }).limit(10).lean(),
       SalonPackageTemplate.find(pkgTplFilter).lean(),
-      resolveMongoTenantId(tenantId),
-      SalonStockMovement.find(
-        await buildSalonFilter(tenantId, {
-          branchId,
-          extra: {
-            createdAt: { $gte: win.scopeStart, $lte: win.scopeEnd },
-            type: { $in: ['pos_sale', 'pos_return', 'service_consumption', 'backbar_usage', 'wastage', 'audit_adjustment'] },
-          },
-        })
-      ).lean(),
+      SalonStockMovement.find(movementFilter).lean(),
+      resolvedTenantInfo?.mongoTenantId
+        ? Tenant.findById(resolvedTenantInfo.mongoTenantId)
+            .select('settings.holidays settings.weeklyOffDays settings.salonPolicy')
+            .lean()
+            .catch(() => null)
+        : Promise.resolve(null),
     ]);
 
     const attendanceDocs = allAttendanceDocs.filter((a: any) => a.date === todayIso);
     const waitlistDocs = allWaitlistDocs.filter((w: any) => w.status === 'Waiting' || w.status === 'Notified');
-
-    const tenantSettingsDoc: any = resolvedTenantInfo?.mongoTenantId
-      ? await Tenant.findById(resolvedTenantInfo.mongoTenantId)
-          .select('settings.holidays settings.weeklyOffDays settings.salonPolicy')
-          .lean()
-          .catch(() => null)
-      : null;
 
     const effectiveHolidays =
       Array.isArray(branchSettings?.holidays) && branchSettings.holidays.length > 0

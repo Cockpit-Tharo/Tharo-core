@@ -57,6 +57,7 @@ import { getVerticalConfig } from '@/config/verticals';
 import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
 import { ConnectedEditWidgetsModal } from '@/components/widgets/EditWidgetsModal';
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
+import { detectInitialPerfTier, subscribeAdaptivePerfTier } from '@/lib/devicePerformanceTier';
 import { MobileProfileView } from '@/components/layout/MobileProfileView';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { usePlatformStatus } from '@/hooks/usePlatformStatus';
@@ -190,6 +191,28 @@ function HomeContent() {
       new CustomEvent('tharo-pipo-state-change', { detail: { isOpen: isPipoOpen } })
     );
   }, [isPipoOpen]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (activeVertical !== 'salon') {
+      delete root.dataset.app;
+      delete root.dataset.perfTier;
+      return;
+    }
+    root.dataset.app = 'salon';
+    root.dataset.perfTier = detectInitialPerfTier();
+    const unsubscribe = subscribeAdaptivePerfTier((tier) => {
+      if (root.dataset.app === 'salon') {
+        root.dataset.perfTier = tier;
+      }
+    });
+    return () => {
+      unsubscribe();
+      delete root.dataset.app;
+      delete root.dataset.perfTier;
+    };
+  }, [activeVertical]);
 
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
   const [weddingMobileChatOpen, setWeddingMobileChatOpen] = useState(false);
@@ -1401,6 +1424,7 @@ function HomeContent() {
 
       {/* Mobile Browser Pull-Down-to-Refresh Gesture Controller */}
       <MobilePullToRefresh
+        activeVertical={activeVertical}
         onRefresh={async () => {
           await fetchTenantData(true);
           if (activeVertical === 'wedding_os' && typeof window !== 'undefined') {
@@ -2210,6 +2234,7 @@ function HomeContent() {
         }
         isDarkMode={isDarkMode}
         activeTab={activeTab}
+        activeVertical={activeVertical}
         isMobileChat={
           activeTab === 'chats' &&
           (activeCustomer !== null || (activeVertical === 'wedding_os' && weddingMobileChatOpen))

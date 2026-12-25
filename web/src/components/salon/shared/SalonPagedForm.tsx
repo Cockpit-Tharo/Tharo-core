@@ -61,6 +61,7 @@ interface SalonPagedFormProps {
   submitDisabled?: boolean;
   submitIcon?: React.ReactNode;
   submitButtonClassName?: string;
+  cancelButtonClassName?: string;
   topBanner?: React.ReactNode;
   bodyClassName?: string;
   footerClassName?: string;
@@ -89,6 +90,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   submitDisabled = false,
   submitIcon,
   submitButtonClassName = 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white',
+  cancelButtonClassName = 'min-h-[44px] lg:min-h-0 h-auto lg:h-9',
   topBanner,
   bodyClassName = '',
   footerClassName = '',
@@ -105,6 +107,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   const lastPackedDimsRef = useRef<{ width: number; ceiling: number }>({ width: 0, ceiling: 0 });
   const [pages, setPages] = useState<number[][]>(() => buildStrictSections(blocks));
   const [isLayoutReady, setIsLayoutReady] = useState<boolean>(false);
+  const isLayoutReadyRef = useRef<boolean>(false);
   const [pageIndex, setPageIndex] = useState<number>(0);
   const [validationError, setValidationError] = useState<SalonValidationError | null>(null);
   const [prevResetKey, setPrevResetKey] = useState(resetKey);
@@ -115,6 +118,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     setPrevResetKey(resetKey);
     setPageIndex(0);
     setValidationError(null);
+    isLayoutReadyRef.current = false;
     setIsLayoutReady(false);
     setPages(buildStrictSections(blocks));
   }
@@ -148,6 +152,27 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     blocksRef.current = blocks;
   }, [blocks]);
 
+  const isKeyboardOrEditableFocused = useCallback((): boolean => {
+    if (typeof document === 'undefined') return false;
+    if (document.documentElement.dataset.keyboardOpen === 'true') return true;
+    const active = document.activeElement as HTMLElement | null;
+    if (!active || !formRef.current?.contains(active)) return false;
+    if (active.isContentEditable) return true;
+    const tag = active.tagName;
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag === 'INPUT') {
+      const type = (active as HTMLInputElement).type?.toLowerCase();
+      return (
+        type !== 'checkbox' &&
+        type !== 'radio' &&
+        type !== 'range' &&
+        type !== 'button' &&
+        type !== 'submit'
+      );
+    }
+    return false;
+  }, []);
+
   const recomputePages = useCallback((force = false) => {
     const currentBlocks = blocksRef.current;
     const form = formRef.current;
@@ -155,6 +180,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     const host = measureHostRef.current;
     if (!form || !viewport || !host || currentBlocks.length === 0) {
       setPages(buildStrictSections(currentBlocks));
+      isLayoutReadyRef.current = true;
       setIsLayoutReady(true);
       return;
     }
@@ -166,6 +192,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       Math.abs(settledWidth - lastPackedDimsRef.current.width) <= 6 &&
       Math.abs(settledCeiling - lastPackedDimsRef.current.ceiling) <= 6
     ) {
+      isLayoutReadyRef.current = true;
       setIsLayoutReady(true);
       return;
     }
@@ -195,6 +222,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     );
     if (measuredEls.length !== currentBlocks.length) {
       setPages(buildStrictSections(currentBlocks));
+      isLayoutReadyRef.current = true;
       setIsLayoutReady(true);
       return;
     }
@@ -218,6 +246,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       }
       return nextPages;
     });
+    isLayoutReadyRef.current = true;
     setIsLayoutReady(true);
   }, []);
 
@@ -229,11 +258,18 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     recomputePages(true);
 
     // One verification pass after sibling KPI/drawer 200ms slide animations settle
-    settleTimer = window.setTimeout(() => recomputePages(false), 260);
+    settleTimer = window.setTimeout(() => {
+      if (isLayoutReadyRef.current && isKeyboardOrEditableFocused()) return;
+      recomputePages(false);
+    }, 260);
 
     const scheduleResizeRecompute = () => {
+      if (isLayoutReadyRef.current && isKeyboardOrEditableFocused()) return;
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(() => recomputePages(false), 120);
+      debounceTimer = window.setTimeout(() => {
+        if (isLayoutReadyRef.current && isKeyboardOrEditableFocused()) return;
+        recomputePages(false);
+      }, 120);
     };
 
     const { inspectorRoot, workspaceRoot } = resolveInspectorBoundingElements(formRef.current);
@@ -269,7 +305,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       window.removeEventListener('orientationchange', scheduleResizeRecompute);
       window.visualViewport?.removeEventListener('resize', scheduleResizeRecompute);
     };
-  }, [recomputePages, structureKey, resetKey]);
+  }, [recomputePages, isKeyboardOrEditableFocused, structureKey, resetKey]);
 
   const totalPages = Math.max(1, pages.length);
   const safePage = Math.min(pageIndex, totalPages - 1);
@@ -349,6 +385,9 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   );
 
   const activeIndices = pages[safePage] || blocks.map((_, i) => i);
+  const submitHeightClass = /\b(?:min-h-|h-(?:\d+|\[))/.test(submitButtonClassName)
+    ? ''
+    : 'min-h-[44px] lg:min-h-0 h-auto lg:h-9';
   const activePageTitle = useMemo(() => {
     for (const idx of activeIndices) {
       if (blocks[idx]?.pageTitle) return blocks[idx].pageTitle;
@@ -432,7 +471,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               key="pager-cancel"
               type="button"
               onClick={onCancel}
-              className="min-h-[44px] lg:min-h-0 h-auto lg:h-9 px-4 lg:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer"
+              className={`${cancelButtonClassName} px-4 lg:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer`}
             >
               {cancelLabel}
             </button>
@@ -453,7 +492,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               key="pager-next"
               type="button"
               onClick={handleNextPage}
-              className={`min-h-[44px] lg:min-h-0 h-auto lg:h-9 px-4 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 ${submitButtonClassName}`}
+              className={`${submitHeightClass} px-4 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 ${submitButtonClassName}`.trim()}
             >
               <span>Next</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -463,7 +502,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               key="pager-submit"
               type="submit"
               disabled={isSubmitting || submitDisabled}
-              className={`min-h-[44px] lg:min-h-0 h-auto lg:h-9 px-4 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50 ${submitButtonClassName}`}
+              className={`${submitHeightClass} px-4 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50 ${submitButtonClassName}`.trim()}
             >
               {isSubmitting ? (
                 <>
