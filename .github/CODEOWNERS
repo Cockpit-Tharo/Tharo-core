@@ -1,0 +1,53 @@
+# Multi-OS Protected Zones — Require explicit owner review on PRs touching frozen Salon OS or guardrails
+
+# --- Frozen Salon OS Domain ---
+/kernel-os/src/models/salon/                          @himanklalani @rathod006
+/kernel-os/src/core/salon/                            @himanklalani @rathod006
+/kernel-os/src/adapters/salon/                        @himanklalani @rathod006
+/kernel-os/src/core/templates/salonTemplateLibrary.ts @himanklalani @rathod006
+/web/src/components/salon/                            @himanklalani @rathod006
+/web/src/components/chats/                            @himanklalani @rathod006
+/web/src/components/chats/ChatsView.module.css        @himanklalani @rathod006
+/web/src/styles/salon-mobile.css                      @himanklalani @rathod006
+/web/src/lib/pagedFormLayout.ts                       @himanklalani @rathod006
+/web/src/components/widgets/SalonBento.module.css     @himanklalani @rathod006
+/web/src/components/widgets/SalonBentoCharts.tsx      @himanklalani @rathod006
+/web/src/components/widgets/SalonBentoWidgets.tsx     @himanklalani @rathod006
+/web/src/components/widgets/SalonDashboardHero.tsx    @himanklalani @rathod006
+/web/src/hooks/useSalonHeroLayout.ts                  @himanklalani @rathod006
+/web/src/lib/salonDashboardGreeting.ts                @himanklalani @rathod006
+/web/src/lib/salonHolidays.ts                         @himanklalani @rathod006
+/web/src/components/profile/salon/                    @himanklalani @rathod006
+/web/src/config/verticals/salonConfig.tsx             @himanklalani @rathod006
+/web/src/types/salon.ts                               @himanklalani @rathod006
+/web/src/app/book/                                    @himanklalani @rathod006
+/web/src/app/forms/                                   @himanklalani @rathod006
+/web/src/app/pay/salon/                               @himanklalani @rathod006
+/web/src/app/globals.css                              @himanklalani @rathod006
+
+# --- Frozen Salon Live Runtime Shell ---
+/web/src/app/page.tsx                                 @himanklalani @rathod006
+/web/src/app/layout.tsx                               @himanklalani @rathod006
+/web/src/lib/devicePerformanceTier.ts                 @himanklalani @rathod006
+/web/src/components/layout/                           @himanklalani @rathod006
+/web/src/components/profile/UserProfileModal.tsx      @himanklalani @rathod006
+/web/src/components/widgets/EditWidgetsModal.tsx      @himanklalani @rathod006
+/web/src/components/widgets/WidgetRegistry.ts         @himanklalani @rathod006
+/web/src/components/widgets/DashboardWidgetGrid.tsx   @himanklalani @rathod006
+/web/src/components/widgets/WidgetWrapper.tsx         @himanklalani @rathod006
+/web/src/hooks/useDashboardWidgets.ts                 @himanklalani @rathod006
+/web/src/hooks/useNotificationManager.ts              @himanklalani @rathod006
+/web/src/hooks/useMobileKeyboardViewport.ts           @himanklalani @rathod006
+/web/src/hooks/useMobileSheetLock.ts                  @himanklalani @rathod006
+/web/src/components/pipo/PipoAIDrawer.tsx              @himanklalani @rathod006
+/web/src/components/suggestions/NextStepPopup.tsx     @himanklalani @rathod006
+/web/src/components/suggestions/useSuggestionsEngine.ts @himanklalani @rathod006
+
+# --- Guardrails & Isolation Infrastructure ---
+/.agents/rules/                                       @himanklalani @rathod006
+/os-zones.json                                        @himanklalani @rathod006
+/.githooks/                                           @himanklalani @rathod006
+/scripts/verify-zone.mjs                              @himanklalani @rathod006
+/scripts/os-lock.mjs                                  @himanklalani @rathod006
+/.github/workflows/zone-guard.yml                     @himanklalani @rathod006
+/.github/CODEOWNERS                                   @himanklalani @rathod006

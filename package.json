@@ -1,0 +1,11 @@
+{
+  "name": "tharo-core-root",
+  "private": true,
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "verify:zone": "node scripts/verify-zone.mjs",
+    "os:lock": "node scripts/os-lock.mjs lock",
+    "os:unlock": "node scripts/os-lock.mjs unlock",
+    "os:status": "node scripts/os-lock.mjs status"
+  }
+}

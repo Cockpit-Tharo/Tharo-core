@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Priority 0 AI Execution Guardrails Constitution — hard Multi-OS zone isolation, Read & Fork (never refactor) law, zero unauthorized deletions, and mandatory verify:zone gate.
+---
+
 # 00 — AI Execution Guardrails, Anti-Hallucination & 3-Zone Isolation Constitution
 
 > **PRIORITY:** Highest-priority rule file in `rules/`. Applies automatically to **every OS vertical** in `tharo-core`. Read and obey before planning, auditing, or editing any code.
@@ -17,13 +22,15 @@
 
 ---
 
-## 3. Strict 3-Zone Isolation & Shared Platform Rule
-1. **Zone 1 — Frozen Verticals (NEVER TOUCH):** Never edit domain files of another OS vertical (`models/salon/**`, `core/salon/**`, `web/src/components/salon/**`, `web/src/components/chats/**`, `SALON_OS_CONTEXT.md`) or mutate any existing `.salon-*` rule inside `web/src/app/globals.css`.
-2. **Zone 2 — Shared Platform Core (Additive Opt-In Only):**
-   - **Shared CSS & Visual DNA:** Never duplicate platform-wide focus, selection, mint-hover, or Obsidian surface rules per vertical and never edit existing rules in `globals.css`. Place shared multi-OS platform CSS inside `web/src/styles/tharo-platform.css` scoped to `[data-tharo-workspace="true"]`, and apply `data-tharo-workspace="true" data-salon-mint-selects="true"` on every new OS workspace root.
-   - **Shared Shell Components (`Header`, `FloatingNavRail`, `UtilitySidePanels`, `MobileProfileView`, `UserProfileModal`, `EditWidgetsModal`, `CommandSearchModal`, `PipoAIDrawer`, `api/widgets/telemetry`):** Never hardcode `activeVertical === 'salon'` for universal platform actions (Sign Out, Switch Account, Appearance). For vertical-specific panels (Settings tabs, Widget presets/telemetry, Suggestions, Pipo AI), extend additively via a **Vertical Registry / explicit `activeVertical` branch**—leaving the `salon` branch 100% untouched.
-3. **Zone 3 — Active Vertical Sandbox:** Keep all domain logic, routes, models, and vertical-specific themes strictly inside the active vertical's directory.
-4. **Mandatory Zero-Impact Proof:** After every task touching a Zone 2 shared file, verify via `git diff` that ZERO Salon-specific code paths, styles, or behaviors were altered.
+## 3. Hard Multi-OS Zone Isolation — "Read & Fork, Never Refactor"
+1. **`salon` & `salon_shell` in `os-zones.json` (HARD FROZEN — READ-ONLY INSPIRATION ONLY):**
+   - During any non-Salon task (`wedding`, `clinic`, `real_estate`, etc.), ALL files listed in `salon` and `salon_shell` inside `os-zones.json` are **100% READ-ONLY**. Never edit, refactor, reformat, or commit changes to any file in `salon`, `salon_shell`, or `frozen_rules` without explicit human authorization (`UNLOCK_ZONES`).
+   - Treat `salon` and `salon_shell` strictly as a **read-only UI/UX & engineering reference**: open and study them for inspiration, never touch them in code.
+2. **Forbidden Cross-OS Branching ("Read & Fork, Never Refactor"):**
+   - **FORBIDDEN:** Adding `if (activeVertical === 'wedding_os')` (or `'clinic'`, `'real_estate'`, etc.) branches inside Salon's live runtime shell (`page.tsx`, `Header.tsx`, `FloatingNavRail.tsx`, `UtilitySidePanels.tsx`, `MobileProfileView.tsx`, `UserProfileModal.tsx`, `EditWidgetsModal.tsx`, `useNotificationManager.ts`, `PipoAIDrawer.tsx`), or generalizing/mutating `Salon*` shared primitives (`SalonSelect.tsx`, `SalonPagedForm.tsx`, `SalonSplitInspector.tsx`) for another OS.
+   - **REQUIRED:** Copy and adapt the visual pattern, styling, and UX mechanics into the active vertical's **own isolated directory** (`web/src/components/weds/**` for Wedding OS, etc.), keeping 100% of Salon OS untouched.
+3. **Active Vertical Sandbox:** Keep all domain logic, routes, models, styles, and vertical shell components strictly inside the active vertical's zone defined in `os-zones.json`.
+4. **Mandatory `verify:zone` Gate:** Before declaring any task complete, execute `ACTIVE_OS=<os> npm run verify:zone` from the repository root and confirm **exit code `0`**.
 
 ---
 
@@ -55,7 +62,7 @@ Every screen, bar, card, table, modal, and drawer MUST satisfy all of the follow
 
 ## 6. Mandatory Iterative Self-Verification Loop (Before Reporting "Done")
 Never finish on the first draft. Before declaring any task complete, loop and verify:
-1. **Diff & Restoration Check:** Run `git diff` to confirm zero unintended deletions, zero hidden buttons, and zero cross-vertical file leaks.
+1. **Diff & Restoration Check:** Run `git diff` AND `ACTIVE_OS=<os> npm run verify:zone` to confirm zero unintended deletions, zero hidden buttons, and zero cross-vertical file leaks.
 2. **Wiring & Math Check:** Verify every touched button, Filter Drawer, Dynamic Pagination control, Add/Edit/View drawer, and KPI/statistic formula is wired end-to-end with zero `NaN`, broken states, or stale caches.
 3. **Build & Test Gate:** Pass TypeScript typecheck (`tsc --noEmit`), full frontend + backend builds, and all relevant automated test suites.
 4. **Honest Reporting:** If anything could not be tested (e.g., live browser check or production credentials), state it plainly—never claim an unrun check passed.

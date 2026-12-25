@@ -1,0 +1,71 @@
+name: Multi-OS Zone Isolation Guard
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+
+jobs:
+  zone-isolation-guard:
+    name: Enforce Multi-OS Zone Isolation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Resolve comparison range & label unlocks
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            ACTIVE_OS_REF="${{ github.head_ref }}"
+          else
+            BEFORE="${{ github.event.before }}"
+            if [ -z "${BEFORE}" ] || [ "${BEFORE}" = "0000000000000000000000000000000000000000" ]; then
+              if git rev-parse --verify "${{ github.sha }}~1" >/dev/null 2>&1; then
+                BASE_SHA="${{ github.sha }}~1"
+              else
+                BASE_SHA=""
+              fi
+            else
+              BASE_SHA="${BEFORE}"
+            fi
+            ACTIVE_OS_REF="${{ github.ref_name }}"
+          fi
+
+          UNLOCKS=""
+          LABELS_JSON='${{ toJson(github.event.pull_request.labels.*.name) }}'
+          if echo "${LABELS_JSON}" | grep -q '"allow-frozen-salon-edit"'; then
+            UNLOCKS="${UNLOCKS},salon,salon_shell"
+          fi
+          if echo "${LABELS_JSON}" | grep -q '"allow-rules-edit"'; then
+            UNLOCKS="${UNLOCKS},frozen_rules"
+          fi
+          if echo "${LABELS_JSON}" | grep -q '"allow-cross-os-edit"'; then
+            UNLOCKS="${UNLOCKS},salon,salon_shell,wedding,clinic,real_estate"
+          fi
+          UNLOCKS="${UNLOCKS#,}"
+
+          echo "base_sha=${BASE_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "unlocks=${UNLOCKS}" >> "${GITHUB_OUTPUT}"
+          echo "head_ref=${ACTIVE_OS_REF}" >> "${GITHUB_OUTPUT}"
+
+      - name: Run Multi-OS Zone Isolation Verification
+        env:
+          UNLOCK_ZONES: ${{ steps.meta.outputs.unlocks }}
+        run: |
+          if [ -n "${{ steps.meta.outputs.base_sha }}" ]; then
+            node scripts/verify-zone.mjs --range "${{ steps.meta.outputs.base_sha }}..${{ github.sha }}"
+          else
+            echo "Initial push with no parent commit; skipping range diff."
+          fi
