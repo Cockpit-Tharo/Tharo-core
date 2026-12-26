@@ -23,7 +23,8 @@ import {
   MessageSquare,
   Users,
   FileText,
-  Megaphone
+  Megaphone,
+  ChevronLeft
 } from 'lucide-react';
 import styles from './TahoeShell.module.css';
 
@@ -48,6 +49,7 @@ interface HeaderProps {
   onOpenBilling?: () => void;
   onHomeClick?: () => void;
   onBack?: () => void;
+  canGoBack?: boolean;
   onNavigateSubTab?: (verticalId: string, subTab: string) => void;
   isNotificationOpen?: boolean;
   isPipoOpen?: boolean;
@@ -148,6 +150,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenProfile,
   onOpenSettings,
   onOpenBilling,
+  onBack,
+  canGoBack = false,
   onNavigateSubTab,
   isNotificationOpen = false,
   isPipoOpen = false,
@@ -419,6 +423,20 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Menu className="w-[18px] h-[18px] sm:w-4 sm:h-4" />
         </button>
+
+        {/* Mobile-only Salon Back Button (returns to previous page across tabs/sub-pages) */}
+        {activeVertical === 'salon' && canGoBack && onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            data-testid="salon-mobile-back-btn"
+            className="tahoe-touch-target relative md:hidden w-7 h-7 rounded-xl flex items-center justify-center bg-slate-900/5 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/10 dark:hover:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0"
+            title="Back to previous page"
+            aria-label="Back to previous page"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        )}
 
         {/* WhatsApp Toggle Icon + Inline Collapsible Segmented Capsule */}
         <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">

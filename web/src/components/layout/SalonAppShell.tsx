@@ -1310,6 +1310,7 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
           activeTab={activeTab}
           onTabChange={handleNavigateTab}
           onBack={handleGoBack}
+          canGoBack={canGoBack}
           tenant={tenant}
           onSeedDemo={handleSeedDemo}
           isLoadingDemo={isLoadingDemo}

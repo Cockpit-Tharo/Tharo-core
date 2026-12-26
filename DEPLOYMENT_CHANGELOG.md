@@ -15,6 +15,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.15-dev (26 December 2026)
+
+### Salon OS Mobile Back Button (`md:hidden`) for Instant Previous-Page Navigation
+* **Author / Contributor**: Himank Lalani
+* **Date**: 26 December 2026
+* **Feature / Modification (`Header.tsx`, `SalonAppShell.tsx`)**:
+  - Added a compact, mobile-only (`md:hidden`) Back button (`<ChevronLeft />`, `w-7 h-7` with `44px` `.tahoe-touch-target`) right beside the menu trigger in `web/src/components/layout/Header.tsx`, scoped strictly to `activeVertical === 'salon' && canGoBack && onBack`.
+  - Wired `canGoBack={canGoBack}` from `web/src/components/layout/SalonAppShell.tsx` to `Header` so navigating between any Salon sub-pages, WhatsApp views, Automation, Connectors, Suggestions, or Profile lets phone users return step-by-step to the exact previous page with one tap.
+  - Zero changes to desktop/tablet (`>= 768px`), `globals.css`, or any non-Salon OS vertical.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon UNLOCK_ZONES=salon_shell npm run verify:zone`)**: PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit && npm run build` — PASS.
+* **Why Added / Business Necessity**: Phone users switching between Salon pages, WhatsApp inbox, and bottom-dock views previously had no visible one-tap Back button to return to the previous page.
+* **Decision Rationale & Architecture**: Reused the existing `navHistory` stack and `handleGoBack` handler already maintained by `SalonAppShell.tsx` and exposed it through a `md:hidden` Salon-only header button next to the menu icon so it fits `360px–430px` phones cleanly without altering desktop/tablet headers or other verticals.
+
+---
+
 ## Release: v3.14.14-dev (26 December 2026)
 
 ### Instant Salon Tab Switching (SWR + Parallel Prefetch), Backend Query/Auth Latency Wins & Zero-Logout Per-Session Auth
