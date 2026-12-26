@@ -303,13 +303,6 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
       if (!silent) setLoading(true);
       setLoadFailed(false);
       try {
-        if (!sessionCoreSsoSynced) {
-          sessionCoreSsoSynced = true;
-          await weddingApiFetch('/auth/core-sso', { method: 'POST' }).catch(() => {
-            sessionCoreSsoSynced = false;
-          });
-        }
-
         const weddingsRes = await weddingApiFetch('/planner/weddings');
         const list: any[] = Array.isArray(weddingsRes?.weddings) ? weddingsRes.weddings : [];
         const demo: any | null = weddingsRes?.demoWedding || null;

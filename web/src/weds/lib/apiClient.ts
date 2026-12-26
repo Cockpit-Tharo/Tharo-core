@@ -43,26 +43,9 @@ export async function weddingApiFetch<T = any>(
     }
   }
 
-  // Forward Core JWT only for Planner/Host/SSO routes when no explicit Authorization header is set,
-  // keeping Planner CSR APIs & SSR cookies synced to the same workspace without affecting Guest/Crew auth.
-  if (
-    typeof window !== 'undefined' &&
-    !headers['Authorization'] &&
-    !headers['authorization'] &&
-    (normalizedPath.startsWith('/api/wedding/planner/') ||
-      normalizedPath.startsWith('/api/wedding/host/') ||
-      normalizedPath.startsWith('/api/wedding/auth/core-sso'))
-  ) {
-    try {
-      const coreToken = window.localStorage.getItem('tharo_jwt_token');
-      if (coreToken && coreToken.trim()) {
-        headers['Authorization'] = `Bearer ${coreToken.trim()}`;
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-  }
-
+  // Strict OS Auth Isolation: Wedding OS relies exclusively on its own HttpOnly cookies
+  // (`wed_planner_sid`, `wed_sid_<weddingId>`) via `credentials: 'include'` and NEVER reads
+  // Salon/Core `tharo_jwt_token` or `accessToken`.
   const res = await fetch(normalizedPath, {
     ...init,
     credentials: 'include',

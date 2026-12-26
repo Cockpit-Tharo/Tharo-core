@@ -262,19 +262,10 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     let cancelled = false;
     const hydrateIdentity = async () => {
       try {
-        if (typeof window !== 'undefined' && window.localStorage.getItem('tharo_jwt_token')) {
-          await weddingApiFetch('/auth/core-sso', { method: 'POST' }).catch(() => null);
-        }
-        const [meSettled, agencySettled] = await Promise.allSettled([
-          weddingApiFetch<{ user?: any }>('/auth/me'),
-          weddingApiFetch<{ agency?: any; user?: any }>('/planner/agency'),
-        ]);
+        const agencyRes = await weddingApiFetch<{ agency?: any; user?: any }>('/planner/agency');
         if (cancelled) return;
 
-        const user =
-          (meSettled.status === 'fulfilled' && meSettled.value?.user) ||
-          (agencySettled.status === 'fulfilled' && agencySettled.value?.user) ||
-          null;
+        const user = agencyRes?.user || null;
         if (user) {
           setPlannerIdentity({
             id: user._id ? String(user._id) : user.id ? String(user.id) : null,
@@ -283,8 +274,8 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
             role: user.agencyRole || user.role || null,
           });
         }
-        if (agencySettled.status === 'fulfilled' && agencySettled.value?.agency) {
-          const ag = agencySettled.value.agency;
+        if (agencyRes?.agency) {
+          const ag = agencyRes.agency;
           if (ag._id) setAgencyId(String(ag._id));
           const cleanName = String(ag.name || 'Wedding Studio').replace(' — Dev Studio', '').trim();
           setAgencyName(cleanName || 'Wedding Studio');
@@ -293,7 +284,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
           } catch {}
         }
       } catch {
-        // Non-blocking; WeddingPlannerHubView also handles OTP prompt if session expired
+        // Non-blocking; WeddingPlannerHubView handles Wedding-only auth/error states
       }
     };
 

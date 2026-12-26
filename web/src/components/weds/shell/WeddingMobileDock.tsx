@@ -29,7 +29,6 @@ import {
 } from 'lucide-react';
 import { TabType } from '@/types';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { logoutAndRedirect } from '@/lib/api';
 import { isLocalDevHostname } from '@/lib/verticalHostConfig';
 import { isWeddingSubdomainHost } from '@/weds/lib/routing';
 import { OS_SWITCH_ORDER } from '@/components/layout/FloatingNavRail';
@@ -440,24 +439,18 @@ export const WeddingMobileProfileView: React.FC<{
 
           <button
             type="button"
-            onClick={() => router.push('/login?switch=1')}
-            data-testid="mobile-switch-account-btn"
-            className="w-full min-h-[48px] px-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] bg-white/95 dark:bg-[#14161c]/95 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/[0.04] cursor-pointer"
-          >
-            <span className="flex items-center gap-3 text-[13px] font-semibold text-slate-900 dark:text-white">
-              <Key className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
-              <span>{plannerIdentity?.email ? 'Switch Account / Login' : 'Sign In / Create Account'}</span>
-            </span>
-            <ChevronRight className="w-4 h-4 text-slate-400" />
-          </button>
-
-          <button
-            type="button"
             onClick={() => {
               void fetch('/api/wedding/auth/logout', { method: 'POST', credentials: 'include' })
                 .catch(() => {})
                 .finally(() => {
-                  void logoutAndRedirect();
+                  try {
+                    Object.keys(window.localStorage).forEach((k) => {
+                      if (k.startsWith('tharo_wedding_') || k === 'wed_active_id') {
+                        window.localStorage.removeItem(k);
+                      }
+                    });
+                  } catch {}
+                  window.dispatchEvent(new Event('tharo:wedding-session-updated'));
                 });
             }}
             data-testid="mobile-sign-out-btn"
@@ -465,7 +458,7 @@ export const WeddingMobileProfileView: React.FC<{
           >
             <span className="flex items-center gap-3 text-[13px] font-semibold text-rose-700 dark:text-rose-300">
               <LogOut className="w-4 h-4 shrink-0" />
-              <span>Sign Out</span>
+              <span>Sign Out of Wedding Studio</span>
             </span>
             <ChevronRight className="w-4 h-4 text-rose-400" />
           </button>

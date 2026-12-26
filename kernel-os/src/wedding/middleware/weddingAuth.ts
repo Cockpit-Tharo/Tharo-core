@@ -310,12 +310,21 @@ function extractTokenFromCookieOrBearer(req: Request, cookieName: string): strin
 
 /**
  * Hard-locked localhost development bypass for Event Planner Studio routes ONLY.
- * Unconditionally returns `false` in production (`NODE_ENV === 'production'`),
- * regardless of any environment variable.
+ * - Unconditionally returns `false` in production (`NODE_ENV === 'production'`),
+ *   regardless of any environment variable.
+ * - In local development (`NODE_ENV !== 'production'`), defaults to `true` so
+ *   developers can run without `.env` edits, unless explicitly disabled via
+ *   `WEDDING_DEV_AUTH_BYPASS=false` or `WEDDING_REQUIRE_PLANNER_AUTH=true`.
  */
 export function isLocalPlannerDevBypassEnabled(): boolean {
   if (process.env.NODE_ENV === 'production') return false;
-  return process.env.WEDDING_DEV_AUTH_BYPASS === 'true';
+  if (
+    process.env.WEDDING_DEV_AUTH_BYPASS === 'false' ||
+    process.env.WEDDING_REQUIRE_PLANNER_AUTH === 'true'
+  ) {
+    return false;
+  }
+  return true;
 }
 
 let devBypassInflight: Promise<WeddingUserJwtPayload | null> | null = null;
@@ -352,6 +361,9 @@ export async function resolveLocalDevPlannerBypassUser(): Promise<WeddingUserJwt
 
 /**
  * Requires an authenticated Wedding Planner (`wed_planner_sid` or Bearer).
+ * In local dev (when bypass is active), ignores Salon/Core cookies completely,
+ * injects the real Dev Studio `super_admin` `req.weddingUser`, and mints a real
+ * `wed_planner_sid` HttpOnly cookie so SSE streams and downloads also carry it.
  */
 export const requireWeddingPlanner = async (req: Request, res: Response, next: NextFunction) => {
   const token = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
@@ -367,20 +379,17 @@ export const requireWeddingPlanner = async (req: Request, res: Response, next: N
           .select('_id agencyId role agencyRole hostSide allowedWeddingIds weddingPermissions name isActive')
           .lean();
         if (!user || !user.isActive) {
-          return res.status(401).json({ error: 'Planner account is inactive or missing.' });
+          if (!isLocalPlannerDevBypassEnabled()) {
+            return res.status(401).json({ error: 'Planner account is inactive or missing.' });
+          }
+        } else {
+          req.weddingUser = normalizeWeddingUserPayload(user);
+          return next();
         }
-        req.weddingUser = normalizeWeddingUserPayload(user);
-        return next();
       }
     } catch {
-      // Fall through to unified Core SSO check when token isn't a valid Wedding JWT
+      // Ignore invalid or Salon/Core tokens; fall through to Core SSO (prod) or local dev bypass
     }
-  }
-
-  const ssoUser = await resolveWeddingUserFromCoreToken(req, { allowHost: false }).catch(() => null);
-  if (ssoUser && ssoUser.role === 'planner') {
-    req.weddingUser = ssoUser;
-    return next();
   }
 
   if (isLocalPlannerDevBypassEnabled()) {
@@ -388,11 +397,22 @@ export const requireWeddingPlanner = async (req: Request, res: Response, next: N
       const bypassUser = await resolveLocalDevPlannerBypassUser();
       if (bypassUser) {
         req.weddingUser = bypassUser;
+        if (!res.headersSent) {
+          const minted = signWeddingUserJwt(bypassUser);
+          const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+          res.cookie(PLANNER_COOKIE_NAME, minted, buildFirstPartyCookieOptions(expiresAt, req));
+        }
         return next();
       }
     } catch (err) {
       console.warn('[Wedding Dev Auth Bypass Error]', (err as any)?.message || err);
     }
+  }
+
+  const ssoUser = await resolveWeddingUserFromCoreToken(req, { allowHost: false }).catch(() => null);
+  if (ssoUser && ssoUser.role === 'planner') {
+    req.weddingUser = ssoUser;
+    return next();
   }
 
   return res.status(401).json({

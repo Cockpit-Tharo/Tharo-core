@@ -551,14 +551,11 @@ export function useWeddingWidgets({
     if (skipTelemetryFetch || !verticalWidgetIds.length) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('tharo_jwt_token') : null;
-      const tenantId = typeof window !== 'undefined' ? localStorage.getItem('tharo_tenant_id') : null;
       const res = await fetch('/api/widgets/telemetry', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
         },
         body: JSON.stringify({
           vertical: 'wedding_os',

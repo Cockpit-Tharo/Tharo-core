@@ -72,6 +72,13 @@ router.post('/logout', (req: Request, res: Response) => {
   const clearOpts = buildClearCookieOptions(req);
   res.clearCookie(PLANNER_COOKIE_NAME, clearOpts);
   res.clearCookie(HOST_COOKIE_NAME, clearOpts);
+  if (req.cookies && typeof req.cookies === 'object') {
+    for (const cookieName of Object.keys(req.cookies)) {
+      if (cookieName.startsWith('wed_sid_')) {
+        res.clearCookie(cookieName, clearOpts);
+      }
+    }
+  }
   return res.json({ success: true });
 });
 
@@ -87,16 +94,15 @@ router.get('/me', requireWeddingHostOrPlanner, (req: Request, res: Response) => 
  */
 router.post('/core-sso', async (req: Request, res: Response) => {
   try {
-    const ssoUser = await resolveWeddingUserFromCoreToken(req, { allowHost: true });
-    if (ssoUser) {
-      const token = signWeddingUserJwt(ssoUser);
-      const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
-      const cookieName = ssoUser.role === 'host' ? HOST_COOKIE_NAME : PLANNER_COOKIE_NAME;
-      res.cookie(cookieName, token, buildFirstPartyCookieOptions(expiresAt, req));
-      return res.json({ user: ssoUser, synced: true });
-    }
-
     if (isLocalPlannerDevBypassEnabled()) {
+      const ssoUser = await resolveWeddingUserFromCoreToken(req, { allowHost: true }).catch(() => null);
+      if (ssoUser) {
+        const token = signWeddingUserJwt(ssoUser);
+        const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+        const cookieName = ssoUser.role === 'host' ? HOST_COOKIE_NAME : PLANNER_COOKIE_NAME;
+        res.cookie(cookieName, token, buildFirstPartyCookieOptions(expiresAt, req));
+        return res.json({ user: ssoUser, synced: true });
+      }
       const bypassUser = await resolveLocalDevPlannerBypassUser();
       if (bypassUser) {
         const token = signWeddingUserJwt(bypassUser);
@@ -104,6 +110,15 @@ router.post('/core-sso', async (req: Request, res: Response) => {
         res.cookie(PLANNER_COOKIE_NAME, token, buildFirstPartyCookieOptions(expiresAt, req));
         return res.json({ user: bypassUser, synced: true, devBypass: true });
       }
+    }
+
+    const ssoUser = await resolveWeddingUserFromCoreToken(req, { allowHost: true });
+    if (ssoUser) {
+      const token = signWeddingUserJwt(ssoUser);
+      const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      const cookieName = ssoUser.role === 'host' ? HOST_COOKIE_NAME : PLANNER_COOKIE_NAME;
+      res.cookie(cookieName, token, buildFirstPartyCookieOptions(expiresAt, req));
+      return res.json({ user: ssoUser, synced: true });
     }
 
     const coreCheck = await detectNonWeddingCoreSession(req).catch(() => ({

@@ -218,8 +218,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const previewBtnRef = useRef<HTMLButtonElement | null>(null);
   const [host, setHost] = useState<string>(hostProp || '');
   const [bootstrapping, setBootstrapping] = useState(true);
-  const [authBlockReason, setAuthBlockReason] = useState<'none' | 'no_session' | 'non_wedding_workspace'>('none');
+  const [weddingAuthRequired, setWeddingAuthRequired] = useState(false);
+  const [retryingWorkspace, setRetryingWorkspace] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [wedOtpIdentifier, setWedOtpIdentifier] = useState('');
+  const [wedOtpChallengeId, setWedOtpChallengeId] = useState('');
+  const [wedOtpCode, setWedOtpCode] = useState('');
+  const [wedOtpDevCode, setWedOtpDevCode] = useState<string | null>(null);
+  const [wedOtpSent, setWedOtpSent] = useState(false);
+  const [wedOtpBusy, setWedOtpBusy] = useState(false);
 
   // Agency & Portfolio state
   const [agency, setAgency] = useState<any>(null);
@@ -439,77 +446,40 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   }, []);
 
-  // Initial session hydration: Core SSO cookie sync or backend-gated local dev bypass (`WEDDING_DEV_AUTH_BYPASS=true`).
-  // Never blindly redirect to `/login` when a user already has an active non-Wedding Core session (prevents ping-pong loop).
+  // Initial session hydration: strictly isolated Wedding OS endpoints (`credentials: 'include'`).
+  // Zero calls to Salon `/login`, zero `core-sso` bridge, zero reads of `tharo_jwt_token`.
   useEffect(() => {
     let cancelled = false;
 
     const init = async () => {
       setBootstrapping(true);
       setAuthError(null);
-      setAuthBlockReason('none');
-      let coreSsoCode: string | null = null;
-      const hasCoreToken =
-        typeof window !== 'undefined' && Boolean(window.localStorage.getItem('tharo_jwt_token'));
-
+      setWeddingAuthRequired(false);
       try {
-        try {
-          await weddingApiFetch('/auth/core-sso', { method: 'POST' });
-        } catch (ssoErr: any) {
-          coreSsoCode = ssoErr?.code || null;
-        }
-        if (cancelled) return;
         await loadPortfolio();
-        try {
-          window.sessionStorage.removeItem('tharo_wed_login_redirect_ts');
-        } catch {}
       } catch (err: any) {
         if (cancelled) return;
         const status = Number(err?.status || 0);
         if (status === 401 || status === 403) {
-          if (coreSsoCode === 'NON_WEDDING_CORE_TENANT' || hasCoreToken) {
-            setAuthBlockReason('non_wedding_workspace');
-            setAuthError(
-              'Signed in to a non-Wedding workspace — switch to a Wedding Studio account or enable WEDDING_DEV_AUTH_BYPASS=true in kernel-os/.env for local dev.'
-            );
-          } else {
-            setAuthBlockReason('no_session');
-            setAuthError('Please sign in with your Tharo Core account to open Wedding Studio.');
-            if (typeof window !== 'undefined') {
-              let shouldRedirect = true;
-              try {
-                const lastTs = Number(
-                  window.sessionStorage.getItem('tharo_wed_login_redirect_ts') || '0'
-                );
-                if (lastTs > 0 && Date.now() - lastTs < 15000) {
-                  shouldRedirect = false;
-                } else {
-                  window.sessionStorage.setItem('tharo_wed_login_redirect_ts', String(Date.now()));
-                }
-              } catch {
-                shouldRedirect = false;
-              }
-              if (shouldRedirect) {
-                const nextTarget = `${window.location.pathname}${window.location.search}`;
-                window.location.replace(`/login?next=${encodeURIComponent(nextTarget)}`);
-              }
-            }
-          }
+          setWeddingAuthRequired(true);
+          setAuthError('Sign in with your Wedding Studio phone or email to continue.');
         } else {
-          setAuthError(err?.message || 'Unable to reach Wedding Studio. Please try again.');
+          setAuthError(
+            `${status ? `HTTP ${status}: ` : ''}${err?.message || 'Unable to reach Wedding Studio backend.'}`
+          );
         }
       } finally {
         if (!cancelled) setBootstrapping(false);
       }
     };
 
-    init();
+    void init();
     return () => {
       cancelled = true;
     };
   }, [loadPortfolio]);
 
-  const authBlocked = authBlockReason !== 'none';
+  const authBlocked = weddingAuthRequired;
 
   useEffect(() => {
     if (authBlocked) return;
@@ -1184,47 +1154,174 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
   const moduleMeta = MODULE_META[currentSubTab] || MODULE_META.dashboard;
 
-  // Unauthenticated / Non-Wedding Core workspace guard (zero redirect loop, zero stuck spinner)
-  if (authBlocked || (!bootstrapping && authError && weddings.length === 0 && !demoWedding)) {
-    const isNonWedding = authBlockReason === 'non_wedding_workspace';
-    const isNoSession = authBlockReason === 'no_session';
-    const loginHref =
-      typeof window !== 'undefined'
-        ? `/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`
-        : '/login';
-    const handleRetryWorkspace = () => {
+  // Isolated Wedding-only Auth Gate (full-screen overlay covering any sidebar when planner returns 401)
+  if (weddingAuthRequired) {
+    const handleWeddingOtpRequest = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setWedOtpBusy(true);
       setAuthError(null);
-      setAuthBlockReason('none');
-      setBootstrapping(true);
-      void (async () => {
-        let ssoCode: string | null = null;
-        try {
-          await weddingApiFetch('/auth/core-sso', { method: 'POST' });
-        } catch (ssoErr: any) {
-          ssoCode = ssoErr?.code || null;
-        }
+      try {
+        const trimmed = wedOtpIdentifier.trim();
+        const isEmail = trimmed.includes('@');
+        const res = await weddingApiFetch('/auth/otp/request', {
+          method: 'POST',
+          body: JSON.stringify({
+            purpose: 'planner_auth',
+            identifier: trimmed,
+            identifierType: isEmail ? 'email' : 'phone',
+          }),
+        });
+        setWedOtpChallengeId(String(res?.challengeId || ''));
+        setWedOtpDevCode(res?.devPreviewCode ? String(res.devPreviewCode) : null);
+        setWedOtpSent(true);
+      } catch (err: any) {
+        setAuthError(err?.message || 'Unable to send Wedding Studio verification code.');
+      } finally {
+        setWedOtpBusy(false);
+      }
+    };
+
+    const handleWeddingOtpVerify = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!wedOtpChallengeId) {
+        setAuthError('Request a verification code first.');
+        return;
+      }
+      setWedOtpBusy(true);
+      setAuthError(null);
+      try {
+        await weddingApiFetch('/auth/otp/verify', {
+          method: 'POST',
+          body: JSON.stringify({
+            role: 'planner',
+            challengeId: wedOtpChallengeId,
+            code: wedOtpCode.trim(),
+          }),
+        });
+        setWeddingAuthRequired(false);
+        setWedOtpSent(false);
+        setWedOtpCode('');
+        setWedOtpDevCode(null);
+        setBootstrapping(true);
         await loadPortfolio();
-        void ssoCode;
-      })()
+      } catch (err: any) {
+        setAuthError(err?.message || 'Invalid verification code.');
+      } finally {
+        setWedOtpBusy(false);
+        setBootstrapping(false);
+      }
+    };
+
+    return (
+      <div
+        id="wedding-os-workspace"
+        data-wedding-surface="true"
+        data-tharo-workspace="true"
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-50 dark:bg-[#0d0e12] p-6 overflow-auto"
+      >
+        <div className="w-full max-w-md rounded-2xl border border-slate-200/90 dark:border-white/[0.11] bg-white dark:bg-[#14151a] p-6 shadow-lg space-y-4">
+          <div className="space-y-1 text-center">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Wedding Studio</span>
+            </div>
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
+              Planner Sign In
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              Enter your registered Wedding Studio mobile number or email
+            </p>
+          </div>
+
+          {authError && (
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200/80 dark:border-rose-500/25 px-3 py-2 text-xs text-rose-800 dark:text-rose-200">
+              {authError}
+            </div>
+          )}
+
+          {!wedOtpSent ? (
+            <form onSubmit={handleWeddingOtpRequest} className="space-y-3">
+              <input
+                type="text"
+                required
+                value={wedOtpIdentifier}
+                onChange={(e) => setWedOtpIdentifier(e.target.value)}
+                placeholder="+9198XXXXXXXX or planner@studio.in"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+              <button
+                type="submit"
+                disabled={wedOtpBusy}
+                className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {wedOtpBusy ? 'Sending code...' : 'Send Verification Code'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleWeddingOtpVerify} className="space-y-3">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                value={wedOtpCode}
+                onChange={(e) => setWedOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="6-digit code"
+                className={`${WEDDING_SLATE_INPUT_CLASS} font-mono tracking-widest`}
+              />
+              {wedOtpDevCode && (
+                <p className="text-[11px] text-teal-700 dark:text-teal-400 tabular-nums">
+                  Local dev code: {wedOtpDevCode}
+                </p>
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWedOtpSent(false);
+                    setWedOtpCode('');
+                    setWedOtpDevCode(null);
+                  }}
+                  className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                >
+                  Back
+                </button>
+                <button
+                  type="submit"
+                  disabled={wedOtpBusy}
+                  className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {wedOtpBusy ? 'Verifying...' : 'Verify & Open Studio'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Honest backend/network error card with real spinning Retry feedback
+  if (!bootstrapping && authError && weddings.length === 0 && !demoWedding) {
+    const handleRetryWorkspace = () => {
+      setRetryingWorkspace(true);
+      setAuthError(null);
+      void loadPortfolio()
         .catch((err: any) => {
           const status = Number(err?.status || 0);
           if (status === 401 || status === 403) {
-            const hasToken =
-              typeof window !== 'undefined' && Boolean(window.localStorage.getItem('tharo_jwt_token'));
-            if (hasToken) {
-              setAuthBlockReason('non_wedding_workspace');
-              setAuthError(
-                'Signed in to a non-Wedding workspace — switch to a Wedding Studio account or enable WEDDING_DEV_AUTH_BYPASS=true in kernel-os/.env for local dev.'
-              );
-            } else {
-              setAuthBlockReason('no_session');
-              setAuthError('Please sign in with your Tharo Core account to open Wedding Studio.');
-            }
+            setWeddingAuthRequired(true);
+            setAuthError('Sign in with your Wedding Studio phone or email to continue.');
           } else {
-            setAuthError(err?.message || 'Unable to load Wedding Studio.');
+            setAuthError(
+              `${status ? `HTTP ${status}: ` : ''}${err?.message || 'Unable to reach Wedding Studio backend.'}`
+            );
           }
         })
-        .finally(() => setBootstrapping(false));
+        .finally(() => {
+          setRetryingWorkspace(false);
+          setBootstrapping(false);
+        });
     };
 
     return (
@@ -1238,42 +1335,21 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         <div className="w-full max-w-md rounded-2xl border border-slate-200/85 dark:border-white/[0.11] bg-white/95 dark:bg-[#14151a] p-6 shadow-sm space-y-4 text-center">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400">
             <ShieldCheck className="w-4 h-4" />
-            <span>Event Planner Studio Access</span>
+            <span>Wedding Studio</span>
           </div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
-            {isNonWedding
-              ? 'Signed in to a non-Wedding workspace'
-              : isNoSession
-              ? 'Sign in required'
-              : 'Unable to load Wedding Studio'}
+            Unable to load Wedding Studio
           </h2>
-          <p className="text-xs text-slate-500 dark:text-zinc-400">
-            {authError ||
-              (isNoSession
-                ? 'Please sign in with your Tharo Core account to continue.'
-                : 'Please check your connection and try again.')}
-          </p>
-          <div className="flex flex-col sm:flex-row items-center gap-2">
-            {(isNonWedding || isNoSession) && (
-              <a
-                href={loginHref}
-                className="inline-flex items-center justify-center w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold"
-              >
-                {isNonWedding ? 'Switch Account' : 'Continue to Sign In'}
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={handleRetryWorkspace}
-              className={`w-full h-9 rounded-xl text-xs font-semibold cursor-pointer ${
-                isNonWedding || isNoSession
-                  ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
-                  : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white'
-              }`}
-            >
-              Retry
-            </button>
-          </div>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">{authError}</p>
+          <button
+            type="button"
+            disabled={retryingWorkspace}
+            onClick={handleRetryWorkspace}
+            className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${retryingWorkspace ? 'animate-spin' : ''}`} />
+            <span>{retryingWorkspace ? 'Retrying...' : 'Retry'}</span>
+          </button>
         </div>
       </div>
     );

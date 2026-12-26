@@ -226,12 +226,8 @@ export function useWeddingNotifications() {
     const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
     const hydrateWeddingActivity = async () => {
       try {
-        const token = window.localStorage.getItem('tharo_jwt_token');
-        const headers: Record<string, string> = {};
-        if (token?.trim()) headers.Authorization = `Bearer ${token.trim()}`;
         const res = await fetch(`${apiBase}/api/wedding/planner/notifications?limit=30`, {
           credentials: 'include',
-          headers,
         });
         if (!res.ok || cancelled) return;
         const json = await res.json();

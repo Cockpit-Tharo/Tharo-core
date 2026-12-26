@@ -27,7 +27,6 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { logoutAndRedirect } from '@/lib/api';
 import { isLocalDevHostname } from '@/lib/verticalHostConfig';
 import { OS_CATALOG, OS_SWITCH_ORDER } from '@/components/layout/FloatingNavRail';
 import { IndustryVerticalId } from '@/config/verticals/types';
@@ -352,28 +351,17 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                     type="button"
                     onClick={() => {
                       handleClose();
-                      router.push('/login?switch=1');
-                    }}
-                    data-testid="switch-account-btn"
-                    className={rowClass(false)}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Key className="w-4 h-4 text-[#008069] dark:text-emerald-400" />
-                      <span className="font-medium">
-                        {plannerIdentity?.email ? 'Switch Account / Login' : 'Sign In / Create Account'}
-                      </span>
-                    </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleClose();
                       void fetch('/api/wedding/auth/logout', { method: 'POST', credentials: 'include' })
                         .catch(() => {})
                         .finally(() => {
-                          void logoutAndRedirect();
+                          try {
+                            Object.keys(window.localStorage).forEach((k) => {
+                              if (k.startsWith('tharo_wedding_') || k === 'wed_active_id') {
+                                window.localStorage.removeItem(k);
+                              }
+                            });
+                          } catch {}
+                          window.dispatchEvent(new Event('tharo:wedding-session-updated'));
                         });
                     }}
                     data-testid="sign-out-btn"
@@ -381,7 +369,7 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                   >
                     <span className="flex items-center gap-2.5">
                       <LogOut className="w-4 h-4 shrink-0" />
-                      <span className="font-medium">Sign Out</span>
+                      <span className="font-medium">Sign Out of Wedding Studio</span>
                     </span>
                   </button>
                 </div>
