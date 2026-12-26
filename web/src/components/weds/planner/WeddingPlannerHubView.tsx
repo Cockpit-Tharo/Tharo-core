@@ -218,7 +218,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const previewBtnRef = useRef<HTMLButtonElement | null>(null);
   const [host, setHost] = useState<string>(hostProp || '');
   const [bootstrapping, setBootstrapping] = useState(true);
-  const [needsAuthRedirect, setNeedsAuthRedirect] = useState(false);
+  const [authBlockReason, setAuthBlockReason] = useState<'none' | 'no_session' | 'non_wedding_workspace'>('none');
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Agency & Portfolio state
@@ -440,28 +440,60 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   }, []);
 
   // Initial session hydration: Core SSO cookie sync or backend-gated local dev bypass (`WEDDING_DEV_AUTH_BYPASS=true`).
-  // When unauthenticated (401) in production or when bypass is disabled, redirect cleanly to Tharo Core `/login`.
+  // Never blindly redirect to `/login` when a user already has an active non-Wedding Core session (prevents ping-pong loop).
   useEffect(() => {
     let cancelled = false;
 
     const init = async () => {
       setBootstrapping(true);
       setAuthError(null);
-      setNeedsAuthRedirect(false);
+      setAuthBlockReason('none');
+      let coreSsoCode: string | null = null;
+      const hasCoreToken =
+        typeof window !== 'undefined' && Boolean(window.localStorage.getItem('tharo_jwt_token'));
+
       try {
-        if (typeof window !== 'undefined' && window.localStorage.getItem('tharo_jwt_token')) {
-          await weddingApiFetch('/auth/core-sso', { method: 'POST' }).catch(() => null);
+        try {
+          await weddingApiFetch('/auth/core-sso', { method: 'POST' });
+        } catch (ssoErr: any) {
+          coreSsoCode = ssoErr?.code || null;
         }
+        if (cancelled) return;
         await loadPortfolio();
+        try {
+          window.sessionStorage.removeItem('tharo_wed_login_redirect_ts');
+        } catch {}
       } catch (err: any) {
         if (cancelled) return;
         const status = Number(err?.status || 0);
         if (status === 401 || status === 403) {
-          setNeedsAuthRedirect(true);
-          setAuthError('Please sign in with your Tharo Core account to open Wedding Studio.');
-          if (typeof window !== 'undefined') {
-            const nextTarget = `${window.location.pathname}${window.location.search}`;
-            window.location.replace(`/login?next=${encodeURIComponent(nextTarget)}`);
+          if (coreSsoCode === 'NON_WEDDING_CORE_TENANT' || hasCoreToken) {
+            setAuthBlockReason('non_wedding_workspace');
+            setAuthError(
+              'Signed in to a non-Wedding workspace — switch to a Wedding Studio account or enable WEDDING_DEV_AUTH_BYPASS=true in kernel-os/.env for local dev.'
+            );
+          } else {
+            setAuthBlockReason('no_session');
+            setAuthError('Please sign in with your Tharo Core account to open Wedding Studio.');
+            if (typeof window !== 'undefined') {
+              let shouldRedirect = true;
+              try {
+                const lastTs = Number(
+                  window.sessionStorage.getItem('tharo_wed_login_redirect_ts') || '0'
+                );
+                if (lastTs > 0 && Date.now() - lastTs < 15000) {
+                  shouldRedirect = false;
+                } else {
+                  window.sessionStorage.setItem('tharo_wed_login_redirect_ts', String(Date.now()));
+                }
+              } catch {
+                shouldRedirect = false;
+              }
+              if (shouldRedirect) {
+                const nextTarget = `${window.location.pathname}${window.location.search}`;
+                window.location.replace(`/login?next=${encodeURIComponent(nextTarget)}`);
+              }
+            }
           }
         } else {
           setAuthError(err?.message || 'Unable to reach Wedding Studio. Please try again.');
@@ -477,8 +509,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     };
   }, [loadPortfolio]);
 
+  const authBlocked = authBlockReason !== 'none';
+
   useEffect(() => {
-    if (needsAuthRedirect) return;
+    if (authBlocked) return;
     if (!activeWeddingId) {
       try {
         window.localStorage.removeItem(ACTIVE_WEDDING_STORAGE_KEY);
@@ -489,7 +523,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, activeWeddingId);
     } catch {}
     loadActiveWeddingDetails(activeWeddingId);
-  }, [activeWeddingId, needsAuthRedirect, loadActiveWeddingDetails]);
+  }, [activeWeddingId, authBlocked, loadActiveWeddingDetails]);
 
   // Refresh portfolio + access state whenever Settings or mobile pull-to-refresh dispatches sync
   useEffect(() => {
@@ -510,7 +544,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
   // Live SSE Subscription for real-time Planner <-> Host <-> Guest sync
   useEffect(() => {
-    if (!activeWeddingId || needsAuthRedirect || typeof window === 'undefined') return;
+    if (!activeWeddingId || authBlocked || typeof window === 'undefined') return;
     const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
     const es = new EventSource(
       `${sseBase}/api/wedding/planner/weddings/${encodeURIComponent(activeWeddingId)}/events/stream`,
@@ -614,7 +648,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     return () => {
       es.close();
     };
-  }, [activeWeddingId, needsAuthRedirect, loadActiveWeddingDetails, loadPortfolio]);
+  }, [activeWeddingId, authBlocked, loadActiveWeddingDetails, loadPortfolio]);
 
   const activeWedding =
     overview?.wedding ||
@@ -1150,12 +1184,49 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
   const moduleMeta = MODULE_META[currentSubTab] || MODULE_META.dashboard;
 
-  // Unauthenticated redirect state (production or WEDDING_DEV_AUTH_BYPASS=false)
-  if (needsAuthRedirect || (!bootstrapping && authError && weddings.length === 0 && !demoWedding)) {
+  // Unauthenticated / Non-Wedding Core workspace guard (zero redirect loop, zero stuck spinner)
+  if (authBlocked || (!bootstrapping && authError && weddings.length === 0 && !demoWedding)) {
+    const isNonWedding = authBlockReason === 'non_wedding_workspace';
+    const isNoSession = authBlockReason === 'no_session';
     const loginHref =
       typeof window !== 'undefined'
         ? `/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`
         : '/login';
+    const handleRetryWorkspace = () => {
+      setAuthError(null);
+      setAuthBlockReason('none');
+      setBootstrapping(true);
+      void (async () => {
+        let ssoCode: string | null = null;
+        try {
+          await weddingApiFetch('/auth/core-sso', { method: 'POST' });
+        } catch (ssoErr: any) {
+          ssoCode = ssoErr?.code || null;
+        }
+        await loadPortfolio();
+        void ssoCode;
+      })()
+        .catch((err: any) => {
+          const status = Number(err?.status || 0);
+          if (status === 401 || status === 403) {
+            const hasToken =
+              typeof window !== 'undefined' && Boolean(window.localStorage.getItem('tharo_jwt_token'));
+            if (hasToken) {
+              setAuthBlockReason('non_wedding_workspace');
+              setAuthError(
+                'Signed in to a non-Wedding workspace — switch to a Wedding Studio account or enable WEDDING_DEV_AUTH_BYPASS=true in kernel-os/.env for local dev.'
+              );
+            } else {
+              setAuthBlockReason('no_session');
+              setAuthError('Please sign in with your Tharo Core account to open Wedding Studio.');
+            }
+          } else {
+            setAuthError(err?.message || 'Unable to load Wedding Studio.');
+          }
+        })
+        .finally(() => setBootstrapping(false));
+    };
+
     return (
       <div
         id="wedding-os-workspace"
@@ -1170,41 +1241,39 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             <span>Event Planner Studio Access</span>
           </div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
-            {needsAuthRedirect ? 'Sign in required' : 'Unable to load Wedding Studio'}
+            {isNonWedding
+              ? 'Signed in to a non-Wedding workspace'
+              : isNoSession
+              ? 'Sign in required'
+              : 'Unable to load Wedding Studio'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-zinc-400">
             {authError ||
-              (needsAuthRedirect
-                ? 'Redirecting you to Tharo Core sign in...'
+              (isNoSession
+                ? 'Please sign in with your Tharo Core account to continue.'
                 : 'Please check your connection and try again.')}
           </p>
-          {needsAuthRedirect ? (
-            <a
-              href={loginHref}
-              className="inline-flex items-center justify-center w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold"
-            >
-              Continue to Sign In
-            </a>
-          ) : (
+          <div className="flex flex-col sm:flex-row items-center gap-2">
+            {(isNonWedding || isNoSession) && (
+              <a
+                href={loginHref}
+                className="inline-flex items-center justify-center w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold"
+              >
+                {isNonWedding ? 'Switch Account' : 'Continue to Sign In'}
+              </a>
+            )}
             <button
               type="button"
-              onClick={() => {
-                setAuthError(null);
-                setBootstrapping(true);
-                void loadPortfolio()
-                  .catch((err: any) => {
-                    if (err?.status === 401 || err?.status === 403) {
-                      setNeedsAuthRedirect(true);
-                    }
-                    setAuthError(err?.message || 'Unable to load Wedding Studio.');
-                  })
-                  .finally(() => setBootstrapping(false));
-              }}
-              className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+              onClick={handleRetryWorkspace}
+              className={`w-full h-9 rounded-xl text-xs font-semibold cursor-pointer ${
+                isNonWedding || isNoSession
+                  ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                  : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white'
+              }`}
             >
               Retry
             </button>
-          )}
+          </div>
         </div>
       </div>
     );

@@ -11,11 +11,15 @@ import {
   buildFirstPartyCookieOptions,
   buildClearCookieOptions,
   isLocalPlannerDevBypassEnabled,
+  resolveLocalDevPlannerBypassUser,
   requireWeddingHostOrPlanner,
   signWeddingUserJwt,
 } from '../middleware/weddingAuth';
 import { weddingOtpRequestLimiter, weddingOtpVerifyLimiter } from '../middleware/weddingRateLimits';
-import { resolveWeddingUserFromCoreToken } from '../services/coreBridgeService';
+import {
+  detectNonWeddingCoreSession,
+  resolveWeddingUserFromCoreToken,
+} from '../services/coreBridgeService';
 
 const router = Router();
 
@@ -84,16 +88,45 @@ router.get('/me', requireWeddingHostOrPlanner, (req: Request, res: Response) => 
 router.post('/core-sso', async (req: Request, res: Response) => {
   try {
     const ssoUser = await resolveWeddingUserFromCoreToken(req, { allowHost: true });
-    if (!ssoUser) {
-      return res.status(401).json({ error: 'Valid Core workspace session required.' });
+    if (ssoUser) {
+      const token = signWeddingUserJwt(ssoUser);
+      const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      const cookieName = ssoUser.role === 'host' ? HOST_COOKIE_NAME : PLANNER_COOKIE_NAME;
+      res.cookie(cookieName, token, buildFirstPartyCookieOptions(expiresAt, req));
+      return res.json({ user: ssoUser, synced: true });
     }
-    const token = signWeddingUserJwt(ssoUser);
-    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
-    const cookieName = ssoUser.role === 'host' ? HOST_COOKIE_NAME : PLANNER_COOKIE_NAME;
-    res.cookie(cookieName, token, buildFirstPartyCookieOptions(expiresAt, req));
-    return res.json({ user: ssoUser, synced: true });
+
+    if (isLocalPlannerDevBypassEnabled()) {
+      const bypassUser = await resolveLocalDevPlannerBypassUser();
+      if (bypassUser) {
+        const token = signWeddingUserJwt(bypassUser);
+        const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+        res.cookie(PLANNER_COOKIE_NAME, token, buildFirstPartyCookieOptions(expiresAt, req));
+        return res.json({ user: bypassUser, synced: true, devBypass: true });
+      }
+    }
+
+    const coreCheck = await detectNonWeddingCoreSession(req).catch(() => ({
+      isNonWedding: false,
+      vertical: undefined,
+    }));
+    if (coreCheck.isNonWedding) {
+      return res.status(401).json({
+        error: 'Signed in to a non-Wedding workspace.',
+        code: 'NON_WEDDING_CORE_TENANT',
+        vertical: coreCheck.vertical,
+      });
+    }
+
+    return res.status(401).json({
+      error: 'Valid Core workspace session required.',
+      code: 'CORE_SESSION_REQUIRED',
+    });
   } catch (err: any) {
-    return res.status(err.status || 401).json({ error: err.message || 'Core SSO bridge failed.' });
+    return res.status(err.status || 401).json({
+      error: err.message || 'Core SSO bridge failed.',
+      code: err.code || 'CORE_SSO_FAILED',
+    });
   }
 });
 

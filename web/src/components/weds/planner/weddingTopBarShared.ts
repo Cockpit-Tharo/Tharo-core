@@ -303,11 +303,7 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
       if (!silent) setLoading(true);
       setLoadFailed(false);
       try {
-        if (
-          !sessionCoreSsoSynced &&
-          typeof window !== 'undefined' &&
-          window.localStorage.getItem('tharo_jwt_token')
-        ) {
+        if (!sessionCoreSsoSynced) {
           sessionCoreSsoSynced = true;
           await weddingApiFetch('/auth/core-sso', { method: 'POST' }).catch(() => {
             sessionCoreSsoSynced = false;

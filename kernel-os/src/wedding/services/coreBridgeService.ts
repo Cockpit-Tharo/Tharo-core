@@ -630,6 +630,44 @@ export async function revokeWeddingUserFromCoreMembership(
  * Resolves a WeddingUser directly from a Core SSO JWT (`accessToken` cookie or Bearer token)
  * when the user holds an active `Membership` on a `vertical: 'wedding'` Tenant linked to an Agency.
  */
+export async function detectNonWeddingCoreSession(
+  req: Request
+): Promise<{ isNonWedding: boolean; vertical?: string }> {
+  if (mongoose.connection.readyState !== 1) return { isNonWedding: false };
+
+  const authHeader = req.headers.authorization;
+  const rawToken =
+    (typeof req.cookies?.accessToken === 'string' && req.cookies.accessToken.trim()) ||
+    (authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '');
+  if (!rawToken) return { isNonWedding: false };
+
+  let decoded: ReturnType<typeof verifyAccessToken>;
+  try {
+    decoded = verifyAccessToken(rawToken);
+  } catch {
+    return { isNonWedding: false };
+  }
+  if (!decoded?.userId || !decoded?.tenantId || !mongoose.Types.ObjectId.isValid(decoded.tenantId)) {
+    return { isNonWedding: false };
+  }
+  if (decoded.sid) {
+    const activeSid = await UserSession.exists({ _id: decoded.sid, revokedAt: null });
+    if (!activeSid) return { isNonWedding: false };
+  }
+
+  const tenant = await Tenant.findOne({
+    _id: new mongoose.Types.ObjectId(decoded.tenantId),
+    active: { $ne: false },
+  })
+    .select('vertical')
+    .lean();
+  if (!tenant) return { isNonWedding: false };
+  if (tenant.vertical !== 'wedding') {
+    return { isNonWedding: true, vertical: String(tenant.vertical || 'unknown') };
+  }
+  return { isNonWedding: false };
+}
+
 export async function resolveWeddingUserFromCoreToken(
   req: Request,
   opts: { allowHost?: boolean } = {}

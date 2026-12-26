@@ -320,7 +320,7 @@ export function isLocalPlannerDevBypassEnabled(): boolean {
 
 let devBypassInflight: Promise<WeddingUserJwtPayload | null> | null = null;
 
-async function resolveLocalDevPlannerBypassUser(): Promise<WeddingUserJwtPayload | null> {
+export async function resolveLocalDevPlannerBypassUser(): Promise<WeddingUserJwtPayload | null> {
   if (!isLocalPlannerDevBypassEnabled()) return null;
 
   const WeddingUser = getWeddingUserModel();
