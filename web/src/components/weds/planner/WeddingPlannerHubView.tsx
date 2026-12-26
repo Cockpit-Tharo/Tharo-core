@@ -218,16 +218,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const previewBtnRef = useRef<HTMLButtonElement | null>(null);
   const [host, setHost] = useState<string>(hostProp || '');
   const [bootstrapping, setBootstrapping] = useState(true);
-  const [needsOtpLogin, setNeedsOtpLogin] = useState(false);
+  const [needsAuthRedirect, setNeedsAuthRedirect] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-
-  // Production Planner OTP login fallback state
-  const [otpIdentifier, setOtpIdentifier] = useState('');
-  const [otpChallengeId, setOtpChallengeId] = useState('');
-  const [otpRequested, setOtpRequested] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
-  const [otpDevHint, setOtpDevHint] = useState<string | null>(null);
-  const [otpBusy, setOtpBusy] = useState(false);
 
   // Agency & Portfolio state
   const [agency, setAgency] = useState<any>(null);
@@ -447,29 +439,32 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   }, []);
 
-  // Initial session hydration: auto dev-bootstrap in local development, strict OTP in production
+  // Initial session hydration: Core SSO cookie sync or backend-gated local dev bypass (`WEDDING_DEV_AUTH_BYPASS=true`).
+  // When unauthenticated (401) in production or when bypass is disabled, redirect cleanly to Tharo Core `/login`.
   useEffect(() => {
     let cancelled = false;
 
     const init = async () => {
       setBootstrapping(true);
       setAuthError(null);
+      setNeedsAuthRedirect(false);
       try {
-        // Keep HttpOnly `wed_planner_sid` synced with active Core SSO login so SSR Guest/Host tabs & Demo previews match
         if (typeof window !== 'undefined' && window.localStorage.getItem('tharo_jwt_token')) {
           await weddingApiFetch('/auth/core-sso', { method: 'POST' }).catch(() => null);
         }
         await loadPortfolio();
-        if (!cancelled) setNeedsOtpLogin(false);
-      } catch {
-        // Attempt dev-mode auto-bootstrap (backend returns 403 in production)
-        try {
-          await weddingApiFetch('/auth/dev-bootstrap', { method: 'POST' });
-          if (cancelled) return;
-          await loadPortfolio();
-          if (!cancelled) setNeedsOtpLogin(false);
-        } catch {
-          if (!cancelled) setNeedsOtpLogin(true);
+      } catch (err: any) {
+        if (cancelled) return;
+        const status = Number(err?.status || 0);
+        if (status === 401 || status === 403) {
+          setNeedsAuthRedirect(true);
+          setAuthError('Please sign in with your Tharo Core account to open Wedding Studio.');
+          if (typeof window !== 'undefined') {
+            const nextTarget = `${window.location.pathname}${window.location.search}`;
+            window.location.replace(`/login?next=${encodeURIComponent(nextTarget)}`);
+          }
+        } else {
+          setAuthError(err?.message || 'Unable to reach Wedding Studio. Please try again.');
         }
       } finally {
         if (!cancelled) setBootstrapping(false);
@@ -483,7 +478,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   }, [loadPortfolio]);
 
   useEffect(() => {
-    if (needsOtpLogin) return;
+    if (needsAuthRedirect) return;
     if (!activeWeddingId) {
       try {
         window.localStorage.removeItem(ACTIVE_WEDDING_STORAGE_KEY);
@@ -494,7 +489,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, activeWeddingId);
     } catch {}
     loadActiveWeddingDetails(activeWeddingId);
-  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails]);
+  }, [activeWeddingId, needsAuthRedirect, loadActiveWeddingDetails]);
 
   // Refresh portfolio + access state whenever Settings or mobile pull-to-refresh dispatches sync
   useEffect(() => {
@@ -515,7 +510,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
   // Live SSE Subscription for real-time Planner <-> Host <-> Guest sync
   useEffect(() => {
-    if (!activeWeddingId || needsOtpLogin || typeof window === 'undefined') return;
+    if (!activeWeddingId || needsAuthRedirect || typeof window === 'undefined') return;
     const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
     const es = new EventSource(
       `${sseBase}/api/wedding/planner/weddings/${encodeURIComponent(activeWeddingId)}/events/stream`,
@@ -619,58 +614,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     return () => {
       es.close();
     };
-  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails, loadPortfolio]);
-
-  const handleRequestOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setOtpBusy(true);
-    setAuthError(null);
-    try {
-      const trimmed = otpIdentifier.trim();
-      const isEmail = trimmed.includes('@');
-      const res = await weddingApiFetch('/auth/otp/request', {
-        method: 'POST',
-        body: JSON.stringify({
-          purpose: 'planner_auth',
-          identifier: trimmed,
-          identifierType: isEmail ? 'email' : 'phone',
-        }),
-      });
-      setOtpChallengeId(String(res.challengeId || ''));
-      setOtpRequested(true);
-      setOtpDevHint(res.devOtp || res.devOtpCode || null);
-    } catch (err: any) {
-      setAuthError(err?.message || 'Unable to send OTP');
-    } finally {
-      setOtpBusy(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otpChallengeId) {
-      setAuthError('Please request a fresh verification code first.');
-      return;
-    }
-    setOtpBusy(true);
-    setAuthError(null);
-    try {
-      await weddingApiFetch('/auth/otp/verify', {
-        method: 'POST',
-        body: JSON.stringify({
-          role: 'planner',
-          challengeId: otpChallengeId,
-          code: otpCode.trim(),
-        }),
-      });
-      setNeedsOtpLogin(false);
-      await loadPortfolio();
-    } catch (err: any) {
-      setAuthError(err?.message || 'Invalid OTP code');
-    } finally {
-      setOtpBusy(false);
-    }
-  };
+  }, [activeWeddingId, needsAuthRedirect, loadActiveWeddingDetails, loadPortfolio]);
 
   const activeWedding =
     overview?.wedding ||
@@ -1206,8 +1150,12 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
   const moduleMeta = MODULE_META[currentSubTab] || MODULE_META.dashboard;
 
-  // Production Planner OTP Sign-In Surface (calm macOS Tahoe card)
-  if (needsOtpLogin) {
+  // Unauthenticated redirect state (production or WEDDING_DEV_AUTH_BYPASS=false)
+  if (needsAuthRedirect || (!bootstrapping && authError && weddings.length === 0 && !demoWedding)) {
+    const loginHref =
+      typeof window !== 'undefined'
+        ? `/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`
+        : '/login';
     return (
       <div
         id="wedding-os-workspace"
@@ -1216,87 +1164,46 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         data-salon-mint-selects="true"
         className="@container relative flex-1 min-h-0 min-w-0 flex items-center justify-center p-6 overflow-auto"
       >
-        <div className="w-full max-w-md rounded-2xl border border-slate-200/85 dark:border-white/[0.11] bg-white/95 dark:bg-[#14151a] p-6 shadow-sm space-y-5">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400">
-              <ShieldCheck className="w-4 h-4" />
-              <span>Event Planner Studio Access</span>
-            </div>
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
-              Sign in with Planner OTP
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              Enter your studio email or phone number to verify your planner session
-            </p>
+        <div className="w-full max-w-md rounded-2xl border border-slate-200/85 dark:border-white/[0.11] bg-white/95 dark:bg-[#14151a] p-6 shadow-sm space-y-4 text-center">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400">
+            <ShieldCheck className="w-4 h-4" />
+            <span>Event Planner Studio Access</span>
           </div>
-
-          {authError && (
-            <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-              {authError}
-            </div>
-          )}
-
-          {!otpRequested ? (
-            <form onSubmit={handleRequestOtp} className="space-y-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-300 mb-1">
-                  Studio Email or Mobile
-                </label>
-                <input
-                  required
-                  value={otpIdentifier}
-                  onChange={(e) => setOtpIdentifier(e.target.value)}
-                  placeholder="planner@studio.in or +919800000001"
-                  className={WEDDING_SLATE_INPUT_CLASS}
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={otpBusy}
-                className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {otpBusy ? 'Sending OTP' : 'Send Verification Code'}
-              </button>
-            </form>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
+            {needsAuthRedirect ? 'Sign in required' : 'Unable to load Wedding Studio'}
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            {authError ||
+              (needsAuthRedirect
+                ? 'Redirecting you to Tharo Core sign in...'
+                : 'Please check your connection and try again.')}
+          </p>
+          {needsAuthRedirect ? (
+            <a
+              href={loginHref}
+              className="inline-flex items-center justify-center w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold"
+            >
+              Continue to Sign In
+            </a>
           ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-300 mb-1">
-                  6-Digit OTP Code
-                </label>
-                <input
-                  required
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value)}
-                  placeholder="123456"
-                  className={`${WEDDING_SLATE_INPUT_CLASS} font-mono tracking-widest`}
-                />
-                {otpDevHint && (
-                  <p className="mt-1 text-[11px] text-teal-700 dark:text-teal-400 tabular-nums">
-                    Dev verification code: {otpDevHint}
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOtpRequested(false);
-                    setOtpCode('');
-                  }}
-                  className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-                >
-                  Back
-                </button>
-                <button
-                  type="submit"
-                  disabled={otpBusy}
-                  className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {otpBusy ? 'Verifying' : 'Verify & Open Studio'}
-                </button>
-              </div>
-            </form>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthError(null);
+                setBootstrapping(true);
+                void loadPortfolio()
+                  .catch((err: any) => {
+                    if (err?.status === 401 || err?.status === 403) {
+                      setNeedsAuthRedirect(true);
+                    }
+                    setAuthError(err?.message || 'Unable to load Wedding Studio.');
+                  })
+                  .finally(() => setBootstrapping(false));
+              }}
+              className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
           )}
         </div>
       </div>

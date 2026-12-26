@@ -10,6 +10,7 @@ import {
   HOST_COOKIE_NAME,
   buildFirstPartyCookieOptions,
   buildClearCookieOptions,
+  isLocalPlannerDevBypassEnabled,
   requireWeddingHostOrPlanner,
   signWeddingUserJwt,
 } from '../middleware/weddingAuth';
@@ -98,11 +99,11 @@ router.post('/core-sso', async (req: Request, res: Response) => {
 
 /**
  * Local-Development-Only Planner Auto-Bootstrap (`POST /api/wedding/auth/dev-bootstrap`):
- * Strictly returns 403 in production. Used by Tharo Core's bottom-left Settings OS switcher in dev mode.
+ * Strictly returns 403 in production OR whenever `WEDDING_DEV_AUTH_BYPASS !== 'true'`.
  */
 router.post('/dev-bootstrap', async (req: Request, res: Response) => {
-  if (process.env.NODE_ENV === 'production') {
-    return res.status(403).json({ error: 'Dev bootstrap is disabled in production.' });
+  if (!isLocalPlannerDevBypassEnabled()) {
+    return res.status(403).json({ error: 'Dev bootstrap is disabled.' });
   }
   try {
     const result = await devBootstrapPlannerSession();

@@ -309,6 +309,48 @@ function extractTokenFromCookieOrBearer(req: Request, cookieName: string): strin
 }
 
 /**
+ * Hard-locked localhost development bypass for Event Planner Studio routes ONLY.
+ * Unconditionally returns `false` in production (`NODE_ENV === 'production'`),
+ * regardless of any environment variable.
+ */
+export function isLocalPlannerDevBypassEnabled(): boolean {
+  if (process.env.NODE_ENV === 'production') return false;
+  return process.env.WEDDING_DEV_AUTH_BYPASS === 'true';
+}
+
+let devBypassInflight: Promise<WeddingUserJwtPayload | null> | null = null;
+
+async function resolveLocalDevPlannerBypassUser(): Promise<WeddingUserJwtPayload | null> {
+  if (!isLocalPlannerDevBypassEnabled()) return null;
+
+  const WeddingUser = getWeddingUserModel();
+  const existing = await WeddingUser.findOne({
+    role: 'planner',
+    phoneE164: '+919820111222',
+    isActive: { $ne: false },
+  })
+    .select('_id agencyId role agencyRole hostSide allowedWeddingIds weddingPermissions name isActive')
+    .lean();
+  if (existing) {
+    return normalizeWeddingUserPayload(existing);
+  }
+
+  // Single-flight bootstrap on cold start so parallel initial requests never duplicate agencies
+  if (!devBypassInflight) {
+    devBypassInflight = (async () => {
+      try {
+        const { devBootstrapPlannerSession } = await import('../services/authService');
+        const result = await devBootstrapPlannerSession();
+        return result.user;
+      } finally {
+        devBypassInflight = null;
+      }
+    })();
+  }
+  return devBypassInflight;
+}
+
+/**
  * Requires an authenticated Wedding Planner (`wed_planner_sid` or Bearer).
  */
 export const requireWeddingPlanner = async (req: Request, res: Response, next: NextFunction) => {
@@ -339,6 +381,18 @@ export const requireWeddingPlanner = async (req: Request, res: Response, next: N
   if (ssoUser && ssoUser.role === 'planner') {
     req.weddingUser = ssoUser;
     return next();
+  }
+
+  if (isLocalPlannerDevBypassEnabled()) {
+    try {
+      const bypassUser = await resolveLocalDevPlannerBypassUser();
+      if (bypassUser) {
+        req.weddingUser = bypassUser;
+        return next();
+      }
+    } catch (err) {
+      console.warn('[Wedding Dev Auth Bypass Error]', (err as any)?.message || err);
+    }
   }
 
   return res.status(401).json({

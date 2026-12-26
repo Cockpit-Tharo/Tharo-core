@@ -298,13 +298,7 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
 
       if (showSpinner) setIsLoadingRecords(true);
       try {
-        let weddingsRes: any;
-        try {
-          weddingsRes = await weddingApiFetch('/planner/weddings');
-        } catch {
-          await weddingApiFetch('/auth/dev-bootstrap', { method: 'POST' }).catch(() => null);
-          weddingsRes = await weddingApiFetch('/planner/weddings').catch(() => ({ weddings: [] }));
-        }
+        const weddingsRes = await weddingApiFetch('/planner/weddings').catch(() => ({ weddings: [] }));
         const wList: any[] = weddingsRes?.weddings || [];
         const demoWed = weddingsRes?.demoWedding || null;
         const allWeds = demoWed ? [...wList, demoWed] : wList;

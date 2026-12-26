@@ -277,12 +277,21 @@ export async function requestWeddingOtp(input: {
     })
       .select('_id isActive')
       .lean();
-    if (plannerUser && plannerUser.isActive === false) {
+    if (!plannerUser) {
+      const err: any = new Error(
+        'No Planner Studio account found for this contact. Please sign in with your Tharo Core account or ask your Super Admin to invite you.'
+      );
+      err.status = 403;
+      err.code = 'PLANNER_NOT_FOUND';
+      throw err;
+    }
+    if (plannerUser.isActive === false) {
       const err: any = new Error('This planner account is inactive or access has been revoked.');
       err.status = 403;
       err.code = 'PLANNER_INACTIVE';
       throw err;
     }
+    userId = String(plannerUser._id);
   }
 
   if (input.purpose === 'host_auth') {
@@ -471,7 +480,6 @@ export async function verifyPlannerOrHostOtp(input: {
   });
 
   const WeddingUser = getWeddingUserModel();
-  const Agency = getWeddingAgencyModel();
 
   const query =
     challenge.identifierType === 'phone'
@@ -486,41 +494,13 @@ export async function verifyPlannerOrHostOtp(input: {
       err.status = 403;
       throw err;
     }
-
-    // Auto-register new Planner agency with Demo Sandbox
-    const agencyLabel = input.agencyName?.trim() || `${input.name?.trim() || 'Tharo'} Celebrations`;
-    const slugBase = agencyLabel
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'wedding-agency';
-    const agency = await Agency.create({
-      name: agencyLabel,
-      slug: `${slugBase}-${generateUrlToken(3).toLowerCase()}`,
-      entitlements: {
-        planType: 'free_sandbox',
-        eventCreditsRemaining: 0,
-        maxActiveWeddings: 0,
-        maxGuestsPerWedding: 250,
-        enabledModules: ['bts', 'games', 'crew_pwa'],
-        whatsappCreditBalance: 0,
-        updatedAt: new Date(),
-      },
-    });
-
-    user = await WeddingUser.create({
-      agencyId: agency._id,
-      role: 'planner',
-      agencyRole: 'super_admin',
-      name: input.name?.trim() || 'Lead Wedding Planner',
-      ...(challenge.identifierType === 'phone'
-        ? { phoneE164: challenge.identifier }
-        : { email: challenge.identifier }),
-      allowedWeddingIds: [],
-      weddingPermissions: [],
-      lastLoginAt: new Date(),
-    });
-
-    await ensureDemoWeddingForAgency(String(agency._id));
+    // Agency provisioning belongs strictly in onboarding / Founder HQ — never auto-create on OTP verify.
+    const err: any = new Error(
+      'Planner account not found. Agency provisioning must be completed through onboarding or Founder HQ.'
+    );
+    err.status = 403;
+    err.code = 'PLANNER_NOT_FOUND';
+    throw err;
   } else {
     if (user.isActive === false) {
       const err: any = new Error('This account is inactive or access has been revoked.');

@@ -136,13 +136,7 @@ async function fetchWeddingTelemetrySnapshot(
         demoWedding?: WeddingSummaryRaw | null;
       }
 
-      let weddingsRes: WeddingsListRes;
-      try {
-        weddingsRes = await weddingApiFetch<WeddingsListRes>('/planner/weddings');
-      } catch {
-        await weddingApiFetch('/auth/dev-bootstrap', { method: 'POST' }).catch(() => null);
-        weddingsRes = await weddingApiFetch<WeddingsListRes>('/planner/weddings');
-      }
+      const weddingsRes = await weddingApiFetch<WeddingsListRes>('/planner/weddings');
 
       const list: WeddingSummaryRaw[] = weddingsRes?.weddings || [];
       const demo: WeddingSummaryRaw | null = weddingsRes?.demoWedding || null;

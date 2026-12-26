@@ -314,13 +314,7 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
           });
         }
 
-        let weddingsRes: any;
-        try {
-          weddingsRes = await weddingApiFetch('/planner/weddings');
-        } catch {
-          await weddingApiFetch('/auth/dev-bootstrap', { method: 'POST' });
-          weddingsRes = await weddingApiFetch('/planner/weddings');
-        }
+        const weddingsRes = await weddingApiFetch('/planner/weddings');
         const list: any[] = Array.isArray(weddingsRes?.weddings) ? weddingsRes.weddings : [];
         const demo: any | null = weddingsRes?.demoWedding || null;
         const allKnown = demo ? [...list, demo] : list;
