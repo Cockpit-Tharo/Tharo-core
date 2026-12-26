@@ -109,6 +109,11 @@ import {
 } from '@/components/widgets/SalonBentoCharts';
 import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
 import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
+import {
+  getAutomateDefaultParamsForTemplate,
+  inferSalonTemplateSlots,
+  SALON_TRIGGER_META_MAP,
+} from '@/components/salon/shared/salonTemplateAutoFill';
 import { CreateTemplateModal } from './CreateTemplateModal';
 import {
   DispatchTemplateModal,
@@ -149,6 +154,15 @@ interface TemplateLibraryCatalogItem {
   installed?: boolean;
   installedStatus?: string | null;
   categoryWarning?: string | null;
+  variableSlots?: Array<{
+    index: number;
+    role: string;
+    label: string;
+    automateToken: string;
+    sampleValue?: string;
+  }>;
+  defaultTriggerEvent?: string;
+  recommendedChannel?: 'automate' | 'broadcast' | 'both';
 }
 
 interface MetaGraphLibraryItem {
@@ -476,6 +490,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   activeCustomer,
   onRefreshWallet,
   onSelectForBroadcast,
+  onNavigateTab,
   isDarkMode: controlledDarkMode,
 }) => {
   const { activeVertical, activeDemoSize } = useBranch();
@@ -3809,17 +3824,53 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                   )}
 
                   {/* Inspector Footer */}
-                  <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0 !bg-transparent !border-t-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (activeTemplate) onSelectForBroadcast(activeTemplate.name);
-                      }}
-                      disabled={!activeTemplate || activeTemplate.status !== 'APPROVED'}
-                      className="h-8 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10 transition disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      Use in Broadcast
-                    </button>
+                  <div className="px-4 py-3 flex items-center justify-between gap-2 flex-wrap shrink-0 !bg-transparent !border-t-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activeTemplate) onSelectForBroadcast(activeTemplate.name);
+                        }}
+                        disabled={!activeTemplate || activeTemplate.status !== 'APPROVED'}
+                        className="h-8 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10 transition disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Use in Broadcast
+                      </button>
+
+                      {isSalonVertical &&
+                        onNavigateTab &&
+                        activeTemplate &&
+                        activeTemplate.category !== 'AUTHENTICATION' &&
+                        (activeTemplate.status === 'APPROVED' || activeTemplate.status === 'PENDING') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const autoParams = getAutomateDefaultParamsForTemplate(activeTemplate);
+                              try {
+                                window.sessionStorage.setItem(
+                                  'tharo_salon_pending_automate_template_v1',
+                                  JSON.stringify({
+                                    templateName: activeTemplate.name,
+                                    displayName: activeTemplate.displayName || activeTemplate.name,
+                                    language: activeTemplate.language || 'en',
+                                    triggerEvent: activeTemplate.defaultTriggerEvent || 'appointment_booked',
+                                    templateParams: autoParams,
+                                  })
+                                );
+                              } catch {
+                                // Ignore storage errors
+                              }
+                              onNavigateTab('automation');
+                              window.setTimeout(() => {
+                                window.dispatchEvent(new CustomEvent('tharo:salon_attach_template'));
+                              }, 60);
+                            }}
+                            className="h-8 px-3 rounded-xl border border-teal-500/35 bg-teal-500/10 hover:bg-teal-500/15 text-xs font-semibold text-teal-700 dark:text-teal-300 transition cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            Use in Automate
+                          </button>
+                        )}
+                    </div>
 
                     <button
                       type="button"
@@ -4151,6 +4202,42 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                   <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 leading-relaxed">
                                     {item.description}
                                   </p>
+
+                                  {isSalonVertical && (() => {
+                                    const slots =
+                                      Array.isArray(item.variableSlots) && item.variableSlots.length > 0
+                                        ? item.variableSlots
+                                        : inferSalonTemplateSlots({
+                                            name: item.name,
+                                            category: item.category as MetaTemplate['category'],
+                                            components: [
+                                              { type: 'BODY', text: item.plainTextBody || '' },
+                                            ],
+                                            bodyVariableCount: 0,
+                                          });
+                                    const trigMeta = item.defaultTriggerEvent
+                                      ? SALON_TRIGGER_META_MAP[item.defaultTriggerEvent]
+                                      : null;
+                                    if (slots.length === 0 && !trigMeta) return null;
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {trigMeta && (
+                                          <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10px] font-semibold">
+                                            {item.defaultTriggerEvent === 'broadcast' ? '📣' : '⚡'}{' '}
+                                            {trigMeta.label}
+                                          </span>
+                                        )}
+                                        {slots.map((s) => (
+                                          <span
+                                            key={`${item.name}-slot-${s.index}`}
+                                            className="px-1.5 py-0.5 rounded-md bg-slate-900/[0.05] dark:bg-white/[0.07] text-slate-600 dark:text-zinc-300 text-[10px] font-medium tabular-nums"
+                                          >
+                                            {`{{${s.index}}} ${s.label}`}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    );
+                                  })()}
 
                                   <div className="p-2.5 rounded-xl salon-tahoe-inset-well text-[11px] text-slate-700 dark:text-zinc-300 whitespace-pre-wrap leading-relaxed">
                                     {item.plainTextMenuPreview || item.plainTextBody}

@@ -20,6 +20,14 @@ export interface ITemplateInteractiveOption {
   phoneNumber?: string;
 }
 
+export interface ITemplateVariableSlot {
+  index: number;
+  role: string;
+  label: string;
+  automateToken: string;
+  sampleValue?: string;
+}
+
 export interface ITemplateComponent {
   type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS' | 'CAROUSEL' | 'LIMITED_TIME_OFFER';
   format?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LOCATION';
@@ -77,6 +85,8 @@ export interface IMetaTemplate extends Document {
   libraryPack?: string;
   workflowKey?: string;
   isFixedSystemTemplate?: boolean;
+  variableSlots?: ITemplateVariableSlot[];
+  defaultTriggerEvent?: string;
 
   // Category Intent Classification & Meta Reclassification Diagnostics
   requestedCategory?: TemplateCategory;
@@ -134,6 +144,8 @@ const MetaTemplateSchema = new Schema<IMetaTemplate>({
   libraryPack: { type: String, trim: true },
   workflowKey: { type: String, trim: true },
   isFixedSystemTemplate: { type: Boolean, default: false },
+  variableSlots: [{ type: Schema.Types.Mixed }],
+  defaultTriggerEvent: { type: String, trim: true },
 
   requestedCategory: { type: String, enum: ['MARKETING', 'UTILITY', 'AUTHENTICATION'] },
   previousCategory: { type: String, enum: ['MARKETING', 'UTILITY', 'AUTHENTICATION'] },

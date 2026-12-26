@@ -7,8 +7,29 @@ import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 
 interface VariablePickerPopoverProps {
   tenantId?: string;
+  activeVertical?: string | null;
   onInsert: (token: string) => void;
 }
+
+const SALON_BOOKING_VARIABLES: { group: string; items: Array<{ label: string; token: string }> } = {
+  group: 'Salon & Booking',
+  items: [
+    { label: 'Salon & Location', token: '{{salonLocation}}' },
+    { label: 'Salon Name', token: '{{salonName}}' },
+    { label: 'Branch Name', token: '{{branchName}}' },
+    { label: 'Service & Stylist', token: '{{serviceWithStylist}}' },
+    { label: 'Service Name', token: '{{serviceName}}' },
+    { label: 'Stylist Name', token: '{{stylistName}}' },
+    { label: 'Appointment Date & Time', token: '{{appointmentDateTime}}' },
+    { label: 'Appointment Time', token: '{{appointmentTime}}' },
+    { label: 'Follow-Up Service & Stylist', token: '{{followUpServiceWithStylist}}' },
+    { label: 'Follow-Up Date & Time', token: '{{followUpDateTime}}' },
+    { label: 'Google Review Link', token: '{{reviewUrl}}' },
+    { label: 'Booking Portal Link', token: '{{bookingUrl}}' },
+    { label: 'Invoice Amount', token: '{{amount}}' },
+    { label: 'Invoice Number', token: '{{invoiceNumber}}' },
+  ],
+};
 
 const BUILTIN_VARIABLES: Array<{ group: string; items: Array<{ label: string; token: string }> }> = [
   {
@@ -35,11 +56,16 @@ const BUILTIN_VARIABLES: Array<{ group: string; items: Array<{ label: string; to
 
 export const VariablePickerPopover: React.FC<VariablePickerPopoverProps> = ({
   tenantId,
+  activeVertical,
   onInsert,
 }) => {
   const [open, setOpen] = useState(false);
   const [btnEl, setBtnEl] = useState<HTMLButtonElement | null>(null);
   const [customAttrs, setCustomAttrs] = useState<Array<{ key: string; label: string }>>([]);
+  const variableGroups =
+    activeVertical === 'salon'
+      ? [BUILTIN_VARIABLES[0], SALON_BOOKING_VARIABLES, BUILTIN_VARIABLES[1]]
+      : BUILTIN_VARIABLES;
 
   useEffect(() => {
     if (!open || !tenantId) return;
@@ -72,7 +98,7 @@ export const VariablePickerPopover: React.FC<VariablePickerPopoverProps> = ({
         ariaLabel="Insert dynamic workflow variable"
       >
         <div className="p-2 max-h-72 overflow-y-auto scrollbar-none space-y-2">
-        {BUILTIN_VARIABLES.map((grp) => (
+        {variableGroups.map((grp) => (
           <div key={grp.group} className="space-y-1">
             <div className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
               {grp.group}

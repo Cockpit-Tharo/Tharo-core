@@ -10,6 +10,7 @@ import {
 } from './templateCategoryClassifier';
 import {
   SALON_FIXED_TEMPLATES,
+  SALON_TEMPLATE_BY_NAME,
   SALON_TEMPLATE_LIBRARY,
   ISalonTemplateLibraryEntry,
   SalonLibraryPack,
@@ -736,6 +737,22 @@ export async function upsertDualFormatTemplateEntry(params: {
 
   if (existing) {
     if (!overwrite) {
+      let metadataUpdated = false;
+      if ((!existing.variableSlots || existing.variableSlots.length === 0) && entry.variableSlots?.length) {
+        existing.variableSlots = entry.variableSlots;
+        metadataUpdated = true;
+      }
+      if (!existing.defaultTriggerEvent && entry.defaultTriggerEvent) {
+        existing.defaultTriggerEvent = entry.defaultTriggerEvent;
+        metadataUpdated = true;
+      }
+      if (!existing.workflowKey && entry.workflowKey) {
+        existing.workflowKey = entry.workflowKey;
+        metadataUpdated = true;
+      }
+      if (metadataUpdated) {
+        await existing.save();
+      }
       return existing;
     }
     existing.displayName = entry.displayName;
@@ -752,6 +769,8 @@ export async function upsertDualFormatTemplateEntry(params: {
     existing.libraryTemplateName = entry.libraryTemplateName;
     existing.libraryPack = entry.pack;
     existing.isFixedSystemTemplate = Boolean(entry.isFixedSystemTemplate);
+    existing.variableSlots = entry.variableSlots;
+    existing.defaultTriggerEvent = entry.defaultTriggerEvent;
     if (!existing.requestedCategory) existing.requestedCategory = entry.category;
     await existing.save();
 
@@ -790,6 +809,8 @@ export async function upsertDualFormatTemplateEntry(params: {
     libraryTemplateName: entry.libraryTemplateName,
     libraryPack: entry.pack,
     isFixedSystemTemplate: Boolean(entry.isFixedSystemTemplate),
+    variableSlots: entry.variableSlots,
+    defaultTriggerEvent: entry.defaultTriggerEvent,
     metaSubmissionStatus: defaultStatus === 'APPROVED' ? 'approved' : 'scheduled',
     syncedAt: new Date(),
   });
@@ -1440,8 +1461,21 @@ export async function getTenantTemplatesList(
     disabledCount,
   };
 
+  const hydratedTemplates = templates.map((tpl: any) => {
+    const libEntry = SALON_TEMPLATE_BY_NAME[String(tpl.name || '')];
+    if (!libEntry) return tpl;
+    return {
+      ...tpl,
+      variableSlots:
+        Array.isArray(tpl.variableSlots) && tpl.variableSlots.length > 0
+          ? tpl.variableSlots
+          : libEntry.variableSlots,
+      defaultTriggerEvent: tpl.defaultTriggerEvent || libEntry.defaultTriggerEvent,
+    };
+  });
+
   return {
-    templates,
+    templates: hydratedTemplates,
     total,
     approvedCount,
     pendingCount,

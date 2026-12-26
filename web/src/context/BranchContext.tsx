@@ -2042,3 +2042,8 @@ export const useBranch = (): BranchContextType => {
   }
   return context;
 };
+
+/** Safe optional variant for shared components that may render outside BranchProvider */
+export const useOptionalBranch = (): BranchContextType | null => {
+  return useContext(BranchContext) ?? null;
+};

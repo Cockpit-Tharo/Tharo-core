@@ -242,6 +242,14 @@ export interface TemplateComponent {
   }[];
 }
 
+export interface TemplateVariableSlot {
+  index: number;
+  role: string;
+  label: string;
+  automateToken: string;
+  sampleValue?: string;
+}
+
 export interface MetaTemplate {
   _id: string;
   wabaId?: string;
@@ -268,6 +276,8 @@ export interface MetaTemplate {
   libraryPack?: string;
   workflowKey?: string;
   isFixedSystemTemplate?: boolean;
+  variableSlots?: TemplateVariableSlot[];
+  defaultTriggerEvent?: string;
   requestedCategory?: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
   previousCategory?: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
   detectedIntentCategory?: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';

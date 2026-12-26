@@ -130,6 +130,11 @@ import {
 } from '@/components/widgets/SalonBentoCharts';
 import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
 import {
+  formatSalonLocationLabel,
+  getBroadcastDefaultMappingForRole,
+  inferSalonTemplateSlots,
+} from '@/components/salon/shared/salonTemplateAutoFill';
+import {
   BroadcastPresetItem,
   getVerticalWhatsAppProfile,
 } from '../chats/verticalWhatsAppPresets';
@@ -1055,7 +1060,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   isDarkMode,
   onNavigateTab,
 }) => {
-  const { activeVertical } = useBranch();
+  const { activeVertical, branches, currentBranch } = useBranch();
   const activeDomain = activeVertical || tenant?.vertical || 'salon';
   const verticalProfile = getVerticalWhatsAppProfile(activeDomain);
 
@@ -1575,6 +1580,53 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   }, [currentTemplate]);
 
   const detectedVariableCount = detectedVariableIndices.length;
+
+  const salonBroadcastSlotsMap = useMemo(() => {
+    if (activeVertical !== 'salon' || !currentTemplate) {
+      return new Map<number, ReturnType<typeof inferSalonTemplateSlots>[number]>();
+    }
+    return new Map(inferSalonTemplateSlots(currentTemplate).map((slot) => [slot.index, slot]));
+  }, [activeVertical, currentTemplate]);
+
+  // Auto-map Salon Broadcast template variables using embedded variableSlots / smart role detection
+  const lastAutoMappedBroadcastTplRef = useRef<string>('');
+  useEffect(() => {
+    if (activeVertical !== 'salon' || !currentTemplate || detectedVariableIndices.length === 0) return;
+    const tplKey = `${currentTemplate._id || currentTemplate.name}:${currentBranch?.id || 'main'}`;
+    if (lastAutoMappedBroadcastTplRef.current === tplKey) return;
+    lastAutoMappedBroadcastTplRef.current = tplKey;
+
+    const salonLocation = formatSalonLocationLabel(
+      tenant?.name,
+      currentBranch?.name,
+      Math.max(1, branches.length)
+    );
+    const nextMappings: Record<number, ParamMapping> = {};
+    detectedVariableIndices.forEach((varNum) => {
+      const slot = salonBroadcastSlotsMap.get(varNum);
+      if (slot) {
+        nextMappings[varNum] = getBroadcastDefaultMappingForRole(slot.role, salonLocation);
+      } else {
+        nextMappings[varNum] =
+          varNum === 1
+            ? { source: 'name', customValue: '', fallback: 'Valued Client' }
+            : { source: 'custom', customValue: salonLocation, fallback: salonLocation };
+      }
+    });
+    const timer = window.setTimeout(() => {
+      setParamMappings(nextMappings);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeVertical,
+    currentTemplate,
+    detectedVariableIndices,
+    salonBroadcastSlotsMap,
+    tenant?.name,
+    currentBranch?.id,
+    currentBranch?.name,
+    branches.length,
+  ]);
 
   // Real database audience calculation (forwards csvRecipients, dynamicRules, domainContext & segmentFilters)
   useEffect(() => {
@@ -7046,10 +7098,14 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
-                                  Variable {`{{${varNum}}}`}
+                                  {salonBroadcastSlotsMap.get(varNum)
+                                    ? `${salonBroadcastSlotsMap.get(varNum)!.label} {{${varNum}}}`
+                                    : `Variable {{${varNum}}}`}
                                 </span>
                                 <span className="text-[10.5px] text-slate-400 dark:text-zinc-500">
-                                  Substituted per recipient
+                                  {mapping.source === 'custom'
+                                    ? 'Pre-filled workspace value'
+                                    : 'Substituted per recipient'}
                                 </span>
                               </div>
 

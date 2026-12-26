@@ -15,6 +15,35 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.16-dev (26 December 2026)
+
+### Smart Salon WhatsApp Lifecycle, Embedded 15-Template Library Data Fields, Dispatch/Broadcast Auto-Fill & Automate-First Trigger Creation
+* **Author / Contributor**: Himank Lalani
+* **Date**: 26 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **Embedded Data Fields Across All 15 Salon Library Templates (`MetaTemplate.ts`, `salonTemplateLibrary.ts`, `templateSyncService.ts`, `server.ts`):** Added structured `variableSlots` (`index`, `role`, `label`, `automateToken`, `sampleValue`), `defaultTriggerEvent`, and `recommendedChannel` onto all 15 `SALON_TEMPLATE_LIBRARY` templates, persisted them on `MetaTemplate`, backfilled legacy docs cleanly on read, and added `sanitizeMetaTemplateParam` to strip newlines/tabs/4+ spaces and prevent empty Meta parameter rejections.
+  - **Smart Salon Lifecycle Fixes & Rich Automate Triggers (`salonMessagingWorkflows.ts`, `dispatchEngine.ts`, `salonRouter.ts`, `salonInvoiceSettlement.ts`, `workflowEngine.ts`):**
+    - Fixed the Salon reminder sweep in `dispatchEngine.ts` that previously double-queued reminders without checking `reminderScheduledAt` and passed scrambled `[clientName, serviceName, stylistName, time]` params into `salon_appointment_reminder_2h` (`[clientName, salonLocation, serviceWithStylist, time]`).
+    - Fixed over-broad reminder cancellation in `salonRouter.ts` so cancelling/completing an appointment cancels ONLY that appointment's pending reminder (`payload.appointmentId`) instead of wiping reminders for other bookings or newly scheduled follow-ups.
+    - Added `resolveSalonLocationInfo` (`"Central Salon Thane (Maitri Garden)"` for multi-branch, `"Santosh Salon"` for single-branch), `buildSalonWorkflowContext`, `dispatchSalonRescheduledAndSyncReminder` (always cancels stale reminder first even if `< 5h`), `dispatchSalonCancelledNotification`, and `hasActiveCustomSalonWorkflowForEvent` (suppresses built-in message ONLY when an active custom Salon workflow has an outbound WhatsApp node AND an `APPROVED` template — keeping built-in fallback active while a custom template is `PENDING`).
+    - Registered and emitted 6 Salon Automate triggers (`appointment_confirmed`, `appointment_rescheduled`, `appointment_cancelled`, `followup_scheduled`, `waitlist_slot_open`, `client_created`) alongside enriched `appointment_booked`, `appointment_completed`, `appointment_noshow`, and `payment_received` payloads.
+  - **Smart Auto-Fill & Live Pickers in Dispatch + Broadcast (`salonTemplateAutoFill.ts`, `DispatchTemplateModal.tsx`, `BroadcastView.tsx`, `BranchContext.tsx`):**
+    - Added safe `useOptionalBranch()` in `BranchContext.tsx` so shared `DispatchTemplateModal.tsx` never throws outside `<BranchProvider>`.
+    - Auto-filled `{{1}}..{{N}}` in Salon `DispatchTemplateModal` at `0ms` via `salonDataCache` + branch + appointment + settings (`reviewUrl`), with live `SalonSelect` dropdown pickers for Services, Stylists, Branches, and multi-booking client context.
+    - Auto-mapped Salon Broadcast Step 2 variables (`Client Name`, `Salon & Location`, `Service`, `Stylist`) instead of defaulting every slot to Customer Full Name.
+  - **Automate-First Template Creation & Library Clarity (`AutomationTypes.ts`, `VariablePickerPopover.tsx`, `NodeInspectorPanel.tsx`, `CreateTemplateModal.tsx`, `AutomationView.tsx`, `TemplatesView.tsx`):**
+    - Removed the 4-param cap in `NodeInspectorPanel` (up to 10 params), auto-mapped all `N` slots on template selection, attached Salon-gated `VariablePickerPopover` (`Salon & Booking` variable group) to every param row, allowed binding `PENDING` templates with a `"Pending Meta Approval"` notice, and added **`+ Create for Trigger`** right inside `send_template`.
+    - Added 1-click **"Insert Smart Salon Field"** chips in `CreateTemplateModal` that insert `{{N}}` and save `variableSlots` + `defaultTriggerEvent`, auto-binding back onto the Automate node on save.
+    - Surfaced embedded field chips & trigger badges on all Salon Template Library cards and added a **"Use in Automate"** button on Salon templates in `TemplatesView`.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (0 edits to `globals.css`, `salon_shell`, `wedding`, `clinic`, `real_estate`, or `.agents/rules/**`).
+  - **Backend (`kernel-os`)**: `npm run type-check && npm run build` — PASS + 15-template library slot parity & Meta param sanitizer smoke check PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit && npm run build` — PASS + `salonTemplateAutoFill.ts` unit smoke verification PASS.
+* **Why Added / Business Necessity**: Salon staff previously had to type Salon Name, Branch Location, Service, Stylist, and Time manually on every template dispatch, background reminders had scrambled/duplicate params, and creating new trigger-driven templates wasn't connected directly into Automate Studio.
+* **Decision Rationale & Architecture**: Centralized semantic slot metadata in `SALON_TEMPLATE_LIBRARY` + `MetaTemplate.variableSlots` + `salonTemplateAutoFill.ts` while gating all shared-component UI enhancements strictly on `activeVertical === 'salon'` to guarantee zero cross-OS bleed.
+
+---
+
 ## Release: v3.14.15-dev (26 December 2026)
 
 ### Salon OS Mobile Back Button (`md:hidden`) for Instant Previous-Page Navigation

@@ -4,10 +4,28 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { MotionConfig, motion } from 'framer-motion';
 import { MetaTemplate, Tenant, Customer, Channel } from '@/types';
 import { apiClient } from '@/lib/api';
+import { useOptionalBranch } from '@/context/BranchContext';
 import { type WorkspaceId } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
+import {
+  buildSalonCacheKey,
+  getSalonCached,
+  setSalonCached,
+} from '@/components/salon/shared/salonDataCache';
+import {
+  formatClientAppointmentSlotLabel,
+  formatSalonLocationLabel,
+  resolveSalonTemplateAutoFill,
+  sanitizeSalonMetaParam,
+  type SalonLiveAppointmentOption,
+  type SalonLiveClientOption,
+  type SalonLiveInvoiceOption,
+  type SalonLiveServiceOption,
+  type SalonLiveStaffOption,
+  type SalonResolvedSlotMeta,
+} from '@/components/salon/shared/salonTemplateAutoFill';
 import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
 import {
   X,
@@ -179,6 +197,14 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   const preferredInitialName =
     defaultTemplate?.name || initialTemplateName || templates[0]?.name || '';
 
+  const branchCtx = useOptionalBranch();
+  const isSalonMode = branchCtx?.activeVertical === 'salon' || tenant?.vertical === 'salon';
+  const activeBranchId = branchCtx?.currentBranch?.id || branchCtx?.selectedBranchId || 'main';
+  const salonBranches = useMemo(
+    () => (isSalonMode && Array.isArray(branchCtx?.branches) ? branchCtx.branches : []),
+    [isSalonMode, branchCtx?.branches]
+  );
+
   const [selectedTemplateName, setSelectedTemplateName] = useState<string>(preferredInitialName);
   const [customerPhone, setCustomerPhone] = useState<string>(activeCustomer?.phone || '');
   const [customerName, setCustomerName] = useState<string>(activeCustomer?.name || '');
@@ -188,6 +214,17 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   const [buttonParamValues, setButtonParamValues] = useState<Record<number, string>>({});
   const [selectedChannelId, setSelectedChannelId] = useState<string>('');
   const [forceTemplate, setForceTemplate] = useState<boolean>(false);
+
+  // Salon live context for zero-typing auto-fill & dropdown pickers (strictly Salon-only)
+  const [salonServices, setSalonServices] = useState<SalonLiveServiceOption[]>([]);
+  const [salonStaff, setSalonStaff] = useState<SalonLiveStaffOption[]>([]);
+  const [salonAppointments, setSalonAppointments] = useState<SalonLiveAppointmentOption[]>([]);
+  const [salonClients, setSalonClients] = useState<SalonLiveClientOption[]>([]);
+  const [salonInvoices, setSalonInvoices] = useState<SalonLiveInvoiceOption[]>([]);
+  const [salonReviewUrl, setSalonReviewUrl] = useState<string>('');
+  const [salonSettingsBranchName, setSalonSettingsBranchName] = useState<string>('');
+  const [selectedSalonApptId, setSelectedSalonApptId] = useState<string>('');
+  const userEditedVarKeysRef = useRef<Set<string>>(new Set());
 
   const tenantChannels = useMemo(
     () => (tenant?.channels || []) as ExtendedChannel[],
@@ -298,12 +335,168 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   const needsMediaHeader =
     headerFormat === 'IMAGE' || headerFormat === 'VIDEO' || headerFormat === 'DOCUMENT';
 
+  // Load Salon live context instantaneously from salonDataCache + background refresh (strictly Salon-only)
+  useEffect(() => {
+    if (!isSalonMode || !isOpen) return;
+    let cancelled = false;
+    const scopeTenant = tenant?.id || tenant?.slug || 'default';
+    const servicesKey = buildSalonCacheKey(scopeTenant, '/api/salon/services', activeBranchId);
+    const staffKey = buildSalonCacheKey(scopeTenant, '/api/salon/staff', activeBranchId);
+    const clientsKey = buildSalonCacheKey(scopeTenant, '/api/salon/clients', activeBranchId);
+    const invoicesKey = buildSalonCacheKey(scopeTenant, '/api/salon/invoices', activeBranchId);
+    const todayKey = new Date().toLocaleDateString('en-CA');
+    const apptsKey = buildSalonCacheKey(
+      scopeTenant,
+      `/api/salon/appointments?date=${todayKey}`,
+      activeBranchId
+    );
+
+    const cachedServices = getSalonCached<SalonLiveServiceOption[]>(servicesKey);
+    const cachedStaff = getSalonCached<SalonLiveStaffOption[]>(staffKey);
+    const cachedClients = getSalonCached<SalonLiveClientOption[]>(clientsKey);
+    const cachedInvoices = getSalonCached<SalonLiveInvoiceOption[]>(invoicesKey);
+    const cachedAppts = getSalonCached<SalonLiveAppointmentOption[]>(apptsKey);
+
+    if (cachedServices?.length) setSalonServices(cachedServices);
+    if (cachedStaff?.length) setSalonStaff(cachedStaff);
+    if (cachedClients?.length) setSalonClients(cachedClients);
+    if (cachedInvoices?.length) setSalonInvoices(cachedInvoices);
+    if (cachedAppts?.length) setSalonAppointments(cachedAppts);
+
+    const tasks: Array<Promise<void>> = [];
+    if (!cachedServices?.length) {
+      tasks.push(
+        apiClient<{ services?: SalonLiveServiceOption[] }>('/api/salon/services')
+          .then((res) => {
+            if (!cancelled && Array.isArray(res?.services)) {
+              setSalonServices(res.services);
+              setSalonCached(servicesKey, res.services);
+            }
+          })
+          .catch(() => {})
+      );
+    }
+    if (!cachedStaff?.length) {
+      tasks.push(
+        apiClient<{ staff?: SalonLiveStaffOption[] }>('/api/salon/staff')
+          .then((res) => {
+            if (!cancelled && Array.isArray(res?.staff)) {
+              setSalonStaff(res.staff);
+              setSalonCached(staffKey, res.staff);
+            }
+          })
+          .catch(() => {})
+      );
+    }
+    if (!cachedClients?.length) {
+      tasks.push(
+        apiClient<{ clients?: SalonLiveClientOption[] }>('/api/salon/clients')
+          .then((res) => {
+            if (!cancelled && Array.isArray(res?.clients)) {
+              setSalonClients(res.clients);
+              setSalonCached(clientsKey, res.clients);
+            }
+          })
+          .catch(() => {})
+      );
+    }
+    if (!cachedInvoices?.length) {
+      tasks.push(
+        apiClient<{ invoices?: SalonLiveInvoiceOption[] }>('/api/salon/invoices')
+          .then((res) => {
+            if (!cancelled && Array.isArray(res?.invoices)) {
+              setSalonInvoices(res.invoices);
+              setSalonCached(invoicesKey, res.invoices);
+            }
+          })
+          .catch(() => {})
+      );
+    }
+    // Always fetch broader client appointments window + schedule settings (reviewUrl & branchName)
+    tasks.push(
+      apiClient<{ appointments?: SalonLiveAppointmentOption[] }>('/api/salon/appointments')
+        .then((res) => {
+          if (!cancelled && Array.isArray(res?.appointments)) {
+            setSalonAppointments(res.appointments);
+          }
+        })
+        .catch(() => {})
+    );
+    tasks.push(
+      apiClient<{
+        settings?: {
+          branchName?: string;
+          googleProfile?: { reviewUrl?: string; mapsUrl?: string };
+        };
+      }>('/api/salon/schedule/settings')
+        .then((res) => {
+          if (cancelled || !res?.settings) return;
+          const rUrl = String(
+            res.settings.googleProfile?.reviewUrl || res.settings.googleProfile?.mapsUrl || ''
+          ).trim();
+          if (rUrl) setSalonReviewUrl(rUrl);
+          if (res.settings.branchName) setSalonSettingsBranchName(res.settings.branchName);
+        })
+        .catch(() => {})
+    );
+
+    void Promise.all(tasks);
+    return () => {
+      cancelled = true;
+    };
+  }, [isSalonMode, isOpen, tenant?.id, tenant?.slug, activeBranchId]);
+
+  const salonAutoFillResult = useMemo(() => {
+    if (!isSalonMode || !selectedTemplate) {
+      return {
+        values: {} as Record<string, string>,
+        slotMeta: {} as Record<string, SalonResolvedSlotMeta>,
+        matchedAppointment: null as SalonLiveAppointmentOption | null,
+        clientAppointments: [] as SalonLiveAppointmentOption[],
+      };
+    }
+    return resolveSalonTemplateAutoFill(selectedTemplate, {
+      tenantName: tenant?.name,
+      tenantSlug: tenant?.slug,
+      branchName: branchCtx?.currentBranch?.name || salonSettingsBranchName,
+      branchCount: Math.max(1, salonBranches.length),
+      reviewUrl: salonReviewUrl,
+      customerName,
+      customerPhone,
+      services: salonServices,
+      staff: salonStaff,
+      appointments: salonAppointments,
+      invoices: salonInvoices,
+      clients: salonClients,
+      selectedAppointmentId: selectedSalonApptId || undefined,
+    });
+  }, [
+    isSalonMode,
+    selectedTemplate,
+    tenant?.name,
+    tenant?.slug,
+    branchCtx?.currentBranch?.name,
+    salonSettingsBranchName,
+    salonBranches.length,
+    salonReviewUrl,
+    customerName,
+    customerPhone,
+    salonServices,
+    salonStaff,
+    salonAppointments,
+    salonInvoices,
+    salonClients,
+    selectedSalonApptId,
+  ]);
+
   // Reset media URL, body variables, header vars, and button params strictly per template (zero A->B bleed)
   const templateHydrationKey = selectedTemplate?._id || selectedTemplate?.name || '';
   const prevCustomerNameRef = useRef<string>(customerName);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      userEditedVarKeysRef.current.clear();
+      setSelectedSalonApptId('');
       if (!selectedTemplate) {
         setMediaUrl('');
         setVariables({});
@@ -317,14 +510,22 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
 
       const nextVars: Record<string, string> = {};
       varSummary.bodyIndices.forEach((idx) => {
+        const key = String(idx);
+        if (isSalonMode && selectedTemplate.category !== 'AUTHENTICATION') {
+          const autoVal = salonAutoFillResult.values[key] || '';
+          if (autoVal) {
+            nextVars[key] = autoVal;
+            return;
+          }
+        }
         if (
           idx === 1 &&
           customerName.trim() &&
           selectedTemplate.category !== 'AUTHENTICATION'
         ) {
-          nextVars[String(idx)] = customerName.trim();
+          nextVars[key] = customerName.trim();
         } else {
-          nextVars[String(idx)] = '';
+          nextVars[key] = '';
         }
       });
       setVariables(nextVars);
@@ -343,9 +544,33 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
       prevCustomerNameRef.current = customerName;
     }, 0);
     return () => window.clearTimeout(timer);
-    // Reset only when switching templates or reopening; customerName edits handled gently below
+    // Reset only when switching templates or reopening; customerName & async Salon context handled cleanly below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [templateHydrationKey, isOpen]);
+
+  // Smoothly hydrate newly resolved Salon auto-fill values (after background fetch or appointment pick) without overwriting user edits
+  useEffect(() => {
+    if (!isSalonMode || !isOpen || !selectedTemplate || selectedTemplate.category === 'AUTHENTICATION') {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setVariables((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        varSummary.bodyIndices.forEach((idx) => {
+          const key = String(idx);
+          if (userEditedVarKeysRef.current.has(key)) return;
+          const autoVal = salonAutoFillResult.values[key] || '';
+          if (autoVal && next[key] !== autoVal) {
+            next[key] = autoVal;
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isSalonMode, isOpen, selectedTemplate, varSummary.bodyIndices, salonAutoFillResult.values]);
 
   // Keep {{1}} synced with customerName only if user hasn't typed a custom value on the current template
   useEffect(() => {
@@ -383,6 +608,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   }, [variant, isOpen, onClose]);
 
   const handleVariableChange = useCallback((index: number, val: string) => {
+    userEditedVarKeysRef.current.add(String(index));
     setVariables((prev) => ({
       ...prev,
       [String(index)]: val,
@@ -475,7 +701,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
 
     try {
       const templateParams = varSummary.bodyIndices.map((idx) =>
-        (variables[String(idx)] || '').trim()
+        sanitizeSalonMetaParam(variables[String(idx)] || '')
       );
 
       // Only bind activeCustomer._id if the phone number still matches activeCustomer.phone
@@ -749,21 +975,224 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
 
             {varSummary.bodyIndices.length > 0 && (
               <div className="grid grid-cols-1 gap-2">
-                {varSummary.bodyIndices.map((paramNum) => (
-                  <label key={`b-${paramNum}`} className="block">
-                    <span className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 block mb-0.5 tabular-nums">
-                      Body {'{{' + paramNum + '}}'}
+                {isSalonMode && salonAutoFillResult.clientAppointments.length > 1 && (
+                  <div className="space-y-1">
+                    <span className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 block">
+                      Booking Context (auto-fills service, stylist &amp; time)
                     </span>
-                    <input
-                      type="text"
-                      required
-                      placeholder={`Value {{${paramNum}}}`}
-                      value={variables[String(paramNum)] || ''}
-                      onChange={(e) => handleVariableChange(paramNum, e.target.value)}
-                      className={`w-full h-8 px-2.5 text-xs rounded-xl text-slate-900 dark:text-white focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
-                    />
-                  </label>
-                ))}
+                    <SalonSelect
+                      value={
+                        selectedSalonApptId ||
+                        salonAutoFillResult.matchedAppointment?._id ||
+                        ''
+                      }
+                      onChange={(e) => {
+                        userEditedVarKeysRef.current.clear();
+                        setSelectedSalonApptId(e.target.value);
+                      }}
+                      onOpenChange={onSelectOpenChange}
+                      hoverHighlightTone="default"
+                      aria-label="Choose client appointment to auto-fill"
+                      className={`w-full h-8 px-2.5 text-xs rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
+                    >
+                      {salonAutoFillResult.clientAppointments.map((appt) => {
+                        const slotLbl = formatClientAppointmentSlotLabel(appt.scheduledTime);
+                        return (
+                          <option key={appt._id || `${appt.serviceName}-${appt.scheduledTime}`} value={appt._id || ''}>
+                            {appt.serviceName || 'Appointment'} · {appt.stylistName || 'Stylist'} ({slotLbl.dateTimeLabel || appt.status || 'Scheduled'})
+                          </option>
+                        );
+                      })}
+                    </SalonSelect>
+                  </div>
+                )}
+
+                {varSummary.bodyIndices.map((paramNum) => {
+                  const key = String(paramNum);
+                  const meta = isSalonMode ? salonAutoFillResult.slotMeta[key] : undefined;
+                  const currentVal = variables[key] || '';
+                  const isAutoFilled = Boolean(
+                    meta?.autoFilledFrom &&
+                      currentVal &&
+                      !userEditedVarKeysRef.current.has(key)
+                  );
+                  const showBranchPicker =
+                    isSalonMode && meta?.role === 'salon_location' && salonBranches.length > 1;
+                  const showServicePicker =
+                    isSalonMode &&
+                    (meta?.role === 'service_name' || meta?.role === 'service_with_stylist') &&
+                    salonServices.length > 0;
+                  const showStylistPicker =
+                    isSalonMode &&
+                    (meta?.role === 'stylist_name' || meta?.role === 'service_with_stylist') &&
+                    salonStaff.length > 0;
+
+                  const parsedParts =
+                    meta?.role === 'service_with_stylist' && currentVal.includes(' with ')
+                      ? currentVal.split(' with ')
+                      : [currentVal, ''];
+                  const selectedSvcName =
+                    salonServices.find(
+                      (s) => s.name.toLowerCase() === parsedParts[0].trim().toLowerCase()
+                    )?.name || '';
+                  const selectedStylistVal =
+                    salonStaff.find(
+                      (st) =>
+                        st.name.toLowerCase() ===
+                        (meta?.role === 'service_with_stylist'
+                          ? (parsedParts[1] || '').trim()
+                          : currentVal.trim()
+                        ).toLowerCase()
+                    )?.name || '';
+
+                  return (
+                    <div key={`b-${paramNum}`} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 tabular-nums">
+                          {meta ? `${meta.label} {{${paramNum}}}` : `Body {{${paramNum}}}`}
+                        </span>
+                        {isAutoFilled && (
+                          <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300">
+                            Auto · {meta?.autoFilledFrom}
+                          </span>
+                        )}
+                      </div>
+
+                      {showBranchPicker && (
+                        <SalonSelect
+                          value={
+                            salonBranches.find(
+                              (b) =>
+                                formatSalonLocationLabel(
+                                  tenant?.name,
+                                  b.name,
+                                  salonBranches.length
+                                ) === currentVal
+                            )?.id || ''
+                          }
+                          onChange={(e) => {
+                            const chosen = salonBranches.find((b) => b.id === e.target.value);
+                            if (chosen) {
+                              handleVariableChange(
+                                paramNum,
+                                formatSalonLocationLabel(
+                                  tenant?.name,
+                                  chosen.name,
+                                  salonBranches.length
+                                )
+                              );
+                            }
+                          }}
+                          onOpenChange={onSelectOpenChange}
+                          hoverHighlightTone="default"
+                          aria-label={`Pick branch for ${meta?.label || paramNum}`}
+                          className={`w-full h-8 px-2.5 text-xs rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
+                        >
+                          <option value="">Switch branch location…</option>
+                          {salonBranches.map((b) => {
+                            const label = formatSalonLocationLabel(
+                              tenant?.name,
+                              b.name,
+                              salonBranches.length
+                            );
+                            return (
+                              <option key={b.id} value={b.id}>
+                                {label}
+                              </option>
+                            );
+                          })}
+                        </SalonSelect>
+                      )}
+
+                      {(showServicePicker || showStylistPicker) && (
+                        <div
+                          className={`grid gap-1.5 ${
+                            showServicePicker && showStylistPicker
+                              ? 'grid-cols-1 sm:grid-cols-2'
+                              : 'grid-cols-1'
+                          }`}
+                        >
+                          {showServicePicker && (
+                            <SalonSelect
+                              value={selectedSvcName}
+                              onChange={(e) => {
+                                const svc = e.target.value;
+                                if (!svc) return;
+                                if (meta?.role === 'service_with_stylist') {
+                                  const sty =
+                                    selectedStylistVal ||
+                                    parsedParts[1]?.trim() ||
+                                    salonStaff[0]?.name ||
+                                    '';
+                                  handleVariableChange(
+                                    paramNum,
+                                    sty ? `${svc} with ${sty}` : svc
+                                  );
+                                } else {
+                                  handleVariableChange(paramNum, svc);
+                                }
+                              }}
+                              onOpenChange={onSelectOpenChange}
+                              hoverHighlightTone="default"
+                              aria-label="Pick service from Salon menu"
+                              className={`w-full h-8 px-2.5 text-xs rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
+                            >
+                              <option value="">Pick from Service Menu…</option>
+                              {salonServices.map((s) => (
+                                <option key={s._id || s.name} value={s.name}>
+                                  {s.name}
+                                  {typeof s.price === 'number' && s.price > 0
+                                    ? ` · ₹${s.price.toLocaleString('en-IN')}`
+                                    : ''}
+                                </option>
+                              ))}
+                            </SalonSelect>
+                          )}
+
+                          {showStylistPicker && (
+                            <SalonSelect
+                              value={selectedStylistVal}
+                              onChange={(e) => {
+                                const sty = e.target.value;
+                                if (!sty) return;
+                                if (meta?.role === 'service_with_stylist') {
+                                  const svc =
+                                    selectedSvcName ||
+                                    parsedParts[0]?.trim() ||
+                                    salonServices[0]?.name ||
+                                    'Salon Service';
+                                  handleVariableChange(paramNum, `${svc} with ${sty}`);
+                                } else {
+                                  handleVariableChange(paramNum, sty);
+                                }
+                              }}
+                              onOpenChange={onSelectOpenChange}
+                              hoverHighlightTone="default"
+                              aria-label="Pick stylist from Salon roster"
+                              className={`w-full h-8 px-2.5 text-xs rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
+                            >
+                              <option value="">Pick Stylist…</option>
+                              {salonStaff.map((st) => (
+                                <option key={st._id || st.name} value={st.name}>
+                                  {st.name}
+                                </option>
+                              ))}
+                            </SalonSelect>
+                          )}
+                        </div>
+                      )}
+
+                      <input
+                        type="text"
+                        required
+                        placeholder={meta?.sampleValue || `Value {{${paramNum}}}`}
+                        value={currentVal}
+                        onChange={(e) => handleVariableChange(paramNum, e.target.value)}
+                        className={`w-full h-8 px-2.5 text-xs rounded-xl text-slate-900 dark:text-white focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             )}
 

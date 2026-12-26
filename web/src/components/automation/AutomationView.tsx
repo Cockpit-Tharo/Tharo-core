@@ -2,8 +2,13 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MotionConfig, AnimatePresence, motion } from 'framer-motion';
-import { TabType, Tenant } from '@/types';
+import { TabType, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
+import { CreateTemplateModal } from '@/components/templates/CreateTemplateModal';
+import {
+  getAutomateDefaultParamsForTemplate,
+  SALON_TRIGGER_META_MAP,
+} from '@/components/salon/shared/salonTemplateAutoFill';
 import {
   consumePendingStudioCommand,
   emitWorkspaceAction,
@@ -111,6 +116,12 @@ function inferTriggerType(nodes: WorkflowNodeData[]): string {
     trigger_custom_event: 'custom_event',
     custom_event: 'custom_event',
     appointment_booked: 'appointment_booked',
+    appointment_confirmed: 'appointment_confirmed',
+    appointment_rescheduled: 'appointment_rescheduled',
+    appointment_cancelled: 'appointment_cancelled',
+    followup_scheduled: 'followup_scheduled',
+    waitlist_slot_open: 'waitlist_slot_open',
+    client_created: 'client_created',
     appointment_noshow: 'appointment_noshow',
     appointment_completed: 'appointment_completed',
     low_stock: 'low_stock',
@@ -342,6 +353,10 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   const [inspectorBroadcastGroups, setInspectorBroadcastGroups] = useState<BroadcastGroupOption[]>([]);
   const [inspectorCustomEvents, setInspectorCustomEvents] = useState<CustomEventDefinition[]>([]);
   const [metadataNonce, setMetadataNonce] = useState(0);
+  const [templateCreatorModal, setTemplateCreatorModal] = useState<{
+    nodeId: string;
+    triggerContext: { eventType: string; label: string } | null;
+  } | null>(null);
 
   const { isToolbarCompact, workspaceWidth } = useAdaptiveWorkspaceLayout('automation-workspace', {
     isRightInspectorOpen: Boolean(inspectedNodeId || rightOverlay !== 'none'),
@@ -358,19 +373,33 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     if (!tenant) return;
     let active = true;
 
-    apiClient(`/api/tenants/${tenant.slug}/templates?status=APPROVED`)
+    const tplQuery =
+      branchVertical === 'salon'
+        ? `/api/tenants/${tenant.slug}/templates?vertical=salon`
+        : `/api/tenants/${tenant.slug}/templates?status=APPROVED`;
+
+    apiClient(tplQuery)
       .then((res) => {
         if (!active) return;
-        const list: Array<{ name: string; language?: string; category?: string }> = Array.isArray(
-          res.templates
-        )
+        const list: Array<Partial<MetaTemplate> & { name: string }> = Array.isArray(res.templates)
           ? res.templates
           : [];
+        const usableList =
+          branchVertical === 'salon'
+            ? list.filter((t) => !t.status || t.status === 'APPROVED' || t.status === 'PENDING')
+            : list;
         setInspectorTemplates(
-          list.map((t) => ({
+          usableList.map((t) => ({
             name: t.name,
+            displayName: t.displayName || t.name,
             language: t.language || 'en',
-            category: t.category
+            category: t.category,
+            status: t.status,
+            bodyVariableCount: t.bodyVariableCount,
+            components: t.components,
+            variableSlots: t.variableSlots,
+            defaultTriggerEvent: t.defaultTriggerEvent,
+            plainTextBody: t.plainTextBody,
           }))
         );
       })
@@ -668,6 +697,118 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     window.addEventListener('tharo:automation_command', onStudioCommand);
     return () => window.removeEventListener('tharo:automation_command', onStudioCommand);
   }, [applyStudioCommand, workflows]);
+
+  // Salon Templates -> Automate handoff: pre-wire a workflow (suggested trigger -> Send Template)
+  const handleAttachTemplateFromLibrary = useCallback(
+    async (payload: {
+      templateName: string;
+      displayName?: string;
+      language?: string;
+      triggerEvent?: string;
+      templateParams?: string[];
+    }) => {
+      if (!ensureSalonWorkflowQuotaOrUpgrade()) return;
+      const supportedTriggers = new Set([
+        'appointment_booked',
+        'appointment_confirmed',
+        'appointment_rescheduled',
+        'appointment_cancelled',
+        'appointment_completed',
+        'followup_scheduled',
+        'appointment_noshow',
+        'payment_received',
+        'waitlist_slot_open',
+        'client_created',
+      ]);
+      const chosenTrigger =
+        payload.triggerEvent && supportedTriggers.has(payload.triggerEvent)
+          ? payload.triggerEvent
+          : 'appointment_booked';
+      const triggerNodeType =
+        chosenTrigger === 'payment_received' ? 'trigger_payment' : chosenTrigger;
+      const triggerDef = getPaletteDef(triggerNodeType, branchVertical);
+      const triggerId = createId('n');
+      const templateNodeId = createId('n');
+      const starterNodes: WorkflowNodeData[] = [
+        {
+          id: triggerId,
+          type: triggerNodeType,
+          category: 'trigger',
+          label: triggerDef.label,
+          position: { x: 140, y: 180 },
+          config: { ...(triggerDef.defaultConfig || {}) },
+        },
+        {
+          id: templateNodeId,
+          type: 'send_template',
+          category: 'messaging',
+          label: 'Send Meta Template',
+          position: { x: 460, y: 180 },
+          config: {
+            templateName: payload.templateName,
+            language: payload.language || 'en',
+            templateParams:
+              Array.isArray(payload.templateParams) && payload.templateParams.length > 0
+                ? payload.templateParams
+                : ['{{name}}'],
+          },
+        },
+      ];
+      const starterEdges: WorkflowEdgeData[] = [
+        {
+          id: createId('e'),
+          source: triggerId,
+          target: templateNodeId,
+          sourceHandle: 'default',
+        },
+      ];
+      try {
+        const res = await apiClient('/api/workflows', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: `${payload.displayName || payload.templateName} Flow`,
+            description: `Auto-generated Salon trigger flow for ${payload.templateName}`,
+            triggerType: chosenTrigger,
+            enabled: false,
+            nodes: serializeNodesForApi(starterNodes),
+            edges: starterEdges,
+          }),
+        });
+        const created: WorkflowDocument = res.workflow;
+        setWorkflows((prev) => [created, ...prev]);
+        openWorkflowInTab(created);
+        setSelectedNodeIds([templateNodeId]);
+        setInspectedNodeId(templateNodeId);
+        showToast(`Created "${created.name}" — review trigger & enable when ready`);
+      } catch (err: unknown) {
+        showToast(getErrorMessage(err, 'Could not create template automation'));
+      }
+    },
+    [branchVertical, ensureSalonWorkflowQuotaOrUpgrade, openWorkflowInTab, showToast]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const consumePendingAttach = () => {
+      try {
+        const raw = window.sessionStorage.getItem('tharo_salon_pending_automate_template_v1');
+        if (!raw) return;
+        window.sessionStorage.removeItem('tharo_salon_pending_automate_template_v1');
+        const parsed = JSON.parse(raw);
+        if (parsed?.templateName) {
+          void handleAttachTemplateFromLibrary(parsed);
+        }
+      } catch {
+        // Ignore malformed handoff payload
+      }
+    };
+    if (!isLoading) {
+      consumePendingAttach();
+    }
+    const onAttachEvt = () => consumePendingAttach();
+    window.addEventListener('tharo:salon_attach_template', onAttachEvt);
+    return () => window.removeEventListener('tharo:salon_attach_template', onAttachEvt);
+  }, [isLoading, handleAttachTemplateFromLibrary]);
 
   // Broadcast whether Studio's right edge holds an active drawer/inspector so floating popup yields cleanly
   useEffect(() => {
@@ -2255,10 +2396,23 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 />
               )}
 
-              {inspectedNode && activeDraft && rightOverlay === 'none' && (
+              {inspectedNode && activeDraft && rightOverlay === 'none' && (() => {
+                const activeTriggerNode = activeNodes.find((n) => n.category === 'trigger');
+                const activeTriggerEvent = inferTriggerType(activeNodes);
+                const triggerLabel =
+                  SALON_TRIGGER_META_MAP[activeTriggerEvent]?.label ||
+                  activeTriggerNode?.label ||
+                  activeTriggerEvent;
+                return (
                 <NodeInspectorPanel
                   node={inspectedNode}
                   tenant={tenant}
+                  activeVertical={branchVertical}
+                  activeTriggerContext={
+                    activeTriggerNode
+                      ? { eventType: activeTriggerEvent, label: triggerLabel }
+                      : null
+                  }
                   activeWorkflow={{
                     id: activeWorkflowDoc?._id || activeWorkflowId,
                     hookSecret:
@@ -2272,6 +2426,9 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   tenantAgents={inspectorAgents}
                   broadcastGroups={inspectorBroadcastGroups}
                   customEvents={inspectorCustomEvents}
+                  onCreateTemplateForTrigger={(nodeId, triggerCtx) => {
+                    setTemplateCreatorModal({ nodeId, triggerContext: triggerCtx });
+                  }}
                   onChangeNode={(updated) => {
                     commitGraphEdit(
                       activeNodes.map((n) => (n.id === updated.id ? updated : n)),
@@ -2287,7 +2444,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   }}
                   onClose={() => setInspectedNodeId(null)}
                 />
-              )}
+                );
+              })()}
 
               {/* Multi-Select Floating Contextual Bar */}
               {selectedNodeIds.length > 1 && (
@@ -2715,6 +2873,69 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 </motion.aside>
               )}
             </AnimatePresence>
+
+            {templateCreatorModal && tenant?.slug && (
+              <CreateTemplateModal
+                tenantSlug={tenant.slug}
+                triggerContext={templateCreatorModal.triggerContext}
+                onClose={() => setTemplateCreatorModal(null)}
+                onSuccess={(res) => {
+                  const targetNodeId = templateCreatorModal.nodeId;
+                  setTemplateCreatorModal(null);
+                  setMetadataNonce((n) => n + 1);
+                  window.dispatchEvent(new CustomEvent('tharo:metadata_updated'));
+                  const createdTpl = res?.template;
+                  if (createdTpl?.name) {
+                    const mappedParams = getAutomateDefaultParamsForTemplate(createdTpl);
+                    setInspectorTemplates((prev) => {
+                      const nextOpt: ApprovedTemplateOption = {
+                        name: createdTpl.name,
+                        displayName: createdTpl.displayName || createdTpl.name,
+                        language: createdTpl.language || 'en',
+                        category: createdTpl.category,
+                        status: createdTpl.status,
+                        bodyVariableCount: createdTpl.bodyVariableCount,
+                        components: createdTpl.components,
+                        variableSlots: createdTpl.variableSlots,
+                        defaultTriggerEvent: createdTpl.defaultTriggerEvent,
+                        plainTextBody: createdTpl.plainTextBody,
+                      };
+                      const exists = prev.some((t) => t.name === nextOpt.name);
+                      return exists
+                        ? prev.map((t) => (t.name === nextOpt.name ? nextOpt : t))
+                        : [nextOpt, ...prev];
+                    });
+                    const targetNode = activeNodes.find((n) => n.id === targetNodeId);
+                    if (targetNode) {
+                      commitGraphEdit(
+                        activeNodes.map((n) =>
+                          n.id === targetNodeId
+                            ? {
+                                ...n,
+                                config: {
+                                  ...n.config,
+                                  templateName: createdTpl.name,
+                                  language: createdTpl.language || 'en',
+                                  templateParams:
+                                    mappedParams.length > 0 ? mappedParams : ['{{name}}'],
+                                },
+                              }
+                            : n
+                        ),
+                        activeEdges,
+                        `Bind template ${createdTpl.name}`,
+                        true
+                      );
+                    }
+                    showToast(
+                      createdTpl.status === 'PENDING'
+                        ? `Created "${createdTpl.displayName || createdTpl.name}" (Pending Meta Approval) & bound to node`
+                        : `Created "${createdTpl.displayName || createdTpl.name}" & auto-mapped variables`
+                    );
+                  }
+                }}
+              />
+            )}
 
             <TahoeConfirmPopover
               open={Boolean(confirmDeleteEvent)}

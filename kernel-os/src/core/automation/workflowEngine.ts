@@ -12,6 +12,7 @@ import { assertWorkspaceBillingActive, isWorkspaceBillingActive } from '../billi
 import ScheduledMessage from '../queue/ScheduledMessage';
 import { enqueueWorkflowDelayJob } from '../queue/bullmqQueues';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
+import { sanitizeMetaTemplateParam } from '../templates/salonTemplateLibrary';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
 import { createRazorpayPaymentLink } from '../../connectors/payments/razorpayConnector';
@@ -53,8 +54,13 @@ export type WorkflowTriggerEvent =
   | 'payment_received'
   | 'appointment_booked'
   | 'appointment_confirmed'
+  | 'appointment_rescheduled'
+  | 'appointment_cancelled'
   | 'appointment_noshow'
   | 'appointment_completed'
+  | 'followup_scheduled'
+  | 'waitlist_slot_open'
+  | 'client_created'
   | 'low_stock'
   | 'claim_overdue'
   | 'order_received'
@@ -618,8 +624,13 @@ function matchesTriggerNode(
   const verticalEvents: WorkflowTriggerEvent[] = [
     'appointment_booked',
     'appointment_confirmed',
+    'appointment_rescheduled',
+    'appointment_cancelled',
     'appointment_noshow',
     'appointment_completed',
+    'followup_scheduled',
+    'waitlist_slot_open',
+    'client_created',
     'low_stock',
     'claim_overdue'
   ];
@@ -838,9 +849,13 @@ async function advanceWorkflowRun(
             : currentNode.config?.param1
             ? [String(currentNode.config.param1)]
             : ['{{name}}'];
-          const resolvedParams = rawParams
-            .map((p) => interpolateText(String(p), customer, run.variables))
-            .filter((p) => p.length > 0);
+          const resolvedParams = rawParams.map((p, idx) => {
+            const interpolated = interpolateText(String(p ?? ''), customer, run.variables)
+              .replace(/\{\{\s*[a-zA-Z0-9_.-]+\s*\}\}/g, '')
+              .trim();
+            const fallback = idx === 0 ? customer.name || 'Valued Client' : tenant.name || 'N/A';
+            return sanitizeMetaTemplateParam(interpolated, fallback);
+          });
 
           const sentTpl = await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),

@@ -2,9 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Tenant } from '@/types';
+import { Tenant, TemplateComponent, TemplateVariableSlot } from '@/types';
 import { apiClient } from '@/lib/api';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
+import {
+  getAutomateDefaultParamsForTemplate,
+  inferSalonTemplateSlots,
+} from '@/components/salon/shared/salonTemplateAutoFill';
 import {
   WorkflowNodeData,
   WorkflowNodeConfig,
@@ -28,8 +32,15 @@ import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedC
 
 export interface ApprovedTemplateOption {
   name: string;
+  displayName?: string;
   language: string;
   category?: string;
+  status?: 'APPROVED' | 'PENDING' | 'REJECTED' | 'PAUSED' | 'DISABLED';
+  bodyVariableCount?: number;
+  components?: TemplateComponent[];
+  variableSlots?: TemplateVariableSlot[];
+  defaultTriggerEvent?: string;
+  plainTextBody?: string;
 }
 
 export interface WorkspaceAgentOption {
@@ -48,6 +59,8 @@ export interface BroadcastGroupOption {
 interface NodeInspectorPanelProps {
   node: WorkflowNodeData;
   tenant: Tenant | null;
+  activeVertical?: string | null;
+  activeTriggerContext?: { eventType: string; label: string } | null;
   activeWorkflow?: { id?: string | null; hookSecret?: string | null } | null;
   nodeDiagnostic?: WorkflowDiagnosticIssue;
   templates?: ApprovedTemplateOption[];
@@ -55,6 +68,10 @@ interface NodeInspectorPanelProps {
   tenantAgents?: WorkspaceAgentOption[];
   broadcastGroups?: BroadcastGroupOption[];
   customEvents?: CustomEventDefinition[];
+  onCreateTemplateForTrigger?: (
+    nodeId: string,
+    triggerCtx: { eventType: string; label: string } | null
+  ) => void;
   onChangeNode: (updated: WorkflowNodeData) => void;
   onDuplicateNode: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -66,6 +83,8 @@ const INSPECTOR_SPRING = { type: 'spring' as const, stiffness: 440, damping: 38,
 export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   node,
   tenant,
+  activeVertical,
+  activeTriggerContext = null,
   activeWorkflow,
   nodeDiagnostic,
   templates: templatesProp,
@@ -73,6 +92,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   tenantAgents: tenantAgentsProp,
   broadcastGroups: broadcastGroupsProp,
   customEvents: customEventsProp,
+  onCreateTemplateForTrigger,
   onChangeNode,
   onDuplicateNode,
   onDeleteNode,
@@ -985,98 +1005,180 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           </>
         )}
 
-        {node.type === 'send_template' && (
-          <>
-            <div>
-              <label className={labelCls}>Approved Meta Template</label>
-              {templates.length > 0 ? (
-                <SalonSelect hoverHighlightTone="default"
-                  value={cfg.templateName || ''}
-                  onChange={(e) => {
-                    const picked = templates.find((t) => t.name === e.target.value);
-                    setConfig({
-                      templateName: e.target.value,
-                      language: picked?.language || cfg.language || 'en'
-                    });
-                  }}
-                  className={inputCls}
-                >
-                  <option value="">Select approved template</option>
-                  {templates.map((t) => (
-                    <option key={t.name} value={t.name}>
-                      {t.name} ({t.language})
-                    </option>
-                  ))}
-                </SalonSelect>
-              ) : (
-                <input
-                  type="text"
-                  value={cfg.templateName || ''}
-                  onChange={(e) => setConfig({ templateName: e.target.value })}
-                  placeholder="Exact Meta template name"
-                  className={inputCls}
-                />
-              )}
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">
-                  Template Variables
-                </label>
-                {(!Array.isArray(cfg.templateParams) || cfg.templateParams.length < 4) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const prev = Array.isArray(cfg.templateParams) ? cfg.templateParams : ['{{name}}'];
-                      setConfig({ templateParams: [...prev, ''] });
+        {node.type === 'send_template' && (() => {
+          const isSalonVertical = activeVertical === 'salon' || tenant?.vertical === 'salon';
+          const selectedTplObj = templates.find((t) => t.name === cfg.templateName) || null;
+          const inferredSlots =
+            isSalonVertical && selectedTplObj
+              ? inferSalonTemplateSlots({
+                  name: selectedTplObj.name,
+                  category: (selectedTplObj.category as 'UTILITY' | 'MARKETING' | 'AUTHENTICATION') || 'UTILITY',
+                  components: selectedTplObj.components || [],
+                  bodyVariableCount: selectedTplObj.bodyVariableCount || 0,
+                  variableSlots: selectedTplObj.variableSlots,
+                })
+              : [];
+          const bodyPreviewText =
+            selectedTplObj?.components?.find((c) => c.type === 'BODY')?.text ||
+            selectedTplObj?.plainTextBody ||
+            '';
+          const currentParams: string[] =
+            Array.isArray(cfg.templateParams) && cfg.templateParams.length > 0
+              ? cfg.templateParams
+              : inferredSlots.length > 0
+              ? inferredSlots.map((s) => s.automateToken)
+              : ['{{name}}'];
+          const isPendingApproval = selectedTplObj?.status === 'PENDING';
+
+          return (
+            <>
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">
+                    Meta Template
+                  </label>
+                  {isSalonVertical && onCreateTemplateForTrigger && (
+                    <button
+                      type="button"
+                      onClick={() => onCreateTemplateForTrigger(node.id, activeTriggerContext)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Create for Trigger</span>
+                    </button>
+                  )}
+                </div>
+
+                {templates.length > 0 ? (
+                  <SalonSelect
+                    hoverHighlightTone="default"
+                    value={cfg.templateName || ''}
+                    onChange={(e) => {
+                      const picked = templates.find((t) => t.name === e.target.value);
+                      const autoParams =
+                        isSalonVertical && picked
+                          ? getAutomateDefaultParamsForTemplate({
+                              name: picked.name,
+                              category:
+                                (picked.category as 'UTILITY' | 'MARKETING' | 'AUTHENTICATION') ||
+                                'UTILITY',
+                              components: picked.components || [],
+                              bodyVariableCount: picked.bodyVariableCount || 0,
+                              variableSlots: picked.variableSlots,
+                            })
+                          : [];
+                      setConfig({
+                        templateName: e.target.value,
+                        language: picked?.language || cfg.language || 'en',
+                        ...(autoParams.length > 0 ? { templateParams: autoParams } : {}),
+                      });
                     }}
-                    className="flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 cursor-pointer"
+                    className={inputCls}
                   >
-                    <Plus className="w-3 h-3" />
-                    <span>Add Param</span>
-                  </button>
+                    <option value="">Select template</option>
+                    {templates.map((t) => (
+                      <option key={t.name} value={t.name}>
+                        {t.displayName || t.name} ({t.language})
+                        {t.status === 'PENDING' ? ' · Pending Meta Approval' : ''}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                ) : (
+                  <input
+                    type="text"
+                    value={cfg.templateName || ''}
+                    onChange={(e) => setConfig({ templateName: e.target.value })}
+                    placeholder="Exact Meta template name"
+                    className={inputCls}
+                  />
+                )}
+
+                {isPendingApproval && (
+                  <div className="mt-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[10.5px] text-amber-800 dark:text-amber-300 leading-snug">
+                    <span className="font-semibold">Pending Meta Approval:</span> Bound to this trigger now; built-in Salon lifecycle fallback stays active until Meta approves it.
+                  </div>
+                )}
+
+                {isSalonVertical && bodyPreviewText && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 text-[11px] text-slate-600 dark:text-zinc-300 whitespace-pre-wrap leading-relaxed">
+                    {bodyPreviewText}
+                  </div>
                 )}
               </div>
-              <div className="space-y-2">
-                {(Array.isArray(cfg.templateParams) && cfg.templateParams.length > 0
-                  ? cfg.templateParams
-                  : ['{{name}}']
-                ).map((param, pIdx) => (
-                  <div key={pIdx} className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={param}
-                      onChange={(e) => {
-                        const prev =
-                          Array.isArray(cfg.templateParams) && cfg.templateParams.length > 0
-                            ? [...cfg.templateParams]
-                            : ['{{name}}'];
-                        prev[pIdx] = e.target.value;
-                        setConfig({ templateParams: prev });
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">
+                    Template Variables ({currentParams.length})
+                  </label>
+                  {currentParams.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfig({ templateParams: [...currentParams, ''] });
                       }}
-                      placeholder={`Variable {{${pIdx + 1}}}`}
-                      className={inputCls}
-                    />
-                    {pIdx > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const prev = Array.isArray(cfg.templateParams) ? cfg.templateParams : [];
-                          setConfig({ templateParams: prev.filter((_, idx) => idx !== pIdx) });
-                        }}
-                        aria-label={`Remove variable ${pIdx + 1}`}
-                        data-tahoe-tooltip="Remove variable"
-                        className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
+                      className="flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Param</span>
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  {currentParams.map((param, pIdx) => {
+                    const slotInfo = inferredSlots.find((s) => s.index === pIdx + 1);
+                    return (
+                      <div key={pIdx} className="space-y-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                            {slotInfo ? `{{${pIdx + 1}}} · ${slotInfo.label}` : `Variable {{${pIdx + 1}}}`}
+                          </span>
+                          <VariablePickerPopover
+                            tenantId={tenant?.id}
+                            activeVertical={activeVertical || tenant?.vertical}
+                            onInsert={(token) => {
+                              const next = [...currentParams];
+                              next[pIdx] = token;
+                              setConfig({ templateParams: next });
+                            }}
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={param}
+                            onChange={(e) => {
+                              const prev = [...currentParams];
+                              prev[pIdx] = e.target.value;
+                              setConfig({ templateParams: prev });
+                            }}
+                            placeholder={slotInfo?.automateToken || `Variable {{${pIdx + 1}}}`}
+                            className={inputCls}
+                          />
+                          {pIdx > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfig({
+                                  templateParams: currentParams.filter((_, idx) => idx !== pIdx),
+                                });
+                              }}
+                              aria-label={`Remove variable ${pIdx + 1}`}
+                              data-tahoe-tooltip="Remove variable"
+                              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          </>
-        )}
+            </>
+          );
+        })()}
 
         {node.type === 'send_interactive' && (
           <>

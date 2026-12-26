@@ -24,10 +24,15 @@ import {
   Clock,
   CheckCircle2,
 } from 'lucide-react';
-import { MetaTemplate } from '@/types';
+import { MetaTemplate, TemplateVariableSlot } from '@/types';
 import { useBranch } from '@/context/BranchContext';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import {
+  inferSalonTemplateSlots,
+  SALON_TRIGGER_SMART_FIELDS,
+  type SalonSmartFieldChip,
+} from '@/components/salon/shared/salonTemplateAutoFill';
 import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
 import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
 
@@ -35,12 +40,14 @@ export interface CreateTemplateModalProps {
   tenantSlug: string;
   templateToClone?: MetaTemplate | null;
   templateToEdit?: MetaTemplate | null;
+  triggerContext?: { eventType: string; label: string } | null;
   onClose: () => void;
   onSuccess: (result?: {
     categoryWarning?: string | null;
     categoryAutoAdjusted?: boolean;
     edited?: boolean;
     liveMetaUpdated?: boolean;
+    template?: MetaTemplate;
   }) => void;
   presentation?: 'modal' | 'studio';
 }
@@ -219,6 +226,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   tenantSlug,
   templateToClone,
   templateToEdit,
+  triggerContext = null,
   onClose,
   onSuccess,
   presentation = 'modal',
@@ -227,7 +235,10 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   const isStudio = presentation === 'studio';
   useMobileSheetLock(!isStudio);
   const { activeVertical } = useBranch();
+  const isSalonVertical = activeVertical === 'salon';
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical);
+  const [slotRoleOverrides, setSlotRoleOverrides] = useState<Record<number, SalonSmartFieldChip>>({});
+  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [name, setName] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -817,6 +828,28 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
         return;
       }
 
+      const computedVariableSlots: TemplateVariableSlot[] = isSalonVertical
+        ? inferSalonTemplateSlots({
+            name: name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+            category,
+            components: [{ type: 'BODY', text: bodyText.trim() }],
+            bodyVariableCount: 0,
+            variableSlots: Object.entries(slotRoleOverrides).map(([idxStr, chip]) => ({
+              index: Number(idxStr),
+              role: chip.role,
+              label: chip.label,
+              automateToken: chip.automateToken,
+              sampleValue: chip.sampleValue,
+            })),
+          }).map((s) => ({
+            index: s.index,
+            role: s.role,
+            label: s.label,
+            automateToken: s.automateToken,
+            sampleValue: s.sampleValue,
+          }))
+        : [];
+
       const payload: Record<string, unknown> = {
         name: name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_'),
         displayName: displayName.trim() || name.trim(),
@@ -828,6 +861,10 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
         footerText: footerText.trim() || undefined,
         buttons: activeButtons,
         submitToMeta: true,
+        ...(isSalonVertical && computedVariableSlots.length > 0
+          ? { variableSlots: computedVariableSlots }
+          : {}),
+        ...(triggerContext?.eventType ? { defaultTriggerEvent: triggerContext.eventType } : {}),
         ...(ltoEnabled && ltoText.trim()
           ? {
               limitedTimeOffer: {
@@ -852,6 +889,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
       const res = await apiClient<{
         categoryWarning?: string | null;
         categoryAutoAdjusted?: boolean;
+        template?: MetaTemplate;
       }>(`/api/tenants/${encodeURIComponent(tenantSlug)}/templates`, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -859,6 +897,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
       onSuccess({
         categoryWarning: res?.categoryWarning,
         categoryAutoAdjusted: res?.categoryAutoAdjusted,
+        template: res?.template,
       });
     } catch (err: unknown) {
       setErrorMsg(
@@ -1158,8 +1197,8 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
         </div>
 
         {/* Message Body */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
             <label
               htmlFor="tpl-body"
               className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums"
@@ -1175,7 +1214,64 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
               <span>Insert Variable</span>
             </button>
           </div>
+
+          {isSalonVertical && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                  Insert Smart Salon Field (auto-fills in Dispatch, Broadcast &amp; Automate)
+                </span>
+                {triggerContext && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300">
+                    Trigger: {triggerContext.label}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {SALON_TRIGGER_SMART_FIELDS.map((chip) => (
+                  <button
+                    key={chip.role}
+                    type="button"
+                    onClick={() => {
+                      const matches = Array.from(bodyText.matchAll(/\{\{(\d+)\}\}/g)).map((m) =>
+                        Number(m[1])
+                      );
+                      const nextIdx = matches.length > 0 ? Math.max(...matches) + 1 : 1;
+                      const token = `{{${nextIdx}}}`;
+                      const el = bodyTextareaRef.current;
+                      if (el && typeof el.selectionStart === 'number') {
+                        const start = el.selectionStart;
+                        const end = el.selectionEnd ?? start;
+                        const needsLeadSpace = start > 0 && !/\s/.test(bodyText[start - 1]);
+                        const inserted = `${needsLeadSpace ? ' ' : ''}${token}`;
+                        const nextText =
+                          bodyText.slice(0, start) + inserted + bodyText.slice(end);
+                        setBodyText(nextText);
+                        window.requestAnimationFrame(() => {
+                          el.focus();
+                          const pos = start + inserted.length;
+                          el.setSelectionRange(pos, pos);
+                        });
+                      } else {
+                        setBodyText((prev) => `${prev.trimEnd()}${prev.trim() ? ' ' : ''}${token}`);
+                      }
+                      setSlotRoleOverrides((prev) => ({
+                        ...prev,
+                        [nextIdx]: chip,
+                      }));
+                    }}
+                    className="h-6 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] hover:bg-teal-500/10 hover:border-teal-500/35 text-[10.5px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <Plus className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400" />
+                    <span>{chip.shortLabel}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <textarea
+            ref={bodyTextareaRef}
             id="tpl-body"
             rows={isStudio ? 4 : 3}
             required

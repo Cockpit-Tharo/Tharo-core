@@ -18,6 +18,7 @@ import { syncSalonClientToCustomer, findCustomerByPhoneOrIdForSalon } from './sa
 import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
 import { getEffectiveSalonPolicy } from './salonPolicy';
 import { resolveMongoTenantId } from './salonHelpers';
+import { buildSalonWorkflowContext } from './salonMessagingWorkflows';
 
 const escapeRegex = (val: string) => val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -358,12 +359,25 @@ export async function settleSalonInvoiceSideEffects(params: {
           phone: normalizedPhone,
         });
         if (custForWf) {
-          await triggerWorkflowsForEvent(mongoTenantId, 'payment_received', custForWf, {
+          const payCtx = await buildSalonWorkflowContext({
+            tenantId,
+            branchId: effectiveBranch,
+            amount: totalInvoiceAmt,
+            invoiceId,
+            invoiceNumber: invoice.invoiceNumber || invoiceId,
+            serviceName:
+              Array.isArray(invoice.items) && invoice.items.length > 0
+                ? String((invoice.items[0] as any)?.name || 'Salon Service')
+                : 'Salon Service',
+          }).catch(() => ({
             vertical: 'salon',
             invoiceId,
+            invoiceNumber: invoice.invoiceNumber || invoiceId,
             paymentAmount: totalInvoiceAmt,
+            amount: totalInvoiceAmt.toLocaleString('en-IN'),
             branchId: effectiveBranch,
-          }).catch(() => {});
+          }));
+          await triggerWorkflowsForEvent(mongoTenantId, 'payment_received', custForWf, payCtx).catch(() => {});
         }
       }
     } catch (clientErr) {

@@ -139,8 +139,11 @@ import {
   BookingCompletionAction
 } from '../messaging/smartInterceptor';
 import {
+  buildSalonWorkflowContext,
   dispatchSalonBookingConfirmationAndReminder,
+  dispatchSalonCancelledNotification,
   dispatchSalonCompletionWorkflow,
+  dispatchSalonRescheduledAndSyncReminder,
 } from './salonMessagingWorkflows';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import { buildTimeScopeWindow, getIstComponents, isDateInRange, makeIstDate, normalizeWidgetTimeScope } from '../analytics/timeScopeBuckets';
@@ -1126,13 +1129,18 @@ router.post('/public/book', async (req: Request, res: Response) => {
         phone: cleanPhone,
       });
       if (pubCustomer) {
-        void triggerWorkflowsForEvent(tenantDoc._id.toString(), 'appointment_booked', pubCustomer, {
+        const bookedCtx = await buildSalonWorkflowContext({
+          tenantId: resolvedTenantId,
+          branchId,
+          appointment,
+        }).catch(() => ({
           vertical: 'salon',
           appointmentId: appointment._id.toString(),
           serviceName: appointment.serviceName,
           stylistName: appointment.stylistName,
           branchId,
-        }).catch(() => {});
+        }));
+        void triggerWorkflowsForEvent(tenantDoc._id.toString(), 'appointment_booked', pubCustomer, bookedCtx).catch(() => {});
       }
     }
 
@@ -2679,6 +2687,36 @@ router.post('/clients', async (req: Request, res: Response) => {
       totalSpent: 0
     });
     await syncSalonClientToCustomer(client, { branchId }).catch(() => null);
+
+    try {
+      const { mongoTenantId: clientTenantId } = await resolveMongoTenantId(tenantId);
+      if (clientTenantId && mongoose.Types.ObjectId.isValid(clientTenantId)) {
+        const syncedCust = await findCustomerByPhoneOrIdForSalon(clientTenantId, {
+          salonClientId: client._id.toString(),
+          phone: client.phone,
+        });
+        if (syncedCust) {
+          const clientCtx = await buildSalonWorkflowContext({
+            tenantId,
+            branchId,
+            extra: {
+              clientId: client._id.toString(),
+              clientName: client.name,
+              preferredStylist: client.preferredStylist || '',
+              segment: client.segment || 'New',
+            },
+          }).catch(() => ({
+            vertical: 'salon',
+            branchId,
+            clientId: client._id.toString(),
+            clientName: client.name,
+          }));
+          void triggerWorkflowsForEvent(clientTenantId, 'client_created', syncedCust, clientCtx).catch(() => {});
+        }
+      }
+    } catch {
+      // Non-fatal automation trigger notice
+    }
 
     return res.status(201).json({ success: true, client });
   } catch (err: any) {
@@ -7144,13 +7182,18 @@ router.post('/appointments', blockExplicitSalonPersonas(['accountant', 'viewer']
         phone: cleanPhone,
       });
       if (bookCust) {
-        void triggerWorkflowsForEvent(bookTenantId, 'appointment_booked', bookCust, {
+        const bookedCtx = await buildSalonWorkflowContext({
+          tenantId,
+          branchId,
+          appointment,
+        }).catch(() => ({
           vertical: 'salon',
           appointmentId: appointment._id.toString(),
           serviceName: appointment.serviceName,
           stylistName: appointment.stylistName,
           branchId,
-        }).catch(() => {});
+        }));
+        void triggerWorkflowsForEvent(bookTenantId, 'appointment_booked', bookCust, bookedCtx).catch(() => {});
       }
     }
 
@@ -7459,17 +7502,59 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
     if (appointment) {
       const cleanPhone = normalizeIndianPhone(appointment.clientPhone) || appointment.clientPhone;
       const wasStylistAssigned = Boolean(stylistName && stylistName !== existingAppt.stylistName);
+      const isRescheduled = !isCancellingOrInactive && nextStatus !== 'completed' && hasTimeChange;
       const shouldSendBookingConfirmation =
         !isCancellingOrInactive &&
         nextStatus !== 'completed' &&
-        (wasStylistAssigned || hasTimeChange || (status === 'confirmed' && prevStatus !== 'confirmed'));
+        !isRescheduled &&
+        (wasStylistAssigned || (status === 'confirmed' && prevStatus !== 'confirmed'));
 
-      if (shouldSendBookingConfirmation) {
+      if (isRescheduled) {
+        try {
+          const wfRes = await dispatchSalonRescheduledAndSyncReminder({
+            tenantId,
+            appointment,
+            customMessage,
+          });
+          whatsappDispatch = {
+            ...wfRes.whatsappConfirmation,
+            reminderScheduled: wfRes.reminderResult.scheduled,
+            reminderSkippedReason: wfRes.reminderResult.skippedReason,
+          };
+        } catch (err: any) {
+          console.warn('[SalonRouter] Reschedule WhatsApp notice:', err.message);
+        }
+
+        if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
+          const reschCust = await findCustomerByPhoneOrIdForSalon(mongoTenantId, {
+            salonClientId: appointment.clientId ? String(appointment.clientId) : undefined,
+            phone: cleanPhone,
+          });
+          if (reschCust) {
+            const reschCtx = await buildSalonWorkflowContext({
+              tenantId,
+              branchId: appointment.branchId || branchId,
+              appointment,
+            }).catch(() => ({
+              vertical: 'salon',
+              appointmentId: appointment._id.toString(),
+              serviceName: appointment.serviceName,
+              stylistName: appointment.stylistName,
+              branchId: appointment.branchId || branchId,
+            }));
+            void triggerWorkflowsForEvent(mongoTenantId, 'appointment_rescheduled', reschCust, reschCtx).catch(() => {});
+          }
+        }
+      } else if (shouldSendBookingConfirmation) {
         try {
           const wfRes = await dispatchSalonBookingConfirmationAndReminder({
             tenantId,
             appointment,
             customMessage,
+            triggerEventForSuppression:
+              status === 'confirmed' && prevStatus !== 'confirmed'
+                ? 'appointment_confirmed'
+                : 'appointment_booked',
           });
           whatsappDispatch = {
             ...wfRes.whatsappConfirmation,
@@ -7492,17 +7577,22 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
           phone: cleanPhone,
         });
         if (confCust) {
-          void triggerWorkflowsForEvent(mongoTenantId, 'appointment_confirmed', confCust, {
+          const confCtx = await buildSalonWorkflowContext({
+            tenantId,
+            branchId: appointment.branchId || branchId,
+            appointment,
+          }).catch(() => ({
             vertical: 'salon',
             appointmentId: appointment._id.toString(),
             serviceName: appointment.serviceName,
             stylistName: appointment.stylistName,
             branchId: appointment.branchId || branchId,
-          }).catch(() => {});
+          }));
+          void triggerWorkflowsForEvent(mongoTenantId, 'appointment_confirmed', confCust, confCtx).catch(() => {});
         }
       }
 
-      // Cancel scheduled reminders on cancelled/completed & notify client on cancellation
+      // Cancel scheduled reminders strictly for THIS appointment on cancelled/completed & notify client on cancellation
       if (status === 'cancelled' || status === 'completed') {
         try {
           if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
@@ -7515,22 +7605,33 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
               },
               { $set: { status: 'cancelled' } }
             );
-            const custDoc = await Customer.findOne({ tenantId: mongoTenantId, phone: cleanPhone }).select('_id');
-            if (custDoc) {
-              await ScheduledMessage.updateMany(
-                { tenantId: mongoTenantId, customerId: custDoc._id, jobType: 'appointment_reminder', status: 'pending' },
-                { $set: { status: 'cancelled' } }
-              );
-            }
           }
           if (status === 'cancelled' && prevStatus !== 'cancelled') {
-            whatsappDispatch = await dispatchSalonWhatsApp({
+            whatsappDispatch = await dispatchSalonCancelledNotification({
               tenantId,
-              clientName: appointment.clientName,
-              clientPhone: cleanPhone,
-              text: `Hello ${appointment.clientName}, your ${appointment.serviceName} appointment with ${appointment.stylistName} at ${salonName} has been cancelled. Reply here anytime when you'd like to rebook.`,
-              sourceTag: 'Appointment Cancelled'
+              appointment,
+              customMessage,
             });
+            if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
+              const cancelCust = await findCustomerByPhoneOrIdForSalon(mongoTenantId, {
+                salonClientId: appointment.clientId ? String(appointment.clientId) : undefined,
+                phone: cleanPhone,
+              });
+              if (cancelCust) {
+                const cancelCtx = await buildSalonWorkflowContext({
+                  tenantId,
+                  branchId: appointment.branchId || branchId,
+                  appointment,
+                }).catch(() => ({
+                  vertical: 'salon',
+                  appointmentId: appointment._id.toString(),
+                  serviceName: appointment.serviceName,
+                  stylistName: appointment.stylistName,
+                  branchId: appointment.branchId || branchId,
+                }));
+                void triggerWorkflowsForEvent(mongoTenantId, 'appointment_cancelled', cancelCust, cancelCtx).catch(() => {});
+              }
+            }
           }
         } catch (err: any) {
           console.warn('[SalonRouter] Cancellation cleanup notice:', err.message);
@@ -7539,22 +7640,6 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
 
       // Completion actions + client CRM sync + Service-to-Backbar Recipe auto-deduction
       if (shouldProcessCompletion) {
-        if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
-          const compCust = await findCustomerByPhoneOrIdForSalon(mongoTenantId, {
-            salonClientId: appointment.clientId ? String(appointment.clientId) : undefined,
-            phone: cleanPhone,
-          });
-          if (compCust) {
-            void triggerWorkflowsForEvent(mongoTenantId, 'appointment_completed', compCust, {
-              vertical: 'salon',
-              appointmentId: appointment._id.toString(),
-              serviceName: appointment.serviceName,
-              stylistName: appointment.stylistName,
-              price: Number(appointment.price || 0),
-              branchId: appointment.branchId || branchId,
-            }).catch(() => {});
-          }
-        }
         try {
           await deductAppointmentBackbarConsumables({
             tenantId,
@@ -7639,6 +7724,32 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
             );
           } catch (fErr: any) {
             console.warn('[SalonRouter] Follow-up booking warning:', fErr.message);
+          }
+        }
+
+        if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
+          const compCust = await findCustomerByPhoneOrIdForSalon(mongoTenantId, {
+            salonClientId: appointment.clientId ? String(appointment.clientId) : undefined,
+            phone: cleanPhone,
+          });
+          if (compCust) {
+            const compCtx = await buildSalonWorkflowContext({
+              tenantId,
+              branchId: appointment.branchId || branchId,
+              appointment,
+              followUpAppointment,
+            }).catch(() => ({
+              vertical: 'salon',
+              appointmentId: appointment._id.toString(),
+              serviceName: appointment.serviceName,
+              stylistName: appointment.stylistName,
+              price: Number(appointment.price || 0),
+              branchId: appointment.branchId || branchId,
+            }));
+            void triggerWorkflowsForEvent(mongoTenantId, 'appointment_completed', compCust, compCtx).catch(() => {});
+            if (followUpAppointment) {
+              void triggerWorkflowsForEvent(mongoTenantId, 'followup_scheduled', compCust, compCtx).catch(() => {});
+            }
           }
         }
 
@@ -12868,7 +12979,7 @@ router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Waitlist entry not found.' });
     }
 
-    const { tenantName, tenantSlug } = await resolveMongoTenantId(tenantId);
+    const { mongoTenantId: waitlistTenantId, tenantName, tenantSlug } = await resolveMongoTenantId(tenantId);
     const {
       message: bodyMessage,
       origin: bodyOrigin,
@@ -12918,6 +13029,34 @@ router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
     entry.offerExpiresAt = new Date(Date.now() + holdMins * 60000);
     entry.notifiedMessage = customMessage;
     await entry.save();
+
+    if (waitlistTenantId && mongoose.Types.ObjectId.isValid(waitlistTenantId)) {
+      const wlCust = await findCustomerByPhoneOrIdForSalon(waitlistTenantId, {
+        phone: normalizeIndianPhone(entry.clientPhone) || entry.clientPhone,
+      });
+      if (wlCust) {
+        const wlCtx = await buildSalonWorkflowContext({
+          tenantId,
+          branchId: entry.branchId || branchId,
+          serviceName: entry.serviceName,
+          stylistName: hasSpecificStylist ? entry.stylistName : 'Available Stylist',
+          bookingUrl,
+          extra: {
+            waitlistId: entry._id.toString(),
+            appointmentDateTime: slotDetail,
+            appointmentTime: freedTime || entry.preferredTime || slotDetail,
+          },
+        }).catch(() => ({
+          vertical: 'salon',
+          branchId: entry.branchId || branchId,
+          serviceName: entry.serviceName,
+          stylistName: entry.stylistName || 'Available Stylist',
+          appointmentDateTime: slotDetail,
+          bookingUrl,
+        }));
+        void triggerWorkflowsForEvent(waitlistTenantId, 'waitlist_slot_open', wlCust, wlCtx).catch(() => {});
+      }
+    }
 
     systemLogService.logInfo(
       'SALON',

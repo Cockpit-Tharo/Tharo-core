@@ -472,6 +472,54 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
     defaultConfig: { branchId: 'all', doctorName: '' }
   },
   {
+    type: 'appointment_confirmed',
+    category: 'trigger',
+    label: 'Appointment Confirmed',
+    subtitle: 'Fires when a booking status is confirmed by client or desk',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all' }
+  },
+  {
+    type: 'appointment_rescheduled',
+    category: 'trigger',
+    label: 'Appointment Rescheduled',
+    subtitle: 'Fires when an appointment date or time slot is moved',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all' }
+  },
+  {
+    type: 'appointment_cancelled',
+    category: 'trigger',
+    label: 'Appointment Cancelled',
+    subtitle: 'Fires when a scheduled appointment is cancelled',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all' }
+  },
+  {
+    type: 'followup_scheduled',
+    category: 'trigger',
+    label: 'Follow-Up Scheduled',
+    subtitle: 'Fires when a follow-up visit is booked after completion',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all' }
+  },
+  {
+    type: 'waitlist_slot_open',
+    category: 'trigger',
+    label: 'Waitlist Slot Open',
+    subtitle: 'Fires when a waitlisted client is notified of an opening',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all' }
+  },
+  {
+    type: 'client_created',
+    category: 'trigger',
+    label: 'New Salon Client Added',
+    subtitle: 'Fires when a new client profile is created in Salon CRM',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { branchId: 'all' }
+  },
+  {
     type: 'appointment_noshow',
     category: 'trigger',
     label: 'Appointment No-Show',
@@ -972,9 +1020,18 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
   }
 ];
 
+const SALON_ONLY_TRIGGER_TYPES = new Set([
+  'appointment_confirmed',
+  'appointment_rescheduled',
+  'appointment_cancelled',
+  'followup_scheduled',
+  'waitlist_slot_open',
+  'client_created',
+]);
+
 export function getPaletteNodesForVertical(vertical?: string | null): PaletteNodeDef[] {
   if (vertical !== 'salon') {
-    return PALETTE_NODES;
+    return PALETTE_NODES.filter((node) => !SALON_ONLY_TRIGGER_TYPES.has(node.type));
   }
   return PALETTE_NODES.filter((node) => node.type !== 'claim_overdue').map((node) => {
     switch (node.type) {
@@ -982,7 +1039,43 @@ export function getPaletteNodesForVertical(vertical?: string | null): PaletteNod
         return {
           ...node,
           label: 'Salon Appointment Booked',
-          subtitle: 'Starts when a client service booking is confirmed',
+          subtitle: 'Starts when a client service booking is created',
+        };
+      case 'appointment_confirmed':
+        return {
+          ...node,
+          label: 'Appointment Confirmed',
+          subtitle: 'Fires when a booking is marked confirmed',
+        };
+      case 'appointment_rescheduled':
+        return {
+          ...node,
+          label: 'Appointment Rescheduled',
+          subtitle: 'Fires when an appointment time is changed',
+        };
+      case 'appointment_cancelled':
+        return {
+          ...node,
+          label: 'Appointment Cancelled',
+          subtitle: 'Fires when a booking is cancelled',
+        };
+      case 'followup_scheduled':
+        return {
+          ...node,
+          label: 'Follow-Up Scheduled',
+          subtitle: 'Fires when a follow-up appointment is scheduled on visit completion',
+        };
+      case 'waitlist_slot_open':
+        return {
+          ...node,
+          label: 'Waitlist Slot Open',
+          subtitle: 'Fires when a waitlisted client is alerted of an open slot',
+        };
+      case 'client_created':
+        return {
+          ...node,
+          label: 'New Client Added',
+          subtitle: 'Fires when a new client profile is created in Salon CRM',
         };
       case 'appointment_noshow':
         return {
@@ -1017,6 +1110,12 @@ export function getPaletteDef(type: string, vertical?: string | null): PaletteNo
     payment_link: 'payment_razorpay',
     capi_event: 'capi_milestone',
     trigger_appointment_booked: 'appointment_booked',
+    trigger_appointment_confirmed: 'appointment_confirmed',
+    trigger_appointment_rescheduled: 'appointment_rescheduled',
+    trigger_appointment_cancelled: 'appointment_cancelled',
+    trigger_followup_scheduled: 'followup_scheduled',
+    trigger_waitlist_slot_open: 'waitlist_slot_open',
+    trigger_client_created: 'client_created',
     trigger_appointment_noshow: 'appointment_noshow',
     trigger_appointment_completed: 'appointment_completed',
     trigger_low_stock: 'low_stock',
@@ -1166,6 +1265,18 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
       return cfg.customEventKey ? `Event: ${cfg.customEventKey}` : 'Select custom event key';
     case 'appointment_booked':
       return cfg.doctorName ? `Booked with ${cfg.doctorName}` : 'On new appointment booking';
+    case 'appointment_confirmed':
+      return 'When appointment status is confirmed';
+    case 'appointment_rescheduled':
+      return 'When appointment date or time changes';
+    case 'appointment_cancelled':
+      return 'When appointment is cancelled';
+    case 'followup_scheduled':
+      return 'When a follow-up visit is booked';
+    case 'waitlist_slot_open':
+      return 'When waitlisted client is notified';
+    case 'client_created':
+      return 'When a new client profile is added';
     case 'appointment_noshow':
       return 'On missed chair appointment';
     case 'appointment_completed':

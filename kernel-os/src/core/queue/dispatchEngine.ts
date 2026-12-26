@@ -4,6 +4,11 @@ import { Request, Response } from 'express';
 import ScheduledMessage, { IScheduledMessage } from './ScheduledMessage';
 import MetaTemplate from '../templates/MetaTemplate';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
+import {
+  buildSalonWorkflowContext,
+  resolveSalonLocationInfo,
+} from '../salon/salonMessagingWorkflows';
+import { sanitizeMetaTemplateParam, sanitizeMetaTemplateParams } from '../templates/salonTemplateLibrary';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import Tenant, { isCoexConnectionMode } from '../tenant/Tenant';
@@ -1320,12 +1325,16 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
     dailyDigestLogged: false,
   };
 
-  // 1. 24h & 2h Pre-Visit Salon Reminders
+  // 1. Pre-Visit Salon Reminders (Fallback ONLY for legacy appointments without a scheduled 2h reminder)
+  // Appointments booked/rescheduled/follow-ups already schedule a precise 2h ScheduledMessage (`reminderScheduledAt`).
+  const in2h15m = new Date(now.getTime() + 135 * 60 * 1000);
   const upcomingAppts = await SalonAppointment.find({
     ...tenantFilter,
     status: { $in: ['pending', 'confirmed', 'booked'] },
     reminderSentAt: { $exists: false },
-    scheduledTime: { $gt: now, $lte: in24h },
+    reminderScheduledAt: { $exists: false },
+    reminderSkippedReason: { $exists: false },
+    scheduledTime: { $gt: now, $lte: in2h15m },
   }).limit(100);
   const reminderPolicyCache = new Map<string, any>();
 
@@ -1334,27 +1343,45 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
       if (mongoose.Types.ObjectId.isValid(appt.tenantId)) {
         const tenantObjId = new mongoose.Types.ObjectId(appt.tenantId);
         const tidKey = String(appt.tenantId);
+        const existingReminderJob = await ScheduledMessage.exists({
+          tenantId: tenantObjId,
+          'payload.appointmentId': appt._id.toString(),
+          jobType: 'appointment_reminder',
+          status: { $in: ['pending', 'processing', 'sent'] },
+        });
+        if (existingReminderJob) {
+          appt.reminderSentAt = now;
+          await appt.save();
+          continue;
+        }
         if (!reminderPolicyCache.has(tidKey)) {
           const tPolicyDoc: any = await Tenant.findById(tenantObjId).select('settings.salonPolicy').lean().catch(() => null);
           reminderPolicyCache.set(tidKey, tPolicyDoc?.settings?.salonPolicy || {});
         }
         const tPolicy = reminderPolicyCache.get(tidKey) || {};
-        const msUntilAppt = new Date(appt.scheduledTime).getTime() - now.getTime();
-        const mappedReminderTemplate =
-          msUntilAppt > 4 * 60 * 60 * 1000
-            ? String(tPolicy?.notificationTemplateMap?.reminder24h || tPolicy?.notificationTemplateMap?.reminder2h || 'salon_appointment_reminder_2h').trim()
-            : String(tPolicy?.notificationTemplateMap?.reminder2h || 'salon_appointment_reminder_2h').trim();
+        const mappedReminderTemplate = String(
+          tPolicy?.notificationTemplateMap?.reminder2h || 'salon_appointment_reminder_2h'
+        ).trim();
 
         let cust = null;
         if (appt.clientPhone) {
           cust = await Customer.findOne({ tenantId: tenantObjId, phone: appt.clientPhone });
         }
         if (cust && !cust.optOut) {
+          const locInfo = await resolveSalonLocationInfo(tidKey, appt.branchId || 'main').catch(() => ({
+            salonLocation: 'Tharo Salon',
+          }));
           const timeLabel = new Date(appt.scheduledTime).toLocaleTimeString('en-IN', {
             hour: '2-digit',
             minute: '2-digit',
             timeZone: 'Asia/Kolkata',
           });
+          const safeClientName = sanitizeMetaTemplateParam(appt.clientName, 'Valued Client');
+          const safeSalonLocation = sanitizeMetaTemplateParam(locInfo.salonLocation, 'Tharo Salon');
+          const serviceSummary = sanitizeMetaTemplateParam(
+            `${appt.serviceName || 'Salon Service'} with ${appt.stylistName || 'our stylist'}`,
+            'Salon Appointment'
+          );
           await ScheduledMessage.create({
             tenantId: tenantObjId,
             customerId: cust._id,
@@ -1366,8 +1393,13 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
             payload: {
               templateName: mappedReminderTemplate || 'salon_appointment_reminder_2h',
               templateLanguage: 'en',
-              customText: `Hello ${appt.clientName}, reminder: your ${appt.serviceName} appointment with ${appt.stylistName} is scheduled at ${timeLabel}. Reply YES to confirm.`,
-              components: [appt.clientName, appt.serviceName, appt.stylistName, timeLabel],
+              customText: `Hello ${safeClientName}, this is a reminder from ${safeSalonLocation} that your appointment for ${serviceSummary} starts in 2 hours at ${timeLabel}. Please reply YES to confirm.`,
+              components: sanitizeMetaTemplateParams([
+                safeClientName,
+                safeSalonLocation,
+                serviceSummary,
+                timeLabel,
+              ]),
               appointmentId: appt._id.toString(),
             },
           });
@@ -1399,14 +1431,19 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
         const cust = appt.clientPhone
           ? await Customer.findOne({ tenantId: tenantObjId, phone: appt.clientPhone })
           : null;
-        await triggerWorkflowsForEvent(appt.tenantId, 'appointment_noshow', cust, {
+        const noShowCtx = await buildSalonWorkflowContext({
+          tenantId: appt.tenantId,
+          branchId: appt.branchId || 'main',
+          appointment: appt,
+        }).catch(() => ({
           vertical: 'salon',
           appointmentId: appt._id.toString(),
           clientName: appt.clientName,
           stylistName: appt.stylistName,
           serviceName: appt.serviceName,
           branchId: appt.branchId,
-        }).catch(() => {});
+        }));
+        await triggerWorkflowsForEvent(appt.tenantId, 'appointment_noshow', cust, noShowCtx).catch(() => {});
       }
     } catch (nsErr: any) {
       console.warn('[Salon Sweep] No-show error:', nsErr.message);

@@ -1181,7 +1181,9 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       submitToMeta = true,
       overwrite = false,
       libraryTemplateName,
-      libraryPack
+      libraryPack,
+      variableSlots,
+      defaultTriggerEvent
     } = req.body;
 
     const trimmedName = typeof name === 'string' ? name.trim() : '';
@@ -1285,10 +1287,42 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       }
     }
 
+    const sanitizedVariableSlots = Array.isArray(variableSlots)
+      ? variableSlots
+          .map((slot: any, idx: number) => {
+            const parsedIndex = Number(slot?.index ?? idx + 1);
+            if (!Number.isInteger(parsedIndex) || parsedIndex < 1 || parsedIndex > 20) return null;
+            return {
+              index: parsedIndex,
+              role: String(slot?.role || 'custom').trim().slice(0, 64),
+              label: String(slot?.label || `Variable ${parsedIndex}`).trim().slice(0, 80),
+              automateToken: String(slot?.automateToken || '{{name}}').trim().slice(0, 80),
+              ...(slot?.sampleValue
+                ? {
+                    sampleValue: String(slot.sampleValue)
+                      .replace(/[\r\n\t]+/g, ' ')
+                      .replace(/\s{2,}/g, ' ')
+                      .trim()
+                      .slice(0, 120),
+                  }
+                : {}),
+            };
+          })
+          .filter(Boolean)
+      : undefined;
+
+    const cleanDefaultTriggerEvent =
+      typeof defaultTriggerEvent === 'string' && defaultTriggerEvent.trim()
+        ? defaultTriggerEvent.trim().slice(0, 64)
+        : undefined;
+
     const matches = trimmedBody.match(/\{\{\d+\}\}/g);
     const bodyVariableCount = matches ? new Set(matches).size : 0;
     const sampleRow = bodyVariableCount > 0
-      ? Array.from({ length: bodyVariableCount }, (_, idx) => `Sample Value ${idx + 1}`)
+      ? Array.from({ length: bodyVariableCount }, (_, idx) => {
+          const matchedSlot = sanitizedVariableSlots?.find((s: any) => s?.index === idx + 1);
+          return matchedSlot?.sampleValue || `Sample Value ${idx + 1}`;
+        })
       : undefined;
 
     components.push({
@@ -1422,6 +1456,10 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
           interactiveOptions: dual.interactiveOptions,
           ...(libraryTemplateName ? { libraryTemplateName } : {}),
           ...(libraryPack ? { libraryPack } : {}),
+          ...(sanitizedVariableSlots && sanitizedVariableSlots.length > 0
+            ? { variableSlots: sanitizedVariableSlots }
+            : {}),
+          ...(cleanDefaultTriggerEvent ? { defaultTriggerEvent: cleanDefaultTriggerEvent } : {}),
           metaSubmissionStatus: 'scheduled',
           syncedAt: new Date()
         }
