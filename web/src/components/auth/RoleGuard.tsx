@@ -3,7 +3,7 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
 import { fetchVerifiedUserRole, getVerifiedUserRole, setVerifiedUserRole } from '@/lib/api';
 
-export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'AGENT' | 'VIEWER' | string;
+export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'MANAGER' | 'AGENT' | 'VIEWER' | string;
 
 export interface RoleGuardProps {
   /**

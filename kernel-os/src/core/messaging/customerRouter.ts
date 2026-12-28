@@ -2467,7 +2467,7 @@ router.put('/:id/assign', handleAssignCustomer);
 router.post('/:id/assign', handleAssignCustomer);
 
 // ── 4a. POST /api/customers/:id/unassign : Clear Assignee ───────────────────
-router.post('/:id/unassign', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/unassign', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -2525,7 +2525,7 @@ router.post('/:id/unassign', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT')
 });
 
 // ── 4a2. POST /api/customers/:id/pin : Toggle Per-User Pinned Chat ───────────
-router.post('/:id/pin', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/pin', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -2576,7 +2576,7 @@ router.post('/:id/pin', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), asy
 });
 
 // ── 4a3. PUT /api/customers/:id/read-state : Toggle Manual Unread State ──────
-router.put('/:id/read-state', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.put('/:id/read-state', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -2627,7 +2627,7 @@ router.put('/:id/read-state', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'
 });
 
 // ── 4a3b. POST /api/customers/:id/snooze : Snooze or Unsnooze Conversation ─────
-router.post('/:id/snooze', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/snooze', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -2699,7 +2699,7 @@ router.post('/:id/snooze', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), 
 });
 
 // ── 4a3b2. PATCH /api/customers/:id/attributes : Validate & Save Custom Attributes ─
-router.patch('/:id/attributes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.patch('/:id/attributes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -2783,7 +2783,7 @@ router.patch('/:id/attributes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGEN
 });
 
 // ── 4a3c. POST /api/customers/:id/presence : Ephemeral Agent Collision Presence ─
-router.post('/:id/presence', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/presence', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -2883,7 +2883,7 @@ router.post('/:id/presence', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT')
 });
 
 // ── 4a4. POST /api/customers/:id/export-chats : 30-Day Excel-Compatible Export ─
-router.post('/:id/export-chats', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/export-chats', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -3114,7 +3114,7 @@ router.delete('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Re
 });
 
 // ── 5a. DELETE /api/customers/:id/messages : Delete/Clear Chat Messages ──────
-router.delete('/:id/messages', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.delete('/:id/messages', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -3149,7 +3149,7 @@ router.delete('/:id/messages', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT
 });
 
 // ── 5b. POST /api/customers/:id/messages/:messageId/react : Message Reaction ─
-router.post('/:id/messages/:messageId/react', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/messages/:messageId/react', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -3266,7 +3266,7 @@ router.post('/:id/messages/:messageId/react', requireRole('SUPER_ADMIN', 'TENANT
 });
 
 // ── 5c. DELETE /api/customers/:id/messages/:messageId : Delete Single Message ─
-router.delete('/:id/messages/:messageId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.delete('/:id/messages/:messageId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -4271,7 +4271,7 @@ router.get('/:id/notes/:noteId', async (req: Request, res: Response) => {
   }
 });
 
-router.patch('/:id/notes/:noteId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.patch('/:id/notes/:noteId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -4324,7 +4324,7 @@ router.patch('/:id/notes/:noteId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'A
   }
 });
 
-router.delete('/:id/notes/:noteId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.delete('/:id/notes/:noteId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -4371,7 +4371,7 @@ router.delete('/:id/notes/:noteId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', '
 });
 
 // ── 8a. POST /api/customers/:id/notes :  Add Internal Staff Note (@mentions + @remind) ──
-router.post('/:id/notes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/notes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -4895,7 +4895,7 @@ router.get('/:id/scheduled-messages', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/:id/schedule-message', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/schedule-message', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -4959,7 +4959,7 @@ router.post('/:id/schedule-message', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 
   }
 });
 
-router.delete('/:id/scheduled-messages/:jobId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.delete('/:id/scheduled-messages/:jobId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -4995,7 +4995,7 @@ router.delete('/:id/scheduled-messages/:jobId', requireRole('SUPER_ADMIN', 'TENA
 });
 
 // ── 9. POST /api/customers/:id/resume-bot :  Clear CoEx Mute Lock ─────────────
-router.post('/:id/resume-bot', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/resume-bot', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -5035,7 +5035,7 @@ const BotModeSchema = z.object({
   botMode: z.enum(['pipo', 'human']),
 });
 
-router.patch('/:id/bot-mode', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.patch('/:id/bot-mode', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });

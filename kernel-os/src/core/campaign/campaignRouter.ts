@@ -319,7 +319,7 @@ async function assertSalonBroadcastAllowed(tenantId: string | undefined, res: Re
 }
 
 // ── POST /api/campaigns ─────────────────────────────────────────────────
-router.post('/', requireRole('AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+router.post('/', requireRole('AGENT', 'MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   const parse = CreateCampaignSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json(formatZodValidationError(parse.error));
@@ -434,7 +434,7 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // ── PATCH /api/campaigns/:id ─────────────────────────────────────────────
-router.patch('/:id', requireRole('AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+router.patch('/:id', requireRole('AGENT', 'MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   const parse = UpdateCampaignSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json(formatZodValidationError(parse.error));

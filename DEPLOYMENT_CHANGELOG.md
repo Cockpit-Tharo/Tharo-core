@@ -15,6 +15,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.19-dev (28 December 2026)
+
+### Workspace-Owner (`TENANT_ADMIN`) Pipo Credit Pool Parity & Branch Manager (`MANAGER`) RBAC Unification (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **Production Pipo Quota & Org-Pool Fix (`kernel-os/src/core/pipo/pipoRouter.ts`):** Fixed `resolveIsSuperAdminForQuota` in production (`NODE_ENV === 'production'`) to authorize both `SUPER_ADMIN` and `TENANT_ADMIN` (matching dev mode and the documented contract). Real salon chain/workspace owners (`TENANT_ADMIN`) now see their full organisation Pipo AI Credit Pool, recharge packs, India Calling (+91) balance, Meta Direct Billing analytics, and branch allocation/reclaim endpoints strictly within their own `tenantId` — while `MANAGER`, `AGENT`, and `VIEWER` remain branch-scoped with zero cross-tenant exposure.
+  - **SaaS Checkout Owner Role Check (`kernel-os/src/core/billing/saasCheckoutRouter.ts`):** Added `'super_admin'` alongside `'owner'` and `'admin'` in the active `Membership` role fallback for plan upgrades and add-on checkout.
+  - **Branch Manager (`MANAGER`) Operational RBAC Parity (`kernel-os` + `web`):** Added `MANAGER` to `customerRouter.ts` (17 WhatsApp inbox action routes), `campaignRouter.ts` (create/update broadcasts), `whatsappCallingRouter.ts` (5 WhatsApp calling endpoints), `leadRoutingService.ts` (round-robin/handoff pools), `authRouter.ts` & `adminRouter.ts` (role enums & fallback mapping), plus `RoleGuard.tsx`, `ContactsView.tsx`, `ContactsModals.tsx`, and `BroadcastView.tsx` so single-branch managers never receive `403` on actions permitted to junior agents.
+  - **Meta Reviewer Seeder Alignment (`kernel-os/src/scripts/seedMetaReviewerWorkspace.ts`):** Reset `Tharo Review Salon` (Pro plan, single branch) to standard org-pool credits (`branchAllocationEnabled: false`, `branchAllocations: []`, `2,500 Cr` monthly pool) to avoid double-counting once `TENANT_ADMIN` reads org-pool quotas in production.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Every real salon owner / chain owner receives `TENANT_ADMIN` (tenant-isolated), while `SUPER_ADMIN` is reserved for Tharo HQ platform founders. Because `resolveIsSuperAdminForQuota` only checked `SUPER_ADMIN` in production, paying salon owners and the Meta App Reviewer were locked out of viewing/recharging their own Pipo credit pool and Meta billing metrics, while branch managers (`MANAGER`) were blocked from standard WhatsApp inbox & broadcast actions.
+* **Decision Rationale & Architecture**: Preserves strict 3-tier zero-trust isolation (`SUPER_ADMIN` = Platform Founder / HQ, `TENANT_ADMIN` = Tenant-Isolated Salon Chain Owner, `MANAGER` = Branch Admin/Manager) without ever weakening `enforceTenantScope` or granting global `SUPER_ADMIN` to customers.
+
+---
+
 ## Release: v3.14.18-dev (28 December 2026)
 
 ### Shared Platform WhatsApp OTP Authentication (`kernel-os/src/core/auth`)

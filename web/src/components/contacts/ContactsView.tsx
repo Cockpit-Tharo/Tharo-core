@@ -146,7 +146,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 
-const WRITE_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'];
+const WRITE_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'];
 const ADMIN_ROLES = ['TENANT_ADMIN', 'SUPER_ADMIN'];
 
 const KPI_WIDGETS_STORAGE_KEY = 'tharo_contacts_show_kpi_widgets_v2';

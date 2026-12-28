@@ -531,7 +531,7 @@ export async function autoAssignInboundLead({
     const activeAgents = await User.find({
       tenantId: tenant._id,
       isActive: true,
-      role: { $in: ['TENANT_ADMIN', 'AGENT'] },
+      role: { $in: ['TENANT_ADMIN', 'MANAGER', 'AGENT'] },
     })
       .sort({ createdAt: 1, _id: 1 })
       .select('_id name email avatarBadge assignedQueues isOnline presenceStatus')
@@ -666,7 +666,7 @@ export async function pickRoundRobinHandoffAgent(
   let activeAgents = await User.find({
     tenantId: tenant._id,
     isActive: true,
-    role: { $in: ['TENANT_ADMIN', 'AGENT'] },
+    role: { $in: ['TENANT_ADMIN', 'MANAGER', 'AGENT'] },
   })
     .sort({ createdAt: 1, _id: 1 })
     .select('_id name isOnline')

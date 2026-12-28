@@ -720,7 +720,7 @@ router.post('/addons/checkout', requireAuth, enforceTenantScope, async (req: Req
         userId,
         tenantId: tenant._id,
         status: 'active',
-        role: { $in: ['owner', 'admin'] },
+        role: { $in: ['owner', 'super_admin', 'admin'] },
       })
         .select('role')
         .lean();

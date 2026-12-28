@@ -77,18 +77,8 @@ export async function seedMetaReviewerWorkspace(options?: {
         usedThisCycle: 0,
         lifetimeUsed: 0,
         cycleResetAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        branchAllocationEnabled: true,
-        branchAllocations: [
-          {
-            branchId: 'main',
-            branchName: 'Main Salon',
-            balance: tierSpec.monthlyPipoCredits,
-            allocatedTotal: tierSpec.monthlyPipoCredits,
-            usedThisCycle: 0,
-            lifetimeUsed: 0,
-            updatedAt: new Date(),
-          },
-        ],
+        branchAllocationEnabled: false,
+        branchAllocations: [],
       },
       channels: [],
       settings: {
@@ -146,18 +136,11 @@ export async function seedMetaReviewerWorkspace(options?: {
             tierSpec.entitlements.maxWhatsAppNumbers || 3
           ),
           'settings.allowMemberSelfConnectWhatsapp': true,
-          'pipoCredits.branchAllocationEnabled': true,
-          'pipoCredits.branchAllocations': [
-            {
-              branchId: 'main',
-              branchName: 'Main Salon',
-              balance: tierSpec.monthlyPipoCredits,
-              allocatedTotal: tierSpec.monthlyPipoCredits,
-              usedThisCycle: 0,
-              lifetimeUsed: 0,
-              updatedAt: new Date(),
-            },
-          ],
+          'pipoCredits.planTierKey': tierSpec.pipoTierKey,
+          'pipoCredits.monthlyQuota': tierSpec.monthlyPipoCredits,
+          'pipoCredits.monthlyRemaining': tierSpec.monthlyPipoCredits,
+          'pipoCredits.branchAllocationEnabled': false,
+          'pipoCredits.branchAllocations': [],
         },
       }
     );

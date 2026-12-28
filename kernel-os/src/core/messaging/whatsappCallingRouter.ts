@@ -93,7 +93,7 @@ router.get('/eligibility', async (req: Request, res: Response) => {
 // ── 2. POST /api/whatsapp-calling/call-permissions/request ─────────────────
 router.post(
   '/call-permissions/request',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {
@@ -185,7 +185,7 @@ router.post(
 // ── 3. POST /api/whatsapp-calling/outbound ─────────────────────────────────
 router.post(
   '/outbound',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {
@@ -263,7 +263,7 @@ router.post(
 // ── 4. POST /api/whatsapp-calling/accept : Accept Inbound WhatsApp Call ─────
 router.post(
   '/accept',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {
@@ -313,7 +313,7 @@ router.post(
 // ── 5. POST /api/whatsapp-calling/end : Terminate WhatsApp Call ─────────────
 router.post(
   '/end',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {
@@ -357,7 +357,7 @@ router.post(
 // ── 6. POST /api/whatsapp-calling/reconnect : Reconnect WhatsApp Call Leg ───
 router.post(
   '/reconnect',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {

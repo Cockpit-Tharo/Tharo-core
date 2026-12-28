@@ -137,7 +137,7 @@ const RegisterSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8).max(128),
   tenantId: z.string().optional(),
-  role: z.enum(['TENANT_ADMIN', 'AGENT', 'VIEWER']).optional()
+  role: z.enum(['TENANT_ADMIN', 'MANAGER', 'AGENT', 'VIEWER']).optional()
 });
 
 export async function buildUserWorkspaceContext(user: any): Promise<{
@@ -205,7 +205,16 @@ export async function buildUserWorkspaceContext(user: any): Promise<{
         name: t.name,
         slug: t.slug,
         vertical: t.vertical || 'general',
-        role: user.role === 'SUPER_ADMIN' ? 'owner' : user.role === 'TENANT_ADMIN' ? 'super_admin' : 'agent',
+        role:
+          user.role === 'SUPER_ADMIN'
+            ? 'owner'
+            : user.role === 'TENANT_ADMIN'
+            ? 'super_admin'
+            : user.role === 'MANAGER'
+            ? 'manager'
+            : user.role === 'VIEWER'
+            ? 'viewer'
+            : 'agent',
         legacyRole: user.role,
         hostUrl: resolveVerticalAppUrl(t.vertical, '/'),
         subscriptionStatus: t.subscriptionStatus || 'active',

@@ -142,7 +142,7 @@ async function resolveAuthorizedTenant(req: Request, res: Response): Promise<ITe
 function resolveIsSuperAdminForQuota(req: Request): boolean {
   const jwtRole = String((req as any).user?.role || '').trim().toUpperCase();
   if (process.env.NODE_ENV === 'production') {
-    return jwtRole === 'SUPER_ADMIN';
+    return jwtRole === 'SUPER_ADMIN' || jwtRole === 'TENANT_ADMIN';
   }
   if (jwtRole && jwtRole !== 'SUPER_ADMIN' && jwtRole !== 'TENANT_ADMIN') {
     return false;
