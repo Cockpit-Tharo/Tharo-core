@@ -15,6 +15,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.24-dev (28 December 2026)
+
+### Branch Manager CoEx Self-Connect Parity (`kernel-os/src/core/messaging/channelRouter.ts`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os`)**:
+  - Updated `GET /api/channels` `canSelfConnectChannel` evaluation to include `MANAGER` alongside `AGENT` when `allowMemberSelfConnectWhatsapp` is enabled, matching `POST /api/channels/embedded-signup` so Branch Managers see the `"Connect My WhatsApp"` CoEx Embedded Signup button in Settings.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS.
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Ensures branch managers provisioned via direct credentials or invites can connect their own branch WhatsApp Business App (CoEx) number without needing the Chain Owner's Facebook account.
+* **Decision Rationale & Architecture**: Reuses existing `allowMemberSelfConnectWhatsapp` workspace setting and `maxWhatsAppNumbers` plan quota check.
+
+---
+
 ## Release: v3.14.23-dev (28 December 2026)
 
 ### Phase 4: Unified Auth SSO (`tharo.tech` ↔ `salon.tharo.tech`) & Salon-Locked Signup Flow (`web` + `uncomplic8`)

@@ -737,7 +737,7 @@ router.get('/', async (req: Request, res: Response) => {
     const allowMemberSelfConnectWhatsapp = tenant.settings?.allowMemberSelfConnectWhatsapp !== false;
     const isAdminUser = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'TENANT_ADMIN';
     let canSelfConnectChannel = isAdminUser;
-    if (!canSelfConnectChannel && req.user?.role === 'AGENT' && allowMemberSelfConnectWhatsapp) {
+    if (!canSelfConnectChannel && (req.user?.role === 'AGENT' || req.user?.role === 'MANAGER') && allowMemberSelfConnectWhatsapp) {
       const mem = await Membership.findOne({
         userId: req.user.userId,
         tenantId: tenant._id,
