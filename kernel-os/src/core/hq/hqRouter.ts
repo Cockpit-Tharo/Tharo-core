@@ -25,6 +25,8 @@ import { invalidateSalonReportCache } from '../salon/salonReportService';
 import { invalidateSalonTierCache } from '../salon/salonTierAndRoleGuards';
 import { buildEntitlementsForPlanTier, normalizeCanonicalPlanTier } from '../billing/planCatalog';
 import WebsiteLead from '../leads/WebsiteLead';
+import Customer from '../messaging/Customer';
+import MetaDataDeletionRequest from '../meta/MetaDataDeletionRequest';
 import { isRedisAvailable, acquireLock, releaseLock } from '../resilience/redisClient';
 import { isBullMqEnabled } from '../queue/bullmqQueues';
 import PlatformRuntimeConfig, {
@@ -2611,6 +2613,297 @@ router.post('/ops/run-job', requireHqAuth, async (req: Request, res: Response) =
     return res.status(500).json({ error: err?.message || `Failed to run "${job}".` });
   } finally {
     await releaseLock(lockKey, lockToken).catch(() => {});
+  }
+});
+
+/**
+ * Helper: strictly masks any personal identifier before storing/returning in HQ compliance logs
+ * so HQ operators see verifiable audit trails without raw customer PII exposure.
+ */
+function maskComplianceIdentifier(
+  type: 'email' | 'phone' | 'meta_user_id' | 'tenant_slug',
+  raw: string,
+  hashHex: string
+): string {
+  const clean = raw.trim();
+  if (type === 'email') {
+    const [local = '', domain = ''] = clean.split('@');
+    if (local && domain) {
+      const prefix = local.slice(0, Math.min(2, local.length));
+      return `${prefix}***@${domain}`;
+    }
+  }
+  if (type === 'phone') {
+    const digits = clean.replace(/\D/g, '');
+    if (digits.length >= 4) {
+      return `***${digits.slice(-4)}`;
+    }
+  }
+  if (type === 'tenant_slug') {
+    return `Workspace: ${clean.toLowerCase()}`;
+  }
+  return `Meta ID sha256:${hashHex.slice(0, 6)}…${hashHex.slice(-4)}`;
+}
+
+function formatMaskedDeletionRow(doc: any) {
+  const hubBase = (process.env.PUBLIC_HUB_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://tharo.tech')
+    .trim()
+    .replace(/\/+$/, '');
+  const hashStr = String(doc.metaUserIdHash || '');
+  const maskedHash =
+    hashStr.length >= 10
+      ? `sha256:${hashStr.slice(0, 6)}…${hashStr.slice(-4)}`
+      : hashStr
+      ? `sha256:${hashStr}`
+      : '—';
+
+  return {
+    _id: String(doc._id),
+    confirmationCode: String(doc.confirmationCode || ''),
+    source: doc.source || 'meta_callback',
+    maskedSubject: doc.maskedSubject || maskedHash,
+    maskedHash,
+    appId: doc.appId || null,
+    status: doc.status || 'completed',
+    customerRecordsRedacted: Number(doc.summary?.customerRecordsRedacted || 0),
+    note: doc.note || '',
+    processedBy: doc.processedBy || null,
+    requestedAt: doc.requestedAt || doc.createdAt,
+    completedAt: doc.completedAt || null,
+    statusPortalUrl: `${hubBase}/data-deletion?code=${encodeURIComponent(String(doc.confirmationCode || ''))}`,
+  };
+}
+
+/**
+ * GET /api/hq/data-deletion-requests
+ * Lists anonymized / masked Meta Callback & Manual DPDP Data Deletion audit requests.
+ */
+router.get('/data-deletion-requests', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const statusFilter = String(req.query.status || 'all').trim().toLowerCase();
+    const search = String(req.query.search || '').trim();
+    const query: Record<string, any> = {};
+
+    if (['pending', 'completed', 'failed'].includes(statusFilter)) {
+      query.status = statusFilter;
+    }
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.$or = [
+        { confirmationCode: { $regex: escaped, $options: 'i' } },
+        { maskedSubject: { $regex: escaped, $options: 'i' } },
+        { source: { $regex: escaped, $options: 'i' } },
+        { note: { $regex: escaped, $options: 'i' } },
+      ];
+    }
+
+    const [rows, allForStats] = await Promise.all([
+      MetaDataDeletionRequest.find(query)
+        .sort({ requestedAt: -1, createdAt: -1 })
+        .limit(100)
+        .lean(),
+      MetaDataDeletionRequest.find({})
+        .select('status summary.customerRecordsRedacted')
+        .lean(),
+    ]);
+
+    let completed = 0;
+    let pending = 0;
+    let failed = 0;
+    let totalRecordsRedacted = 0;
+    for (const r of allForStats as any[]) {
+      if (r.status === 'completed') completed += 1;
+      else if (r.status === 'pending') pending += 1;
+      else if (r.status === 'failed') failed += 1;
+      totalRecordsRedacted += Number(r.summary?.customerRecordsRedacted || 0);
+    }
+
+    return res.status(200).json({
+      requests: rows.map(formatMaskedDeletionRow),
+      summary: {
+        total: allForStats.length,
+        completed,
+        pending,
+        failed,
+        totalRecordsRedacted,
+      },
+      metaCallbackConfigured: Boolean((process.env.META_APP_SECRET || '').trim()),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load data deletion requests.' });
+  }
+});
+
+const HqManualDeletionSchema = z.object({
+  identifierType: z.enum(['email', 'phone', 'meta_user_id', 'tenant_slug']),
+  identifier: z.string().trim().min(3).max(160),
+  note: z.string().trim().max(300).optional(),
+  executeNow: z.boolean().default(true),
+  deactivateUserAccount: z.boolean().default(false),
+});
+
+/**
+ * POST /api/hq/data-deletion-requests
+ * Executes or logs a verified DPDP / Meta user data deletion request directly from HQ,
+ * redacting matching Customer PII (strictly masked in audit logs) and issuing a public
+ * `tharo_del_...` confirmation link verifiable on `https://tharo.tech/data-deletion`.
+ */
+router.post('/data-deletion-requests', requireHqAuth, async (req: Request, res: Response) => {
+  const parsed = HqManualDeletionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Valid identifierType and identifier (min 3 chars) are required.' });
+  }
+
+  const { identifierType, identifier, note, executeNow, deactivateUserAccount } = parsed.data;
+  const normalizedRaw =
+    identifierType === 'email' || identifierType === 'tenant_slug'
+      ? identifier.toLowerCase()
+      : identifier;
+  const hashHex = crypto.createHash('sha256').update(`${identifierType}:${normalizedRaw}`).digest('hex');
+  const maskedSubject = maskComplianceIdentifier(identifierType, normalizedRaw, hashHex);
+  const confirmationCode = `tharo_del_${crypto.randomBytes(8).toString('hex')}`;
+
+  try {
+    let redactedCount = 0;
+
+    if (executeNow) {
+      let customerFilter: Record<string, any> | null = null;
+      if (identifierType === 'email') {
+        customerFilter = { email: { $regex: `^${normalizedRaw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } };
+      } else if (identifierType === 'phone') {
+        const digits = normalizedRaw.replace(/\D/g, '');
+        const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+        if (last10.length >= 7) {
+          customerFilter = { phone: { $regex: `${last10.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$` } };
+        }
+      } else if (identifierType === 'meta_user_id') {
+        customerFilter = { $or: [{ instagramScopedId: normalizedRaw }, { bsuid: normalizedRaw }] };
+      } else if (identifierType === 'tenant_slug') {
+        const targetTenant = await Tenant.findOne({ slug: normalizedRaw }).select('_id').lean();
+        if (!targetTenant) {
+          return res.status(404).json({ error: `Workspace "${normalizedRaw}" not found.` });
+        }
+        customerFilter = { tenantId: targetTenant._id };
+      }
+
+      if (customerFilter) {
+        const redactionRes = await Customer.updateMany(
+          customerFilter,
+          {
+            $set: {
+              name: 'Deleted User',
+              whatsappName: 'Deleted User',
+              isDeleted: true,
+            },
+            $unset: {
+              instagramScopedId: 1,
+              bsuid: 1,
+              email: 1,
+              notes: 1,
+            },
+          },
+          { controlPlaneBypass: true } as any
+        );
+        redactedCount = redactionRes.modifiedCount || 0;
+      }
+
+      if (deactivateUserAccount && identifierType === 'email') {
+        const targetUser = await User.findOne({ email: normalizedRaw }).select('_id role').lean();
+        if (targetUser && targetUser.role !== 'SUPER_ADMIN') {
+          await Promise.all([
+            User.updateOne(
+              { _id: targetUser._id },
+              {
+                $set: {
+                  isActive: false,
+                  name: 'Deleted Account',
+                  primaryMobile: '',
+                },
+              }
+            ),
+            UserSession.updateMany(
+              { userId: targetUser._id, revokedAt: { $exists: false } },
+              { $set: { revokedAt: new Date(), revokedReason: 'hq_data_deletion' } }
+            ),
+          ]);
+          invalidateAuthStatusCache({ userId: String(targetUser._id) });
+        }
+      }
+    }
+
+    const now = new Date();
+    const doc = await MetaDataDeletionRequest.create({
+      confirmationCode,
+      metaUserIdHash: hashHex,
+      source: 'manual_hq',
+      maskedSubject,
+      note: note || undefined,
+      processedBy: req.hqOwner?.email || 'hq-owner',
+      appId: process.env.META_APP_ID || undefined,
+      status: executeNow ? 'completed' : 'pending',
+      summary: {
+        customerRecordsRedacted: redactedCount,
+      },
+      requestedAt: now,
+      ...(executeNow ? { completedAt: now } : {}),
+    });
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'HQ_DATA_DELETION_PROCESSED',
+      summary: `HQ ${executeNow ? 'executed' : 'logged'} data deletion request ${confirmationCode} (${maskedSubject}, redacted=${redactedCount}).`,
+      req,
+      details: {
+        confirmationCode,
+        source: 'manual_hq',
+        maskedSubject,
+        redactedCount,
+        executeNow,
+      },
+    });
+
+    return res.status(201).json({
+      success: true,
+      request: formatMaskedDeletionRow(doc),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to process data deletion request.' });
+  }
+});
+
+/**
+ * PATCH /api/hq/data-deletion-requests/:id
+ * Updates status or audit note on a compliance deletion request.
+ */
+router.patch('/data-deletion-requests/:id', requireHqAuth, async (req: Request, res: Response) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid deletion request ID.' });
+  }
+  const status = req.body?.status;
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : undefined;
+  const patch: Record<string, any> = {
+    processedBy: req.hqOwner?.email || 'hq-owner',
+  };
+  if (typeof status === 'string' && ['pending', 'completed', 'failed'].includes(status)) {
+    patch.status = status;
+    if (status === 'completed') patch.completedAt = new Date();
+  }
+  if (note !== undefined) patch.note = note;
+
+  try {
+    const updated = await MetaDataDeletionRequest.findByIdAndUpdate(
+      req.params.id,
+      { $set: patch },
+      { new: true }
+    ).lean();
+    if (!updated) return res.status(404).json({ error: 'Deletion request not found.' });
+    return res.status(200).json({
+      success: true,
+      request: formatMaskedDeletionRow(updated),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update deletion request.' });
   }
 });
 

@@ -30,6 +30,7 @@ import HqWorkspacesPanel from '@/components/hq/HqWorkspacesPanel';
 import HqOpsAndDlqPanel from '@/components/hq/HqOpsAndDlqPanel';
 import HqLeadsPanel from '@/components/hq/HqLeadsPanel';
 import HqUsersPanel from '@/components/hq/HqUsersPanel';
+import HqDataDeletionPanel from '@/components/hq/HqDataDeletionPanel';
 import type {
   HqWorkspaceRow,
   PlatformRuntimeConfigData,
@@ -283,7 +284,7 @@ export default function HqDashboardPage() {
   const [ipAddress, setIpAddress] = useState('');
   const [overview, setOverview] = useState<HqOverview | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'downtime' | 'workspaces' | 'people' | 'leads' | 'ops' | 'margins' | 'vendors' | 'health' | 'logs' | 'support'
+    'downtime' | 'workspaces' | 'people' | 'leads' | 'ops' | 'margins' | 'vendors' | 'health' | 'logs' | 'compliance' | 'support'
   >('downtime');
   const [daysWindow, setDaysWindow] = useState<7 | 30 | 90>(30);
 
@@ -833,6 +834,7 @@ export default function HqDashboardPage() {
                 { id: 'vendors', label: 'Vendor Ledger' },
                 { id: 'health', label: 'Client Health' },
                 { id: 'logs', label: 'Audit Logs' },
+                { id: 'compliance', label: 'Data Deletion' },
                 { id: 'support', label: ticketUnreadCount > 0 ? `Support (${ticketUnreadCount})` : 'Support' },
               ] as const
             ).map((tab) => (
@@ -958,6 +960,8 @@ export default function HqDashboardPage() {
             onNotice={setNotice}
           />
         )}
+
+        {activeTab === 'compliance' && <HqDataDeletionPanel onNotice={setNotice} />}
 
         {activeTab === 'workspaces' && (
           <HqWorkspacesPanel

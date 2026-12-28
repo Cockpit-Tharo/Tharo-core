@@ -62,6 +62,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.17-dev (28 December 2026)
+
+### HQ Masked Data Deletion Compliance Ledger & Clean Meta App Review Workspace Seeder
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **HQ Masked Data Deletion & Compliance Ledger (`MetaDataDeletionRequest.ts`, `metaLegalRouter.ts`, `hqRouter.ts`, `HqDataDeletionPanel.tsx`, `web/src/app/hq/page.tsx`):**
+    - Added optional `source` (`meta_callback | manual_hq | website_request`), `maskedSubject`, `note`, and `processedBy` fields to `MetaDataDeletionRequest` and stamped `meta_callback` requests with masked SHA-256 hashes (`Meta User sha256:xxxx…yyyy`) so raw PII is never exposed in HQ.
+    - Added `GET /api/hq/data-deletion-requests`, `POST /api/hq/data-deletion-requests` (executes PII redaction on email/phone/Meta ID/workspace slug, optional non-`SUPER_ADMIN` user deactivation + session revocation, and generates a live `tharo_del_...` confirmation link verifiable on `https://tharo.tech/data-deletion?code=...`), and `PATCH /api/hq/data-deletion-requests/:id` behind `requireHqAuth`.
+    - Built the new **`Data Deletion`** tab in HQ (`HqDataDeletionPanel.tsx`) with live Meta Callback health badge (`META_APP_SECRET` status), 4 KPI cards, masked audit table, 1-click Proof URL copy, and inline manual deletion execution form.
+  - **Clean Meta App Review Workspace Seeder (`kernel-os/src/scripts/seedMetaReviewerWorkspace.ts`, `kernel-os/package.json`):**
+    - Added idempotent `npm run seed:meta-reviewer` script provisioning an isolated, zero-demo-data Salon OS workspace (`Tharo Review Salon` / `meta-reviewer@tharo.tech`, `role: 'TENANT_ADMIN'`, `twoFactorEnabled: false`, `demoSeedState.salon: 'no_data'`, `maxWhatsAppNumbers: 3`, `channels: []`) strictly blocked from HQ and other tenants.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (0 edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, or `.agents/rules/**`).
+  - **Backend (`kernel-os`)**: `npm run type-check && npm run build` — PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit && npm run build` — PASS.
+  - **Live Atlas & API Verification**: Seeded `meta-reviewer@tharo.tech` into Atlas `whatsapp_kernel`; confirmed `POST https://api.tharo.tech/api/auth/login` (`200`, `2FA=false`), `0` demo clients/appointments/channels, `canSelfConnectChannel=true`, and HQ blocked (`401`).
+* **Why Added / Business Necessity**: Required for Meta Tech Provider App Review compliance visibility in HQ (strictly masked audit trail for both Meta signed callbacks and manual `cockpit@tharo.tech` deletion requests) and to provide Meta reviewers a clean, zero-demo-data isolated workspace.
+* **Decision Rationale & Architecture**: Reused the shared `MetaDataDeletionRequest` collection and `https://tharo.tech/data-deletion?code=...` public verification portal across both automated Meta callbacks and manual HQ deletions so one unified compliance ledger serves both `tharo.tech` and `tharo-core`.
+
+---
+
 ## Release: v3.14.16-dev (26 December 2026)
 
 ### Smart Salon WhatsApp Lifecycle, Embedded 15-Template Library Data Fields, Dispatch/Broadcast Auto-Fill & Automate-First Trigger Creation
