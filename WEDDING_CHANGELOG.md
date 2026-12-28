@@ -1743,4 +1743,25 @@
   - `web`: `npx next typegen && npx tsc --noEmit && npm run build` (19/19 static routes) and `verify_host_view_model.ts` — **PASSED (`exit 0`)**.
   - Headless Chrome QA (`344px`, `390px`, `430px`, `768px`, `1024px` × Normal & `Aa` `.weds-host-large` across all 5 tabs, accordions, popovers, sub-tabs, and `HostInfoSheet`): **PASSED** with 0 overflows, 0 label clips, 0 overlaps, and 0 console errors.
 
+---
+
+## Entry 046 — 2026-12-28 — Complete Wedding Planner Auth Isolation from Salon OS, Zero-Friction Local Dev Bypass & OTP Hardening (`8185321`, `45fb00e`, `d0b72be`)
+
+- **Who:** Ronak Rathod + AI Coding Assistant
+- **What Changed (15 files across `kernel-os/src/wedding/`, `kernel-os/.env.example`, `web/src/components/weds/`, and `web/src/weds/` — `0` Salon OS, `0` `/login`, `0` `globals.css` edits):**
+  1. **Zero-Friction Local Dev Planner Bypass (`kernel-os/src/wedding/middleware/weddingAuth.ts`, `authRoutes.ts`, `coreBridgeService.ts`, `.env.example`):**
+     - Implemented `isLocalPlannerDevBypassEnabled()` (hard-locked `false` in `NODE_ENV === 'production'`; defaults to `true` in local dev unless `WEDDING_DEV_AUTH_BYPASS=false` or `WEDDING_REQUIRE_PLANNER_AUTH=true`) and single-flight `resolveLocalDevPlannerBypassUser()` inside `requireWeddingPlanner`.
+     - Automatically mints `wed_planner_sid` HttpOnly cookie on bypassed planner requests and ignores Salon Core cookies (`accessToken`), keeping Host (`/<slug>/host`), Guest (`/<slug>/g/<token>`), and Crew (`/<slug>/crew/<passToken>`) auth strictly enforced (`401`/`403`/`404`).
+     - Scoped `POST /api/wedding/auth/logout` strictly to Wedding cookies (`wed_planner_sid`, `wed_host_sid`, `wed_sid_*`).
+  2. **OTP Security Hardening (`kernel-os/src/wedding/services/authService.ts`):**
+     - Closed uninvited `planner_auth` OTP issuance (`403 PLANNER_NOT_FOUND`, zero OTPs created) and removed agency auto-creation from `verifyPlannerOrHostOtp`.
+  3. **Complete Frontend Decoupling from Salon `/login` & `tharo_jwt_token` (`WeddingPlannerHubView.tsx`, `weddingTopBarShared.ts`, `WeddingAppShell.tsx`, `WeddingUtilityRail.tsx`, `WeddingMobileDock.tsx`, `WeddingCommandSearchModal.tsx`, `useWeddingSuggestions.ts`, `useWeddingNotifications.ts`, `useWeddingWidgets.ts`, `web/src/weds/lib/apiClient.ts`):**
+     - Deleted `"Signed in to a non-Wedding workspace"`, `"Switch Account"`, all `/login` redirects, all `POST /auth/core-sso` & `POST /auth/dev-bootstrap` mount hacks, and all Salon `tharo_jwt_token` reads.
+     - Scoped Wedding Sign Out (`Sign Out of Wedding Studio`) to Wedding cookies & `tharo_wedding_*` keys only; added an isolated Wedding-only OTP Auth Gate (`fixed inset-0 z-[100]`) when `/planner/*` genuinely returns `401`, plus spinning `Retry` feedback for transient failures.
+- **Verification Results (Observed 2026-12-26):**
+  - `ACTIVE_OS=wedding npm run verify:zone -- --range origin/develop..HEAD`: **PASSED (`exit 0`, `checked=15 files`)**.
+  - `kernel-os`: `npm run type-check && npm run build` and `verify_wedding_complete_auth_isolation.ts` — **PASSED (`exit 0`)** + live `GET http://localhost:5000/api/wedding/planner/agency` verified **`HTTP 200`**.
+  - `web`: `npx next typegen && npx tsc --noEmit && npm run build` (19/19 static pages) and zero-leak grep — **PASSED (`exit 0`)**.
+
+
 

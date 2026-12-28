@@ -15,6 +15,34 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.17-dev (28 December 2026)
+
+### Wedding OS Complete Auth Isolation from Salon OS, Zero-Friction Local Dev Planner Bypass & OTP Hardening
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 28 December 2026
+* **Feature / Modification (`8185321`, `45fb00e`, `d0b72be` — 15 files across `zones.wedding` + `kernel-os/.env.example`, `+407 / -292`)**:
+  - **Hard-Locked Localhost Dev Bypass (`kernel-os/src/wedding/middleware/weddingAuth.ts`, `authRoutes.ts`, `.env.example`):**
+    - Added `isLocalPlannerDevBypassEnabled()` (unconditionally `false` when `NODE_ENV === 'production'`; defaults to `true` in local development unless `WEDDING_DEV_AUTH_BYPASS=false` or `WEDDING_REQUIRE_PLANNER_AUTH=true`) and single-flight `resolveLocalDevPlannerBypassUser()` resolving the seeded Dev Studio `super_admin` (`WeddingAgency` + `WeddingUser`).
+    - Wired strictly inside `requireWeddingPlanner` (and `POST /api/wedding/auth/core-sso` for non-breaking dev compatibility), automatically minting the real `wed_planner_sid` HttpOnly cookie so Planner APIs, SSE `/events/stream`, and downloads carry it even when a Salon OS Core cookie is present — while keeping Host (`/<slug>/host`), Guest (`/<slug>/g/<token>`), and Crew (`/<slug>/crew/<passToken>`) auth strictly enforced (`401`/`403`/`404`).
+    - Scoped `POST /api/wedding/auth/logout` strictly to Wedding cookies (`wed_planner_sid`, `wed_host_sid`, `wed_sid_*`) without ever touching Salon's `accessToken`, and gated `POST /api/wedding/auth/dev-bootstrap` behind `isLocalPlannerDevBypassEnabled()`.
+  - **Closed Unauthenticated OTP Auto-Signup Holes (`kernel-os/src/wedding/services/authService.ts`, `coreBridgeService.ts`):**
+    - Unknown `planner_auth` emails/phones now reject immediately with **`403 PLANNER_NOT_FOUND`** (zero OTPs minted, zero `500` errors), and agency auto-creation inside `verifyPlannerOrHostOtp` has been removed completely.
+    - Added `detectNonWeddingCoreSession(req)` in `coreBridgeService.ts` for structured Core SSO diagnostics when dev bypass is explicitly disabled.
+  - **Frontend Complete Decoupling from Salon `/login` & Core JWTs (`WeddingPlannerHubView.tsx`, `weddingTopBarShared.ts`, `WeddingAppShell.tsx`, `WeddingUtilityRail.tsx`, `WeddingMobileDock.tsx`, `WeddingCommandSearchModal.tsx`, `useWeddingSuggestions.ts`, `useWeddingNotifications.ts`, `useWeddingWidgets.ts`, `web/src/weds/lib/apiClient.ts`):**
+    - Removed all silent `catch → POST /auth/dev-bootstrap` hacks, all `POST /auth/core-sso` mount calls, all reads/forwarding of Salon's `tharo_jwt_token` / `tharo_tenant_id`, and all redirects/links to Salon OS's `/login` (`window.location`, `router.push`, `Switch Account`, `"Signed in to a non-Wedding workspace"` card, and `logoutAndRedirect()`).
+    - `WeddingUtilityRail` & `WeddingMobileDock` sign-out (`Sign Out of Wedding Studio`) now clears ONLY Wedding cookies and `tharo_wedding_*` / `wed_active_id` keys.
+    - Added an isolated full-screen Wedding-only **Planner Sign In** overlay (`fixed inset-0 z-[100]`, authenticating strictly against `/api/wedding/auth/otp/request` & `/verify` with `devPreviewCode` wired) shown only if `/planner/*` returns `401` (when bypass is OFF or in production), plus a crisp error card with spinning `Retry` feedback for transient failures.
+  - **Zero edits** to Salon OS (`salon`, `salon_shell`), `web/src/app/login/**`, `kernel-os/src/core/auth/**`, `globals.css`, `tharo-platform.css`, or `.agents/rules/**`.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=wedding npm run verify:zone -- --range origin/develop..HEAD`)**: **PASS (`exit 0`, `checked=15 files`)**.
+  - **Leak Grep (`web/src/components/weds/`, `web/src/weds/`, `web/src/app/weds/`)**: **0 code hits** for `Signed in to a non-Wedding workspace`, `Switch Account`, `/login`, `core-sso`, `tharo_jwt_token`, or `dev-bootstrap`.
+  - **Backend (`kernel-os`)**: `npm run type-check && npm run build` — **PASS (`exit 0`)**; `verify_wedding_complete_auth_isolation.ts` — **PASS (`exit 0`)**, proving HTTP `200` + `wed_planner_sid` cookie with `WEDDING_DEV_AUTH_BYPASS` unset & Salon `accessToken` attached, Host/Guest/Crew staying `401`/`403`/`404`, `WEDDING_DEV_AUTH_BYPASS=false` & `NODE_ENV=production` locked at `401`, and `403` rejection for unknown planner OTPs; live `GET http://localhost:5000/api/wedding/planner/agency` verified **`HTTP 200`**.
+  - **Frontend (`web`)**: `npx next typegen && npx tsc --noEmit && npm run build` — **PASS (`exit 0`, 19/19 static pages)**.
+* **Why Added / Business Necessity**: Previously, localhost developers signed into Salon OS hit `core-sso` `401` traps, infinite `/login` ↔ `/?vertical=wedding_os` redirect loops, or broken OTP fallbacks that bypassed via `dev-bootstrap` on refresh and accepted arbitrary uninvited planner emails.
+* **Decision Rationale & Architecture**: Enforced strict auth-boundary isolation matching our OS zone model: Salon's `/login` and Core cookies never gate or leak into Wedding OS, while a production-impossible local dev planner bypass (`NODE_ENV !== 'production'`) lets developers build Event Planner OS uninterrupted unless explicitly toggled off via `WEDDING_DEV_AUTH_BYPASS=false`.
+
+---
+
 ## Release: v3.14.16-dev (26 December 2026)
 
 ### Smart Salon WhatsApp Lifecycle, Embedded 15-Template Library Data Fields, Dispatch/Broadcast Auto-Fill & Automate-First Trigger Creation
