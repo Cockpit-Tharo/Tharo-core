@@ -1225,50 +1225,58 @@ router.get('/billing/invoices/:orderId/pdf', async (req: Request, res: Response)
 });
 
 router.get('/presets', async (req: Request, res: Response) => {
-  await ensureSystemPresetsSeeded();
-  const [themes, tonePacks] = await Promise.all([
-    getThemePresetModel().find({ isActive: { $ne: false } }).sort({ isSystem: -1, createdAt: 1 }).lean(),
-    getCommunityTonePackModel()
-      .find({ $or: [{ scope: 'system' }, { agencyId: req.weddingUser!.agencyId }] })
-      .lean(),
-  ]);
-  return res.json({ themes, tonePacks });
+  try {
+    await ensureSystemPresetsSeeded();
+    const [themes, tonePacks] = await Promise.all([
+      getThemePresetModel().find({ isActive: { $ne: false } }).sort({ isSystem: -1, createdAt: 1 }).lean(),
+      getCommunityTonePackModel()
+        .find({ $or: [{ scope: 'system' }, { agencyId: req.weddingUser!.agencyId }] })
+        .lean(),
+    ]);
+    return res.json({ themes, tonePacks });
+  } catch (err: any) {
+    return res.status(err?.status || 500).json({ error: err?.message || 'Failed to load theme presets.' });
+  }
 });
 
 router.get('/weddings', async (req: Request, res: Response) => {
-  const user = req.weddingUser!;
-  const agencyId = user.agencyId;
-  const isSuperAdmin = (user.agencyRole || 'super_admin') === 'super_admin';
-  const demoVis = await getAgencyDemoVisibility(agencyId);
-  const includeDemo = req.query.includeDemo === '1' && demoVis.demoModeAvailable;
+  try {
+    const user = req.weddingUser!;
+    const agencyId = user.agencyId;
+    const isSuperAdmin = (user.agencyRole || 'super_admin') === 'super_admin';
+    const demoVis = await getAgencyDemoVisibility(agencyId);
+    const includeDemo = req.query.includeDemo === '1' && demoVis.demoModeAvailable;
 
-  const query = buildScopedWeddingMongoQuery(user, { includeDemo });
-  const rawWeddings = await getWeddingModelDef().find(query).sort({ createdAt: -1 }).lean();
-  const weddings = rawWeddings.map((w) => ({
-    ...w,
-    wabaAddonUnlocked: Boolean(w.wabaAddonUnlocked),
-    guestCapBoost: Number(w.guestCapBoost || 0),
-    myAccess: getUserWeddingAccessLevel(user, String(w.agencyId), String(w._id)),
-  }));
+    const query = buildScopedWeddingMongoQuery(user, { includeDemo });
+    const rawWeddings = await getWeddingModelDef().find(query).sort({ createdAt: -1 }).lean();
+    const weddings = rawWeddings.map((w) => ({
+      ...w,
+      wabaAddonUnlocked: Boolean(w.wabaAddonUnlocked),
+      guestCapBoost: Number(w.guestCapBoost || 0),
+      myAccess: getUserWeddingAccessLevel(user, String(w.agencyId), String(w._id)),
+    }));
 
-  let demoWedding: any = null;
-  if (isSuperAdmin && demoVis.demoModeAvailable) {
-    const demoDoc = await getWeddingModelDef()
-      .findOne({ agencyId, isDemo: true })
-      .sort({ createdAt: -1 })
-      .lean();
-    if (demoDoc) {
-      demoWedding = {
-        ...demoDoc,
-        myAccess: 'edit' as const,
-      };
+    let demoWedding: any = null;
+    if (isSuperAdmin && demoVis.demoModeAvailable) {
+      const demoDoc = await getWeddingModelDef()
+        .findOne({ agencyId, isDemo: true })
+        .sort({ createdAt: -1 })
+        .lean();
+      if (demoDoc) {
+        demoWedding = {
+          ...demoDoc,
+          myAccess: 'edit' as const,
+        };
+      }
     }
+
+    const agencyDocForLaunchpad = await getAgencyModel().findById(agencyId).lean();
+    const launchpad = await computeAgencyLaunchpadState(agencyDocForLaunchpad);
+
+    return res.json({ weddings, demoWedding, demoVisibility: demoVis, launchpad });
+  } catch (err: any) {
+    return res.status(err?.status || 500).json({ error: err?.message || 'Failed to load weddings.' });
   }
-
-  const agencyDocForLaunchpad = await getAgencyModel().findById(agencyId).lean();
-  const launchpad = await computeAgencyLaunchpadState(agencyDocForLaunchpad);
-
-  return res.json({ weddings, demoWedding, demoVisibility: demoVis, launchpad });
 });
 
 router.get('/demo', requireWeddingSuperAdmin, async (req: Request, res: Response) => {

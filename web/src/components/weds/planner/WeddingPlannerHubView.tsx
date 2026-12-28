@@ -456,7 +456,19 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       setAuthError(null);
       setWeddingAuthRequired(false);
       try {
-        await loadPortfolio();
+        try {
+          await loadPortfolio();
+        } catch (firstErr: any) {
+          if (cancelled) return;
+          const firstStatus = Number(firstErr?.status || 0);
+          if (firstStatus === 0 || firstStatus >= 500) {
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+            if (cancelled) return;
+            await loadPortfolio();
+          } else {
+            throw firstErr;
+          }
+        }
       } catch (err: any) {
         if (cancelled) return;
         const status = Number(err?.status || 0);

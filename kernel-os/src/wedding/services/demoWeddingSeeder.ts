@@ -437,35 +437,64 @@ const COMMUNITY_TONE_PACKS = [
   },
 ];
 
+let inFlightPresetSeed: Promise<void> | null = null;
+let systemPresetsSeededInProcess = false;
+
 /**
  * Seeds system theme presets and regional/religious community tone packs idempotently.
+ * Uses a single-flight lock so concurrent cold-start requests never contend on duplicate upserts.
  */
 export async function ensureSystemPresetsSeeded(): Promise<void> {
-  const ThemePreset = getThemePresetModel();
-  const CommunityTonePack = getCommunityTonePackModel();
-
-  for (const preset of DEVELOPER_THEME_PRESETS) {
-    await ThemePreset.updateOne(
-      { presetKey: preset.presetKey },
-      { $setOnInsert: { ...preset, isSystem: true } },
-      { upsert: true }
-    );
+  if (inFlightPresetSeed) {
+    return inFlightPresetSeed;
   }
 
-  for (const pack of COMMUNITY_TONE_PACKS) {
-    const { recommendedThemeKey, recommendedSacredCrest, ...insertPack } = pack;
-    await CommunityTonePack.updateOne(
-      { packKey: pack.packKey },
-      {
-        $setOnInsert: insertPack,
-        $set: {
-          recommendedThemeKey,
-          recommendedSacredCrest,
+  inFlightPresetSeed = (async () => {
+    const ThemePreset = getThemePresetModel();
+    const CommunityTonePack = getCommunityTonePackModel();
+
+    if (systemPresetsSeededInProcess) {
+      const [themeCount, packCount] = await Promise.all([
+        ThemePreset.countDocuments({ isSystem: true }),
+        CommunityTonePack.countDocuments({ scope: 'system' }),
+      ]);
+      if (
+        themeCount >= DEVELOPER_THEME_PRESETS.length &&
+        packCount >= COMMUNITY_TONE_PACKS.length
+      ) {
+        return;
+      }
+    }
+
+    for (const preset of DEVELOPER_THEME_PRESETS) {
+      await ThemePreset.updateOne(
+        { presetKey: preset.presetKey },
+        { $setOnInsert: { ...preset, isSystem: true } },
+        { upsert: true }
+      );
+    }
+
+    for (const pack of COMMUNITY_TONE_PACKS) {
+      const { recommendedThemeKey, recommendedSacredCrest, ...insertPack } = pack;
+      await CommunityTonePack.updateOne(
+        { packKey: pack.packKey },
+        {
+          $setOnInsert: insertPack,
+          $set: {
+            recommendedThemeKey,
+            recommendedSacredCrest,
+          },
         },
-      },
-      { upsert: true }
-    );
-  }
+        { upsert: true }
+      );
+    }
+
+    systemPresetsSeededInProcess = true;
+  })().finally(() => {
+    inFlightPresetSeed = null;
+  });
+
+  return inFlightPresetSeed;
 }
 
 /**
@@ -510,12 +539,28 @@ function istTimestamp(baseUtcDayStartMs: number, dayOffset: number, hourIst: num
   );
 }
 
+const inFlightDemoWeddingSeeds = new Map<string, Promise<IWedding>>();
+
 /**
  * Ensures an interactive 40-household, 5-ceremony, 15-room, 6-shuttle Demo Wedding exists for `agencyId`.
  * Automatically upgrades stale local dev demo seeds (non-:00/:30 IST ceremony timestamps, Room #200,
  * missing saved groups, or missing departure shuttles) while preserving the demo slug.
+ * Single-flight locked per agencyId so concurrent requests never treat an in-progress seed as stale.
  */
 export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWedding> {
+  const key = String(agencyId);
+  const existingPromise = inFlightDemoWeddingSeeds.get(key);
+  if (existingPromise) {
+    return existingPromise;
+  }
+  const run = ensureDemoWeddingForAgencyInner(key).finally(() => {
+    inFlightDemoWeddingSeeds.delete(key);
+  });
+  inFlightDemoWeddingSeeds.set(key, run);
+  return run;
+}
+
+async function ensureDemoWeddingForAgencyInner(agencyId: string): Promise<IWedding> {
   await ensureSystemPresetsSeeded();
   const Wedding = getWeddingModelDef();
   const existing = await Wedding.findOne({ agencyId, isDemo: true });
