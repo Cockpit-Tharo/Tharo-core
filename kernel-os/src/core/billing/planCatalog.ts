@@ -37,6 +37,7 @@ export interface PlanDefinition {
   maxBranches: number;
   maxWhatsAppNumbers: number;
   maxAgentSeats: number;
+  maxBranchLoginsPerBranch: number;
   maxRosterStaff: number;
   maxAutomationWorkflows: number;
   pipoTierKey: PipoQuotaTierKey;
@@ -55,6 +56,7 @@ export interface EffectiveTenantCapabilities {
   maxBranches: number;
   maxWhatsAppNumbers: number;
   maxAgentSeats: number;
+  maxBranchLoginsPerBranch: number;
   maxRosterStaff: number;
   maxAutomationWorkflows: number;
   pipoTierKey: PipoQuotaTierKey;
@@ -159,6 +161,7 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
     maxBranches: 1,
     maxWhatsAppNumbers: 1,
     maxAgentSeats: 5,
+    maxBranchLoginsPerBranch: 2,
     maxRosterStaff: 12,
     maxAutomationWorkflows: 4,
     pipoTierKey: 'starter_2499',
@@ -177,6 +180,7 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
     maxBranches: 3,
     maxWhatsAppNumbers: 3,
     maxAgentSeats: 15,
+    maxBranchLoginsPerBranch: 2,
     maxRosterStaff: 45,
     maxAutomationWorkflows: 15,
     pipoTierKey: 'growth_4999',
@@ -195,6 +199,7 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
     maxBranches: 15,
     maxWhatsAppNumbers: 15,
     maxAgentSeats: 50,
+    maxBranchLoginsPerBranch: 3,
     maxRosterStaff: 9999,
     maxAutomationWorkflows: 9999,
     pipoTierKey: 'scale_9999',
@@ -213,6 +218,7 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
     maxBranches: 100,
     maxWhatsAppNumbers: 50,
     maxAgentSeats: 500,
+    maxBranchLoginsPerBranch: 3,
     maxRosterStaff: 9999,
     maxAutomationWorkflows: 9999,
     pipoTierKey: 'custom_19999',
@@ -267,6 +273,7 @@ export function resolveEffectiveTenantCapabilities(tenantDoc?: any | null): Effe
       maxBranches: u.maxBranches,
       maxWhatsAppNumbers: u.maxWhatsAppNumbers,
       maxAgentSeats: u.maxAgentSeats,
+      maxBranchLoginsPerBranch: u.maxBranchLoginsPerBranch,
       maxRosterStaff: u.maxRosterStaff,
       maxAutomationWorkflows: u.maxAutomationWorkflows,
       pipoTierKey: u.pipoTierKey,
@@ -337,6 +344,7 @@ export function resolveEffectiveTenantCapabilities(tenantDoc?: any | null): Effe
     maxBranches,
     maxWhatsAppNumbers,
     maxAgentSeats,
+    maxBranchLoginsPerBranch: base.maxBranchLoginsPerBranch,
     maxRosterStaff,
     maxAutomationWorkflows,
     pipoTierKey: base.pipoTierKey,

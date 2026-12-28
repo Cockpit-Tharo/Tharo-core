@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { DentalRole } from '@/types/dental';
 import { useBranch } from '@/context/BranchContext';
+import { apiClient } from '@/lib/api';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -12,7 +13,12 @@ import {
   ChevronDown,
   Copy,
   Edit3,
+  Eye,
+  EyeOff,
+  KeyRound,
+  MessageSquare,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sliders,
@@ -181,15 +187,19 @@ export function SectionRolesPermissions() {
     staff,
     roles,
     branches,
+    activeVertical,
     updateStaff,
     deleteStaff,
     inviteStaff,
+    createStaffCredentials,
     createRole,
     updateRole,
     deleteRole,
     verticalConfig,
     terminology,
   } = useBranch();
+
+  const isSalonOs = activeVertical === 'salon';
 
   const [subView, setSubView] = useState<'staff' | 'roles'>('staff');
   const [searchQuery, setSearchQuery] = useState('');
@@ -210,13 +220,72 @@ export function SectionRolesPermissions() {
   } | null>(null);
   const [isConfirmBusy, setIsConfirmBusy] = useState(false);
 
-  // Invite Staff State
+  // Invite / Direct Credentials State
+  const [provisionMode, setProvisionMode] = useState<'credentials' | 'invite'>(
+    isSalonOs ? 'credentials' : 'invite'
+  );
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteMobile, setInviteMobile] = useState('');
+  const [invitePassword, setInvitePassword] = useState('');
+  const [showInvitePassword, setShowInvitePassword] = useState(false);
+  const [isProvisioning, setIsProvisioning] = useState(false);
   const [inviteRoleId, setInviteRoleId] = useState('role_super_admin');
   const [inviteBranchId, setInviteBranchId] = useState('all');
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
+  const [generatedCredentials, setGeneratedCredentials] = useState<{
+    name: string;
+    email: string;
+    password: string;
+    roleName: string;
+    branchName: string;
+    loginUrl: string;
+    existingAccountLinked: boolean;
+    mobile?: string;
+  } | null>(null);
+
+  // Salon Per-Branch Login Quota State (2/branch on Basic & Pro, 3/branch on Ultra & Custom)
+  const [branchLoginQuota, setBranchLoginQuota] = useState<{
+    planLabel: string;
+    maxBranchLoginsPerBranch: number;
+    byBranch: Record<string, { active: number; pending: number; used: number; limit: number }>;
+  } | null>(null);
+
+  const loadBranchLoginQuota = useCallback(async () => {
+    if (!isSalonOs) return;
+    try {
+      const res = await apiClient<{
+        success?: boolean;
+        planLabel?: string;
+        maxBranchLoginsPerBranch?: number;
+        byBranch?: Record<string, { active: number; pending: number; used: number; limit: number }>;
+      }>('/api/team/branch-login-quota');
+      if (res?.success) {
+        setBranchLoginQuota({
+          planLabel: res.planLabel || 'Current Plan',
+          maxBranchLoginsPerBranch: res.maxBranchLoginsPerBranch || 2,
+          byBranch: res.byBranch || {},
+        });
+      }
+    } catch {
+      // Non-blocking UI helper
+    }
+  }, [isSalonOs]);
+
+  useEffect(() => {
+    void loadBranchLoginQuota();
+  }, [loadBranchLoginQuota]);
+
+  const generateStrongTempPassword = () => {
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghjkmnpqrstuvwxyz';
+    const digits = '23456789';
+    const syms = '@#$!';
+    const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
+    const raw = `Tharo${pick(syms)}${pick(digits)}${pick(digits)}${pick(upper)}${pick(lower)}${pick(digits)}${pick(syms)}`;
+    setInvitePassword(raw);
+    setShowInvitePassword(true);
+  };
 
   // Role Editor State
   const [editorRoleName, setEditorRoleName] = useState('');
@@ -427,8 +496,24 @@ export function SectionRolesPermissions() {
     }
   };
 
+  const isSelectedRoleOwner = useMemo(() => {
+    const matched = roles.find((r) => (r.roleId || r.id) === inviteRoleId);
+    const id = String(inviteRoleId || '').toLowerCase();
+    const name = String(matched?.name || '').toLowerCase();
+    return id === 'role_super_admin' || name.includes('super admin') || name === 'owner';
+  }, [roles, inviteRoleId]);
+
+  const selectedBranchQuotaStatus = useMemo(() => {
+    if (!isSalonOs || isSelectedRoleOwner || !inviteBranchId || inviteBranchId === 'all') return null;
+    const limit = branchLoginQuota?.maxBranchLoginsPerBranch ?? 2;
+    const entry = branchLoginQuota?.byBranch?.[inviteBranchId];
+    const used = entry?.used ?? 0;
+    return { used, limit, isFull: used >= limit };
+  }, [isSalonOs, isSelectedRoleOwner, inviteBranchId, branchLoginQuota]);
+
   const handleSendInvitation = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isProvisioning) return;
     setInviteError(null);
     if (!inviteName.trim() || !inviteEmail.trim()) {
       setInviteError('Full name and email address are required.');
@@ -438,30 +523,85 @@ export function SectionRolesPermissions() {
     const matchedRole = roles.find((r) => r.roleId === inviteRoleId || r.id === inviteRoleId);
     const matchedBranch = branches.find((b) => (b.id || b.branchId) === inviteBranchId);
 
-    const res = await inviteStaff({
-      name: inviteName.trim(),
-      email: inviteEmail.trim(),
-      mobile: inviteMobile.trim(),
-      roleId: inviteRoleId,
-      roleName: matchedRole?.name || 'Super Admin',
-      branchId: inviteBranchId,
-      branchName: matchedBranch?.name || 'All Branches',
-      additionalPrivileges: matchedRole?.additionalPrivileges || [],
-    });
+    if (isSalonOs && !isSelectedRoleOwner && (!inviteBranchId || inviteBranchId === 'all')) {
+      setInviteError('Please choose a specific salon branch for Manager or Front Desk credentials.');
+      return;
+    }
 
-    if (res.success) {
-      if (res.inviteUrl) {
-        setGeneratedInviteLink(res.inviteUrl);
-        showToastBanner(`Invitation link generated for ${inviteName.trim()}`);
-      } else {
-        setIsInviteStaffModalOpen(false);
-        showToastBanner(`Invitation sent to ${inviteName.trim()}`);
+    if (provisionMode === 'credentials') {
+      if (invitePassword.length < 8) {
+        setInviteError('Temporary password must be at least 8 characters (or click Generate).');
+        return;
       }
-      setInviteName('');
-      setInviteEmail('');
-      setInviteMobile('');
-    } else {
-      setInviteError(res.error || 'Could not generate staff invitation.');
+      setIsProvisioning(true);
+      try {
+        const res = await createStaffCredentials({
+          name: inviteName.trim(),
+          email: inviteEmail.trim(),
+          mobile: inviteMobile.trim(),
+          password: invitePassword,
+          roleId: inviteRoleId,
+          roleName: matchedRole?.name || 'Branch Manager',
+          branchId: inviteBranchId,
+          branchName: matchedBranch?.name || (isSelectedRoleOwner ? 'All Branches' : 'Main Branch'),
+          additionalPrivileges: matchedRole?.additionalPrivileges || [],
+        });
+        if (res.success) {
+          setGeneratedCredentials({
+            name: inviteName.trim(),
+            email: inviteEmail.trim().toLowerCase(),
+            password: invitePassword,
+            roleName: matchedRole?.name || 'Branch Manager',
+            branchName: matchedBranch?.name || (isSelectedRoleOwner ? 'All Branches' : 'Main Branch'),
+            loginUrl: res.loginUrl || `${window.location.origin}/login`,
+            existingAccountLinked: Boolean(res.existingAccountLinked),
+            mobile: inviteMobile.trim(),
+          });
+          showToastBanner(`Login credentials ready for ${inviteName.trim()}`);
+          setInviteName('');
+          setInviteEmail('');
+          setInviteMobile('');
+          setInvitePassword('');
+          void loadBranchLoginQuota();
+        } else {
+          setInviteError(res.error || 'Could not create login credentials.');
+        }
+      } finally {
+        setIsProvisioning(false);
+      }
+      return;
+    }
+
+    setIsProvisioning(true);
+    try {
+      const res = await inviteStaff({
+        name: inviteName.trim(),
+        email: inviteEmail.trim(),
+        mobile: inviteMobile.trim(),
+        roleId: inviteRoleId,
+        roleName: matchedRole?.name || 'Super Admin',
+        branchId: inviteBranchId,
+        branchName: matchedBranch?.name || 'All Branches',
+        additionalPrivileges: matchedRole?.additionalPrivileges || [],
+      });
+
+      if (res.success) {
+        if (res.inviteUrl) {
+          setGeneratedInviteLink(res.inviteUrl);
+          showToastBanner(`Invitation link generated for ${inviteName.trim()}`);
+        } else {
+          setIsInviteStaffModalOpen(false);
+          showToastBanner(`Invitation sent to ${inviteName.trim()}`);
+        }
+        setInviteName('');
+        setInviteEmail('');
+        setInviteMobile('');
+        void loadBranchLoginQuota();
+      } else {
+        setInviteError(res.error || 'Could not generate staff invitation.');
+      }
+    } finally {
+      setIsProvisioning(false);
     }
   };
 
@@ -578,16 +718,65 @@ export function SectionRolesPermissions() {
                 type="button"
                 onClick={() => {
                   setGeneratedInviteLink(null);
+                  setGeneratedCredentials(null);
                   setInviteError(null);
+                  setInvitePassword('');
+                  setShowInvitePassword(false);
+                  setProvisionMode(isSalonOs ? 'credentials' : 'invite');
+                  if (isSalonOs) {
+                    const managerRole = roles.find((r) =>
+                      /manager|director|front\s*desk|reception/i.test(String(r.name || r.roleId || ''))
+                    );
+                    if (managerRole) {
+                      setInviteRoleId(managerRole.roleId || managerRole.id);
+                    }
+                    const firstBranch = branches[0];
+                    if (firstBranch) {
+                      setInviteBranchId(firstBranch.id || firstBranch.branchId || 'main');
+                    }
+                  }
+                  void loadBranchLoginQuota();
                   setIsInviteStaffModalOpen(true);
                 }}
                 className="h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
               >
                 <UserPlus className="w-3.5 h-3.5" />
-                <span>Invite Staff</span>
+                <span>{isSalonOs ? 'Add Login Access' : 'Invite Staff'}</span>
               </button>
             </div>
           </div>
+
+          {isSalonOs && (
+            <div className="p-3 rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11.5px]">
+              <div className="text-slate-600 dark:text-zinc-300 leading-relaxed">
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  1 Chain Super Admin + up to {branchLoginQuota?.maxBranchLoginsPerBranch ?? 2} optional logins per salon branch
+                </span>{' '}
+                (e.g. Branch Manager &amp; Front Desk). Stylists stay roster-only without needing portal logins.
+              </div>
+              {branches.length > 0 && branchLoginQuota && (
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0 tabular-nums">
+                  {branches.slice(0, 4).map((b) => {
+                    const bid = b.id || b.branchId || 'main';
+                    const used = branchLoginQuota.byBranch?.[bid]?.used ?? 0;
+                    const limit = branchLoginQuota.maxBranchLoginsPerBranch;
+                    return (
+                      <span
+                        key={bid}
+                        className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border ${
+                          used >= limit
+                            ? 'bg-amber-50 text-amber-800 border-amber-300/70 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-500/30'
+                            : 'bg-white text-slate-700 border-slate-200/80 dark:bg-white/[0.06] dark:text-zinc-200 dark:border-white/[0.1]'
+                        }`}
+                      >
+                        {b.name}: {used}/{limit}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2">
             {filteredStaff.length === 0 ? (
@@ -1136,15 +1325,19 @@ export function SectionRolesPermissions() {
         </form>
       )}
 
-      {/* ── MODAL: INVITE STAFF ── */}
+      {/* ── MODAL: INVITE / CREATE CREDENTIALS ── */}
       {isInviteStaffModalOpen && (
         <div className="fixed inset-0 z-70 flex items-center justify-center p-3 bg-black/[0.16] dark:bg-black/[0.32]">
-          <div className="w-full max-w-lg bg-white dark:bg-[#14161c] rounded-3xl border border-slate-200 dark:border-white/15 shadow-2xl p-5 space-y-4">
+          <div className="w-full max-w-lg bg-white dark:bg-[#14161c] rounded-3xl border border-slate-200 dark:border-white/15 shadow-2xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/10">
               <div className="flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+                {provisionMode === 'credentials' ? (
+                  <KeyRound className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+                ) : (
+                  <UserPlus className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+                )}
                 <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-                  Invite Team Member
+                  {provisionMode === 'credentials' ? 'Create Login Credentials' : 'Invite Team Member'}
                 </h4>
               </div>
               <button
@@ -1156,7 +1349,90 @@ export function SectionRolesPermissions() {
               </button>
             </div>
 
-            {generatedInviteLink ? (
+            {generatedCredentials ? (
+              <div className="space-y-3 py-1">
+                <div className="p-3.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-300/80 dark:border-emerald-700/60 text-xs space-y-2.5">
+                  <div className="font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>
+                      {generatedCredentials.existingAccountLinked
+                        ? 'Existing Tharo Account Linked'
+                        : 'Login Credentials Created'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
+                    {generatedCredentials.existingAccountLinked
+                      ? 'This email already has a Tharo account. Their workspace access is active immediately using their existing password.'
+                      : 'Copy and share these credentials now. For security, the temporary password is not stored in plain text and cannot be viewed again after closing.'}
+                  </p>
+                  <div className="p-3 rounded-xl bg-white dark:bg-black/30 border border-slate-200/80 dark:border-white/10 space-y-1.5 text-[11.5px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-zinc-400">Login URL</span>
+                      <span className="font-mono font-medium text-slate-900 dark:text-zinc-100 break-all text-right">
+                        {generatedCredentials.loginUrl}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-zinc-400">Email</span>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-zinc-100">
+                        {generatedCredentials.email}
+                      </span>
+                    </div>
+                    {!generatedCredentials.existingAccountLinked && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-zinc-400">Password</span>
+                        <span className="font-mono font-bold text-[#0f766e] dark:text-teal-300">
+                          {generatedCredentials.password}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-zinc-400">Role &amp; Branch</span>
+                      <span className="font-medium text-slate-800 dark:text-zinc-200">
+                        {generatedCredentials.roleName} · {generatedCredentials.branchName}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const text = generatedCredentials.existingAccountLinked
+                        ? `Hi ${generatedCredentials.name}, your access to ${generatedCredentials.branchName} (${generatedCredentials.roleName}) is now active.\nLogin: ${generatedCredentials.loginUrl}\nEmail: ${generatedCredentials.email}\nUse your existing Tharo password.`
+                        : `Hi ${generatedCredentials.name}, here are your login credentials for ${generatedCredentials.branchName} (${generatedCredentials.roleName}):\nLogin: ${generatedCredentials.loginUrl}\nEmail: ${generatedCredentials.email}\nPassword: ${generatedCredentials.password}`;
+                      const cleanDigits = (generatedCredentials.mobile || '').replace(/\D/g, '');
+                      const waUrl = cleanDigits
+                        ? `https://wa.me/${cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits}?text=${encodeURIComponent(text)}`
+                        : `https://wa.me/?text=${encodeURIComponent(text)}`;
+                      window.open(waUrl, '_blank', 'noopener,noreferrer');
+                    }}
+                    className="h-8 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>Share on WhatsApp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const text = generatedCredentials.existingAccountLinked
+                        ? `Login: ${generatedCredentials.loginUrl}\nEmail: ${generatedCredentials.email}\nRole: ${generatedCredentials.roleName} (${generatedCredentials.branchName})\nPassword: Use existing Tharo password`
+                        : `Login: ${generatedCredentials.loginUrl}\nEmail: ${generatedCredentials.email}\nPassword: ${generatedCredentials.password}\nRole: ${generatedCredentials.roleName} (${generatedCredentials.branchName})`;
+                      try {
+                        await navigator.clipboard.writeText(text);
+                      } catch {}
+                      showToastBanner('Credentials copied to clipboard');
+                      setIsInviteStaffModalOpen(false);
+                    }}
+                    className="h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy &amp; Close</span>
+                  </button>
+                </div>
+              </div>
+            ) : generatedInviteLink ? (
               <div className="space-y-3 py-1">
                 <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 text-xs space-y-1.5">
                   <div className="font-semibold text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
@@ -1189,6 +1465,22 @@ export function SectionRolesPermissions() {
               </div>
             ) : (
               <form onSubmit={handleSendInvitation} className="space-y-3 text-xs">
+                <SalonSegmentedControl
+                  layoutId="rbac-provision-mode"
+                  ariaLabel="Account provisioning mode"
+                  value={provisionMode}
+                  onChange={(val) => {
+                    setProvisionMode(val as 'credentials' | 'invite');
+                    setInviteError(null);
+                  }}
+                  shape="rect"
+                  className="w-full"
+                  options={[
+                    { value: 'credentials', label: 'Create Credentials' },
+                    { value: 'invite', label: 'Send Invite Link' },
+                  ]}
+                />
+
                 {inviteError && (
                   <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-medium">
                     {inviteError}
@@ -1244,7 +1536,16 @@ export function SectionRolesPermissions() {
                     </label>
                     <SalonSelect
                       value={inviteRoleId}
-                      onValueChange={setInviteRoleId}
+                      onValueChange={(nextRoleId) => {
+                        setInviteRoleId(nextRoleId);
+                        const matched = roles.find((r) => (r.roleId || r.id) === nextRoleId);
+                        const isOwnerRole =
+                          String(nextRoleId).toLowerCase() === 'role_super_admin' ||
+                          /super\s*admin|^owner$/i.test(String(matched?.name || ''));
+                        if (isSalonOs && !isOwnerRole && inviteBranchId === 'all' && branches[0]) {
+                          setInviteBranchId(branches[0].id || branches[0].branchId || 'main');
+                        }
+                      }}
                       className={`${MODAL_FIELD_CLASS} cursor-pointer`}
                     >
                       {roles.map((r) => (
@@ -1256,14 +1557,16 @@ export function SectionRolesPermissions() {
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                      Assigned Branch
+                      Assigned Branch{isSalonOs && !isSelectedRoleOwner ? ' *' : ''}
                     </label>
                     <SalonSelect
                       value={inviteBranchId}
                       onValueChange={setInviteBranchId}
                       className={`${MODAL_FIELD_CLASS} cursor-pointer`}
                     >
-                      <option value="all">All Branches</option>
+                      {(!isSalonOs || isSelectedRoleOwner) && (
+                        <option value="all">All Branches</option>
+                      )}
                       {branches.map((b) => (
                         <option key={b.id || b.branchId} value={b.id || b.branchId}>
                           {b.name}
@@ -1272,6 +1575,58 @@ export function SectionRolesPermissions() {
                     </SalonSelect>
                   </div>
                 </div>
+
+                {selectedBranchQuotaStatus && (
+                  <div
+                    className={`px-3 py-2 rounded-xl border text-[11px] font-medium tabular-nums ${
+                      selectedBranchQuotaStatus.isFull
+                        ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200'
+                        : 'bg-slate-50/90 dark:bg-white/[0.04] border-slate-200/75 dark:border-white/[0.08] text-slate-600 dark:text-zinc-300'
+                    }`}
+                  >
+                    Branch login seats used: <span className="font-semibold">{selectedBranchQuotaStatus.used} / {selectedBranchQuotaStatus.limit}</span>
+                    {selectedBranchQuotaStatus.isFull
+                      ? ' — Branch limit reached. Upgrade to Ultra for 3 logins per branch or remove an unused seat.'
+                      : ' (Optional per-branch manager/desk quota)'}
+                  </div>
+                )}
+
+                {provisionMode === 'credentials' && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                        Temporary Password *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={generateStrongTempPassword}
+                        className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Generate</span>
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showInvitePassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        placeholder="Minimum 8 characters"
+                        value={invitePassword}
+                        onChange={(e) => setInvitePassword(e.target.value)}
+                        className={`${MODAL_FIELD_CLASS} pr-9 font-mono`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowInvitePassword((prev) => !prev)}
+                        aria-label={showInvitePassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
+                      >
+                        {showInvitePassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="pt-3 flex justify-end gap-2 border-t border-slate-100 dark:border-white/10">
                   <button
@@ -1283,9 +1638,14 @@ export function SectionRolesPermissions() {
                   </button>
                   <button
                     type="submit"
-                    className="h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] text-white font-semibold cursor-pointer"
+                    disabled={isProvisioning || Boolean(selectedBranchQuotaStatus?.isFull)}
+                    className="h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] text-white font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    Generate Invite Link
+                    {isProvisioning
+                      ? 'Saving...'
+                      : provisionMode === 'credentials'
+                      ? 'Create Credentials'
+                      : 'Generate Invite Link'}
                   </button>
                 </div>
               </form>
@@ -1313,6 +1673,7 @@ export function SectionRolesPermissions() {
           try {
             if (teamConfirm.kind === 'staff') {
               await deleteStaff(teamConfirm.id);
+              void loadBranchLoginQuota();
               showToastBanner(`Removed access for ${teamConfirm.name}`);
             } else {
               await deleteRole(teamConfirm.id);

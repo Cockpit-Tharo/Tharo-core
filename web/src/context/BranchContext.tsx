@@ -166,6 +166,13 @@ export interface BranchContextType {
   updateStaff: (id: string, data: Partial<DentalStaff>) => Promise<{ success: boolean; staff?: DentalStaff; error?: string }>;
   deleteStaff: (id: string) => Promise<{ success: boolean; error?: string }>;
   inviteStaff: (data: any) => Promise<{ success: boolean; inviteUrl?: string; staff?: DentalStaff; error?: string }>;
+  createStaffCredentials: (data: any) => Promise<{
+    success: boolean;
+    loginUrl?: string;
+    existingAccountLinked?: boolean;
+    staff?: DentalStaff;
+    error?: string;
+  }>;
   createRole: (data: Partial<DentalRole>) => Promise<{ success: boolean; role?: DentalRole; error?: string }>;
   updateRole: (id: string, data: Partial<DentalRole>) => Promise<{ success: boolean; role?: DentalRole; error?: string }>;
   deleteRole: (id: string) => Promise<{ success: boolean; error?: string }>;
@@ -1817,6 +1824,75 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     }
   }, [refreshStaff, staff.length, activeVertical, persistStaff]);
 
+  const createStaffCredentials = useCallback(async (data: any) => {
+    const mapRoleToTeamRole = (roleId?: string, roleName?: string): string => {
+      const id = String(roleId || '').toLowerCase();
+      const name = String(roleName || '').toLowerCase();
+      if (id === 'role_super_admin' || name.includes('super admin') || name === 'owner') return 'super_admin';
+      if (name.includes('event') || name.includes('host') || name.includes('planner')) return 'event_host';
+      if (name.includes('sales') || name.includes('rep') || name.includes('broker') || name.includes('advisor')) return 'sales_rep';
+      if (id.includes('manager') || name.includes('manager') || name.includes('director')) return 'manager';
+      if (id.includes('viewer') || name.includes('viewer') || name.includes('read')) return 'viewer';
+      return 'agent';
+    };
+
+    try {
+      const res = await apiClient<{
+        success?: boolean;
+        existingAccountLinked?: boolean;
+        loginUrl?: string;
+        user?: {
+          id?: string;
+          name?: string;
+          email?: string;
+          phone?: string;
+          role?: string;
+          branchId?: string | null;
+        };
+      }>('/api/team/credentials', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: data?.name,
+          email: data?.email,
+          phone: data?.mobile || data?.phone || undefined,
+          password: data?.password,
+          role: mapRoleToTeamRole(data?.roleId, data?.roleName),
+          roleId: data?.roleId || undefined,
+          roleName: data?.roleName || undefined,
+          branchId: data?.branchId && data.branchId !== 'all' ? data.branchId : undefined,
+          subEntityId: data?.subEntityId || undefined,
+        }),
+      });
+
+      await refreshStaff();
+
+      const createdStaff: DentalStaff = {
+        id: res?.user?.id || `stf_${Date.now()}`,
+        staffId: res?.user?.id || `STF-${String(staff.length + 1).padStart(3, '0')}`,
+        name: String(res?.user?.name || data?.name || ''),
+        email: String(res?.user?.email || data?.email || ''),
+        mobile: String(res?.user?.phone || data?.mobile || ''),
+        roleId: data?.roleId || 'role_salon_director',
+        roleName: data?.roleName || res?.user?.role || 'Manager',
+        branchId: String(res?.user?.branchId || data?.branchId || 'main'),
+        branchName: data?.branchName || 'Assigned Branch',
+        accountStatus: 'Active',
+        invitationStatus: 'Accepted',
+        accountAccess: true,
+        additionalPrivileges: data?.additionalPrivileges || [],
+      };
+
+      return {
+        success: true,
+        loginUrl: res?.loginUrl,
+        existingAccountLinked: Boolean(res?.existingAccountLinked),
+        staff: createdStaff,
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to create login credentials.' };
+    }
+  }, [refreshStaff, staff.length]);
+
   // Role CRUD Operations (MongoDB-backed across all 4 OS verticals)
   const createRole = useCallback(async (data: Partial<DentalRole>) => {
     try {
@@ -2018,6 +2094,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         updateStaff,
         deleteStaff,
         inviteStaff,
+        createStaffCredentials,
         createRole,
         updateRole,
         deleteRole,

@@ -15,6 +15,32 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.20-dev (28 December 2026)
+
+### Phase 1: Salon-Only RBAC Direct System Credentials & Tiered Per-Branch Login Caps (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **Tiered Per-Branch Login Caps (`kernel-os/src/core/billing/planCatalog.ts`):** Added `maxBranchLoginsPerBranch` to `PLAN_CATALOG` and `resolveEffectiveTenantCapabilities` — `2` optional non-owner logins per branch on **Basic (₹2,499)** and **Pro (₹4,999)**, and **`3` optional non-owner logins per branch** on **Ultra (₹9,999 / 10k tier)** and **Custom (₹19,999+)** (in addition to 1 Chain Super Admin).
+  - **Direct Credentials Provisioning & Per-Branch Quota API (`kernel-os/src/core/auth/invitesRouter.ts`):**
+    - Added `assertSalonPerBranchLoginQuota()` enforced strictly for `vertical === 'salon'` on both `POST /api/team/invites` and `POST /api/team/credentials` (requires a concrete `branchId` for non-owners; returns `403 BRANCH_LOGIN_LIMIT_REACHED` when full).
+    - Added `GET /api/team/branch-login-quota` returning live per-branch active + pending counts vs plan cap.
+    - Added `POST /api/team/credentials` (`requireRole('TENANT_ADMIN', 'SUPER_ADMIN')` + `enforceTenantScope`) allowing owners to directly provision ready-to-use login credentials (bcrypt password hash + active `Membership` + linked `SalonStaff.userId` for immediate branch locking). Protects existing multi-workspace users by never overwriting an existing user's password (`existingAccountLinked: true`).
+  - **Roles & Permissions UI (`web/src/context/BranchContext.tsx`, `web/src/components/profile/RolesPermissionsSection.tsx`):**
+    - Added `createStaffCredentials()` in `BranchContext`.
+    - Upgraded Add/Invite Staff modal with a 2-mode segmented toggle (`Create Credentials` | `Send Invite Link`), strong temporary password generator, password visibility toggle, live per-branch seat counter pills (`used/limit`), and a one-time copyable + WhatsApp-shareable credentials card.
+  - **Automated Verification (`kernel-os/src/scripts/testSalonDirectCredentials.ts`):** End-to-end memory-DB test covering Pro `2/branch` cap, Ultra `3/branch` cap, immediate `POST /api/auth/login` with created credentials, `SalonStaff.userId` linking, branch requirement for non-owners, and multi-workspace password safety.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` protected zones touched — zero edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Automated Suite**: `npx ts-node src/scripts/testSalonDirectCredentials.ts` PASS.
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+  - **Phase 0 Live Verification (`https://api.tharo.tech`)**: Synced `meta-reviewer@tharo.tech` (`Tharo Review Salon`) on MongoDB Atlas and verified live `GET /api/pipo/quota` returns `canViewOrgQuota: true`, `scope: "org"`, `totalAvailable: 2500`, `chainTotalAvailable: 2500` (zero double-counting).
+* **Why Added / Business Necessity**: Salon chain owners need a zero-friction way to hand ready login credentials to branch managers and front-desk leads without giving logins to roster stylists or exceeding plan seat economics.
+* **Decision Rationale & Architecture**: Keeps per-branch enforcement strictly runtime-scoped to `vertical === 'salon'` inside shared `core/auth` so other verticals remain untouched while reusing the same `POST /api/team/credentials` endpoint for future Channel Partner executives.
+
+---
+
 ## Release: v3.14.19-dev (28 December 2026)
 
 ### Workspace-Owner (`TENANT_ADMIN`) Pipo Credit Pool Parity & Branch Manager (`MANAGER`) RBAC Unification (`kernel-os` + `web`)
