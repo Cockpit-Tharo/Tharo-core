@@ -1,5 +1,6 @@
 import { Router, Request, Response, CookieOptions } from 'express';
 import crypto from 'node:crypto';
+import axios from 'axios';
 import mongoose from 'mongoose';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -1698,6 +1699,244 @@ router.post('/otp/verify', otpVerifyLimiter, async (req: Request, res: Response)
       error: err?.message || 'OTP verification failed.',
       code: err?.code,
     });
+  }
+});
+
+// ── Google Identity Services (ID Token) Verification & SSO ──────────────────
+const GoogleAuthSchema = z.object({
+  credential: z.string().min(20, 'Valid Google ID token required').max(4096),
+  totpCode: z.string().optional(),
+  code: z.string().optional(),
+});
+
+const googleAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many Google sign-in attempts. Please wait a few minutes.' },
+});
+
+export interface GoogleTokenInfoClaims {
+  aud?: string;
+  iss?: string;
+  sub?: string;
+  email?: string;
+  email_verified?: string | boolean;
+  name?: string;
+  picture?: string;
+  exp?: string | number;
+}
+
+export function validateGoogleTokenInfoClaims(
+  claims: GoogleTokenInfoClaims | null | undefined,
+  expectedClientId: string,
+  nowMs: number = Date.now()
+): { ok: true; email: string; name: string; sub: string; picture?: string } | { ok: false; error: string } {
+  if (!claims || typeof claims !== 'object') {
+    return { ok: false, error: 'Invalid Google ID token response.' };
+  }
+  const aud = String(claims.aud || '').trim();
+  if (!expectedClientId || aud !== expectedClientId) {
+    return { ok: false, error: 'Google token audience mismatch.' };
+  }
+  const iss = String(claims.iss || '').trim();
+  if (iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') {
+    return { ok: false, error: 'Invalid Google token issuer.' };
+  }
+  const expSec = Number(claims.exp || 0);
+  if (!Number.isFinite(expSec) || expSec * 1000 <= nowMs) {
+    return { ok: false, error: 'Google ID token has expired.' };
+  }
+  const emailVerified = claims.email_verified === true || String(claims.email_verified).toLowerCase() === 'true';
+  const email = String(claims.email || '').trim().toLowerCase();
+  const sub = String(claims.sub || '').trim();
+  if (!sub || !email || !email.includes('@')) {
+    return { ok: false, error: 'Google token missing verified email identity.' };
+  }
+  if (!emailVerified) {
+    return { ok: false, error: 'Please use a Google account with a verified email address.' };
+  }
+  const fallbackName = email.split('@')[0].replace(/[._-]+/g, ' ').trim() || 'Tharo User';
+  const name = String(claims.name || fallbackName).trim().slice(0, 100);
+  const picture =
+    typeof claims.picture === 'string' && /^https:\/\//i.test(claims.picture)
+      ? claims.picture.trim()
+      : undefined;
+  return { ok: true, email, name, sub, picture };
+}
+
+/**
+ * GET /api/auth/google/config
+ * Public check so tharo.tech & salon.tharo.tech render "Continue with Google" cleanly when configured.
+ */
+router.get('/google/config', (_req: Request, res: Response) => {
+  const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+  return res.status(200).json({
+    enabled: Boolean(clientId),
+    clientId: clientId || null,
+  });
+});
+
+/**
+ * POST /api/auth/google
+ * Verifies a Google Identity Services ID token server-side via Google's tokeninfo endpoint,
+ * finds or creates the User by verified email, enforces TOTP 2FA if enabled on existing accounts,
+ * and issues the standard Tharo JWT + `.tharo.tech` HttpOnly refresh cookie.
+ */
+router.post('/google', googleAuthLimiter, async (req: Request, res: Response) => {
+  const expectedClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+  if (!expectedClientId) {
+    return res.status(503).json({
+      error: 'Google Sign-In is not configured yet. Please use email and password.',
+      code: 'GOOGLE_AUTH_UNCONFIGURED',
+    });
+  }
+
+  const parse = GoogleAuthSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: 'Valid Google credential token is required.' });
+  }
+
+  try {
+    let tokenInfoData: GoogleTokenInfoClaims | null = null;
+    try {
+      const verifyRes = await axios.get<GoogleTokenInfoClaims>(
+        'https://oauth2.googleapis.com/tokeninfo',
+        {
+          params: { id_token: parse.data.credential },
+          timeout: 8000,
+        }
+      );
+      tokenInfoData = verifyRes.data;
+    } catch {
+      return res.status(401).json({
+        error: 'Google sign-in token could not be verified. Please try again.',
+        code: 'INVALID_GOOGLE_TOKEN',
+      });
+    }
+
+    const validated = validateGoogleTokenInfoClaims(tokenInfoData, expectedClientId);
+    if (!validated.ok) {
+      return res.status(401).json({ error: validated.error, code: 'INVALID_GOOGLE_TOKEN' });
+    }
+
+    let user = await User.findOne({ email: validated.email }).select('+totpSecretEnc');
+    let isNewUser = false;
+
+    if (user) {
+      if (!user.isActive) {
+        return res.status(403).json({ error: 'Account is suspended. Contact your workspace admin.' });
+      }
+      if (user.twoFactorEnabled) {
+        const rawTotp = String(parse.data.totpCode || parse.data.code || '').replace(/\D/g, '');
+        if (!rawTotp) {
+          return res.status(401).json({
+            error: 'Two-factor authentication code is required.',
+            requires2FA: true,
+            code: 'TOTP_REQUIRED',
+          });
+        }
+        const secretBase32 = decryptSecret(user.totpSecretEnc || '');
+        if (!secretBase32 || !verifyTotpCode(secretBase32, rawTotp)) {
+          return res.status(401).json({
+            error: 'Invalid 6-digit authenticator code.',
+            requires2FA: true,
+            code: 'INVALID_TOTP',
+          });
+        }
+      }
+      if (!user.avatarUrl && validated.picture) {
+        user.avatarUrl = validated.picture;
+      }
+    } else {
+      isNewUser = true;
+      // Unusable random bcrypt hash satisfies required passwordHash cleanly without leaving empty secrets
+      const randomPasswordHash = await hashPassword(crypto.randomBytes(32).toString('hex'));
+      user = await User.create({
+        name: validated.name,
+        email: validated.email,
+        passwordHash: randomPasswordHash,
+        tenantId: null,
+        role: 'AGENT',
+        isActive: true,
+        twoFactorEnabled: false,
+        ...(validated.picture ? { avatarUrl: validated.picture } : {}),
+      });
+    }
+
+    const { activeWorkspaces, pendingInvites } = await buildUserWorkspaceContext(user);
+
+    let effectiveTenantId: string | null = user.tenantId ? user.tenantId.toString() : null;
+    let effectiveRole = user.role;
+    if (user.role !== 'SUPER_ADMIN' && activeWorkspaces.length > 0) {
+      const matched =
+        activeWorkspaces.find((w) => w.tenantId === effectiveTenantId) || activeWorkspaces[0];
+      effectiveTenantId = matched.tenantId;
+      effectiveRole = mapMembershipRoleToLegacyRole(matched.role);
+    }
+
+    const sid = crypto.randomUUID();
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
+    const ipAddress = extractClientIp(req);
+
+    const payload = {
+      userId: user._id.toString(),
+      tenantId: effectiveTenantId,
+      role: effectiveRole,
+      email: user.email,
+      assignedQueues: user.assignedQueues || [],
+      sid,
+    };
+
+    const accessToken = signAccessToken(payload);
+    const refreshToken = signRefreshToken(payload);
+    const refreshHash = hashRefreshToken(refreshToken);
+
+    await UserSession.create({
+      sid,
+      userId: user._id,
+      tenantId: effectiveTenantId,
+      ipAddress,
+      userAgent,
+      deviceLabel: summarizeDeviceLabel(userAgent),
+      refreshTokenHash: refreshHash,
+      lastActiveAt: new Date(),
+    }).catch(() => {});
+
+    user.lastLogin = new Date();
+    await user.save();
+
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(true));
+
+    const branchBinding = await resolveUserBranchBinding(user);
+
+    return res.status(isNewUser ? 201 : 200).json({
+      accessToken,
+      sid,
+      isNewUser,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: effectiveRole,
+        tenantId: effectiveTenantId,
+        avatarUrl: user.avatarUrl || null,
+        assignedBranchId: branchBinding.assignedBranchId,
+        assignedBranchName: branchBinding.assignedBranchName,
+        twoFactorEnabled: Boolean(user.twoFactorEnabled),
+      },
+      activeWorkspaces,
+      pendingInvites,
+    });
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        error: 'Account conflict while signing in with Google. Please try again.',
+      });
+    }
+    console.error('[Auth] Google sign-in error:', err?.message || err);
+    return res.status(500).json({ error: 'Google sign-in failed. Please try again.' });
   }
 });
 

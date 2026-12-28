@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Loader2, Lock, Mail, ArrowRight, KeyRound, ExternalLink } from 'lucide-react';
 import { clearStoredAuth, storeAuthSession, tryRefreshAccessToken, logoutAndRedirect } from '@/lib/api';
+import GoogleSignInButton from '@/components/auth/GoogleSignInButton';
 
 const WEBSITE_SIGNUP_URL = (
   process.env.NEXT_PUBLIC_WEBSITE_URL || 'https://tharo.tech'
@@ -15,10 +16,21 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [requiresTotp, setRequiresTotp] = useState(false);
   const [totpCode, setTotpCode] = useState('');
+  const [pendingGoogleCredential, setPendingGoogleCredential] = useState<string | null>(null);
+  const [isDark, setIsDark] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncTheme = () => setIsDark(document.documentElement.classList.contains('dark'));
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
 
   const navigateAfterAuth = () => {
     if (typeof window !== 'undefined') {
@@ -58,10 +70,67 @@ export default function LoginPage() {
     };
   }, [router]);
 
+  const submitGoogleCredential = async (credential: string, explicitTotp?: string) => {
+    if (!credential || isSubmitting) return;
+    setErrorMessage('');
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          credential,
+          ...(explicitTotp ? { totpCode: explicitTotp } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (
+        res.status === 401 &&
+        (data?.requires2FA || data?.code === 'TOTP_REQUIRED' || data?.code === 'INVALID_TOTP')
+      ) {
+        setPendingGoogleCredential(credential);
+        setRequiresTotp(true);
+        setTotpCode('');
+        setErrorMessage(data?.code === 'INVALID_TOTP' ? 'Invalid 6-digit authenticator code.' : '');
+        return;
+      }
+      if (!res.ok || !data?.accessToken) {
+        setPendingGoogleCredential(null);
+        setErrorMessage(
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : 'Google sign-in failed. Please try again.'
+        );
+        return;
+      }
+      setPendingGoogleCredential(null);
+      clearStoredAuth();
+      storeAuthSession({
+        accessToken: data.accessToken,
+        user: data.user || null,
+      });
+      navigateAfterAuth();
+    } catch {
+      setErrorMessage('Unable to reach authentication service. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password || isSubmitting) return;
+    if (isSubmitting) return;
     const cleanTotp = totpCode.replace(/\D/g, '').slice(0, 6);
+    if (pendingGoogleCredential && requiresTotp) {
+      if (cleanTotp.length !== 6) {
+        setErrorMessage('Please enter the 6-digit authenticator code.');
+        return;
+      }
+      await submitGoogleCredential(pendingGoogleCredential, cleanTotp);
+      return;
+    }
+    if (!email.trim() || !password) return;
     if (requiresTotp && cleanTotp.length !== 6) {
       setErrorMessage('Please enter the 6-digit authenticator code.');
       return;
@@ -148,59 +217,63 @@ export default function LoginPage() {
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="login-email"
-                className="block text-[12px] font-medium text-[#374151] dark:text-[#d1d5db]"
-              >
-                Work email
-              </label>
-              <div className="relative flex items-center">
-                <Mail className="pointer-events-none absolute left-3 h-4 w-4 text-[#6b7280] dark:text-[#9ca3af]" />
-                <input
-                  id="login-email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  readOnly={requiresTotp}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="h-10 w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white/85 dark:bg-black/30 pl-9 pr-3 text-[14px] text-[#111827] dark:text-white placeholder:text-[#9ca3af] focus:outline-none focus:border-black/35 dark:focus:border-white/35 transition-colors"
-                />
-              </div>
-            </div>
+            {!pendingGoogleCredential && (
+              <>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="login-email"
+                    className="block text-[12px] font-medium text-[#374151] dark:text-[#d1d5db]"
+                  >
+                    Work email
+                  </label>
+                  <div className="relative flex items-center">
+                    <Mail className="pointer-events-none absolute left-3 h-4 w-4 text-[#6b7280] dark:text-[#9ca3af]" />
+                    <input
+                      id="login-email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      readOnly={requiresTotp}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@company.com"
+                      className="h-10 w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white/85 dark:bg-black/30 pl-9 pr-3 text-[14px] text-[#111827] dark:text-white placeholder:text-[#9ca3af] focus:outline-none focus:border-black/35 dark:focus:border-white/35 transition-colors"
+                    />
+                  </div>
+                </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="login-password"
-                className="block text-[12px] font-medium text-[#374151] dark:text-[#d1d5db]"
-              >
-                Password
-              </label>
-              <div className="relative flex items-center">
-                <Lock className="pointer-events-none absolute left-3 h-4 w-4 text-[#6b7280] dark:text-[#9ca3af]" />
-                <input
-                  id="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  readOnly={requiresTotp}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
-                  className="h-10 w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white/85 dark:bg-black/30 pl-9 pr-10 text-[14px] text-[#111827] dark:text-white placeholder:text-[#9ca3af] focus:outline-none focus:border-black/35 dark:focus:border-white/35 transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-lg text-[#6b7280] hover:text-[#111827] dark:text-[#9ca3af] dark:hover:text-white transition-colors cursor-pointer"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="login-password"
+                    className="block text-[12px] font-medium text-[#374151] dark:text-[#d1d5db]"
+                  >
+                    Password
+                  </label>
+                  <div className="relative flex items-center">
+                    <Lock className="pointer-events-none absolute left-3 h-4 w-4 text-[#6b7280] dark:text-[#9ca3af]" />
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      required
+                      readOnly={requiresTotp}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter password"
+                      className="h-10 w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white/85 dark:bg-black/30 pl-9 pr-10 text-[14px] text-[#111827] dark:text-white placeholder:text-[#9ca3af] focus:outline-none focus:border-black/35 dark:focus:border-white/35 transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-lg text-[#6b7280] hover:text-[#111827] dark:text-[#9ca3af] dark:hover:text-white transition-colors cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
 
             {requiresTotp && (
               <div className="space-y-1.5">
@@ -215,6 +288,7 @@ export default function LoginPage() {
                     type="button"
                     onClick={() => {
                       setRequiresTotp(false);
+                      setPendingGoogleCredential(null);
                       setTotpCode('');
                       setErrorMessage('');
                     }}
@@ -246,9 +320,11 @@ export default function LoginPage() {
               type="submit"
               disabled={
                 isSubmitting ||
-                !email.trim() ||
-                !password ||
-                (requiresTotp && totpCode.replace(/\D/g, '').length !== 6)
+                (pendingGoogleCredential && requiresTotp
+                  ? totpCode.replace(/\D/g, '').length !== 6
+                  : !email.trim() ||
+                    !password ||
+                    (requiresTotp && totpCode.replace(/\D/g, '').length !== 6))
               }
               className="mt-2 h-10 w-full rounded-xl bg-[#111827] hover:bg-[#1f2937] dark:bg-white dark:hover:bg-[#e5e7eb] text-white dark:text-[#111827] text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
             >
@@ -259,11 +335,20 @@ export default function LoginPage() {
                 </>
               ) : (
                 <>
-                  <span>Sign in</span>
+                  <span>{pendingGoogleCredential && requiresTotp ? 'Verify & sign in' : 'Sign in'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
             </button>
+
+            {!requiresTotp && (
+              <GoogleSignInButton
+                onCredential={(cred) => void submitGoogleCredential(cred)}
+                onError={(msg) => setErrorMessage(msg)}
+                text="signin_with"
+                isDark={isDark}
+              />
+            )}
 
             <div className="pt-4 mt-2 border-t border-black/[0.08] dark:border-white/[0.08] text-center space-y-1">
               <p className="text-[12px] text-[#5c6670] dark:text-[#9ca3af]">

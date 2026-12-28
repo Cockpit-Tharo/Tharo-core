@@ -15,6 +15,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.25-dev (28 December 2026)
+
+### Phase 5: Google Identity Services Sign-In Across `tharo.tech` & `salon.tharo.tech` (`kernel-os` + `web` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os`, `web`, `uncomplic8`)**:
+  - **Backend Verification & Endpoints (`kernel-os/src/core/auth/authRouter.ts`):**
+    - Added `GET /api/auth/google/config` (returns `{ enabled, clientId }` so frontends automatically render the Google button once `GOOGLE_CLIENT_ID` is set on Render without requiring a rebuild).
+    - Added `POST /api/auth/google` (rate-limited via `googleAuthLimiter`, verifies Google Identity Services ID tokens server-side against `https://oauth2.googleapis.com/tokeninfo` with strict `aud === GOOGLE_CLIENT_ID`, `iss`, `exp`, and `email_verified` checks via exported `validateGoogleTokenInfoClaims()`).
+    - Finds or creates the `User` by verified email (assigning an unusable random bcrypt hash for new Google-only users), enforces TOTP 2FA challenge if enabled on existing accounts (`requires2FA`, `TOTP_REQUIRED` / `INVALID_TOTP`), and issues the standard JWT + `.tharo.tech` HttpOnly refresh cookie + `activeWorkspaces`/`pendingInvites`.
+  - **Frontend Components & Pages (`web` + `uncomplic8`):**
+    - Added `web/src/components/auth/GoogleSignInButton.tsx` and mounted it on `web/src/app/login/page.tsx` with full dark-mode sync and TOTP 2FA step support (`pendingGoogleCredential`).
+    - Added `googleSignIn()` to `uncomplic8/src/lib/tharoCoreClient.ts`, added `uncomplic8/src/components/auth/GoogleSignInButton.tsx`, and mounted it on both `/login` (`signin_with`) and `/signup` (`signup_with`) inside `uncomplic8/src/components/auth/AuthEntryCard.tsx` wired into `finishAuthenticatedSession()` and dedicated 2FA handling.
+    - Documented `GOOGLE_CLIENT_ID` / `NEXT_PUBLIC_GOOGLE_CLIENT_ID` across `kernel-os/.env.example`, `web/.env.example`, and `uncomplic8/.env.example`.
+  - **Automated Verification (`kernel-os/src/scripts/testGoogleAuth.ts`):** Unit tests for claim validation (`aud`, `iss`, `exp`, `email_verified`) + HTTP checks for `/api/auth/google/config` and `/api/auth/google`.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Backend (`kernel-os`)**: `npx ts-node src/scripts/testGoogleAuth.ts` PASS, `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`tharo-core/web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+  - **Website (`uncomplic8`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Enables 1-click Google Sign-In/Sign-Up on both `tharo.tech` and `salon.tharo.tech` while keeping Email+Password and WhatsApp OTP intact for Meta App Reviewers and Branch Managers, cleanly decoupled from Meta Embedded Signup.
+* **Decision Rationale & Architecture**: Verifies GIS ID tokens directly via Google's `tokeninfo` endpoint (zero extra npm dependency, no client secret required), safely hides the button when `GOOGLE_CLIENT_ID` is unconfigured, and falls back to `/api/auth/google/config` at runtime so setting Render env vars activates Google Sign-In immediately.
+
+---
+
 ## Release: v3.14.24-dev (28 December 2026)
 
 ### Branch Manager CoEx Self-Connect Parity (`kernel-os/src/core/messaging/channelRouter.ts`)
