@@ -15,6 +15,24 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.23-dev (28 December 2026)
+
+### Phase 4: Unified Auth SSO (`tharo.tech` ↔ `salon.tharo.tech`) & Salon-Locked Signup Flow (`web` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`tharo-core/web` & `uncomplic8`)**:
+  - **Login-Only Subdomain Gate (`web/src/app/login/page.tsx`):** Removed the stray inline `Create account` (`register`) tab that previously created unpaid orphan users (`tenantId: null`) bypassing checkout & setup. Replaced with a clean `"Create your Salon OS account"` link routing directly to `https://tharo.tech/signup?vertical=salon&locked=1`. Preserved TOTP 2FA challenge and dev-only account switcher.
+  - **Returning-User SSO Auto-Launch (`uncomplic8/src/components/auth/AuthEntryCard.tsx`):** When a returning user with `1` active paid workspace and `0` pending invites signs in on `tharo.tech/login` (or already carries a valid `.tharo.tech` refresh cookie), switches to that workspace and redirects straight into their live vertical subdomain (`https://salon.tharo.tech/`) — identical experience to logging in directly on `salon.tharo.tech/login`. Preserves workspace launcher for `2+` workspaces or `?manage=1`.
+  - **Salon-Locked Signup & Onboarding (`uncomplic8/src/components/auth/AuthEntryCard.tsx`, `uncomplic8/src/app/onboarding/page.tsx`):** Preserves `?vertical=salon&locked=1` across `/signup`, `/login`, and `/onboarding`. When locked, skips the multi-industry picker completely, displays a crisp `"Salon & Spa OS"` badge (with an optional `"Switch"` toggle), and guides straight into Salon plan selection → Cashfree checkout → `/connect-whatsapp` Embedded Signup → live `salon.tharo.tech/`.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Frontend (`tharo-core/web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+  - **Website (`uncomplic8`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Eliminates duplicate signup confusion and orphan unpaid accounts while giving returning customers a single seamless login experience across `tharo.tech` and `salon.tharo.tech`.
+* **Decision Rationale & Architecture**: Reuses existing `.tharo.tech` HttpOnly refresh cookies and `switchWorkspace()` handoff so zero extra auth tokens or redirect hacks are needed, while keeping Google Sign-In cleanly scoped for Phase 5 once `GOOGLE_CLIENT_ID` is provisioned.
+
+---
+
 ## Release: v3.14.22-dev (28 December 2026)
 
 ### Phase 3: HQ Live Billing, Cashfree Payments & Wallet Ledger + COGS Revenue Bug Fix (`kernel-os` + `web`)

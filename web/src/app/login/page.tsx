@@ -2,13 +2,15 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Loader2, Lock, Mail, ArrowRight, User, KeyRound } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Lock, Mail, ArrowRight, KeyRound, ExternalLink } from 'lucide-react';
 import { clearStoredAuth, storeAuthSession, tryRefreshAccessToken, logoutAndRedirect } from '@/lib/api';
+
+const WEBSITE_SIGNUP_URL = (
+  process.env.NEXT_PUBLIC_WEBSITE_URL || 'https://tharo.tech'
+).replace(/\/$/, '') + '/signup?vertical=salon&locked=1';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [requiresTotp, setRequiresTotp] = useState(false);
@@ -59,12 +61,8 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password || isSubmitting) return;
-    if (mode === 'register' && name.trim().length < 2) {
-      setErrorMessage('Please enter your full name (minimum 2 characters).');
-      return;
-    }
     const cleanTotp = totpCode.replace(/\D/g, '').slice(0, 6);
-    if (mode === 'login' && requiresTotp && cleanTotp.length !== 6) {
+    if (requiresTotp && cleanTotp.length !== 6) {
       setErrorMessage('Please enter the 6-digit authenticator code.');
       return;
     }
@@ -73,17 +71,13 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
-      const payload =
-        mode === 'register'
-          ? { name: name.trim(), email: email.trim(), password }
-          : {
-              email: email.trim(),
-              password,
-              ...(requiresTotp && cleanTotp ? { totpCode: cleanTotp } : {}),
-            };
+      const payload = {
+        email: email.trim(),
+        password,
+        ...(requiresTotp && cleanTotp ? { totpCode: cleanTotp } : {}),
+      };
 
-      const res = await fetch(endpoint, {
+      const res = await fetch('/api/auth/login', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -92,7 +86,6 @@ export default function LoginPage() {
 
       const data = await res.json().catch(() => ({}));
       if (
-        mode === 'login' &&
         res.status === 401 &&
         (data?.requires2FA || data?.code === 'TOTP_REQUIRED')
       ) {
@@ -106,8 +99,6 @@ export default function LoginPage() {
         const errMsg =
           typeof data?.error === 'string' && data.error.trim()
             ? data.error
-            : mode === 'register'
-            ? 'Unable to create account'
             : 'Invalid email or password';
         setErrorMessage(errMsg);
         return;
@@ -134,46 +125,11 @@ export default function LoginPage() {
             T
           </div>
           <h1 className="text-[22px] font-semibold tracking-[-0.02em] leading-snug">
-            {mode === 'register' ? 'Create your Tharo account' : 'Sign in to Tharo OS'}
+            Sign in to Tharo OS
           </h1>
           <p className="mt-1.5 text-[13px] text-[#5c6670] dark:text-[#9ca3af] leading-relaxed">
-            {mode === 'register'
-              ? 'Sign up to start a workspace or accept a team invitation'
-              : 'Enter your workspace credentials to continue'}
+            Enter your workspace credentials to continue
           </p>
-        </div>
-
-        <div className="grid grid-cols-2 p-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.06] mb-5">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setErrorMessage('');
-            }}
-            className={`h-8 rounded-lg text-[12px] font-semibold transition cursor-pointer ${
-              mode === 'login'
-                ? 'bg-white dark:bg-[#1f222b] text-[#111827] dark:text-white shadow-xs'
-                : 'text-[#5c6670] dark:text-[#9ca3af]'
-            }`}
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setRequiresTotp(false);
-              setTotpCode('');
-              setErrorMessage('');
-            }}
-            className={`h-8 rounded-lg text-[12px] font-semibold transition cursor-pointer ${
-              mode === 'register'
-                ? 'bg-white dark:bg-[#1f222b] text-[#111827] dark:text-white shadow-xs'
-                : 'text-[#5c6670] dark:text-[#9ca3af]'
-            }`}
-          >
-            Create account
-          </button>
         </div>
 
         {isCheckingSession ? (
@@ -192,29 +148,6 @@ export default function LoginPage() {
               </div>
             )}
 
-            {mode === 'register' && (
-              <div>
-                <label
-                  htmlFor="login-name"
-                  className="block text-[12px] font-medium text-[#374151] dark:text-[#d1d5db] mb-1.5"
-                >
-                  Full name
-                </label>
-                <div className="relative">
-                  <User className="h-4 w-4 text-[#9ca3af] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    id="login-name"
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Alex Sharma"
-                    className="w-full h-10 pl-9 pr-3 rounded-xl border border-black/[0.1] dark:border-white/[0.14] bg-white/85 dark:bg-[#1b1e26] text-[13px] text-[#111827] dark:text-white placeholder:text-[#9ca3af] focus:outline-none focus:border-black/35 dark:focus:border-white/35 transition"
-                  />
-                </div>
-              </div>
-            )}
-
             <div className="space-y-1.5">
               <label
                 htmlFor="login-email"
@@ -229,7 +162,7 @@ export default function LoginPage() {
                   type="email"
                   autoComplete="email"
                   required
-                  readOnly={requiresTotp && mode === 'login'}
+                  readOnly={requiresTotp}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.com"
@@ -252,7 +185,7 @@ export default function LoginPage() {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   required
-                  readOnly={requiresTotp && mode === 'login'}
+                  readOnly={requiresTotp}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter password"
@@ -269,7 +202,7 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {mode === 'login' && requiresTotp && (
+            {requiresTotp && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label
@@ -315,7 +248,7 @@ export default function LoginPage() {
                 isSubmitting ||
                 !email.trim() ||
                 !password ||
-                (mode === 'login' && requiresTotp && totpCode.replace(/\D/g, '').length !== 6)
+                (requiresTotp && totpCode.replace(/\D/g, '').length !== 6)
               }
               className="mt-2 h-10 w-full rounded-xl bg-[#111827] hover:bg-[#1f2937] dark:bg-white dark:hover:bg-[#e5e7eb] text-white dark:text-[#111827] text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
             >
@@ -331,6 +264,22 @@ export default function LoginPage() {
                 </>
               )}
             </button>
+
+            <div className="pt-4 mt-2 border-t border-black/[0.08] dark:border-white/[0.08] text-center space-y-1">
+              <p className="text-[12px] text-[#5c6670] dark:text-[#9ca3af]">
+                Starting a new salon workspace?
+              </p>
+              <a
+                href={WEBSITE_SIGNUP_URL}
+                className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0f766e] dark:text-teal-400 hover:underline"
+              >
+                <span>Create your Salon OS account</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+              <p className="text-[11px] text-[#6b7280] dark:text-[#9ca3af]/80">
+                Salon OS is pre-selected — pick your plan &amp; connect WhatsApp in 2 minutes.
+              </p>
+            </div>
           </form>
         )}
 
