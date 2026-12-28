@@ -15,6 +15,34 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.21-dev (28 December 2026)
+
+### Phase 2: Salon-Only Staff WhatsApp Self-Service Bot & Cohesive `Staff WhatsApp Bot` Settings Section (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **90-Day Staff Query Audit Model (`kernel-os/src/models/salon/SalonStaffBotLog.ts`):** Tenant-scoped (`tenantQueryPlugin`) TTL-expiring (90d) log recording staff name, branch, last-4 phone, raw command, trigger key, parsed args, reply status, and preview so Super Admins can always see who checked what.
+  - **Policy Block (`kernel-os/src/core/salon/salonPolicy.ts`, `web/src/types/salon.ts`):** Added `staffWhatsAppBot` config block (`enabled`, `suppressClientSlaAndAi`, locked `hideClientPhoneNumbers: true`, and 15 per-trigger ON/OFF flags) across defaults, sanitizer, and hierarchy merge.
+  - **Deterministic Bot Engine (`kernel-os/src/core/salon/salonStaffWhatsAppBot.ts`):**
+    - Strict exact-word parser (case-insensitive, trims spaces/outer punctuation, never misfires on full chat sentences) + smart month tokenizer (`commission`, `commission mar`, `commission jan, feb, mar`, `attendance feb`) + optional category arg (`rates hair`).
+    - **15 real-model commands** (₹0 Meta 24h Customer Service Window, 0 Pipo AI credits, zero client phone leaks, strict branch isolation): `menu` (native WhatsApp Interactive List), `today`/`schedule`, `next`, `tomorrow`/`kal`, `week`, `floor`/`salon`, `free`/`slots`, `waitlist`, `commission`/`earnings`, `attendance`/`shift`, `leave`, `rates`/`prices`, `stock`/`lowstock`, plus manager-only `eod`/`summary` & `dues`/`pending`.
+  - **Webhook & Audit API (`webhookRouter.ts`, `salonRouter.ts`):**
+    - Added Salon-only hook before Step `6A` — keeps threads **visible & open** for owner oversight, tags `staff_self_service`, clears `needsReply`/`slaBreached`, and skips client AI/workflows.
+    - Added `GET /api/salon/staff-bot/logs` (`requireSalonManager`, branch-scoped for `MANAGER` and chain-wide for `TENANT_ADMIN`/`SUPER_ADMIN`).
+  - **New Cohesive Settings Section (`web/src/config/settingsCatalog.ts`, `web/src/components/profile/salon/SalonStaffWhatsAppBotPanel.tsx`, `web/src/components/profile/UserProfileModal.tsx`):**
+    - Added Salon-only **`Staff WhatsApp Bot`** section under `AI & Messaging` with deep search anchors.
+    - Built Tahoe Liquid Glass panel reusing exact `salonSettingsShared.tsx` tokens, `SalonSegmentedControl` (`Triggers` | `Query Audit Log`), `TahoeSwitch`, locked keyword pills, WhatsApp bubble previews, 1-click Copy Staff Guide, desktop table + mobile `<1024px` stacked cards, and live 90-day query log filterable by branch & command.
+  - **Automated Verification (`kernel-os/src/scripts/testSalonStaffWhatsAppBot.ts`):** Covers parser rules, multi-month `commission`/`attendance`, zero client phone leaks, strict branch isolation, manager-only gating, inactive staff rejection, non-Salon tenant bypass, and audit log persistence.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon UNLOCK_ZONES=salon,salon_shell npm run verify:zone`)**: PASS (`0` edits to `wedding`, `clinic`, `real_estate`, `frozen_rules`, or `globals.css`).
+  - **Automated Suite**: `npx ts-node src/scripts/testSalonStaffWhatsAppBot.ts` PASS (12 audit logs verified).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Gives roster stylists instant, zero-cost WhatsApp self-service without handing out portal logins or exposing client phone numbers, while giving Salon owners complete query oversight and per-trigger toggles.
+* **Decision Rationale & Architecture**: Runs strictly when `tenant.vertical === 'salon'` with locked predictable keywords, deterministic DB reads (0 LLM cost), and a modular panel under `web/src/components/profile/salon/` so zero logic bleeds into other OS verticals.
+
+---
+
 ## Release: v3.14.20-dev (28 December 2026)
 
 ### Phase 1: Salon-Only RBAC Direct System Credentials & Tiered Per-Branch Login Caps (`kernel-os` + `web`)

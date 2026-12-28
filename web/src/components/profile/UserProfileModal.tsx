@@ -29,6 +29,7 @@ import { SalonCommissionPayrollPanel } from './salon/SalonCommissionPayrollPanel
 import { SalonBookingSafetyPanel } from './salon/SalonBookingSafetyPanel';
 import { SalonLoyaltyAntiLeakPanel, SalonInventorySupplyPanel } from './salon/SalonLoyaltyInventoryPanels';
 import { SalonUpperBarQuietHoursPanel } from './salon/SalonUpperBarQuietHoursPanel';
+import { SalonStaffWhatsAppBotPanel } from './salon/SalonStaffWhatsAppBotPanel';
 import { SalonPipoGovernancePanel } from './salon/SalonPipoGovernancePanel';
 import { SalonWhiteLabelSecurityPanel } from './salon/SalonWhiteLabelSecurityPanel';
 import { TotpTwoFactorPanel } from './salon/TotpTwoFactorPanel';
@@ -510,6 +511,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       },
       loyalty_inventory: {
         icon: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+        iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
+      },
+      salon_staff_bot: {
+        icon: <MessageSquare className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
         iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
       },
       help_support: {
@@ -1042,6 +1047,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                   {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}
                   {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
+                  {activeSection === 'salon_staff_bot' && activeVertical === 'salon' && (
+                    <SectionSalonStaffBot tenant={tenant} />
+                  )}
                   {activeSection === 'billing' && <SectionBillingSubscription tenant={tenant} />}
                   {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
                   {activeSection === 'ai_receptionist' && (
@@ -7854,6 +7862,32 @@ function SectionSalonLoyaltyInventory({ tenant }: { tenant: Tenant | null }) {
         onSavePolicyPatch={saveSalonPolicyPatch}
       />
       <SalonInventorySupplyPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    </div>
+  );
+}
+
+function SectionSalonStaffBot({ tenant }: { tenant: Tenant | null }) {
+  const { data, loading, saving, feedback, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
+  return (
+    <div className="space-y-4">
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+      <SalonStaffWhatsAppBotPanel
         policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
         unimplementedKeys={data.unimplementedSalonPolicyKeys}
         loading={loading}

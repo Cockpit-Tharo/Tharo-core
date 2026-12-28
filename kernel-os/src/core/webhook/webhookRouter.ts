@@ -25,6 +25,7 @@ import { getAdapterForVertical } from '../../adapters';
 import { scheduleAIAutoReply } from '../ai/aiReplyEngine';
 import MetaTemplate from '../templates/MetaTemplate';
 import SalonStaff from '../../models/salon/SalonStaff';
+import { handleInboundSalonStaffCommand } from '../salon/salonStaffWhatsAppBot';
 import CallRecord from '../../models/telephony/CallRecord';
 import { analyzeCallTranscript } from '../../connectors/telephony/callProcessor';
 import { appendCallToLeadAndChat } from '../real_estate/developerClientSyncService';
@@ -2381,14 +2382,41 @@ export async function processWebhookPayload(payload: any) {
           // Non-fatal retarget attribution
         }
 
+        // 6.0 SALON STAFF WHATSAPP SELF-SERVICE BOT (Salon OS ONLY, ₹0 Meta cost, 0 Pipo Cr)
+        // Exact-word locked triggers + optional month args. Keeps thread visible & tagged `staff_self_service` for Owner oversight.
+        let staffBotHandled = false;
+        if (
+          String(tenant.vertical || '').trim().toLowerCase() === 'salon' &&
+          !customer.optOut &&
+          optTransition === null &&
+          (content || interactiveData?.actionId)
+        ) {
+          try {
+            const staffBotResult = await handleInboundSalonStaffCommand({
+              tenant,
+              customer,
+              fromPhone,
+              content,
+              interactiveData,
+              now,
+            });
+            if (staffBotResult.handled) {
+              staffBotHandled = true;
+            }
+          } catch (staffBotErr: any) {
+            console.warn('[SalonStaffBot Webhook Warning]', staffBotErr?.message || staffBotErr);
+          }
+        }
+
         // 6A. NUMERIC MENU & SALON QUICK-REPLY INTERCEPTOR ("1", "2", "3", "YES", Template Buttons)
         const isBotMuted =
+          staffBotHandled ||
           Boolean(customer.optOut) ||
           customer.botMode === 'human' ||
           Boolean(customer.aiAutoReplyDisabled) ||
           optTransition !== null ||
           (tenant.aiConfig?.humanProxyEnabled !== false && Boolean(customer.botMutedUntil && new Date(customer.botMutedUntil) > now));
-        let numericMenuHandled = false;
+        let numericMenuHandled = staffBotHandled;
         if (!isBotMuted && (content || interactiveData?.actionId)) {
           try {
             const menuResult = await handleInboundNumericMenuOrSalonReply({

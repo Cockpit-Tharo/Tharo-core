@@ -90,6 +90,30 @@ export interface ISalonPolicy {
   brandAccentHex: string;
   sharedDeskIdleLockHours: number;
   cashRegisterIpAllowlist: string[];
+
+  // 8. Staff WhatsApp Self-Service Bot (Salon OS Only)
+  staffWhatsAppBot: {
+    enabled: boolean;
+    suppressClientSlaAndAi: boolean;
+    hideClientPhoneNumbers: boolean;
+    triggers: {
+      menu: boolean;
+      today: boolean;
+      next: boolean;
+      tomorrow: boolean;
+      week: boolean;
+      floor: boolean;
+      free: boolean;
+      waitlist: boolean;
+      commission: boolean;
+      attendance: boolean;
+      leave: boolean;
+      rates: boolean;
+      stock: boolean;
+      eod: boolean;
+      dues: boolean;
+    };
+  };
 }
 
 export const DEFAULT_SALON_POLICY: ISalonPolicy = {
@@ -179,6 +203,30 @@ export const DEFAULT_SALON_POLICY: ISalonPolicy = {
   brandAccentHex: '#25D366',
   sharedDeskIdleLockHours: 8,
   cashRegisterIpAllowlist: [],
+
+  // 8. Staff WhatsApp Self-Service Bot (Salon OS Only)
+  staffWhatsAppBot: {
+    enabled: true,
+    suppressClientSlaAndAi: true,
+    hideClientPhoneNumbers: true,
+    triggers: {
+      menu: true,
+      today: true,
+      next: true,
+      tomorrow: true,
+      week: true,
+      floor: true,
+      free: true,
+      waitlist: true,
+      commission: true,
+      attendance: true,
+      leave: true,
+      rates: true,
+      stock: true,
+      eod: true,
+      dues: true,
+    },
+  },
 };
 
 function clampNum(val: unknown, min: number, max: number, fallback: number): number {
@@ -423,6 +471,38 @@ export function sanitizeSalonPolicyPatch(
       .slice(0, 50);
   }
 
+  // 8. Staff WhatsApp Self-Service Bot (Salon OS Only)
+  if (input.staffWhatsAppBot && typeof input.staffWhatsAppBot === 'object') {
+    const prevBot = next.staffWhatsAppBot || DEFAULT_SALON_POLICY.staffWhatsAppBot;
+    const rawTriggers =
+      input.staffWhatsAppBot.triggers && typeof input.staffWhatsAppBot.triggers === 'object'
+        ? input.staffWhatsAppBot.triggers
+        : {};
+    const triggerKeys = Object.keys(DEFAULT_SALON_POLICY.staffWhatsAppBot.triggers) as Array<
+      keyof ISalonPolicy['staffWhatsAppBot']['triggers']
+    >;
+    const cleanTriggers = { ...prevBot.triggers };
+    for (const key of triggerKeys) {
+      if (rawTriggers[key] !== undefined) {
+        cleanTriggers[key] = Boolean(rawTriggers[key]);
+      }
+    }
+    // Always keep 'menu' enabled when the bot itself is enabled? Respect explicit toggle cleanly.
+    next.staffWhatsAppBot = {
+      enabled:
+        input.staffWhatsAppBot.enabled !== undefined
+          ? Boolean(input.staffWhatsAppBot.enabled)
+          : prevBot.enabled,
+      suppressClientSlaAndAi:
+        input.staffWhatsAppBot.suppressClientSlaAndAi !== undefined
+          ? Boolean(input.staffWhatsAppBot.suppressClientSlaAndAi)
+          : prevBot.suppressClientSlaAndAi,
+      // Strict anti-leak invariant: client phone numbers are never disclosed to roster staff via WhatsApp Bot.
+      hideClientPhoneNumbers: true,
+      triggers: cleanTriggers,
+    };
+  }
+
   return next;
 }
 
@@ -480,6 +560,22 @@ export function mergeSalonPolicyHierarchy(
       : Array.isArray(tp.cashRegisterIpAllowlist)
       ? tp.cashRegisterIpAllowlist
       : DEFAULT_SALON_POLICY.cashRegisterIpAllowlist,
+    staffWhatsAppBot: {
+      enabled:
+        bp.staffWhatsAppBot?.enabled ??
+        tp.staffWhatsAppBot?.enabled ??
+        DEFAULT_SALON_POLICY.staffWhatsAppBot.enabled,
+      suppressClientSlaAndAi:
+        bp.staffWhatsAppBot?.suppressClientSlaAndAi ??
+        tp.staffWhatsAppBot?.suppressClientSlaAndAi ??
+        DEFAULT_SALON_POLICY.staffWhatsAppBot.suppressClientSlaAndAi,
+      hideClientPhoneNumbers: true,
+      triggers: {
+        ...DEFAULT_SALON_POLICY.staffWhatsAppBot.triggers,
+        ...(tp.staffWhatsAppBot?.triggers || {}),
+        ...(bp.staffWhatsAppBot?.triggers || {}),
+      },
+    },
   };
 }
 
