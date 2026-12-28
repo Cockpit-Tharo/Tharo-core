@@ -27,6 +27,9 @@ import { buildEntitlementsForPlanTier, normalizeCanonicalPlanTier } from '../bil
 import WebsiteLead from '../leads/WebsiteLead';
 import Customer from '../messaging/Customer';
 import MetaDataDeletionRequest from '../meta/MetaDataDeletionRequest';
+import SaasCheckoutOrder from '../billing/SaasCheckoutOrder';
+import WalletTransaction from '../wallet/WalletTransaction';
+import AiUsageLog from '../ai/AiUsageLog';
 import { isRedisAvailable, acquireLock, releaseLock } from '../resilience/redisClient';
 import { isBullMqEnabled } from '../queue/bullmqQueues';
 import PlatformRuntimeConfig, {
@@ -2904,6 +2907,458 @@ router.patch('/data-deletion-requests/:id', requireHqAuth, async (req: Request, 
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Failed to update deletion request.' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HQ LIVE BILLING, CASHFREE PAYMENTS & WALLET LEDGER (Phase 3)
+// Financial oversight strictly without customer operational PII / chat content.
+// ─────────────────────────────────────────────────────────────────────────────
+
+function maskEmailForHq(email?: string | null): string {
+  const clean = String(email || '').trim().toLowerCase();
+  const [local, domain] = clean.split('@');
+  if (!local || !domain) return '';
+  if (local.length <= 2) return `${local[0] || '*'}*@${domain}`;
+  return `${local.slice(0, 2)}***@${domain}`;
+}
+
+/**
+ * GET /api/hq/billing/overview
+ * Executive Cashfree collections, subscription vs top-up split, Pipo credit liability,
+ * Gemini 3.1 Flash-Lite + STT cost (30d), and live Cashfree environment badge.
+ */
+router.get('/billing/overview', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const now = new Date();
+    const days = Math.min(365, Math.max(1, Number(req.query.days || 30) || 30));
+    const windowStart = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+
+    const cashfreeAppId = Boolean(String(process.env.CASHFREE_APP_ID || '').trim());
+    const cashfreeSecret = Boolean(String(process.env.CASHFREE_SECRET_KEY || '').trim());
+    const cashfreeEnv = process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox';
+
+    const [
+      orderTotalsAll,
+      orderTotalsWindow,
+      pendingFailedCounts,
+      walletStats,
+      aiCostAgg,
+      tenants,
+    ] = await Promise.all([
+      SaasCheckoutOrder.aggregate([
+        { $match: { status: 'paid' } },
+        {
+          $group: {
+            _id: '$orderType',
+            totalInr: { $sum: { $ifNull: ['$amountInr', 0] } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      SaasCheckoutOrder.aggregate([
+        { $match: { status: 'paid', paidAt: { $gte: windowStart } } },
+        {
+          $group: {
+            _id: '$orderType',
+            totalInr: { $sum: { $ifNull: ['$amountInr', 0] } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      SaasCheckoutOrder.aggregate([
+        { $match: { status: { $in: ['pending', 'failed'] } } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+      WalletTransaction.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: windowStart },
+            type: 'credit',
+            category: {
+              $in: ['pipo_credit_pack', 'calling_credit_pack', 'calling_did_rental', 'manual_recharge', 'auto_recharge'],
+            },
+          },
+        },
+        {
+          $group: {
+            _id: '$category',
+            totalInr: {
+              $sum: {
+                $cond: [
+                  { $in: ['$category', ['pipo_credit_pack', 'calling_credit_pack', 'calling_did_rental']] },
+                  { $ifNull: ['$packPriceInr', 0] },
+                  { $ifNull: ['$amount', 0] },
+                ],
+              },
+            },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      AiUsageLog.aggregate([
+        { $match: { createdAt: { $gte: windowStart } } },
+        {
+          $group: {
+            _id: null,
+            costInr: { $sum: { $ifNull: ['$estimatedCostInr', 0] } },
+            requests: { $sum: 1 },
+            tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+          },
+        },
+      ]),
+      Tenant.find({})
+        .select('name slug vertical planTier billingStatus active wallet pipoCredits callingCredits')
+        .lean(),
+    ]);
+
+    const sumOrders = (rows: any[], types?: string[]) =>
+      rows.reduce((sum, r) => {
+        if (types && !types.includes(String(r._id))) return sum;
+        return sum + Number(r.totalInr || 0);
+      }, 0);
+
+    const subTypes = ['new_workspace', 'plan_upgrade'];
+    const addonTypes = ['pipo_credit_pack', 'calling_credit_pack', 'india_did_activation', 'meta_wallet_recharge'];
+
+    const statusCountMap: Record<string, number> = { pending: 0, failed: 0 };
+    for (const r of pendingFailedCounts as any[]) {
+      statusCountMap[String(r._id)] = Number(r.count || 0);
+    }
+
+    let totalPipoUnallocatedCredits = 0;
+    let totalPipoBranchCredits = 0;
+    let totalCallingCredits = 0;
+    let totalInrWalletLiability = 0;
+
+    const workspaceBalances = (tenants as any[]).map((t) => {
+      const unalloc =
+        Math.max(0, Number(t.pipoCredits?.monthlyRemaining || 0)) +
+        Math.max(0, Number(t.pipoCredits?.topUpBalance || 0));
+      const branchSum = Array.isArray(t.pipoCredits?.branchAllocations)
+        ? t.pipoCredits.branchAllocations.reduce(
+            (s: number, b: any) => s + Math.max(0, Number(b?.balance || 0)),
+            0
+          )
+        : 0;
+      const callBal =
+        Math.max(0, Number(t.callingCredits?.monthlyRemaining || 0)) +
+        Math.max(0, Number(t.callingCredits?.topUpBalance || 0));
+      const inrBal = Number(t.wallet?.balance || 0);
+
+      totalPipoUnallocatedCredits += unalloc;
+      totalPipoBranchCredits += branchSum;
+      totalCallingCredits += callBal;
+      totalInrWalletLiability += inrBal;
+
+      return {
+        tenantId: String(t._id),
+        name: t.name,
+        slug: t.slug,
+        vertical: t.vertical || 'general',
+        planTier: t.planTier || 'basic',
+        billingStatus: t.billingStatus || 'active',
+        active: t.active !== false,
+        inrWalletBalance: Number(inrBal.toFixed(2)),
+        pipoUnallocatedCredits: unalloc,
+        pipoBranchAllocatedCredits: branchSum,
+        pipoTotalCredits: unalloc + branchSum,
+        pipoUsedThisCycle: Number(t.pipoCredits?.usedThisCycle || 0),
+        callingCredits: callBal,
+        didActive: Boolean(t.callingCredits?.didActive),
+      };
+    });
+
+    const aiSummary = (aiCostAgg as any[])[0] || { costInr: 0, requests: 0, tokens: 0 };
+    const walletPackTopupInr = (walletStats as any[]).reduce(
+      (sum, r) => sum + Number(r.totalInr || 0),
+      0
+    );
+
+    return res.status(200).json({
+      success: true,
+      daysWindow: days,
+      cashfree: {
+        environment: cashfreeEnv,
+        configured: cashfreeAppId && cashfreeSecret,
+      },
+      gemini: {
+        model: process.env.WEDDING_PIPO_MODEL || 'gemini-3.1-flash-lite',
+        configured: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
+        costInrWindow: Number((aiSummary.costInr || 0).toFixed(2)),
+        requestsWindow: Number(aiSummary.requests || 0),
+        tokensWindow: Number(aiSummary.tokens || 0),
+      },
+      revenue: {
+        allTimeTotalInr: Number(sumOrders(orderTotalsAll as any[]).toFixed(2)),
+        windowTotalInr: Number(sumOrders(orderTotalsWindow as any[]).toFixed(2)),
+        windowSubscriptionsInr: Number(sumOrders(orderTotalsWindow as any[], subTypes).toFixed(2)),
+        windowAddonsInr: Number(sumOrders(orderTotalsWindow as any[], addonTypes).toFixed(2)),
+        windowWalletCreditsInr: Number(walletPackTopupInr.toFixed(2)),
+        pendingOrdersCount: statusCountMap.pending || 0,
+        failedOrdersCount: statusCountMap.failed || 0,
+      },
+      liabilities: {
+        totalPipoUnallocatedCredits,
+        totalPipoBranchCredits,
+        totalPipoCredits: totalPipoUnallocatedCredits + totalPipoBranchCredits,
+        totalCallingCredits,
+        totalInrWalletLiability: Number(totalInrWalletLiability.toFixed(2)),
+      },
+      workspaceBalances: workspaceBalances.sort(
+        (a, b) => b.pipoTotalCredits + b.inrWalletBalance - (a.pipoTotalCredits + a.inrWalletBalance)
+      ),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load billing overview.' });
+  }
+});
+
+/**
+ * GET /api/hq/billing/orders
+ * Paginated Cashfree checkout orders across all workspaces (`SaasCheckoutOrder`).
+ */
+router.get('/billing/orders', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const limit = Math.min(100, Math.max(10, Number(req.query.limit || 40) || 40));
+    const status = String(req.query.status || '').trim();
+    const orderType = String(req.query.orderType || '').trim();
+    const tenantId = String(req.query.tenantId || '').trim();
+    const search = String(req.query.search || '').trim();
+
+    const filter: Record<string, any> = {};
+    if (['pending', 'paid', 'failed'].includes(status)) filter.status = status;
+    if (
+      [
+        'new_workspace',
+        'plan_upgrade',
+        'pipo_credit_pack',
+        'calling_credit_pack',
+        'india_did_activation',
+        'meta_wallet_recharge',
+      ].includes(orderType)
+    ) {
+      filter.orderType = orderType;
+    }
+    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+      const oid = new mongoose.Types.ObjectId(tenantId);
+      filter.$or = [{ tenantId: oid }, { targetTenantId: oid }];
+    }
+    if (search) {
+      const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$and = [
+        ...(filter.$and || []),
+        { $or: [{ orderId: rx }, { cfPaymentId: rx }, { workspaceName: rx }, { packId: rx }] },
+      ];
+    }
+
+    const [orders, total] = await Promise.all([
+      SaasCheckoutOrder.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate('userId', 'name email')
+        .populate('tenantId', 'name slug vertical')
+        .populate('targetTenantId', 'name slug vertical')
+        .lean(),
+      SaasCheckoutOrder.countDocuments(filter),
+    ]);
+
+    const rows = (orders as any[]).map((o) => {
+      const ws = o.targetTenantId || o.tenantId;
+      return {
+        _id: String(o._id),
+        orderId: o.orderId,
+        orderType: o.orderType || 'new_workspace',
+        workspaceName: ws?.name || o.workspaceName || 'New Workspace',
+        workspaceSlug: ws?.slug || null,
+        tenantId: ws?._id ? String(ws._id) : null,
+        vertical: ws?.vertical || o.vertical,
+        planTier: o.planTier,
+        packId: o.packId || null,
+        credits: o.credits || null,
+        amountInr: Number(o.amountInr || 0),
+        currency: o.currency || 'INR',
+        status: o.status,
+        paymentStatus: o.paymentStatus || null,
+        cfOrderId: o.cfOrderId || null,
+        cfPaymentId: o.cfPaymentId || null,
+        ownerName: o.userId?.name || 'Customer',
+        ownerEmailMasked: maskEmailForHq(o.userId?.email),
+        paidAt: o.paidAt || null,
+        fulfilledAt: o.fulfilledAt || null,
+        fulfillmentError: o.fulfillmentError || null,
+        createdAt: o.createdAt,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      page,
+      limit,
+      total,
+      orders: rows,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load billing orders.' });
+  }
+});
+
+/**
+ * GET /api/hq/billing/transactions
+ * Paginated immutable `WalletTransaction` credit/debit ledger across all workspaces.
+ */
+router.get('/billing/transactions', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const limit = Math.min(100, Math.max(10, Number(req.query.limit || 50) || 50));
+    const walletScope = String(req.query.walletScope || '').trim();
+    const type = String(req.query.type || '').trim();
+    const tenantId = String(req.query.tenantId || '').trim();
+    const category = String(req.query.category || '').trim();
+
+    const filter: Record<string, any> = {};
+    if (['inr', 'pipo_credits', 'calling_credits'].includes(walletScope)) {
+      filter.walletScope = walletScope;
+    }
+    if (['credit', 'debit'].includes(type)) filter.type = type;
+    if (category && category !== 'all') filter.category = category;
+    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+      filter.tenantId = new mongoose.Types.ObjectId(tenantId);
+    }
+
+    const [txs, total] = await Promise.all([
+      WalletTransaction.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate('tenantId', 'name slug vertical')
+        .populate('performedBy', 'name email')
+        .lean(),
+      WalletTransaction.countDocuments(filter),
+    ]);
+
+    const rows = (txs as any[]).map((tx) => ({
+      _id: String(tx._id),
+      tenantId: tx.tenantId?._id ? String(tx.tenantId._id) : String(tx.tenantId),
+      workspaceName: tx.tenantId?.name || 'Workspace',
+      workspaceSlug: tx.tenantId?.slug || null,
+      vertical: tx.tenantId?.vertical || 'general',
+      walletScope: tx.walletScope || 'inr',
+      type: tx.type,
+      amount: Number(tx.amount || 0),
+      creditsDelta: tx.creditsDelta ?? null,
+      packPriceInr: tx.packPriceInr ?? null,
+      balanceBefore: Number(tx.balanceBefore || 0),
+      balanceAfter: Number(tx.balanceAfter || 0),
+      category: tx.category,
+      description: tx.description,
+      reference: tx.reference || null,
+      branchId: tx.branchId || null,
+      performedBy: tx.performedBy?.name || (tx.performedBy?.email ? maskEmailForHq(tx.performedBy.email) : 'System'),
+      createdAt: tx.createdAt,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      page,
+      limit,
+      total,
+      transactions: rows,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load wallet transactions.' });
+  }
+});
+
+/**
+ * GET /api/hq/workspaces/:tenantId/wallet-ledger
+ * Complete single-workspace financial drill-down for HQ owners (zero client chat/CRM PII).
+ */
+router.get('/workspaces/:tenantId/wallet-ledger', requireHqAuth, async (req: Request, res: Response) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.tenantId)) {
+    return res.status(400).json({ error: 'Invalid tenant ID.' });
+  }
+  try {
+    const oid = new mongoose.Types.ObjectId(req.params.tenantId);
+    const [tenant, orders, transactions, ai30d] = await Promise.all([
+      Tenant.findById(oid)
+        .select('name slug vertical planTier billingStatus subscriptionStatus wallet pipoCredits callingCredits metaBilling')
+        .lean(),
+      SaasCheckoutOrder.find({ $or: [{ tenantId: oid }, { targetTenantId: oid }] })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
+      WalletTransaction.find({ tenantId: oid })
+        .sort({ createdAt: -1 })
+        .limit(80)
+        .lean(),
+      AiUsageLog.aggregate([
+        {
+          $match: {
+            tenantId: oid,
+            createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            costInr: { $sum: { $ifNull: ['$estimatedCostInr', 0] } },
+            requests: { $sum: 1 },
+            tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+          },
+        },
+      ]),
+    ]);
+
+    if (!tenant) return res.status(404).json({ error: 'Workspace not found.' });
+    const t: any = tenant;
+    const unalloc =
+      Math.max(0, Number(t.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(t.pipoCredits?.topUpBalance || 0));
+    const branchAllocations = Array.isArray(t.pipoCredits?.branchAllocations)
+      ? t.pipoCredits.branchAllocations
+      : [];
+    const branchSum = branchAllocations.reduce(
+      (s: number, b: any) => s + Math.max(0, Number(b?.balance || 0)),
+      0
+    );
+
+    return res.status(200).json({
+      success: true,
+      workspace: {
+        tenantId: String(t._id),
+        name: t.name,
+        slug: t.slug,
+        vertical: t.vertical,
+        planTier: t.planTier,
+        billingStatus: t.billingStatus,
+        subscriptionStatus: t.subscriptionStatus,
+        inrWalletBalance: Number(t.wallet?.balance || 0),
+        pipoCredits: {
+          planTierKey: t.pipoCredits?.planTierKey || null,
+          monthlyQuota: Number(t.pipoCredits?.monthlyQuota || 0),
+          monthlyRemaining: Number(t.pipoCredits?.monthlyRemaining || 0),
+          topUpBalance: Number(t.pipoCredits?.topUpBalance || 0),
+          unallocatedPool: unalloc,
+          branchAllocatedTotal: branchSum,
+          totalAvailable: unalloc + branchSum,
+          usedThisCycle: Number(t.pipoCredits?.usedThisCycle || 0),
+          branchAllocations,
+        },
+        callingCredits: {
+          didActive: Boolean(t.callingCredits?.didActive),
+          monthlyRemaining: Number(t.callingCredits?.monthlyRemaining || 0),
+          topUpBalance: Number(t.callingCredits?.topUpBalance || 0),
+        },
+        aiCost30d: (ai30d as any[])[0] || { costInr: 0, requests: 0, tokens: 0 },
+      },
+      orders,
+      transactions,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load workspace wallet ledger.' });
   }
 });
 

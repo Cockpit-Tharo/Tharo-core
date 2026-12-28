@@ -15,6 +15,33 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.22-dev (28 December 2026)
+
+### Phase 3: HQ Live Billing, Cashfree Payments & Wallet Ledger + COGS Revenue Bug Fix (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **COGS Revenue Bug Fix (`kernel-os/src/core/hq/cogsRollupService.ts`):**
+    - Fixed `WalletTransaction` aggregation that previously summed credit units (`$amount`, e.g., `2000 Cr`) as INR instead of `$packPriceInr` (`₹499`) for `pipo_credit_pack`, and added `calling_credit_pack` & `calling_did_rental`.
+    - Integrated real settled Cashfree subscription & plan upgrade cashflow (`SaasCheckoutOrder`, `status: 'paid'`) into `revenueSubscriptionInr` without double-counting add-on packs.
+  - **4 New HQ Billing & Wallet Endpoints (`kernel-os/src/core/hq/hqRouter.ts`, `requireHqAuth`):**
+    - `GET /api/hq/billing/overview` — Live Cashfree mode (`SANDBOX` vs `PRODUCTION`), Gemini 3.1 Flash-Lite cost/requests/tokens, 30d & all-time collections split (subscriptions vs add-ons), pending/failed order counts, active Pipo/Calling/INR liability, and workspace balance directory.
+    - `GET /api/hq/billing/orders` — Paginated/filterable `SaasCheckoutOrder` ledger (masked owner emails, Cashfree payment IDs).
+    - `GET /api/hq/billing/transactions` — Paginated/filterable immutable `WalletTransaction` ledger across all workspaces.
+    - `GET /api/hq/workspaces/:tenantId/wallet-ledger` — Single-workspace financial drill-down (zero client chat or CRM PII).
+  - **New HQ Frontend Tab (`web/src/components/hq/HqBillingAndWalletsPanel.tsx`, `web/src/app/hq/page.tsx`):**
+    - Added **`Billing & Wallets`** tab in `/hq` with Cashfree Environment badge, Gemini cost strip, 4 financial KPI cards, 3 sub-tabs (**Cashfree Orders** | **Wallet Ledger** | **Workspace Balances**), filters, CSV export (formula-injection safe), and workspace wallet drill-down modal.
+  - **Automated Verification (`kernel-os/src/scripts/testHqBillingAndCogs.ts`):** Verifies COGS rollup counts `₹4,999 + ₹499 + ₹1,000 = ₹6,498` (not inflated `₹7,999`), all 4 HQ endpoints return `401` when unauthenticated, and accurate live JSON when HQ-authenticated.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Automated Suite**: `npx ts-node src/scripts/testHqBillingAndCogs.ts` PASS.
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Gives HQ founders complete real-time financial visibility across every customer's Cashfree payments, wallet credits/debits, and AI token costs without exposing private client chats or CRM data.
+* **Decision Rationale & Architecture**: Aggregates directly from immutable `SaasCheckoutOrder` and `WalletTransaction` ledgers with strict `requireHqAuth` isolation and `packPriceInr` vs `amount` separation so unit-economics margins remain trustworthy as payments move from sandbox to production.
+
+---
+
 ## Release: v3.14.21-dev (28 December 2026)
 
 ### Phase 2: Salon-Only Staff WhatsApp Self-Service Bot & Cohesive `Staff WhatsApp Bot` Settings Section (`kernel-os` + `web`)

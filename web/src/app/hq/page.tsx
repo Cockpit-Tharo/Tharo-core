@@ -31,6 +31,7 @@ import HqOpsAndDlqPanel from '@/components/hq/HqOpsAndDlqPanel';
 import HqLeadsPanel from '@/components/hq/HqLeadsPanel';
 import HqUsersPanel from '@/components/hq/HqUsersPanel';
 import HqDataDeletionPanel from '@/components/hq/HqDataDeletionPanel';
+import HqBillingAndWalletsPanel from '@/components/hq/HqBillingAndWalletsPanel';
 import type {
   HqWorkspaceRow,
   PlatformRuntimeConfigData,
@@ -284,7 +285,7 @@ export default function HqDashboardPage() {
   const [ipAddress, setIpAddress] = useState('');
   const [overview, setOverview] = useState<HqOverview | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'downtime' | 'workspaces' | 'people' | 'leads' | 'ops' | 'margins' | 'vendors' | 'health' | 'logs' | 'compliance' | 'support'
+    'downtime' | 'workspaces' | 'billing' | 'people' | 'leads' | 'ops' | 'margins' | 'vendors' | 'health' | 'logs' | 'compliance' | 'support'
   >('downtime');
   const [daysWindow, setDaysWindow] = useState<7 | 30 | 90>(30);
 
@@ -830,6 +831,7 @@ export default function HqDashboardPage() {
                       : 'Leads',
                 },
                 { id: 'ops', label: 'Ops & Queues' },
+                { id: 'billing', label: 'Billing & Wallets' },
                 { id: 'margins', label: 'Margins & COGS' },
                 { id: 'vendors', label: 'Vendor Ledger' },
                 { id: 'health', label: 'Client Health' },
@@ -962,6 +964,8 @@ export default function HqDashboardPage() {
         )}
 
         {activeTab === 'compliance' && <HqDataDeletionPanel onNotice={setNotice} />}
+
+        {activeTab === 'billing' && <HqBillingAndWalletsPanel onNotice={setNotice} />}
 
         {activeTab === 'workspaces' && (
           <HqWorkspacesPanel
