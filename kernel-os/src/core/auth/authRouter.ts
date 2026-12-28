@@ -1,8 +1,21 @@
 import { Router, Request, Response, CookieOptions } from 'express';
 import crypto from 'node:crypto';
+import mongoose from 'mongoose';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import User from './User';
 import UserSession from './UserSession';
+import OtpChallenge from './OtpChallenge';
+import {
+  formatMaskedPhone,
+  generateNumericOtp,
+  getPlatformWhatsAppOtpConfig,
+  hashOtpCode,
+  isValidOtpPhoneDigits,
+  normalizeOtpPhoneDigits,
+  sendPlatformWhatsAppOtp,
+  verifyOtpHashConstantTime,
+} from './whatsappOtpService';
 import Membership, { mapMembershipRoleToLegacyRole, upsertMembershipWithSafeUserSync } from './Membership';
 import Invite, { normalizeInviteEmail } from './Invite';
 import Tenant, { invalidateTenantCache } from '../tenant/Tenant';
@@ -1167,6 +1180,515 @@ router.post('/2fa/disable', requireAuth, async (req: Request, res: Response) => 
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Failed to disable TOTP 2FA.' });
+  }
+});
+
+// ── PLATFORM WHATSAPP OTP AUTHENTICATION (THARO.TECH SHARED AUTH) ──────────
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_RESENDS = 3;
+
+const otpSendLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.NODE_ENV === 'production' ? 10 : 1000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many OTP requests. Please wait before trying again.', code: 'OTP_RATE_LIMIT' },
+});
+
+const otpVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.NODE_ENV === 'production' ? 20 : 1000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many verification attempts. Try again later.', code: 'OTP_VERIFY_RATE_LIMIT' },
+});
+
+const RequestSignupOtpSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
+  email: z.string().trim().email('Invalid email format'),
+  phone: z.string().trim().min(8, 'Enter a valid WhatsApp phone number').max(24),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+});
+
+const RequestLoginOtpSchema = z.object({
+  phone: z.string().trim().min(8, 'Enter a valid WhatsApp phone number').max(24),
+});
+
+const VerifyOtpSchema = z.object({
+  challengeId: z.string().trim().min(10, 'Invalid verification session'),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code'),
+  totpCode: z.string().optional(),
+});
+
+const ResendOtpSchema = z.object({
+  challengeId: z.string().trim().min(10, 'Invalid verification session'),
+});
+
+async function findActiveUserByPhoneDigits(digits: string) {
+  const tail10 = digits.slice(-10);
+  const candidates = await User.find({
+    isActive: true,
+    primaryMobile: { $regex: new RegExp(`${tail10}$`) },
+  }).select('+totpSecretEnc');
+
+  return (
+    candidates.find((u: any) => normalizeOtpPhoneDigits(u.primaryMobile) === digits) ||
+    candidates.find((u: any) => String(u.primaryMobile || '').replace(/\D/g, '').endsWith(tail10)) ||
+    null
+  );
+}
+
+/**
+ * GET /api/auth/otp/config
+ * Public capability check for tharo.tech signup/login UI.
+ */
+router.get('/otp/config', (_req: Request, res: Response) => {
+  const cfg = getPlatformWhatsAppOtpConfig();
+  const isProd = process.env.NODE_ENV === 'production';
+  return res.status(200).json({
+    whatsappOtpEnabled: true,
+    configured: cfg.configured || !isProd,
+    mode: cfg.configured ? 'whatsapp' : isProd ? 'unconfigured' : 'dev_console',
+  });
+});
+
+/**
+ * POST /api/auth/otp/request-signup
+ * Stores a hashed signup OTP challenge and sends a 6-digit code via Tharo's WhatsApp number.
+ */
+router.post('/otp/request-signup', otpSendLimiter, async (req: Request, res: Response) => {
+  const parse = RequestSignupOtpSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+
+  const normalizedEmail = normalizeInviteEmail(parse.data.email);
+  const phoneDigits = normalizeOtpPhoneDigits(parse.data.phone);
+  if (!isValidOtpPhoneDigits(phoneDigits)) {
+    return res.status(400).json({ error: 'Enter a valid WhatsApp phone number with country code.' });
+  }
+
+  try {
+    const existingEmail = await User.findOne({ email: normalizedEmail }).select('_id').lean();
+    if (existingEmail) {
+      return res.status(409).json({
+        error: 'An account with this email already exists. Please sign in to continue.',
+        code: 'EMAIL_ALREADY_REGISTERED',
+      });
+    }
+
+    const existingPhone = await findActiveUserByPhoneDigits(phoneDigits);
+    if (existingPhone) {
+      return res.status(409).json({
+        error: 'An account with this WhatsApp number already exists. Sign in with OTP instead.',
+        code: 'PHONE_ALREADY_REGISTERED',
+      });
+    }
+
+    const recent: any = await OtpChallenge.findOne({
+      phone: phoneDigits,
+      purpose: 'signup',
+      consumedAt: null,
+      lastSentAt: { $gt: new Date(Date.now() - OTP_RESEND_COOLDOWN_MS) },
+    })
+      .select('lastSentAt')
+      .lean();
+    if (recent) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((new Date(recent.lastSentAt).getTime() + OTP_RESEND_COOLDOWN_MS - Date.now()) / 1000)
+      );
+      return res.status(429).json({
+        error: `Please wait ${waitSec}s before requesting another code.`,
+        code: 'OTP_COOLDOWN',
+        retryAfterSeconds: waitSec,
+      });
+    }
+
+    const code = generateNumericOtp();
+    const passwordHash = await hashPassword(parse.data.password);
+    const dispatch = await sendPlatformWhatsAppOtp({
+      phoneDigits,
+      code,
+      purpose: 'signup',
+    });
+
+    const challenge = await OtpChallenge.create({
+      phone: phoneDigits,
+      purpose: 'signup',
+      codeHash: hashOtpCode(phoneDigits, 'signup', code),
+      pendingName: parse.data.name,
+      pendingEmail: normalizedEmail,
+      pendingPasswordHash: passwordHash,
+      attempts: 0,
+      maxAttempts: 5,
+      resendCount: 0,
+      lastSentAt: new Date(),
+      expiresAt: new Date(Date.now() + OTP_TTL_MS),
+      consumedAt: null,
+    });
+
+    return res.status(200).json({
+      success: true,
+      challengeId: String(challenge._id),
+      maskedPhone: formatMaskedPhone(phoneDigits),
+      expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
+      retryAfterSeconds: Math.round(OTP_RESEND_COOLDOWN_MS / 1000),
+      channel: dispatch.channel,
+      ...(dispatch.devPreviewCode ? { devPreviewCode: dispatch.devPreviewCode } : {}),
+    });
+  } catch (err: any) {
+    return res.status(err?.statusCode || 500).json({
+      error: err?.message || 'Unable to send WhatsApp verification code.',
+      code: err?.code,
+    });
+  }
+});
+
+/**
+ * POST /api/auth/otp/request-login
+ * Sends a 6-digit login OTP to an existing user's verified WhatsApp number.
+ */
+router.post('/otp/request-login', otpSendLimiter, async (req: Request, res: Response) => {
+  const parse = RequestLoginOtpSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+
+  const phoneDigits = normalizeOtpPhoneDigits(parse.data.phone);
+  if (!isValidOtpPhoneDigits(phoneDigits)) {
+    return res.status(400).json({ error: 'Enter a valid WhatsApp phone number with country code.' });
+  }
+
+  try {
+    const user = await findActiveUserByPhoneDigits(phoneDigits);
+    if (!user) {
+      return res.status(404).json({
+        error: 'No account found for this WhatsApp number. Please create an account first.',
+        code: 'PHONE_NOT_REGISTERED',
+      });
+    }
+
+    const recent: any = await OtpChallenge.findOne({
+      phone: phoneDigits,
+      purpose: 'login',
+      consumedAt: null,
+      lastSentAt: { $gt: new Date(Date.now() - OTP_RESEND_COOLDOWN_MS) },
+    })
+      .select('lastSentAt')
+      .lean();
+    if (recent) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((new Date(recent.lastSentAt).getTime() + OTP_RESEND_COOLDOWN_MS - Date.now()) / 1000)
+      );
+      return res.status(429).json({
+        error: `Please wait ${waitSec}s before requesting another code.`,
+        code: 'OTP_COOLDOWN',
+        retryAfterSeconds: waitSec,
+      });
+    }
+
+    const code = generateNumericOtp();
+    const dispatch = await sendPlatformWhatsAppOtp({
+      phoneDigits,
+      code,
+      purpose: 'login',
+    });
+
+    const challenge = await OtpChallenge.create({
+      phone: phoneDigits,
+      purpose: 'login',
+      codeHash: hashOtpCode(phoneDigits, 'login', code),
+      userId: user._id,
+      attempts: 0,
+      maxAttempts: 5,
+      resendCount: 0,
+      lastSentAt: new Date(),
+      expiresAt: new Date(Date.now() + OTP_TTL_MS),
+      consumedAt: null,
+    });
+
+    return res.status(200).json({
+      success: true,
+      challengeId: String(challenge._id),
+      maskedPhone: formatMaskedPhone(phoneDigits),
+      expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
+      retryAfterSeconds: Math.round(OTP_RESEND_COOLDOWN_MS / 1000),
+      channel: dispatch.channel,
+      ...(dispatch.devPreviewCode ? { devPreviewCode: dispatch.devPreviewCode } : {}),
+    });
+  } catch (err: any) {
+    return res.status(err?.statusCode || 500).json({
+      error: err?.message || 'Unable to send WhatsApp login code.',
+      code: err?.code,
+    });
+  }
+});
+
+/**
+ * POST /api/auth/otp/resend
+ * Rotates to a fresh 6-digit OTP on an existing unconsumed challenge after cooldown.
+ */
+router.post('/otp/resend', otpSendLimiter, async (req: Request, res: Response) => {
+  const parse = ResendOtpSchema.safeParse(req.body);
+  if (!parse.success || !mongoose.Types.ObjectId.isValid(parse.data.challengeId)) {
+    return res.status(400).json({ error: 'Invalid verification session.' });
+  }
+
+  try {
+    const challenge = await OtpChallenge.findOne({
+      _id: parse.data.challengeId,
+      consumedAt: null,
+    });
+    if (!challenge) {
+      return res.status(404).json({ error: 'Verification session expired. Please start again.' });
+    }
+
+    if (challenge.resendCount >= OTP_MAX_RESENDS) {
+      return res.status(429).json({
+        error: 'Maximum resend limit reached. Please start a new verification request.',
+        code: 'OTP_RESEND_LIMIT',
+      });
+    }
+
+    const elapsedMs = Date.now() - new Date(challenge.lastSentAt).getTime();
+    if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.max(1, Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000));
+      return res.status(429).json({
+        error: `Please wait ${waitSec}s before resending.`,
+        code: 'OTP_COOLDOWN',
+        retryAfterSeconds: waitSec,
+      });
+    }
+
+    const nextCode = generateNumericOtp();
+    const dispatch = await sendPlatformWhatsAppOtp({
+      phoneDigits: challenge.phone,
+      code: nextCode,
+      purpose: challenge.purpose,
+    });
+
+    challenge.codeHash = hashOtpCode(challenge.phone, challenge.purpose, nextCode);
+    challenge.attempts = 0;
+    challenge.resendCount = Number(challenge.resendCount || 0) + 1;
+    challenge.lastSentAt = new Date();
+    challenge.expiresAt = new Date(Date.now() + OTP_TTL_MS);
+    await challenge.save();
+
+    return res.status(200).json({
+      success: true,
+      challengeId: String(challenge._id),
+      maskedPhone: formatMaskedPhone(challenge.phone),
+      expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
+      retryAfterSeconds: Math.round(OTP_RESEND_COOLDOWN_MS / 1000),
+      channel: dispatch.channel,
+      ...(dispatch.devPreviewCode ? { devPreviewCode: dispatch.devPreviewCode } : {}),
+    });
+  } catch (err: any) {
+    return res.status(err?.statusCode || 500).json({
+      error: err?.message || 'Unable to resend WhatsApp code.',
+      code: err?.code,
+    });
+  }
+});
+
+/**
+ * POST /api/auth/otp/verify
+ * Verifies a 6-digit WhatsApp OTP (constant-time HMAC), atomically consumes challenge,
+ * creates/loads User, and issues full SSO session cookie + accessToken.
+ */
+router.post('/otp/verify', otpVerifyLimiter, async (req: Request, res: Response) => {
+  const parse = VerifyOtpSchema.safeParse(req.body);
+  if (!parse.success || !mongoose.Types.ObjectId.isValid(parse.data.challengeId)) {
+    return res.status(400).json({ error: 'Enter a valid 6-digit verification code.' });
+  }
+
+  try {
+    const challenge = await OtpChallenge.findById(parse.data.challengeId);
+    if (!challenge || challenge.consumedAt) {
+      return res.status(400).json({
+        error: 'This verification code has already been used or expired.',
+        code: 'OTP_EXPIRED',
+      });
+    }
+
+    if (new Date(challenge.expiresAt).getTime() <= Date.now()) {
+      return res.status(400).json({
+        error: 'This verification code has expired. Request a new code.',
+        code: 'OTP_EXPIRED',
+      });
+    }
+
+    if (challenge.attempts >= challenge.maxAttempts) {
+      return res.status(429).json({
+        error: 'Too many invalid attempts. Request a new verification code.',
+        code: 'OTP_MAX_ATTEMPTS',
+      });
+    }
+
+    const candidateHash = hashOtpCode(challenge.phone, challenge.purpose, parse.data.code);
+    const validCode = verifyOtpHashConstantTime(challenge.codeHash, candidateHash);
+    if (!validCode) {
+      challenge.attempts = Number(challenge.attempts || 0) + 1;
+      await challenge.save();
+      const remaining = Math.max(0, challenge.maxAttempts - challenge.attempts);
+      return res.status(401).json({
+        error:
+          remaining > 0
+            ? `Incorrect code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+            : 'Too many invalid attempts. Request a new verification code.',
+        code: remaining > 0 ? 'OTP_INVALID' : 'OTP_MAX_ATTEMPTS',
+      });
+    }
+
+    // For login OTP, enforce optional TOTP 2FA BEFORE consuming challenge
+    let user: any = null;
+    if (challenge.purpose === 'login') {
+      user = await User.findById(challenge.userId).select('+totpSecretEnc');
+      if (!user || user.isActive === false) {
+        return res.status(401).json({ error: 'Account is no longer active.' });
+      }
+      if (user.twoFactorEnabled && user.totpSecretEnc) {
+        const providedTotp = String(parse.data.totpCode || '').replace(/\s+/g, '').trim();
+        if (!providedTotp) {
+          return res.status(401).json({
+            error: 'Two-factor authenticator code is required.',
+            code: 'TOTP_REQUIRED',
+            requires2FA: true,
+          });
+        }
+        const decryptedSecret = decryptSecret(user.totpSecretEnc);
+        if (!decryptedSecret || !verifyTotpCode(decryptedSecret, providedTotp)) {
+          return res.status(401).json({
+            error: 'Invalid two-factor authentication code.',
+            code: 'INVALID_TOTP',
+          });
+        }
+      }
+    }
+
+    // Atomically consume challenge to prevent race replays
+    const consumed = await OtpChallenge.findOneAndUpdate(
+      { _id: challenge._id, consumedAt: null },
+      { $set: { consumedAt: new Date() } },
+      { new: true }
+    );
+    if (!consumed) {
+      return res.status(409).json({
+        error: 'This verification code has already been used.',
+        code: 'OTP_EXPIRED',
+      });
+    }
+
+    if (challenge.purpose === 'signup') {
+      if (!challenge.pendingEmail || !challenge.pendingPasswordHash || !challenge.pendingName) {
+        return res.status(400).json({ error: 'Signup session is incomplete. Please restart.' });
+      }
+      const dupEmail = await User.findOne({ email: challenge.pendingEmail }).select('_id').lean();
+      if (dupEmail) {
+        return res.status(409).json({
+          error: 'An account with this email already exists. Please sign in.',
+          code: 'EMAIL_ALREADY_REGISTERED',
+        });
+      }
+      user = await User.create({
+        name: challenge.pendingName,
+        email: challenge.pendingEmail,
+        passwordHash: challenge.pendingPasswordHash,
+        primaryMobile: `+${challenge.phone}`,
+        phoneVerified: true,
+        phoneVerifiedAt: new Date(),
+        tenantId: null,
+        role: 'AGENT',
+        isActive: true,
+      });
+    } else if (!user.phoneVerified) {
+      user.phoneVerified = true;
+      user.phoneVerifiedAt = new Date();
+    }
+
+    const { activeWorkspaces, pendingInvites } = await buildUserWorkspaceContext(user);
+    let effectiveTenantId: string | null = user.tenantId?.toString() || null;
+    let effectiveRole = user.role;
+
+    if (user.role !== 'SUPER_ADMIN') {
+      if (effectiveTenantId) {
+        const matched = activeWorkspaces.find((w) => w.tenantId === effectiveTenantId);
+        if (matched) effectiveRole = matched.legacyRole as any;
+        else if (activeWorkspaces.length > 0) {
+          effectiveTenantId = activeWorkspaces[0].tenantId;
+          effectiveRole = activeWorkspaces[0].legacyRole as any;
+        } else {
+          effectiveTenantId = null;
+        }
+      } else if (activeWorkspaces.length > 0) {
+        effectiveTenantId = activeWorkspaces[0].tenantId;
+        effectiveRole = activeWorkspaces[0].legacyRole as any;
+      }
+    }
+
+    const sid = crypto.randomUUID();
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
+    const ipAddress = extractClientIp(req);
+    const payload = {
+      userId: user._id.toString(),
+      tenantId: effectiveTenantId,
+      role: effectiveRole,
+      email: user.email,
+      assignedQueues: user.assignedQueues || [],
+      sid,
+    };
+
+    const accessToken = signAccessToken(payload);
+    const refreshToken = signRefreshToken(payload);
+    const refreshHash = hashRefreshToken(refreshToken);
+
+    user.lastLogin = new Date();
+    await user.save();
+
+    await UserSession.create({
+      sid,
+      userId: user._id,
+      tenantId: effectiveTenantId,
+      ipAddress,
+      userAgent,
+      deviceLabel: summarizeDeviceLabel(userAgent),
+      refreshTokenHash: refreshHash,
+      lastActiveAt: new Date(),
+    }).catch(() => {});
+
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(true));
+
+    return res.status(challenge.purpose === 'signup' ? 201 : 200).json({
+      accessToken,
+      sid,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        primaryMobile: user.primaryMobile || `+${challenge.phone}`,
+        phoneVerified: true,
+        role: effectiveRole,
+        tenantId: effectiveTenantId,
+        twoFactorEnabled: Boolean(user.twoFactorEnabled),
+      },
+      activeWorkspaces,
+      pendingInvites,
+    });
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        error: 'An account with this email already exists.',
+        code: 'EMAIL_ALREADY_REGISTERED',
+      });
+    }
+    return res.status(err?.statusCode || 500).json({
+      error: err?.message || 'OTP verification failed.',
+      code: err?.code,
+    });
   }
 });
 

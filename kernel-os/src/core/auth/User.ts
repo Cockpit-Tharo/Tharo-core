@@ -28,6 +28,8 @@ export interface IUser extends Document {
   presenceStatus?: 'online' | 'inclinic' | 'away' | 'offline';
   displayName?: string;
   primaryMobile?: string;
+  phoneVerified?: boolean;
+  phoneVerifiedAt?: Date;
   alternateEmail?: string;
   alternateMobile?: string;
   avatarUrl?: string;
@@ -105,6 +107,8 @@ const UserSchema = new Schema<IUser>({
   },
   displayName: { type: String, trim: true },
   primaryMobile: { type: String, trim: true },
+  phoneVerified: { type: Boolean, default: false },
+  phoneVerifiedAt: { type: Date },
   alternateEmail: { type: String, trim: true },
   alternateMobile: { type: String, trim: true },
   avatarUrl: { type: String },
@@ -123,6 +127,7 @@ const UserSchema = new Schema<IUser>({
 // Compound index: fast agent lookup per tenant
 UserSchema.index({ tenantId: 1, role: 1 });
 UserSchema.index({ tenantId: 1, isActive: 1 });
+UserSchema.index({ primaryMobile: 1 });
 
 UserSchema.post('save', function (doc: any) {
   if (doc?._id) invalidateAuthStatusCache({ userId: String(doc._id) });

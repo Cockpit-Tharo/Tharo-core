@@ -15,6 +15,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.18-dev (28 December 2026)
+
+### Shared Platform WhatsApp OTP Authentication (`kernel-os/src/core/auth`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os`)**:
+  - **OTP Challenge Storage (`OtpChallenge.ts`):** Added TTL-expiring (10 min) MongoDB model storing phone, purpose (`signup` or `login`), HMAC-SHA256 `codeHash`, pending hashed password until verification, `attempts` (max 5), `resendCount` (max 3), `lastSentAt`, and `consumedAt`.
+  - **Platform WhatsApp OTP Sender (`whatsappOtpService.ts`):** Reuses Tharo's own company WhatsApp Cloud API number (`THARO_PLATFORM_WA_PHONE_NUMBER_ID` / `THARO_PLATFORM_WA_ACCESS_TOKEN`, template `tharo_auth_otp_v1` with plain-text fallback for open 24h windows). Fails closed in production with `503 OTP_PROVIDER_UNCONFIGURED` when credentials are missing, and logs `devPreviewCode` locally in non-production environments.
+  - **User Phone Verification Fields (`User.ts`):** Added `phoneVerified`, `phoneVerifiedAt`, and a non-unique `primaryMobile` index.
+  - **Public OTP Auth Routes (`authRouter.ts`):** Added `GET /api/auth/otp/config`, `POST /api/auth/otp/request-signup`, `POST /api/auth/otp/request-login`, `POST /api/auth/otp/resend`, and `POST /api/auth/otp/verify` with rate limits, 60s cooldown, constant-time HMAC verification, atomic replay consumption, and optional TOTP 2FA enforcement on login. Existing `/api/auth/register` and `/api/auth/login` endpoints remain unchanged.
+  - **Env Template & Automated Test (`.env.example`, `testPlatformWhatsappOtpAuth.ts`):** Documented platform OTP env variables and added full end-to-end memory-DB test coverage.
+* **Verification**:
+  - **Zone Guard (`npm run verify:zone`)**: PASS (0 edits to `globals.css`, `salon_shell`, `web/src/components/salon/**`, `wedding`, `clinic`, `real_estate`).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS and `npx ts-node src/scripts/testPlatformWhatsappOtpAuth.ts` PASS.
+* **Why Added / Business Necessity**: Enables verified WhatsApp-number signups and passwordless WhatsApp OTP logins across `tharo.tech` using Tharo's official company WhatsApp number.
+* **Decision Rationale & Architecture**: Reuses the existing Meta Cloud API OTP template pattern inside shared `core/auth` so accounts remain unified across all vertical subdomains while preventing unverified signup spam and race-condition code replays.
+
+---
+
 ## Release: v3.14.17-dev (28 December 2026)
 
 ### Wedding OS Complete Auth Isolation from Salon OS, Zero-Friction Local Dev Planner Bypass & OTP Hardening
