@@ -256,6 +256,7 @@ export interface EmitWeddingEventInput {
   eventName: string;
   audience: 'planner' | 'host' | 'all' | 'household' | 'crew';
   householdId?: string;
+  side?: 'bride' | 'groom' | 'both' | 'vip';
   data: Record<string, any>;
   activity?: {
     actorRole: 'planner' | 'host' | 'guest' | 'crew' | 'system';
@@ -273,7 +274,21 @@ export interface EmitWeddingEventInput {
  * Single real-time ripple bus syncing Planner, Host, and Guest views simultaneously
  * through strict role-scoped channels + activity logs + signed outbound custom webhooks.
  */
+export function doesHostSideAllowEvent(
+  payload: Pick<WeddingDomainEventPayload, 'data' | 'eventName'> & { side?: string },
+  viewerHostSide?: string | null,
+  isolateSide?: boolean
+): boolean {
+  if (!isolateSide) return true;
+  if (!viewerHostSide || viewerHostSide === 'both') return true;
+  const rawSide = String(payload?.side || payload?.data?.side || '').toLowerCase().trim();
+  if (!rawSide || rawSide === 'both') return true;
+  return rawSide === viewerHostSide;
+}
+
 export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Promise<void> {
+  const enrichedData =
+    input.side && !input.data?.side ? { ...input.data, side: input.side } : input.data;
   const payload: WeddingDomainEventPayload = {
     eventId: nextWeddingEventId(),
     agencyId: input.agencyId,
@@ -281,7 +296,7 @@ export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Prom
     eventName: input.eventName,
     audience: input.audience,
     householdId: input.householdId,
-    data: input.data,
+    data: enrichedData,
     timestamp: new Date().toISOString(),
   };
 

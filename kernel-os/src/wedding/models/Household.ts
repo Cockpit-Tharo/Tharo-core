@@ -196,8 +196,20 @@ export interface IHousehold extends Document {
   inviteSentAt?: Date;
   rsvpStatus: HouseholdRsvpStatus;
   rsvpSource: RsvpSource;
+  initialRsvpSubmittedAt?: Date | null;
   rsvpSubmittedByMemberId?: Types.ObjectId;
   rsvpSubmittedByName?: string;
+  importantNotes?: string;
+  wheelchairNeeded?: boolean;
+  cribNeeded?: boolean;
+  stayNeeded?: string;
+  beverageSelections?: string[];
+  customQuestionAnswers?: Record<string, any>;
+  hamperStatus?: 'not_needed' | 'pending' | 'packed' | 'placed_in_room' | 'handed_over';
+  hamperTier?: string;
+  hamperNotes?: string;
+  hamperUpdatedBy?: string;
+  hamperUpdatedAt?: Date | null;
   declineBlessingNote?: string;
   declineNoteHidden?: boolean;
   replyChannels: Array<'audio' | 'text'>;
@@ -445,8 +457,24 @@ const HouseholdSchema = new Schema<IHousehold>(
       enum: ['portal', 'whatsapp_audio', 'whatsapp_text', 'manual'],
       default: 'portal',
     },
+    initialRsvpSubmittedAt: { type: Date, default: null },
     rsvpSubmittedByMemberId: { type: Schema.Types.ObjectId, required: false },
     rsvpSubmittedByName: { type: String, trim: true, maxlength: 140 },
+    importantNotes: { type: String, trim: true, maxlength: 600 },
+    wheelchairNeeded: { type: Boolean, default: false },
+    cribNeeded: { type: Boolean, default: false },
+    stayNeeded: { type: String, trim: true, maxlength: 40 },
+    beverageSelections: { type: [String], default: [] },
+    customQuestionAnswers: { type: Schema.Types.Mixed, default: undefined },
+    hamperStatus: {
+      type: String,
+      enum: ['not_needed', 'pending', 'packed', 'placed_in_room', 'handed_over'],
+      default: 'not_needed',
+    },
+    hamperTier: { type: String, trim: true, maxlength: 80 },
+    hamperNotes: { type: String, trim: true, maxlength: 300 },
+    hamperUpdatedBy: { type: String, trim: true, maxlength: 120 },
+    hamperUpdatedAt: { type: Date, default: null },
     declineBlessingNote: { type: String, trim: true },
     declineNoteHidden: { type: Boolean, default: false },
     replyChannels: { type: [String], enum: ['audio', 'text'], default: [] },

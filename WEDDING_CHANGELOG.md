@@ -1763,5 +1763,50 @@
   - `kernel-os`: `npm run type-check && npm run build` and `verify_wedding_complete_auth_isolation.ts` — **PASSED (`exit 0`)** + live `GET http://localhost:5000/api/wedding/planner/agency` verified **`HTTP 200`**.
   - `web`: `npx next typegen && npx tsc --noEmit && npm run build` (19/19 static pages) and zero-leak grep — **PASSED (`exit 0`)**.
 
+---
+
+## Entry 047 — 2026-12-29 — Event Planner OS Phase 1: Backend Lockdown, Slice H1 3-Mode Hero API, Trackers & Deprecated Route Cleanup
+
+- **Who:** Dev Khush + AI Coding Assistant
+- **Backup Tag:** `backup/moments-future-scope` → `23675afd35f104a3649e38e32e711d853d2fe313`
+- **Isolation:** Strictly backend-only (`kernel-os/src/wedding/**`, `kernel-os/src/core/pipo/wedding/**`, plus minimal Wedding-only hooks in `server.ts`, `platformStatusMiddleware.ts`, and `dispatchEngine.ts`). **0 edits to Zone 1A Salon OS files, 0 edits to `web/src/**`, 0 new npm packages.**
+- **What Changed:**
+  1. **Auth, AppSec, `WOS-063` (Option 2) & `WOS-074`:**
+     - `authRoutes.ts`: forwarded structured `err.code` on `/otp/request` and `/otp/verify`; cleaned stale `/dev-bootstrap` JSDoc.
+     - `weddingRateLimits.ts`: added `weddingPinVerifyLimiter` (`10/15m`, `429 PIN_RATE_LIMITED`) and `weddingPublicPortalLimiter` (`120/m`).
+     - `MessageJob.ts`: (`WOS-074`) added `partialFilterExpression: { status: { $in: ['sent', 'failed', 'cancelled', 'simulated'] } }` to the 90-day `updatedAt` TTL index so queued/scheduled future reminders are never deleted.
+     - `weddingAuth.ts` & `guestPortalRoutes.ts`: unified preview mutation error code to `PREVIEW_READ_ONLY` (`403`) via `rejectPreviewMutation(req, res)` across all pre-OTP mutating routes; scoped `resolvePlannerSessionFromRequest` to `wedding._id`; guarded `extra-seat-request`.
+     - `WeddingEventBus.ts` & `hostRoutes.ts`: added optional `side` field + `doesHostSideAllowEvent()`, pinned `side` on Host guest requests and issues, filtered Host SSE frames, and scoped `automationSummary` when isolated.
+     - `PrivateR2WeddingAdapter.ts` & `weddingOcrService.ts`: (`WOS-063` Option 2, zero new npm deps) added `headObject(key)`, flat PNG masking via `sharp`, fail-closed PDF rejection (`400 ID_PDF_REQUIRES_RASTERIZED_IMAGE`) when `maskSensitiveIds !== false`, removed `pdf-lib` black-rectangle pseudo-masking, discarded inbound WhatsApp PDF ID buffers with a polite JPG/PNG reply, and failed closed on OCR/masking errors.
+  2. **Math, RSVP, Catering, Billing & AI Usage Metering:**
+     - `householdImportExportService.ts`: (`WOS-034`) `submitGuestRsvp` uses `recomputeHouseholdRsvpStatusFromMembers` (1 declined + pending resolves to `'partial'`, never `'declined'`), persists `maybe` travel legs + `destinationCity`, tracks VIP/VVIP catering counts, enforces `403 UNINVITED_CEREMONY`, persists Option 1 fields (`importantNotes`, `wheelchairNeeded`, `cribNeeded`, `stayNeeded`, `beverageSelections`, `customQuestionAnswers`), and sets `initialRsvpSubmittedAt` inside atomic pending CAS save.
+     - `mediaAndArchiveService.ts`: (`WOS-042`) word-boundary regex `!/\broom(s)?\b/i` and `!/\bid\b/i` so `"groom"` announcements are preserved; added `invite_hero_video|poster|slide` upload caps + `INVITE_HERO_SIGNED_GET_TTL_SECONDS = 1800`.
+     - `rsvpSuggestionRegistry.ts`: fixed `resolveEffectiveRsvpConfigForWedding` dropping `requireIdProofForOutstation`, `giftPolicy`, and `giftPolicyNote`.
+     - `plannerRoutes.ts` & `pickupClusterService.ts`: persisted `themeTokens`, tightened `endTime <= startTime`, defaulted manual batch `windowStart` to `wedding.startDate`, and updated Meta spend estimator.
+     - `weddingBillingCatalog.ts` & `weddingBillingService.ts`: fixed `custom_credits` pricing inversion; upgraded refund reversal debit to atomic conditional `$gte`.
+     - `messagingOrchestrator.ts`: converted `incrementWeddingMonthlyServiceReplyCount` to atomic `findOneAndUpdate` and invoked it in `sendWeddingDirectChatMessage` on successful non-simulated free-form `service_24h` sends.
+     - **NEW** `WeddingAiUsageLedger.ts` + `thinkingConfig: { thinkingBudget: 0 }` wired into `WeddingOcrAdapter.ts`, `contactFuzzyCleanerService.ts`, `weddingGuestConciergeService.ts`, and `weddingPipoCopilotService.ts` (plus prod fail-closed guard when `GEMINI_API_KEY` missing).
+  3. **Slice H1 — 3-Mode Invite Hero API & Unified `rsvpFieldPolicy`:**
+     - Extended `Wedding.ts` (`inviteHeroMode`, `inviteHeroVideo`, `inviteHeroSlides`, `inviteHeroOverrides`, `inviteHeroHostDraft`) and `PendingMediaUpload.ts` (`invite_hero_*`).
+     - **NEW** `heroResolverService.ts` (`filterCeremoniesForHousehold` fail-closed + `resolveInviteHeroForHousehold` with `GuestGroup` lookup, `guest_group > invite_tier > default > web_theme_fallback`, `allowAllCeremonies` for planner preview, 30m signed URLs) and **NEW** `rsvpFieldPolicy.ts` (`buildRsvpFieldPolicy`).
+     - Wired `guestPortalRoutes.ts` (`Referrer-Policy: no-referrer`, `hero`, `rsvpFieldPolicy`, `momentsEnabled: false`, `lifecycleStatus`, `GET /g/:accessToken/hero-media-refresh`, `confirmedIdentity: true`, atomic `/decline`, per-wedding `res.clearCookie`, `requireIdProofForOutstation` guard on pending ID upload, `/me/rsvp` default `mode: 'preserve'`) and 4 `plannerRoutes.ts` endpoints (`POST /invite-hero/upload-url`, `PATCH /invite-hero` with `headObject` validation & safe post-save orphan cleanup, `POST /invite-hero/preview-resolve`, `POST /households/:householdId/reset-initial-rsvp`).
+  4. **Host Portal Schema, Welcome Hamper, `WeddingGuestIssue`, Permits & `Event Completed` Auto-Lock:**
+     - Extended `Wedding.ts` (`hostPortalEnabled`, `hostOtpRequired`, `hidePendingGuestNames`, `hostSideIsolationEnabled`, `hostSupportDirectory`, `permits`, `lifecycleStatus`, `completedAt`, all 21 `DEFAULT_HOST_PERMISSIONS` keys), `Room.ts` & `Household.ts` (hamper fields), and **NEW** `WeddingGuestIssue.ts`.
+     - `roomAllocatorService.ts`, `plannerRoutes.ts`, `routes/index.ts`: Welcome Hamper updates + SSE `room.hamper_updated` across Planner Room/Household PATCH and Hotel Desk (`GET /:slug/hotel-desk` + `PATCH /:slug/hotel-desk/rooms/:roomId/hamper`).
+     - `plannerRoutes.ts` & `hostRoutes.ts`: Permits CRUD (`/permits`), `WeddingGuestIssue` CRUD (`/issues`), `hostPortalEnabled` kill-switch (`403 HOST_PORTAL_DISABLED`), `hidePendingGuestNames`, `resolveEffectiveHostPermissions` Mongoose subdocument spread fix, enriched Host overview (`assignedRooms`, ALL `travelLegs[]`, `arrivalState`, `hamper*`, `issuesSummary`, non-empty `hostSupportDirectory`, `lifecycleStatus`, `momentsEnabled: false`).
+     - `ceremonyStateService.ts`: added `runWeddingEventCompletedAutoLockSweep(now)` (auto-locks non-demo/non-archived weddings at `endDate + 2d` in `venueTimezone`, cancels queued `MessageJob`s with `EVENT_COMPLETED_AUTO_LOCK`, logs `ActivityLog` with `action: 'event_completed_auto_lock'`), wired into `server.ts`, `webhookRoutes.ts`, and `dispatchEngine.ts`.
+  5. **Clean Removal of Deprecated Backend Modules:**
+     - Moved `POST /walk-in` (`/households/walk-in` + `/walk-in`) and `POST /caterer-link` into `plannerRoutes.ts`; unmounted `liveControlRoutes` (`plannerRoutes.ts`), `crewOfflineRoutes` (`routes/index.ts`), Table QR (`routes/index.ts`, `plannerRoutes.ts`, `hostRoutes.ts`), Moments/MediaPost/Blessings/Games/Master Keepsake ZIP (`plannerRoutes.ts`, `hostRoutes.ts`, `guestPortalRoutes.ts`), and Daily 8 PM Host Digest (`webhookRoutes.ts`, `plannerRoutes.ts`).
+     - Removed Step 2A/2B Gallery/Couple-Story purge from `runWeddingRetentionSweep` (`mediaAndArchiveService.ts`) so `coupleStory` photos remain preserved while silent 10-day Guest ID/ticket + 24h orphan upload purge stays active.
+     - `platformStatusMiddleware.ts`: case-insensitive `EXEMPT_PREFIXES` and removed `/api/wedding/guest` from `'retention'`.
+- **Verification Results (Observed 2026-12-29):**
+  - `kernel-os`: `npm run type-check` — **PASSED (`exit 0`)**.
+  - `kernel-os`: `npm run build` — **PASSED (`exit 0`)**.
+  - `ACTIVE_OS=wedding npm run verify:zone` — **PASSED (`exit 0`)**.
+  - `testPhase1StreamlinedBackend.ts` — **13/13 PASSED (`exit 0`)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASSED (`exit 0`)**.
+  - Older standalone scripts (`testPhase8bOcrAndHotelPack.ts`, `testPhase82WeddingAutomate.ts`, `testPhase83DualModePipo.ts`, `testPhase84CoupleStoryAndContactCleaner.ts`, `testPhase85CashfreeBilling.ts`, `stressTestWeddingBackend.ts`) exited `1` at setup line 1 solely because Entry 046 locked `requestWeddingOtp({ purpose: 'planner_auth' })` to invited planners (`403 PLANNER_NOT_FOUND`); security lock was preserved intentionally.
+
+
 
 

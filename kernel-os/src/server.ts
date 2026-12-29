@@ -4262,10 +4262,12 @@ async function bootstrap() {
             { dispatchDueWeddingMessageJobs },
             { runWeddingRetentionSweep },
             { reconcileExpiredWeddingPaymentOrders },
+            { runWeddingEventCompletedAutoLockSweep },
           ] = await Promise.all([
             import('./wedding/services/messagingOrchestrator'),
             import('./wedding/services/mediaAndArchiveService'),
             import('./wedding/billing/weddingBillingService'),
+            import('./wedding/services/ceremonyStateService'),
           ]);
           await dispatchDueWeddingMessageJobs(50);
           await runWeddingRetentionSweep().catch((retErr: any) => {
@@ -4273,6 +4275,9 @@ async function bootstrap() {
           });
           await reconcileExpiredWeddingPaymentOrders().catch((expErr: any) => {
             console.warn('[Wedding Billing Expiry Sweep Warning]', expErr?.message || expErr);
+          });
+          await runWeddingEventCompletedAutoLockSweep().catch((lockErr: any) => {
+            console.warn('[Wedding Event Auto-Lock Warning]', lockErr?.message || lockErr);
           });
         } catch {
           // Non-blocking cron fallback

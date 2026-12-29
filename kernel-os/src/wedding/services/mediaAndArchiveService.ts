@@ -158,10 +158,25 @@ export async function claimPendingGuestUploadKeys(input: {
  * Generates short-lived presigned PUT upload URLs to private Cloudflare R2 vault.
  * Supports IDs, travel tickets, official BTS reels, Guest Cam photos/videos, and custom invites.
  */
+export const INVITE_HERO_VIDEO_MAX_BYTES = 20 * 1024 * 1024; // 20 MB
+export const INVITE_HERO_POSTER_MAX_BYTES = 1 * 1024 * 1024; // 1 MB
+export const INVITE_HERO_SLIDE_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+export const INVITE_HERO_SIGNED_GET_TTL_SECONDS = 1800; // 30 minutes
+
 export async function issuePresignedUploadUrl(input: {
   agencyId: string;
   weddingId?: string;
-  category: 'id_doc' | 'travel_ticket' | 'bts_media' | 'guest_cam' | 'custom_invite' | 'agency_logo' | 'story';
+  category:
+    | 'id_doc'
+    | 'travel_ticket'
+    | 'bts_media'
+    | 'guest_cam'
+    | 'custom_invite'
+    | 'agency_logo'
+    | 'story'
+    | 'invite_hero_video'
+    | 'invite_hero_poster'
+    | 'invite_hero_slide';
   fileName: string;
   mimeType: string;
   householdId?: string;
@@ -169,7 +184,27 @@ export async function issuePresignedUploadUrl(input: {
 }) {
   const normalizedMime = String(input.mimeType || '').trim().toLowerCase();
   const isMediaCategory = input.category === 'guest_cam' || input.category === 'bts_media';
-  if (isMediaCategory) {
+  const isHeroVideo = input.category === 'invite_hero_video';
+  const isHeroPoster = input.category === 'invite_hero_poster';
+  const isHeroSlide = input.category === 'invite_hero_slide';
+
+  if (isHeroVideo) {
+    if (normalizedMime !== 'video/mp4') {
+      const err: any = new Error('Invite hero video must be an MP4 file (video/mp4).');
+      err.status = 400;
+      err.code = 'INVALID_HERO_VIDEO_MIME';
+      throw err;
+    }
+  } else if (isHeroPoster || isHeroSlide) {
+    if (!['image/webp', 'image/jpeg', 'image/png'].includes(normalizedMime)) {
+      const err: any = new Error(
+        `Invite hero ${isHeroPoster ? 'poster' : 'slide'} must be WebP, JPEG, or PNG.`
+      );
+      err.status = 400;
+      err.code = 'INVALID_HERO_IMAGE_MIME';
+      throw err;
+    }
+  } else if (isMediaCategory) {
     const allowed =
       normalizedMime.startsWith('image/') ||
       ALLOWED_MEDIA_MIME_TYPES.has(normalizedMime);
@@ -204,7 +239,13 @@ export async function issuePresignedUploadUrl(input: {
     }
   }
 
-  const maxBytesCeiling = isMediaCategory
+  const maxBytesCeiling = isHeroVideo
+    ? INVITE_HERO_VIDEO_MAX_BYTES
+    : isHeroPoster
+    ? INVITE_HERO_POSTER_MAX_BYTES
+    : isHeroSlide
+    ? INVITE_HERO_SLIDE_MAX_BYTES
+    : isMediaCategory
     ? WEDDING_MAX_MEDIA_UPLOAD_BYTES
     : WEDDING_MAX_DOC_UPLOAD_BYTES;
   let declaredBytes: number | undefined;
@@ -234,10 +275,23 @@ export async function issuePresignedUploadUrl(input: {
     input.weddingId && String(input.weddingId).trim()
       ? String(input.weddingId).trim()
       : 'agency-branding';
-  const storageKey =
-    input.category === 'story'
-      ? `wedding/${input.agencyId}/${weddingScopeSegment}/story/${Date.now()}-${generateUrlToken(4)}-${safeName}`
-      : `wedding/${input.agencyId}/${weddingScopeSegment}/${scopePrefix}/${input.category}/${Date.now()}-${generateUrlToken(4)}-${safeName}`;
+  const extFromMime =
+    normalizedMime === 'video/mp4'
+      ? '.mp4'
+      : normalizedMime === 'image/webp'
+      ? '.webp'
+      : normalizedMime === 'image/png'
+      ? '.png'
+      : '.jpg';
+  const storageKey = isHeroVideo
+    ? `wedding/${input.agencyId}/${weddingScopeSegment}/invite-hero/video/${generateUrlToken(12)}.mp4`
+    : isHeroPoster
+    ? `wedding/${input.agencyId}/${weddingScopeSegment}/invite-hero/posters/${generateUrlToken(12)}${extFromMime}`
+    : isHeroSlide
+    ? `wedding/${input.agencyId}/${weddingScopeSegment}/invite-hero/slides/${generateUrlToken(12)}${extFromMime}`
+    : input.category === 'story'
+    ? `wedding/${input.agencyId}/${weddingScopeSegment}/story/${Date.now()}-${generateUrlToken(4)}-${safeName}`
+    : `wedding/${input.agencyId}/${weddingScopeSegment}/${scopePrefix}/${input.category}/${Date.now()}-${generateUrlToken(4)}-${safeName}`;
 
   const uploadUrl = await getStorageAdapter().createPresignedUploadUrl(
     storageKey,
@@ -1253,8 +1307,8 @@ export async function buildGuestUpdatesFeed(input: {
     if (
       (log.entityType === 'wedding' || isInvitedCeremonyLog) &&
       safeAnnouncePattern.test(sum) &&
-      !sum.toLowerCase().includes('room') &&
-      !sum.toLowerCase().includes('id ')
+      !/\broom(s)?\b/i.test(sum) &&
+      !/\bid\b/i.test(sum)
     ) {
       items.push({
         id: `log-${String(log._id)}`,
@@ -1586,135 +1640,8 @@ export async function runWeddingRetentionSweep(
       }
     }
 
-    // 2A. Gallery Pre-Deletion Reminder
-    if (
-      !w.retentionState?.mediaPurgedAt &&
-      !w.retentionState?.galleryReminderSentAt &&
-      now.getTime() >= new Date(galleryReminderAt).getTime() &&
-      now.getTime() < new Date(galleryPurgeAt).getTime()
-    ) {
-      await Wedding.updateOne(
-        { _id: w._id },
-        {
-          $set: {
-            'retentionState.galleryReminderSentAt': now,
-            'retentionState.galleryReminderScheduledFor': galleryReminderAt,
-            'retentionState.galleryPurgeScheduledFor': galleryPurgeAt,
-          },
-        }
-      );
-      await emitWeddingDomainEvent({
-        agencyId: String(w.agencyId),
-        weddingId: String(w._id),
-        eventName: 'wedding.gallery_retention_reminder',
-        audience: 'host',
-        data: { galleryRetentionDays: w.galleryRetentionDays || 45, galleryPurgeScheduledFor: galleryPurgeAt },
-        activity: {
-          actorRole: 'system',
-          actorName: 'Retention Guard',
-          summary: `Reminder: Wedding gallery & ceremony albums archive on ${new Date(galleryPurgeAt).toISOString().slice(0, 10)}. Download ZIPs or extend gallery retention.`,
-          entityType: 'wedding',
-          entityId: String(w._id),
-          hostVisible: true,
-        },
-      });
-      galleryRemindersSent += 1;
-    }
-
-    // 2B. Gallery Media, Game Photos & Cached ZIP Purge
-    if (!w.retentionState?.mediaPurgedAt && now.getTime() >= new Date(galleryPurgeAt).getTime()) {
-      const posts = await MediaPost.find({ weddingId: w._id }).lean();
-      for (const p of posts) {
-        const postKeys = Array.from(
-          new Set(
-            [p.storageKey, p.thumbnailKey, ...(Array.isArray(p.mediaKeys) ? p.mediaKeys : [])]
-              .map((k) => String(k || '').trim())
-              .filter(Boolean)
-          )
-        );
-        for (const k of postKeys) {
-          await storage.deleteObject(k).catch(() => {});
-        }
-      }
-      await MediaPost.deleteMany({ weddingId: w._id });
-
-      const games = await WeddingGame.find({
-        weddingId: w._id,
-        'responses.photoStorageKey': { $exists: true },
-      });
-      for (const game of games) {
-        let gameChanged = false;
-        for (const resp of game.responses || []) {
-          if (resp.photoStorageKey) {
-            await storage.deleteObject(resp.photoStorageKey).catch(() => {});
-            resp.photoStorageKey = undefined;
-            gameChanged = true;
-          }
-        }
-        if (gameChanged) await game.save();
-      }
-
-      const ceremoniesWithZips = await Ceremony.find({
-        weddingId: w._id,
-        'zipArchive.storageKey': { $exists: true },
-      }).lean();
-      for (const c of ceremoniesWithZips) {
-        if (c.zipArchive?.storageKey) {
-          await storage.deleteObject(c.zipArchive.storageKey).catch(() => {});
-        }
-      }
-      await Ceremony.updateMany(
-        { weddingId: w._id, 'zipArchive.storageKey': { $exists: true } },
-        { $set: { 'zipArchive.status': 'idle' }, $unset: { 'zipArchive.storageKey': 1 } }
-      );
-
-      if (w.masterArchive?.storageKey) {
-        await storage.deleteObject(w.masterArchive.storageKey).catch(() => {});
-      }
-
-      const storyKeys = Array.from(
-        new Set(
-          [
-            ...(w.coupleStory?.milestones || []).map((m: any) => String(m?.photoStorageKey || '').trim()),
-            ...(w.coupleStory?.keyPeople || []).map((p: any) => String(p?.photoStorageKey || '').trim()),
-          ].filter(Boolean)
-        )
-      );
-      for (const sk of storyKeys) {
-        await storage.deleteObject(sk).catch(() => {});
-      }
-
-      await Wedding.updateOne(
-        { _id: w._id },
-        {
-          $set: {
-            status: 'archived',
-            'retentionState.mediaPurgedAt': now,
-            'masterArchive.status': 'idle',
-            ...(w.coupleStory?.milestones?.length
-              ? {
-                  'coupleStory.milestones': (w.coupleStory.milestones || []).map((m: any) => ({
-                    ...m,
-                    photoStorageKey: '',
-                  })),
-                }
-              : {}),
-            ...(w.coupleStory?.keyPeople?.length
-              ? {
-                  'coupleStory.keyPeople': (w.coupleStory.keyPeople || []).map((p: any) => ({
-                    ...p,
-                    photoStorageKey: '',
-                  })),
-                }
-              : {}),
-          },
-          $unset: {
-            'masterArchive.storageKey': 1,
-          },
-        }
-      );
-      galleryPurgedCount += 1;
-    }
+    // Step 2A/2B (Gallery reminder, MediaPost/Game/ZIP/Couple-Story purge) retired in Event Planner OS Phase 1:
+    // Couple Story assets and wedding history remain preserved while silent 10-day Guest ID/ticket purge stays active above.
   }
 
   // 3. Purge abandoned R2 uploads (>24h unattached)

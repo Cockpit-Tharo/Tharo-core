@@ -755,3 +755,90 @@ export function buildHouseholdIcsCalendar(
   lines.push('END:VCALENDAR');
   return lines.join('\r\n');
 }
+
+function formatYmdInTimezone(date: Date, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+function addDaysToYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const utc = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + days));
+  return utc.toISOString().slice(0, 10);
+}
+
+/**
+ * Automatically locks non-demo, non-archived weddings as `lifecycleStatus: 'completed'`
+ * once `now` is at least 2 calendar days past `wedding.endDate` in `venueTimezone`,
+ * cancelling any remaining queued automated reminder `MessageJob`s.
+ */
+export async function runWeddingEventCompletedAutoLockSweep(now: Date = new Date()): Promise<{
+  scannedWeddings: number;
+  completedCount: number;
+  cancelledJobsCount: number;
+}> {
+  const Wedding = getWeddingModelDef();
+  const MessageJob = (await import('../models/MessageJob')).default();
+  const ActivityLog = (await import('../models/ActivityLog')).default();
+
+  const candidates = await Wedding.find({
+    isDemo: { $ne: true },
+    status: { $ne: 'archived' },
+    lifecycleStatus: { $ne: 'completed' },
+    endDate: { $exists: true, $ne: null },
+  })
+    .select('_id agencyId title endDate venueTimezone lifecycleStatus')
+    .lean();
+
+  let completedCount = 0;
+  let cancelledJobsCount = 0;
+
+  for (const w of candidates) {
+    if (!w.endDate) continue;
+    const tz = w.venueTimezone || 'Asia/Kolkata';
+    const todayYmd = formatYmdInTimezone(now, tz);
+    const endYmd = formatYmdInTimezone(new Date(w.endDate), tz);
+    const lockYmd = addDaysToYmd(endYmd, 2);
+    if (todayYmd < lockYmd) continue;
+
+    const updated = await Wedding.findOneAndUpdate(
+      { _id: w._id, lifecycleStatus: { $ne: 'completed' } },
+      { $set: { lifecycleStatus: 'completed', completedAt: now } },
+      { new: true }
+    ).lean();
+    if (!updated) continue;
+
+    const cancelRes = await MessageJob.updateMany(
+      { weddingId: w._id, status: 'queued' },
+      { $set: { status: 'cancelled', lastError: 'EVENT_COMPLETED_AUTO_LOCK' } }
+    );
+    cancelledJobsCount += Number(cancelRes.modifiedCount || 0);
+    completedCount += 1;
+
+    await ActivityLog.create({
+      agencyId: w.agencyId,
+      weddingId: w._id,
+      action: 'event_completed_auto_lock',
+      actorRole: 'system',
+      actorName: 'Event Lifecycle Guard',
+      summary: `Event auto-locked as Completed (2 days post-endDate ${endYmd} in ${tz}).`,
+      entityType: 'wedding',
+      entityId: String(w._id),
+      hostVisible: true,
+    }).catch(() => {});
+  }
+
+  return {
+    scannedWeddings: candidates.length,
+    completedCount,
+    cancelledJobsCount,
+  };
+}

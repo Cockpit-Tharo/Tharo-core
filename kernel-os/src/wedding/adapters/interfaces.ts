@@ -102,6 +102,7 @@ export interface IWeddingStorageAdapter {
   getObjectStream(key: string): Promise<Readable | null>;
   uploadStream(key: string, stream: Readable, mimeType: string): Promise<void>;
   deleteObject(key: string): Promise<void>;
+  headObject(key: string): Promise<{ exists: boolean; contentType?: string; contentLength?: number }>;
 }
 
 export interface WeddingDomainEventPayload {
@@ -111,6 +112,7 @@ export interface WeddingDomainEventPayload {
   eventName: string;
   audience: 'planner' | 'host' | 'all' | 'household' | 'crew';
   householdId?: string;
+  side?: 'bride' | 'groom' | 'both' | 'vip';
   data: Record<string, any>;
   timestamp: string;
 }

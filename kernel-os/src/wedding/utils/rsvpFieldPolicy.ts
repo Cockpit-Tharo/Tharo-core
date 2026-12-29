@@ -1,0 +1,121 @@
+import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
+
+export interface RsvpFieldPolicy {
+  rsvpDeadline: string | null;
+  allowMaybeRsvp: boolean;
+  dietaryOptions: Array<{
+    key: string;
+    label: string;
+    description?: string;
+    enabled: boolean;
+    isChauviharEarlyMeal?: boolean;
+    isNonVeg?: boolean;
+  }>;
+  beverageConfig: {
+    enabled: boolean;
+    label: string;
+    options: Array<{ key: string; label: string; enabled: boolean }>;
+  };
+  songRequestEnabled: boolean;
+  allowDanceOptIn: boolean;
+  allowPlusOneRequests: boolean;
+  wheelchairToggleEnabled: boolean;
+  cribToggleEnabled: boolean;
+  showAccessibility: boolean;
+  showStayNeeded: boolean;
+  showTravelArrival: boolean;
+  requireIdProofForOutstation: boolean;
+  questions: Array<{
+    key: string;
+    label: string;
+    type: 'boolean' | 'text' | 'single_choice' | 'multi_choice';
+    options?: string[];
+    required?: boolean;
+    enabled: boolean;
+    pageGroup: 'attendance' | 'dietary' | 'travel_stay';
+    ceremonyIds?: string[];
+    helperText?: string;
+  }>;
+  giftPolicy: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
+  giftPolicyNote: string;
+}
+
+/**
+ * Single server-side source of truth combining `wedding.rsvpConfig`
+ * with the household's matching `inviteTiers[].questionVisibility`.
+ */
+export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPolicy {
+  const effective = resolveEffectiveRsvpConfigForWedding(wedding || {});
+  const tiers = Array.isArray(wedding?.inviteTiers) ? wedding.inviteTiers : [];
+  const matchedTier =
+    household?.inviteTierId
+      ? tiers.find((t: any) => String(t?.tierId || '') === String(household.inviteTierId))
+      : null;
+
+  const isLocalHousehold = String(household?.guestOrigin || 'outstation').toLowerCase() === 'local';
+  const tierVis = matchedTier?.questionVisibility || null;
+
+  const showStayNeeded =
+    tierVis?.showStayNeeded !== undefined ? Boolean(tierVis.showStayNeeded) : !isLocalHousehold;
+  const showTravelArrival =
+    tierVis?.showTravelArrival !== undefined
+      ? Boolean(tierVis.showTravelArrival)
+      : !isLocalHousehold;
+  const showAccessibility =
+    tierVis?.showAccessibility !== undefined ? Boolean(tierVis.showAccessibility) : true;
+
+  const requireIdProofForOutstation =
+    Boolean(effective.requireIdProofForOutstation) && !isLocalHousehold;
+
+  return {
+    rsvpDeadline: effective.rsvpDeadline ? new Date(effective.rsvpDeadline).toISOString() : null,
+    allowMaybeRsvp: effective.allowMaybeRsvp !== false,
+    dietaryOptions: (effective.dietaryOptions || [])
+      .filter((d: any) => d && d.enabled !== false)
+      .sort((a: any, b: any) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
+      .map((d: any) => ({
+        key: String(d.key),
+        label: String(d.label),
+        ...(d.description ? { description: String(d.description) } : {}),
+        enabled: true,
+        ...(d.isChauviharEarlyMeal ? { isChauviharEarlyMeal: true } : {}),
+        ...(d.isNonVeg ? { isNonVeg: true } : {}),
+      })),
+    beverageConfig: {
+      enabled: Boolean(effective.beverageConfig?.enabled),
+      label: String(effective.beverageConfig?.label || 'Beverage Preference'),
+      options: (effective.beverageConfig?.options || [])
+        .filter((o: any) => o && o.enabled !== false)
+        .map((o: any) => ({
+          key: String(o.key),
+          label: String(o.label),
+          enabled: true,
+        })),
+    },
+    songRequestEnabled: Boolean(effective.songRequestEnabled),
+    allowDanceOptIn: Boolean(effective.allowDanceOptIn),
+    allowPlusOneRequests: effective.allowPlusOneRequests !== false,
+    wheelchairToggleEnabled: effective.wheelchairToggleEnabled !== false && showAccessibility,
+    cribToggleEnabled: effective.cribToggleEnabled !== false && showAccessibility,
+    showAccessibility,
+    showStayNeeded,
+    showTravelArrival,
+    requireIdProofForOutstation,
+    questions: (effective.questions || [])
+      .filter((q: any) => q && q.enabled !== false)
+      .sort((a: any, b: any) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
+      .map((q: any) => ({
+        key: String(q.key),
+        label: String(q.label),
+        type: q.type || 'text',
+        ...(Array.isArray(q.options) ? { options: q.options.map(String) } : {}),
+        ...(q.required ? { required: true } : {}),
+        enabled: true,
+        pageGroup: q.pageGroup || 'attendance',
+        ...(Array.isArray(q.ceremonyIds) ? { ceremonyIds: q.ceremonyIds.map(String) } : {}),
+        ...(q.helperText ? { helperText: String(q.helperText) } : {}),
+      })),
+    giftPolicy: (effective.giftPolicy || 'none') as RsvpFieldPolicy['giftPolicy'],
+    giftPolicyNote: String(effective.giftPolicyNote || ''),
+  };
+}

@@ -356,6 +356,14 @@ export async function maskGovernmentIdBufferInMemory(input: {
 
   try {
     if (looksLikePdf) {
+      if (!skipMasking) {
+        const err: any = new Error(
+          'Please upload a clear photo or screenshot (JPG/PNG/WebP) of the ID so sensitive digits can be safely flat-masked.'
+        );
+        err.status = 400;
+        err.code = 'ID_PDF_REQUIRES_RASTERIZED_IMAGE';
+        throw err;
+      }
       const pdfDoc = await PDFDocument.load(rawBuffer, { ignoreEncryption: true });
       pdfDoc.setTitle('');
       pdfDoc.setAuthor('');
@@ -363,31 +371,11 @@ export async function maskGovernmentIdBufferInMemory(input: {
       pdfDoc.setKeywords([]);
       pdfDoc.setCreator('');
       pdfDoc.setProducer('');
-      if (!skipMasking && !idProof.isAlreadyMasked) {
-        for (const page of pdfDoc.getPages()) {
-          const { width, height } = page.getSize();
-          for (const box of boxes) {
-            const rectW = Math.max(8, (Math.min(100, Math.max(0, box.wPct)) / 100) * width);
-            const rectH = Math.max(8, (Math.min(100, Math.max(0, box.hPct)) / 100) * height);
-            const rectX = (Math.min(100, Math.max(0, box.xPct)) / 100) * width;
-            // Convert top-left percentage coords into pdf-lib bottom-left origin
-            const rectY = height - ((Math.min(100, Math.max(0, box.yPct + box.hPct))) / 100) * height;
-            page.drawRectangle({
-              x: rectX,
-              y: Math.max(0, rectY),
-              width: rectW,
-              height: rectH,
-              color: rgb(0, 0, 0),
-              opacity: 1,
-            });
-          }
-        }
-      }
       const outBytes = await pdfDoc.save();
       return {
         maskedBuffer: Buffer.from(outBytes),
         outMimeType: 'application/pdf',
-        maskedOnServer: !skipMasking,
+        maskedOnServer: false,
         maskedLast4,
       };
     }
@@ -559,6 +547,14 @@ export async function splitAndMaskIdProofsInMemory(input: {
     }
 
     if (looksLikePdf) {
+      if (!skipMasking) {
+        const err: any = new Error(
+          'Please upload a clear photo or screenshot (JPG/PNG/WebP) of the ID so sensitive digits can be safely flat-masked.'
+        );
+        err.status = 400;
+        err.code = 'ID_PDF_REQUIRES_RASTERIZED_IMAGE';
+        throw err;
+      }
       const srcDoc = await PDFDocument.load(rawBuffer, { ignoreEncryption: true });
       const totalPages = Math.max(1, srcDoc.getPageCount());
       const outputs: Array<{
@@ -578,15 +574,12 @@ export async function splitAndMaskIdProofsInMemory(input: {
         scrubPdfMetadata(outDoc);
         const [copiedPage] = await outDoc.copyPages(srcDoc, [pageZeroIdx]);
         outDoc.addPage(copiedPage);
-        if (!skipMasking && !entry.isAlreadyMasked) {
-          drawRedactionBoxesOnPdfPage(copiedPage, buildDefensiveIdRedactionBoxes(entry));
-        }
         const outBytes = await outDoc.save();
         outputs.push({
           idProof: entry,
           maskedBuffer: Buffer.from(outBytes),
           outMimeType: 'application/pdf',
-          maskedOnServer: !skipMasking,
+          maskedOnServer: false,
           maskedLast4: entry.last4Digits ? String(entry.last4Digits).slice(-4) : undefined,
           pageIndex: pageZeroIdx + 1,
         });
@@ -1571,6 +1564,37 @@ export async function processWhatsAppInboundMediaOcr(input: {
     }
 
     if ((ocr.documentClass === 'id_doc' || ocr.documentClass === 'mixed') && ocrIdProofs.length > 0) {
+      const shouldMask = wedding.maskSensitiveIds !== false;
+      if (shouldMask && resolvedMime === 'application/pdf') {
+        rawBuffer.fill(0);
+        rawBuffer = null;
+        await InboundReply.updateOne(
+          { _id: input.replyId },
+          {
+            $set: {
+              textBody: '[ID PDF requires photo/screenshot for safe masking]',
+              ocrSummary: {
+                status: 'failed',
+                classification: 'id_doc',
+                confidence: ocr.confidence,
+                summaryText: 'PDF ID rejected (fail-closed) — asked guest for JPG/PNG photo',
+              },
+            },
+          }
+        );
+        await sendAndRecordOcr24hReply({
+          wedding,
+          household,
+          replyId: input.replyId,
+          toPhoneE164: input.fromPhoneE164,
+          replyToWamid: input.replyToWamid,
+          replyText:
+            'For your privacy, please send a clear photo or screenshot (JPG/PNG) of your ID instead of a PDF so we can safely mask sensitive digits before saving.',
+          effectiveWaba,
+          messagingAdapter,
+        });
+        return { status: 'needs_review', classification: 'id_doc' };
+      }
       const idRes = await applyOrStageMultiIdOcrOnHousehold({
         household,
         wedding,
@@ -1588,7 +1612,6 @@ export async function processWhatsAppInboundMediaOcr(input: {
       household.markModified('ocrReviewQueue');
       await household.save();
 
-      const shouldMask = wedding.maskSensitiveIds !== false;
       const firstLast4 = idRes.last4List[0];
       const firstReviewId = idRes.reviewItems[0]?._id;
       const idNoun = shouldMask ? 'Masked Guest ID Proof' : 'Guest ID Proof';
@@ -2554,7 +2577,8 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
   maskedLast4?: string;
   idDocumentType: IdDocumentType;
 }> {
-  if (input.wedding?.aiOcrEnabled === false) {
+  const shouldMask = input.wedding?.maskSensitiveIds !== false;
+  if (input.wedding?.aiOcrEnabled === false && !shouldMask) {
     return {
       finalStorageKey: input.rawStorageKey,
       maskedOnServer: false,
@@ -2567,6 +2591,12 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
   try {
     const stream = await storage.getObjectStream(input.rawStorageKey);
     if (!stream) {
+      if (shouldMask) {
+        const err: any = new Error('Uploaded ID file could not be read for safe masking.');
+        err.status = 400;
+        err.code = 'ID_MASKING_SOURCE_MISSING';
+        throw err;
+      }
       return {
         finalStorageKey: input.rawStorageKey,
         maskedOnServer: false,
@@ -2577,6 +2607,22 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
     const looksLikePdf =
       input.rawStorageKey.toLowerCase().endsWith('.pdf') ||
       rawBuffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    if (shouldMask && looksLikePdf) {
+      await storage.deleteObject(input.rawStorageKey).catch(() => {});
+      const err: any = new Error(
+        'Please upload a clear photo or screenshot (JPG/PNG/WebP) of the ID so sensitive digits can be safely flat-masked.'
+      );
+      err.status = 400;
+      err.code = 'ID_PDF_REQUIRES_RASTERIZED_IMAGE';
+      throw err;
+    }
+    if (input.wedding?.aiOcrEnabled === false) {
+      return {
+        finalStorageKey: input.rawStorageKey,
+        maskedOnServer: false,
+        idDocumentType: input.fallbackIdDocType,
+      };
+    }
     const resolvedMime = looksLikePdf
       ? 'application/pdf'
       : input.rawStorageKey.toLowerCase().endsWith('.png')
@@ -2585,7 +2631,6 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
       ? 'image/webp'
       : 'image/jpeg';
 
-    const shouldMask = input.wedding?.maskSensitiveIds !== false;
     const fileNamePart = input.rawStorageKey.split('/').pop() || 'guest-id';
     const ocr = await getOcrAdapter().classifyAndExtract({
       buffer: rawBuffer,
@@ -2597,6 +2642,15 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
     });
 
     if (ocr.documentClass !== 'id_doc' || !ocr.idProof) {
+      if (shouldMask) {
+        await storage.deleteObject(input.rawStorageKey).catch(() => {});
+        const err: any = new Error(
+          'Could not verify this image as a valid Government ID for safe masking. Please upload a clearer JPG/PNG photo.'
+        );
+        err.status = 400;
+        err.code = 'ID_MASKING_CLASSIFICATION_FAILED';
+        throw err;
+      }
       return {
         finalStorageKey: input.rawStorageKey,
         maskedOnServer: false,
@@ -2658,6 +2712,10 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
     };
   } catch (err: any) {
     console.warn('[Wedding Planner ID Mask OCR Warning]', String(err?.message || err).slice(0, 200));
+    if (shouldMask) {
+      await storage.deleteObject(input.rawStorageKey).catch(() => {});
+      throw err;
+    }
     return {
       finalStorageKey: input.rawStorageKey,
       maskedOnServer: false,

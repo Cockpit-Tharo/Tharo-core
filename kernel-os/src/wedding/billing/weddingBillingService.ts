@@ -547,19 +547,44 @@ export async function processWeddingOrderRefundAtomic(input: {
 
   let creditsReversed = 0;
   if (transitioned.creditsGranted > 0) {
-    const agency = await Agency.findById(transitioned.agencyId).select('entitlements').lean();
-    const curCredits = Math.max(0, Number(agency?.entitlements?.eventCreditsRemaining || 0));
-    creditsReversed = Math.min(Number(transitioned.creditsGranted || 0), curCredits);
-    const updatedAgency = await Agency.findOneAndUpdate(
-      { _id: transitioned.agencyId },
+    const reqReverse = Number(transitioned.creditsGranted || 0);
+    // Atomic conditional debit prevents over-debiting under concurrent refunds
+    const debitedFull = await Agency.findOneAndUpdate(
       {
-        ...(creditsReversed > 0
-          ? { $inc: { 'entitlements.eventCreditsRemaining': -creditsReversed } }
-          : {}),
+        _id: transitioned.agencyId,
+        'entitlements.eventCreditsRemaining': { $gte: reqReverse },
+      },
+      {
+        $inc: { 'entitlements.eventCreditsRemaining': -reqReverse },
         $set: { 'entitlements.updatedAt': now },
       },
       { new: true }
     ).lean();
+    let updatedAgency = debitedFull;
+    if (debitedFull) {
+      creditsReversed = reqReverse;
+    } else {
+      const agency = await Agency.findById(transitioned.agencyId).select('entitlements').lean();
+      const avail = Math.max(0, Number(agency?.entitlements?.eventCreditsRemaining || 0));
+      creditsReversed = Math.min(reqReverse, avail);
+      if (creditsReversed > 0) {
+        const partial = await Agency.findOneAndUpdate(
+          {
+            _id: transitioned.agencyId,
+            'entitlements.eventCreditsRemaining': { $gte: creditsReversed },
+          },
+          {
+            $inc: { 'entitlements.eventCreditsRemaining': -creditsReversed },
+            $set: { 'entitlements.updatedAt': now },
+          },
+          { new: true }
+        ).lean();
+        updatedAgency = partial;
+        if (!partial) creditsReversed = 0;
+      } else {
+        updatedAgency = agency;
+      }
+    }
     if (updatedAgency) {
       await Agency.updateOne(
         { _id: transitioned.agencyId },
