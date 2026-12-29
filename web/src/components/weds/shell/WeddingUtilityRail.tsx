@@ -9,11 +9,10 @@ import {
   Building2,
   Check,
   ChevronRight,
-  Headphones,
+  FileCheck2,
   Key,
   Layers,
   LayoutGrid,
-  Lock,
   LogOut,
   MessageSquare,
   Moon,
@@ -66,12 +65,12 @@ const POPOVER_SPRING = { type: 'spring' as const, stiffness: 460, damping: 38, m
 const SECTION_ICONS: Record<WeddingSettingsSectionId, React.ReactNode> = {
   agency: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
   team: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
-  governance: <SlidersHorizontal className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-  waba: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+  operations: <SlidersHorizontal className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
   catalogs: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+  waba: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+  privacy: <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
   billing: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-  security: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
-  help_support: <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
+  account: <User className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
 };
 
 export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
@@ -454,13 +453,13 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                       type="button"
                       onClick={() => {
                         handleClose();
-                        onOpenSettings('help_support');
+                        onOpenSettings('account');
                       }}
                       className={rowClass(false)}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
-                        <span>Help &amp; Contact Support</span>
+                        <User className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+                        <span>Account &amp; Session</span>
                       </span>
                     </button>
                   </div>
@@ -527,8 +526,8 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                             {[
                               {
                                 id: 'connectors',
-                                title: 'WABA Sender & CoEx Security',
-                                subtitle: 'Our Number vs Own WABA · AES-256 Encrypted',
+                                title: 'WhatsApp Sender & Security',
+                                subtitle: 'Platform Number vs Own Number · Encrypted',
                                 tab: 'connectors',
                                 subTab: undefined as string | undefined,
                                 requiresWedding: false,

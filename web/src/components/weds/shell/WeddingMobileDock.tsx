@@ -7,10 +7,9 @@ import {
   Building2,
   ChevronRight,
   Clock,
-  Headphones,
+  FileCheck2,
   Key,
   Layers,
-  Lock,
   LogOut,
   MapPin,
   MessageSquare,
@@ -248,29 +247,29 @@ export const WeddingMobileProfileView: React.FC<{
       icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
       bg: 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-200/80 dark:border-indigo-800/60',
     },
-    governance: {
+    operations: {
       icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
       bg: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60',
-    },
-    waba: {
-      icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
     },
     catalogs: {
       icon: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
       bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
     },
+    waba: {
+      icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
+    },
+    privacy: {
+      icon: <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      bg: 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-800/60',
+    },
     billing: {
       icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
       bg: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60',
     },
-    security: {
-      icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+    account: {
+      icon: <User className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
       bg: 'bg-rose-50 dark:bg-rose-950/50 border-rose-200/80 dark:border-rose-800/60',
-    },
-    help_support: {
-      icon: <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
-      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
     },
   };
 
@@ -290,7 +289,7 @@ export const WeddingMobileProfileView: React.FC<{
                 {displayName}
               </h1>
               <div className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mt-0.5 capitalize">
-                {(plannerIdentity?.role || 'super_admin').replace(/_/g, ' ')}
+                {plannerIdentity?.role ? plannerIdentity.role.replace(/_/g, ' ') : 'Planner'}
               </div>
               <div className="flex items-center gap-1 text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                 <MapPin className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
@@ -303,7 +302,7 @@ export const WeddingMobileProfileView: React.FC<{
             <button
               type="button"
               onClick={onOpenEditProfile}
-              className="min-h-[44px] px-3 rounded-xl bg-slate-900/6 hover:bg-slate-900/10 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-900 dark:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+              className="min-h-[44px] px-3 rounded-xl bg-slate-900/6 hover:bg-slate-900/10 dark:bg-[#1e2028] dark:hover:bg-[#272a33] text-slate-900 dark:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
             >
               <User className="w-3.5 h-3.5" />
               <span>Planner Profile</span>
@@ -340,7 +339,7 @@ export const WeddingMobileProfileView: React.FC<{
             <button
               type="button"
               onClick={() => onOpenSettings('billing', { anchorId: 'wedding-billing-credits' })}
-              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.08] text-left cursor-pointer"
+              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-left cursor-pointer"
             >
               <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Event Credits</div>
               <div className="text-sm font-bold text-slate-900 dark:text-white mt-1">
@@ -351,7 +350,7 @@ export const WeddingMobileProfileView: React.FC<{
             <button
               type="button"
               onClick={() => onOpenSettings('billing', { anchorId: 'wedding-billing-credits' })}
-              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.08] text-left cursor-pointer"
+              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-left cursor-pointer"
             >
               <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Weddings</div>
               <div className="text-sm font-bold text-slate-900 dark:text-white mt-1">
@@ -362,7 +361,7 @@ export const WeddingMobileProfileView: React.FC<{
             <button
               type="button"
               onClick={() => onOpenSettings('billing', { anchorId: 'wedding-meta-spend' })}
-              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.08] text-left cursor-pointer"
+              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-left cursor-pointer"
             >
               <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Meta Spend</div>
               <div className="text-sm font-bold text-slate-900 dark:text-white mt-1 truncate">
@@ -429,7 +428,7 @@ export const WeddingMobileProfileView: React.FC<{
               type="text"
               value={settingsQuery}
               onChange={(e) => setSettingsQuery(e.target.value)}
-              placeholder="Search settings (Agency, RBAC, WhatsApp, Credits)"
+              placeholder="Search settings (Agency, Team, WhatsApp, Credits)"
               aria-label="Search settings"
               className={`w-full h-full bg-transparent pl-8 ${
                 settingsQuery ? 'pr-8' : 'pr-3'

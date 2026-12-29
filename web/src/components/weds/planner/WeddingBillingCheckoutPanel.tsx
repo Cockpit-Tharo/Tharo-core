@@ -88,6 +88,7 @@ interface GstProfile {
 interface WeddingBillingCheckoutPanelProps {
   compact?: boolean;
   preselectedWeddingId?: string | null;
+  isSuperAdmin?: boolean;
   onEntitledChange?: () => Promise<void> | void;
 }
 
@@ -119,6 +120,7 @@ function computeClientGstPreview(subtotalPaise: number, taxType: 'CGST_SGST' | '
 export function WeddingBillingCheckoutPanel({
   compact = false,
   preselectedWeddingId = null,
+  isSuperAdmin = false,
   onEntitledChange,
 }: WeddingBillingCheckoutPanelProps) {
   const [loading, setLoading] = useState(true);
@@ -295,6 +297,7 @@ export function WeddingBillingCheckoutPanel({
   );
 
   const canCheckout =
+    isSuperAdmin &&
     !checkoutBusy &&
     activeSubtotalPaise > 0 &&
     (!isAddonSku || (Boolean(selectedWeddingId) && !isWabaAlreadyUnlocked));
@@ -325,7 +328,7 @@ export function WeddingBillingCheckoutPanel({
         });
         setBanner({
           tone: 'info',
-          text: `Mock Checkout order ${res.orderId} created (${formatInrFromPaise(res.totalPaise)}). Click Check Order Status after webhook/mock confirmation.`,
+          text: `Test order ${res.orderId} created (${formatInrFromPaise(res.totalPaise)}). Tap Verify Order Status after test approval.`,
           orderId: res.orderId,
         });
         await loadCatalog();
@@ -424,7 +427,7 @@ export function WeddingBillingCheckoutPanel({
               Test / Mock Order Ready: <span className="font-mono">{mockPendingOrder.orderId}</span>
             </div>
             <div className="text-[11px] text-slate-600 dark:text-zinc-400">
-              Total ₹{mockPendingOrder.amountInr.toLocaleString('en-IN')} · Complete payment via webhook or verify after test approval.
+              Total ₹{mockPendingOrder.amountInr.toLocaleString('en-IN')} · Verify status once payment confirmation arrives.
             </div>
           </div>
           <button
@@ -460,7 +463,7 @@ export function WeddingBillingCheckoutPanel({
           </div>
           {freeSandboxSku && entitlements.planType === 'free_sandbox' && (
             <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-slate-100 dark:bg-[#1c1c22] text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-white/10">
-              Free Sandbox · Demo (25 guests)
+              Starter Trial · Demo (25 guests)
             </span>
           )}
         </div>
@@ -512,33 +515,33 @@ export function WeddingBillingCheckoutPanel({
 
         {/* Custom Event Credits Tiered Stepper */}
         <div
-          onClick={() => setSelectedSku('custom_credits')}
-          className={`rounded-xl border p-3 transition cursor-pointer ${
+          className={`rounded-xl border p-3 transition ${
             selectedSku === 'custom_credits'
               ? 'border-teal-600 dark:border-teal-400 bg-teal-50/75 dark:bg-teal-950/30 ring-1 ring-teal-600/30'
               : 'border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-[#17181b] hover:border-teal-500/45'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+            <button
+              type="button"
+              onClick={() => setSelectedSku('custom_credits')}
+              className="text-left min-w-0 flex-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg"
+            >
               <div className="text-xs font-bold text-slate-900 dark:text-white">
                 Custom Event Credits (1–100)
               </div>
               <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
                 Rate: {formatInrFromPaise(resolveClientCustomCreditUnitPaise(customQty))}/credit · Tiered 1–4 (₹9,999), 5–14 (₹7,999), 15+ (₹6,666)
               </div>
-            </div>
-            <div
-              className="flex items-center gap-1.5"
-              onClick={(e) => {
-                e.stopPropagation();
-                setSelectedSku('custom_credits');
-              }}
-            >
+            </button>
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 aria-label="Decrease credit quantity"
-                onClick={() => setCustomQtyInput(String(Math.max(1, customQty - 1)))}
+                onClick={() => {
+                  setSelectedSku('custom_credits');
+                  setCustomQtyInput(String(Math.max(1, customQty - 1)));
+                }}
                 className="w-11 h-11 md:w-8 md:h-8 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1c1c22] flex items-center justify-center cursor-pointer"
               >
                 <Minus className="w-3.5 h-3.5" />
@@ -548,6 +551,7 @@ export function WeddingBillingCheckoutPanel({
                 min={1}
                 max={100}
                 value={customQtyInput}
+                onFocus={() => setSelectedSku('custom_credits')}
                 onChange={(e) => setCustomQtyInput(e.target.value)}
                 onBlur={() => setCustomQtyInput(String(customQty))}
                 aria-label="Custom credit quantity"
@@ -556,7 +560,10 @@ export function WeddingBillingCheckoutPanel({
               <button
                 type="button"
                 aria-label="Increase credit quantity"
-                onClick={() => setCustomQtyInput(String(Math.min(100, customQty + 1)))}
+                onClick={() => {
+                  setSelectedSku('custom_credits');
+                  setCustomQtyInput(String(Math.min(100, customQty + 1)));
+                }}
                 className="w-11 h-11 md:w-8 md:h-8 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1c1c22] flex items-center justify-center cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -659,7 +666,7 @@ export function WeddingBillingCheckoutPanel({
             Order Summary &amp; GST Tax Breakdown
           </div>
           <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-md bg-white dark:bg-[#1c1c22] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300">
-            SAC 998314 · {gstProfile?.placeOfSupply || 'Inter-State (IGST)'}
+            18% GST · {gstProfile?.placeOfSupply || 'Inter-State (IGST)'}
           </span>
         </div>
 
@@ -701,8 +708,14 @@ export function WeddingBillingCheckoutPanel({
         </div>
 
         <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-          GSTIN: {gstProfile?.gstin || 'Not set (update in Agency Profile for B2B GST credit)'} · Cashfree PG v2026-01-01
+          GSTIN: {gstProfile?.gstin || 'Not set (update in Agency Identity for B2B GST credit)'} · Secure payment via Cashfree
         </p>
+
+        {!isSuperAdmin && (
+          <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+            Only the studio owner (Super Admin) can purchase credits or add-ons.
+          </p>
+        )}
 
         <button
           type="button"
@@ -712,8 +725,10 @@ export function WeddingBillingCheckoutPanel({
         >
           <CreditCard className="w-4 h-4 shrink-0" />
           <span>
-            {checkoutBusy
-              ? 'Opening Cashfree Checkout'
+            {!isSuperAdmin
+              ? 'Studio Owner Required for Checkout'
+              : checkoutBusy
+              ? 'Opening Checkout'
               : isWabaAlreadyUnlocked
               ? 'Dedicated WhatsApp Already Unlocked for This Wedding'
               : `Pay ${formatInrFromPaise(gstPreview.totalPaise)} via Cashfree`}
@@ -821,7 +836,7 @@ export function WeddingBillingCheckoutPanel({
               <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
                 <table className="w-full text-xs border-collapse">
                   <thead>
-                    <tr className="bg-slate-50/90 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.08]">
+                    <tr className="bg-slate-50 dark:bg-[#17181b] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.08]">
                       <th className="px-3 py-2 text-left font-semibold text-[11px]">Date</th>
                       <th className="px-3 py-2 text-left font-semibold text-[11px]">Item &amp; Invoice</th>
                       <th className="px-3 py-2 text-right font-semibold text-[11px]">GST</th>

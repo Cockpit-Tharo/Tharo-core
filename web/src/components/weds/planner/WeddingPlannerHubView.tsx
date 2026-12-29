@@ -32,7 +32,7 @@ import { PlannerThemeDesignTab } from './PlannerThemeDesignTab';
 import { PlannerLogisticsTab } from './PlannerLogisticsTab';
 import { WeddingInviteConfigPanel } from './WeddingInviteConfigPanel';
 import { WeddingReadOnlyGuard, pluralize } from './WeddingFormControls';
-import { WeddingTeamHostsPanel } from './WeddingTeamHostsPanel';
+import { WeddingHostPortalTab } from './WeddingHostPortalTab';
 import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
 import { WeddingContactsView } from './WeddingContactsView';
 
@@ -109,7 +109,7 @@ const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: strin
   },
   team_hosts: {
     title: 'Host Portal',
-    subtitle: 'Assign planners, delegate lead control, and invite family hosts',
+    subtitle: 'Authorize family hosts, control view-only visibility, and share support contacts',
   },
   theme_design: {
     title: 'Theme & Invite Card',
@@ -1801,11 +1801,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
             {currentSubTab === 'team_hosts' && activeWedding && (
               <WeddingReadOnlyGuard isReadOnly={isSetupReadOnly}>
-                <WeddingTeamHostsPanel
+                <WeddingHostPortalTab
                   wedding={activeWedding}
-                  plannerUser={plannerUser}
-                  isAgencySuperAdmin={isAgencySuperAdmin}
-                  isLeadPlanner={isLeadPlannerOnActiveWedding}
+                  host={host}
                   isSetupReadOnly={isSetupReadOnly}
                   onRequestLeadControl={() => setEditReqModalOpen(true)}
                   onRefresh={async () => {

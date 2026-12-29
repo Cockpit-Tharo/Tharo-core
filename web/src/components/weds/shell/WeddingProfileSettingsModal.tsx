@@ -6,13 +6,14 @@ import {
   Building2,
   ChevronRight,
   Clock,
-  Headphones,
-  Lock,
+  FileCheck2,
   LogOut,
   MessageSquare,
+  Moon,
   Search,
   Settings,
   ShieldCheck,
+  Sun,
   User,
   Utensils,
   Wallet,
@@ -25,24 +26,25 @@ import {
   WeddingAgencyIdentitySettingsSection,
   WeddingBillingCreditsSettingsSection,
   WeddingCatalogsSettingsSection,
-  WeddingGovernanceDefaultsSettingsSection,
+  WeddingOperationsDefaultsSettingsSection,
+  WeddingPrivacyPermitsSettingsSection,
   WeddingWabaComplianceSettingsSection,
 } from '@/components/weds/planner/WeddingSettingsSections';
 
 export type WeddingSettingsSectionId =
   | 'agency'
   | 'team'
-  | 'governance'
-  | 'waba'
+  | 'operations'
   | 'catalogs'
+  | 'waba'
+  | 'privacy'
   | 'billing'
-  | 'security'
-  | 'help_support';
+  | 'account';
 
 export const WEDDING_SETTINGS_GROUPS: Array<{ id: string; label: string }> = [
-  { id: 'agency_team', label: 'Agency & Team' },
-  { id: 'whatsapp_catalogs', label: 'WhatsApp & Catalogs' },
-  { id: 'billing_security', label: 'Billing, Security & Support' },
+  { id: 'agency_team', label: 'Studio & Team' },
+  { id: 'operations_whatsapp', label: 'Operations & WhatsApp' },
+  { id: 'privacy_billing', label: 'Privacy, Billing & Account' },
 ];
 
 export interface WeddingSettingsModuleMeta {
@@ -57,58 +59,58 @@ export const WEDDING_SETTINGS_MODULES: WeddingSettingsModuleMeta[] = [
   {
     id: 'agency',
     groupId: 'agency_team',
-    title: 'Agency Identity & White-Labeling',
+    title: 'Agency Identity & White-Label',
     shortSubtitle: 'Agency name, GSTIN, letterhead logo, WhatsApp footer & custom domain',
-    keywords: ['agency', 'legal name', 'gstin', 'logo', 'letterhead', 'white label', 'custom domain', 'country', 'timezone', 'footer'],
+    keywords: ['agency', 'legal name', 'gstin', 'logo', 'letterhead', 'white label', 'custom domain', 'country', 'timezone', 'footer', 'cname'],
   },
   {
     id: 'team',
     groupId: 'agency_team',
-    title: 'Team & Per-Wedding RBAC',
-    shortSubtitle: 'Super Admin, Event Leads, per-wedding roles & granular module toggles',
-    keywords: ['team', 'staff', 'roles', 'rbac', 'permissions', 'invite', 'suspend', 'lead planner', 'co-planner', 'hospitality', 'transport'],
+    title: 'Team & Wedding Access',
+    shortSubtitle: 'Studio owner, event leads, per-wedding roles & access permissions',
+    keywords: ['team', 'staff', 'roles', 'permissions', 'invite', 'suspend', 'lead planner', 'co-planner', 'hospitality', 'transport'],
   },
   {
-    id: 'governance',
-    groupId: 'agency_team',
-    title: 'Agency Governance Defaults',
-    shortSubtitle: 'Default ID auto-purge days, gallery window, quiet hours & host guardrails',
-    keywords: ['governance', 'retention', 'purge', 'quiet hours', 'dnd', 'e-sign', 'co-planner', 'host permissions', 'defaults'],
-  },
-  {
-    id: 'waba',
-    groupId: 'whatsapp_catalogs',
-    title: 'WhatsApp & WABA Compliance',
-    shortSubtitle: 'Shared-WABA collision policy, fallback language, retries & opt-out registry',
-    keywords: ['whatsapp', 'waba', 'meta', 'collision', 'retry', 'backoff', 'webhooks', 'opt out', 'opt-out', 'compliance'],
+    id: 'operations',
+    groupId: 'operations_whatsapp',
+    title: 'Operations & Timing Defaults',
+    shortSubtitle: 'Quiet hours, new-wedding defaults & active wedding hotel/travel timings',
+    keywords: ['operations', 'quiet hours', 'dnd', 'timing', 'hotel check in', 'check out', 'reminders', 'travel lead', 'defaults'],
   },
   {
     id: 'catalogs',
-    groupId: 'whatsapp_catalogs',
-    title: 'Dietary, Beverage & Invite Catalogs',
-    shortSubtitle: 'Reusable meal tags, bar options, default invite tiers & RSVP question presets',
+    groupId: 'operations_whatsapp',
+    title: 'Meals, Drinks & Invite Catalogs',
+    shortSubtitle: 'Reusable meal tags, bar options, invite tiers & RSVP question presets',
     keywords: ['dietary', 'jain', 'veg', 'beverage', 'bar', 'invite tier', 'sahparivar', 'rsvp questions', 'catalog'],
   },
   {
+    id: 'waba',
+    groupId: 'operations_whatsapp',
+    title: 'WhatsApp & Sender Settings',
+    shortSubtitle: 'Number pool, multi-wedding routing, retries, opt-outs & concierge rules',
+    keywords: ['whatsapp', 'sender', 'meta', 'routing', 'retry', 'opt out', 'opt-out', 'concierge', 'pipo'],
+  },
+  {
+    id: 'privacy',
+    groupId: 'privacy_billing',
+    title: 'Privacy, ID Auto-Delete & Permits',
+    shortSubtitle: 'Post-wedding ID proof auto-delete window & venue permits vault',
+    keywords: ['privacy', 'id proof', 'auto delete', 'retention', 'purge', 'permits', 'venue', 'license', 'compliance'],
+  },
+  {
     id: 'billing',
-    groupId: 'billing_security',
+    groupId: 'privacy_billing',
     title: 'Billing, Event Credits & Meta Spend',
-    shortSubtitle: 'Event credit packs, GST tax invoices, credit ledger & per-wedding Meta spend',
-    keywords: ['billing', 'plan', 'event credits', 'ledger', 'meta spend', 'cashfree', 'single event', 'season pack', 'gst'],
+    shortSubtitle: 'Event credit packs, GST tax invoices, credit ledger & messaging spend',
+    keywords: ['billing', 'plan', 'event credits', 'ledger', 'meta spend', 'cashfree', 'single event', 'season pack', 'gst', 'invoice'],
   },
   {
-    id: 'security',
-    groupId: 'billing_security',
-    title: 'Security & Studio Session',
-    shortSubtitle: 'Authenticated planner identity, agency scope & session sign out',
-    keywords: ['security', 'session', 'logout', 'sign out', 'access', 'role'],
-  },
-  {
-    id: 'help_support',
-    groupId: 'billing_security',
-    title: 'Help & Contact Support',
-    shortSubtitle: 'Wedding hospitality operations support, priority escalation & setup guidance',
-    keywords: ['help', 'support', 'contact', 'ticket', 'email', 'phone'],
+    id: 'account',
+    groupId: 'privacy_billing',
+    title: 'Account, Appearance & Session',
+    shortSubtitle: 'Signed-in planner identity, theme preference, switch account & sign out',
+    keywords: ['account', 'appearance', 'dark mode', 'light mode', 'theme', 'session', 'logout', 'sign out', 'switch account'],
   },
 ];
 
@@ -121,6 +123,13 @@ function useWeddingModalScrollLock(active: boolean) {
       document.body.style.overflow = prevOverflow;
     };
   }, [active]);
+}
+
+function formatRoleLabel(role?: string | null): string {
+  if (!role) return 'Unverified';
+  if (role === 'super_admin') return 'Super Admin';
+  if (role === 'admin') return 'Event Lead';
+  return role.replace(/_/g, ' ');
 }
 
 export const WeddingPersonalProfileModal: React.FC<{
@@ -138,7 +147,7 @@ export const WeddingPersonalProfileModal: React.FC<{
     agencyId?: string;
   } | null>(null);
   const [agencyName, setAgencyName] = useState<string>('Wedding Studio');
-  const [agencyTier, setAgencyTier] = useState<string>('free_sandbox');
+  const [agencyTier, setAgencyTier] = useState<string>('starter');
   const [isMobileViewport, setIsMobileViewport] = useState(false);
 
   useEffect(() => {
@@ -170,7 +179,7 @@ export const WeddingPersonalProfileModal: React.FC<{
         if (agRes.status === 'fulfilled' && agRes.value?.agency) {
           const name = String(agRes.value.agency.name || 'Wedding Studio').replace(' — Dev Studio', '').trim();
           setAgencyName(name);
-          setAgencyTier(String(agRes.value.agency.entitlements?.planType || 'free_sandbox'));
+          setAgencyTier(String(agRes.value.agency.entitlements?.planType || 'starter'));
         }
       })
       .finally(() => {
@@ -197,17 +206,17 @@ export const WeddingPersonalProfileModal: React.FC<{
       <div
         onClick={onClose}
         aria-hidden="true"
-        className="fixed inset-0 z-[119] bg-black/[0.20] dark:bg-black/[0.38] lg:z-40 lg:bg-transparent"
+        className="fixed inset-0 z-[119] bg-black/[0.28] dark:bg-black/[0.52] lg:z-40 lg:bg-transparent"
       />
 
       <div
         role="dialog"
-        aria-modal="false"
+        aria-modal="true"
         aria-label="Planner & Agency Profile"
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
         onClick={(e) => e.stopPropagation()}
-        className="fixed z-[120] lg:z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] lg:top-3 lg:bottom-3 lg:w-[min(780px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col"
+        className="fixed z-[120] lg:z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] lg:top-3 lg:bottom-3 lg:w-[min(780px,calc(100vw-76px))] bg-white dark:bg-[#121216] rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.32)] overflow-hidden flex flex-col"
       >
         <div className="px-5 sm:px-6 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -219,7 +228,7 @@ export const WeddingPersonalProfileModal: React.FC<{
                 Planner &amp; Agency Profile
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
-                Verified planner session identity and active wedding agency context
+                Signed-in planner identity and active wedding studio
               </p>
             </div>
           </div>
@@ -235,7 +244,7 @@ export const WeddingPersonalProfileModal: React.FC<{
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-          <div className="p-5 rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+          <div className="p-5 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="w-14 h-14 rounded-2xl bg-[#008069] text-white font-bold text-lg flex items-center justify-center shrink-0">
@@ -247,7 +256,7 @@ export const WeddingPersonalProfileModal: React.FC<{
                       {displayName}
                     </h3>
                     <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 capitalize">
-                      {(plannerUser?.agencyRole || plannerUser?.role || 'planner').replace(/_/g, ' ')}
+                      {formatRoleLabel(plannerUser?.agencyRole || plannerUser?.role)}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
@@ -262,20 +271,20 @@ export const WeddingPersonalProfileModal: React.FC<{
                   onClose();
                   onOpenAgencySettings();
                 }}
-                className="h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] text-white text-xs font-semibold cursor-pointer"
+                className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] text-white text-xs font-semibold cursor-pointer"
               >
                 Edit Agency Identity
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-200/70 dark:border-white/[0.08] text-xs">
-              <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.08]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-200/70 dark:border-white/10 text-xs">
+              <div className="p-3 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10">
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Signed-in Email</div>
                 <div className="font-semibold text-slate-900 dark:text-white mt-0.5 truncate">
                   {loading ? 'Loading' : plannerUser?.email || 'Not configured'}
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.08]">
+              <div className="p-3 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10">
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Mobile / WhatsApp</div>
                 <div className="font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums truncate">
                   {loading ? 'Loading' : plannerUser?.phoneE164 || 'Not configured'}
@@ -285,7 +294,7 @@ export const WeddingPersonalProfileModal: React.FC<{
           </div>
         </div>
 
-        <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] lg:pb-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] lg:pb-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50 dark:bg-[#14151a] flex items-center justify-between gap-3 shrink-0">
           <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium truncate">
             Active Studio:{' '}
             <span className="font-semibold text-slate-800 dark:text-zinc-200">{agencyName}</span>
@@ -322,16 +331,15 @@ export const WeddingSettingsModal: React.FC<{
   const [settingsQuery, setSettingsQuery] = useState('');
   const [highlightedAnchor, setHighlightedAnchor] = useState<string | null>(initialAnchorId);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
-  const [agencyName, setAgencyName] = useState<string>(() => {
-    if (typeof window === 'undefined') return 'Wedding Agency';
-    return window.localStorage.getItem('tharo_wedding_agency_name') || 'Wedding Agency';
-  });
+  const [agencyName, setAgencyName] = useState<string>('Wedding Agency');
   const [sessionUser, setSessionUser] = useState<{
     name?: string;
     email?: string;
+    phoneE164?: string;
     agencyRole?: string;
     role?: string;
   } | null>(null);
+  const [themePref, setThemePref] = useState<'light' | 'dark' | 'system'>('light');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
@@ -339,6 +347,16 @@ export const WeddingSettingsModal: React.FC<{
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    try {
+      const saved = window.localStorage.getItem('tharo_wedding_theme_pref');
+      if (saved === 'light' || saved === 'dark' || saved === 'system') {
+        setThemePref(saved);
+      } else {
+        setThemePref(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+      }
+      const storedAgency = window.localStorage.getItem('tharo_wedding_agency_name');
+      if (storedAgency) setAgencyName(storedAgency);
+    } catch {}
     const syncAgency = (ev?: Event) => {
       const detailName = (ev as CustomEvent<{ name?: string }> | undefined)?.detail?.name;
       if (detailName) setAgencyName(detailName);
@@ -379,14 +397,14 @@ export const WeddingSettingsModal: React.FC<{
     if (!isOpen) return;
     queueMicrotask(() => {
       const fallbackSection: WeddingSettingsSectionId | null =
-        typeof window !== 'undefined' && window.innerWidth < 768 ? null : 'agency';
+        typeof window !== 'undefined' && window.innerWidth < 1024 ? null : 'agency';
       setActiveSection(initialSection || fallbackSection);
       setHighlightedAnchor(initialAnchorId || null);
       if (initialSearchFocus) setSettingsQuery('');
     });
     const focusTimer = initialSearchFocus
       ? window.setTimeout(() => {
-          if (searchInputRef.current && window.innerWidth >= 768) searchInputRef.current.focus();
+          if (searchInputRef.current && window.innerWidth >= 1024) searchInputRef.current.focus();
           else mobileSearchInputRef.current?.focus();
         }, 60)
       : null;
@@ -429,49 +447,63 @@ export const WeddingSettingsModal: React.FC<{
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
 
+  const handleApplyThemePref = (next: 'light' | 'dark' | 'system') => {
+    setThemePref(next);
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('tharo_wedding_theme_pref', next);
+    } catch {}
+    const wantsDark =
+      next === 'dark'
+        ? true
+        : next === 'light'
+        ? false
+        : Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+    const currentlyDark = document.documentElement.classList.contains('dark');
+    if (wantsDark !== currentlyDark) {
+      document.documentElement.classList.toggle('dark', wantsDark);
+      try {
+        window.localStorage.setItem('darkMode', String(wantsDark));
+        window.dispatchEvent(new CustomEvent('tharo:theme-changed', { detail: { isDarkMode: wantsDark } }));
+      } catch {}
+    }
+  };
+
   const sectionIcons: Record<
     WeddingSettingsSectionId,
-    { icon: React.ReactNode; badge: string; iconBg: string }
+    { icon: React.ReactNode; iconBg: string }
   > = {
     agency: {
       icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
-      badge: 'Agency Profile & Domain',
       iconBg: 'bg-sky-50 dark:bg-sky-950/50 border-sky-200/80 dark:border-sky-800/60',
     },
     team: {
       icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
-      badge: 'Planner RBAC',
       iconBg: 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-200/80 dark:border-indigo-800/60',
     },
-    governance: {
+    operations: {
       icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-      badge: 'Retention & Guardrails',
       iconBg: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60',
-    },
-    waba: {
-      icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-      badge: 'WABA Compliance',
-      iconBg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
     },
     catalogs: {
       icon: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-      badge: 'Dietary & Tiers',
       iconBg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
+    },
+    waba: {
+      icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconBg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
+    },
+    privacy: {
+      icon: <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconBg: 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-800/60',
     },
     billing: {
       icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-      badge: 'Credits & Invoices',
       iconBg: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60',
     },
-    security: {
-      icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
-      badge: 'Session & Access',
+    account: {
+      icon: <User className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
       iconBg: 'bg-rose-50 dark:bg-rose-950/50 border-rose-200/80 dark:border-rose-800/60',
-    },
-    help_support: {
-      icon: <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
-      badge: 'Support',
-      iconBg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
     },
   };
 
@@ -495,17 +527,17 @@ export const WeddingSettingsModal: React.FC<{
       <div
         onClick={onClose}
         aria-hidden="true"
-        className="fixed inset-0 z-[119] bg-black/[0.20] dark:bg-black/[0.38] lg:z-40 lg:bg-transparent"
+        className="fixed inset-0 z-[119] bg-black/[0.28] dark:bg-black/[0.52] lg:z-40 lg:bg-transparent"
       />
 
       <div
         role="dialog"
-        aria-modal="false"
+        aria-modal="true"
         aria-label="Event Planner OS Settings"
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
         onClick={(e) => e.stopPropagation()}
-        className="fixed z-[120] lg:z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] lg:top-3 lg:bottom-3 lg:w-[min(1060px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col"
+        className="fixed z-[120] lg:z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] lg:top-3 lg:bottom-3 lg:w-[min(1060px,calc(100vw-76px))] bg-white dark:bg-[#121216] rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.32)] overflow-hidden flex flex-col"
       >
         <div className="px-5 sm:px-6 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -530,7 +562,7 @@ export const WeddingSettingsModal: React.FC<{
               <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                 {activeNavCard
                   ? activeNavCard.shortSubtitle
-                  : 'Agency identity, per-wedding RBAC, governance defaults, WhatsApp compliance & event credits'}
+                  : 'Agency identity, team access, operations, catalogs, WhatsApp, privacy, billing & account'}
               </p>
             </div>
           </div>
@@ -546,7 +578,7 @@ export const WeddingSettingsModal: React.FC<{
         </div>
 
         <div className="flex-1 overflow-hidden flex flex-col lg:flex-row min-h-0">
-          <aside className="hidden lg:flex w-64 shrink-0 border-r border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] p-3 flex-col gap-2 overflow-y-auto [scrollbar-width:thin]">
+          <aside className="hidden lg:flex w-64 shrink-0 border-r border-slate-200/70 dark:border-white/10 bg-slate-50 dark:bg-[#14151a] p-3 flex-col gap-2 overflow-y-auto [scrollbar-width:thin]">
             <div className="group/search relative flex items-center h-8.5 rounded-xl salon-tahoe-search-well shrink-0">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
@@ -579,7 +611,7 @@ export const WeddingSettingsModal: React.FC<{
               return (
                 <div
                   key={grp.id}
-                  className={grpIdx > 0 ? 'pt-2 border-t border-slate-200/60 dark:border-white/[0.07] space-y-0.5' : 'space-y-0.5'}
+                  className={grpIdx > 0 ? 'pt-2 border-t border-slate-200/60 dark:border-white/10 space-y-0.5' : 'space-y-0.5'}
                 >
                   <div className="px-2.5 pb-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                     {grp.label}
@@ -594,8 +626,8 @@ export const WeddingSettingsModal: React.FC<{
                         onClick={() => setActiveSection(mod.id)}
                         className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
                           isSelected
-                            ? 'bg-slate-900/7 dark:bg-white/10 text-slate-950 dark:text-white font-semibold'
-                            : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-900/4 dark:hover:bg-white/6'
+                            ? 'bg-slate-900/7 dark:bg-[#23252b] text-slate-950 dark:text-white font-semibold'
+                            : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-900/4 dark:hover:bg-[#1c1d22]'
                         }`}
                       >
                         <span className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${visual.iconBg}`}>
@@ -610,22 +642,22 @@ export const WeddingSettingsModal: React.FC<{
             })}
           </aside>
 
-          <div ref={contentScrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
-            {!activeSection || (normalizedQuery && !activeSection) ? (
+          <div ref={contentScrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0 bg-white dark:bg-[#121216]">
+            {!activeSection ? (
               <div className="space-y-5">
                 <div className="lg:hidden">
-                  <div className="group/search relative flex items-center h-9 rounded-xl salon-tahoe-search-well">
+                  <div className="group/search relative flex items-center h-10 rounded-xl salon-tahoe-search-well">
                     <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
                       ref={mobileSearchInputRef}
                       type="text"
                       value={settingsQuery}
                       onChange={(e) => setSettingsQuery(e.target.value)}
-                      placeholder="Search settings (Agency, RBAC, WhatsApp, Credits)"
+                      placeholder="Search settings (Agency, Team, WhatsApp, Credits)"
                       aria-label="Search settings"
                       className={`w-full h-full bg-transparent pl-8 ${
                         settingsQuery ? 'pr-7' : 'pr-3'
-                      } rounded-xl text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:text-slate-400/95 focus:outline-none`}
+                      } rounded-xl text-base md:text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:text-slate-400/95 focus:outline-none`}
                     />
                     {settingsQuery && (
                       <button
@@ -633,7 +665,7 @@ export const WeddingSettingsModal: React.FC<{
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => setSettingsQuery('')}
                         aria-label="Clear search"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-slate-300/75 dark:bg-white/16 flex items-center justify-center cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-300/75 dark:bg-white/16 flex items-center justify-center cursor-pointer"
                       >
                         <X className="w-2.5 h-2.5 stroke-[2.5]" />
                       </button>
@@ -655,7 +687,7 @@ export const WeddingSettingsModal: React.FC<{
                               key={mod.id}
                               type="button"
                               onClick={() => setActiveSection(mod.id)}
-                              className="group min-h-[120px] p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] hover:border-slate-300 dark:hover:border-white/20 text-left transition-colors cursor-pointer flex items-start gap-3"
+                              className="group min-h-[112px] p-4 rounded-2xl bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 text-left transition-colors cursor-pointer flex items-start gap-3"
                             >
                               <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${visual.iconBg}`}>
                                 {visual.icon}
@@ -683,80 +715,107 @@ export const WeddingSettingsModal: React.FC<{
               <div>
                 {activeSection === 'agency' && <WeddingAgencyIdentitySettingsSection />}
                 {activeSection === 'team' && <WeddingTeamAccessSettingsSection />}
-                {activeSection === 'governance' && <WeddingGovernanceDefaultsSettingsSection />}
-                {activeSection === 'waba' && <WeddingWabaComplianceSettingsSection />}
+                {activeSection === 'operations' && <WeddingOperationsDefaultsSettingsSection />}
                 {activeSection === 'catalogs' && <WeddingCatalogsSettingsSection />}
+                {activeSection === 'waba' && <WeddingWabaComplianceSettingsSection />}
+                {activeSection === 'privacy' && <WeddingPrivacyPermitsSettingsSection />}
                 {activeSection === 'billing' && <WeddingBillingCreditsSettingsSection />}
-                {activeSection === 'security' && (
+                {activeSection === 'account' && (
                   <div className="space-y-4">
-                    <div className="p-5 rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/[0.09] space-y-3">
-                      <div className="flex items-center justify-between gap-3">
+                    <div className="p-5 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-                            Active Event Planner Session
+                            Signed-In Planner Account
                           </h4>
                           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                            HttpOnly cookie-scoped session isolated to Event Planner OS
+                            Your active Wedding Studio session is isolated to this agency account
                           </p>
                         </div>
                         <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
-                          Verified
+                          {sessionUser ? 'Active' : 'Loading'}
                         </span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-200/70 dark:border-white/[0.08]">
-                        <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.08]">
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400">Operator</div>
-                          <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-200/70 dark:border-white/10">
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10">
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400">Name</div>
+                          <div className="font-semibold text-slate-900 dark:text-white mt-0.5 truncate">
                             {sessionUser?.name || agencyName}
                           </div>
                         </div>
-                        <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.08]">
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10">
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400">Contact</div>
+                          <div className="font-semibold text-slate-900 dark:text-white mt-0.5 truncate">
+                            {sessionUser?.email || sessionUser?.phoneE164 || '—'}
+                          </div>
+                        </div>
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10">
                           <div className="text-[11px] text-slate-500 dark:text-zinc-400">Role</div>
                           <div className="font-semibold text-slate-900 dark:text-white mt-0.5 capitalize">
-                            {(sessionUser?.agencyRole || sessionUser?.role || 'super_admin').replace(/_/g, ' ')}
+                            {formatRoleLabel(sessionUser?.agencyRole || sessionUser?.role)}
                           </div>
                         </div>
                       </div>
-                      <div className="pt-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void performWeddingSignOut();
-                          }}
-                          className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <LogOut className="w-3.5 h-3.5" />
-                          <span>Sign Out of Wedding Studio</span>
-                        </button>
+                    </div>
+
+                    <div className="p-5 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                            Appearance
+                          </h4>
+                          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                            Choose Light, Dark, or follow your device setting
+                          </p>
+                        </div>
+                        {themePref === 'dark' ? (
+                          <Moon className="w-4 h-4 text-blue-400 shrink-0" />
+                        ) : (
+                          <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-200/70 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 max-w-sm">
+                        {(['light', 'dark', 'system'] as const).map((pref) => {
+                          const selected = themePref === pref;
+                          return (
+                            <button
+                              key={pref}
+                              type="button"
+                              onClick={() => handleApplyThemePref(pref)}
+                              className={`min-h-[36px] rounded-lg text-xs font-semibold capitalize transition cursor-pointer ${
+                                selected
+                                  ? 'bg-white dark:bg-[#252730] text-slate-900 dark:text-white shadow-2xs'
+                                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                              }`}
+                            >
+                              {pref}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
-                  </div>
-                )}
-                {activeSection === 'help_support' && (
-                  <div className="p-5 rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/[0.09] space-y-3">
-                    <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                      <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
-                      <span>Event Planner Operations Support</span>
-                    </h4>
-                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
-                      Need priority assistance with Meta Embedded Signup v5, custom CNAME domain verification, high-volume destination wedding guest imports, or GST tax invoices?
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
-                      <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.08]">
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400">Priority Desk Email</div>
-                        <a
-                          href="mailto:support@tharo.in"
-                          className="font-semibold text-[#0f766e] dark:text-teal-400 hover:underline mt-0.5 block"
-                        >
-                          support@tharo.in
-                        </a>
-                      </div>
-                      <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.08]">
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400">Live Hospitality Support Hours</div>
-                        <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                          Daily · 08:00 AM – 11:00 PM IST
-                        </div>
-                      </div>
+
+                    <div className="p-5 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void performWeddingSignOut();
+                        }}
+                        className="tahoe-touch-target h-9 px-4 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>Switch Account</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void performWeddingSignOut();
+                        }}
+                        className="tahoe-touch-target h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out of Wedding Studio</span>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -765,7 +824,7 @@ export const WeddingSettingsModal: React.FC<{
           </div>
         </div>
 
-        <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] lg:pb-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] lg:pb-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50 dark:bg-[#14151a] flex items-center justify-between gap-3 shrink-0">
           <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium truncate">
             Active Studio:{' '}
             <span className="font-semibold text-slate-800 dark:text-zinc-200">{agencyName}</span>

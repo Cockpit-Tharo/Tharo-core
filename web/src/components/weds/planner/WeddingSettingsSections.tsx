@@ -6,12 +6,16 @@ import {
   AlertTriangle,
   Bot,
   Building2,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
+  FileCheck2,
   Globe,
   ImagePlus,
   MessageSquare,
+  Pencil,
   Plus,
   Receipt,
   RefreshCw,
@@ -29,6 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { copyTextSafe } from '@/weds/lib/routing';
 import {
   WEDDING_COUNTRY_TIMEZONES,
   detectCountryFromTimezone,
@@ -129,7 +134,8 @@ export function WeddingAgencyIdentitySettingsSection() {
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
-  const [isSuperAdmin, setIsSuperAdmin] = useState(true);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [copiedDnsField, setCopiedDnsField] = useState<'host' | 'target' | null>(null);
 
   const [name, setName] = useState('');
   const [legalName, setLegalName] = useState('');
@@ -153,7 +159,7 @@ export function WeddingAgencyIdentitySettingsSection() {
     try {
       const res = await weddingApiFetch('/planner/agency');
       const ag = res?.agency || {};
-      setIsSuperAdmin((res?.user?.agencyRole || 'super_admin') === 'super_admin');
+      setIsSuperAdmin(res?.user?.agencyRole === 'super_admin');
       setName(String(ag.name || ''));
       setLegalName(String(ag.legalName || ''));
       setGstin(String(ag.gstin || ''));
@@ -396,7 +402,7 @@ export function WeddingAgencyIdentitySettingsSection() {
         <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.08] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="space-y-2">
             <span className="block font-semibold text-slate-700 dark:text-zinc-300">
-              Agency Letterhead Logo (Private R2)
+              Agency Letterhead Logo
             </span>
             <input
               ref={logoInputRef}
@@ -544,11 +550,62 @@ export function WeddingAgencyIdentitySettingsSection() {
         </div>
 
         {customDomain.trim() && (
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 text-[11px] text-slate-600 dark:text-zinc-300 space-y-1">
-            <div className="font-semibold text-slate-800 dark:text-zinc-100">DNS CNAME Record Required</div>
-            <p className="font-mono">
-              HOST: <span className="text-teal-700 dark:text-teal-300">{customDomain.trim()}</span> → TARGET:{' '}
-              <span className="text-teal-700 dark:text-teal-300">cname.weds.tharo.in</span>
+          <div className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 text-[11px] text-slate-600 dark:text-zinc-300 space-y-2">
+            <div className="font-semibold text-slate-800 dark:text-zinc-100">
+              Manual DNS CNAME Record Required
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 py-1.5">
+                <span className="font-mono truncate">
+                  <span className="text-slate-400 mr-1">HOST:</span>
+                  <span className="text-teal-700 dark:text-teal-300">{customDomain.trim()}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextSafe(customDomain.trim());
+                    if (ok) {
+                      setCopiedDnsField('host');
+                      window.setTimeout(() => setCopiedDnsField(null), 1600);
+                    }
+                  }}
+                  aria-label="Copy CNAME host"
+                  className="tahoe-touch-target w-7 h-7 rounded-md hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  {copiedDnsField === 'host' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-slate-500" />
+                  )}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 py-1.5">
+                <span className="font-mono truncate">
+                  <span className="text-slate-400 mr-1">TARGET:</span>
+                  <span className="text-teal-700 dark:text-teal-300">cname.weds.tharo.in</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextSafe('cname.weds.tharo.in');
+                    if (ok) {
+                      setCopiedDnsField('target');
+                      window.setTimeout(() => setCopiedDnsField(null), 1600);
+                    }
+                  }}
+                  aria-label="Copy CNAME target"
+                  className="tahoe-touch-target w-7 h-7 rounded-md hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  {copiedDnsField === 'target' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-slate-500" />
+                  )}
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              Add this CNAME record at your domain registrar. DNS propagation typically finishes within 15 minutes to 24 hours.
             </p>
           </div>
         )}
@@ -561,14 +618,14 @@ export function WeddingAgencyIdentitySettingsSection() {
 // 2. AGENCY GOVERNANCE DEFAULTS (Inherited by New Weddings)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function WeddingGovernanceDefaultsSettingsSection() {
+export function WeddingOperationsDefaultsSettingsSection() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [isSuperAdmin, setIsSuperAdmin] = useState(true);
+  const [savingTiming, setSavingTiming] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
 
   const [idRetentionDays, setIdRetentionDays] = useState('10');
-  const [galleryRetentionDays, setGalleryRetentionDays] = useState('45');
   const [quietEnabled, setQuietEnabled] = useState(true);
   const [quietStart, setQuietStart] = useState('22:00');
   const [quietEnd, setQuietEnd] = useState('07:00');
@@ -582,14 +639,38 @@ export function WeddingGovernanceDefaultsSettingsSection() {
     canSendBroadcasts: false,
   });
 
+  // Active wedding timing defaults (not yet on Agency schema)
+  const [weddings, setWeddings] = useState<any[]>([]);
+  const [activeWeddingId, setActiveWeddingId] = useState('');
+  const [prepLeadMin, setPrepLeadMin] = useState('60');
+  const [transitLeadMin, setTransitLeadMin] = useState('45');
+  const [minEventMin, setMinEventMin] = useState('60');
+  const [checkInTime, setCheckInTime] = useState('14:00');
+  const [checkOutTime, setCheckOutTime] = useState('11:00');
+
+  const syncTimingFromWedding = useCallback((w: any | null) => {
+    const cfg = w?.rsvpConfig || {};
+    setPrepLeadMin(String(cfg.prepReminderLeadMinutes ?? 60));
+    setTransitLeadMin(String(cfg.transitBufferMinutes ?? 45));
+    setMinEventMin(String(cfg.minAttendanceWindowMinutes ?? 60));
+    const inH = String(Math.max(0, Math.min(23, Number(cfg.hotelCheckInHour ?? 14)))).padStart(2, '0');
+    const inM = Number(cfg.hotelCheckInMinute ?? 0) >= 30 ? '30' : '00';
+    const outH = String(Math.max(0, Math.min(23, Number(cfg.hotelCheckOutHour ?? 11)))).padStart(2, '0');
+    const outM = Number(cfg.hotelCheckOutMinute ?? 0) >= 30 ? '30' : '00';
+    setCheckInTime(`${inH}:${inM}`);
+    setCheckOutTime(`${outH}:${outM}`);
+  }, []);
+
   const loadGovernance = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await weddingApiFetch('/planner/agency');
-      setIsSuperAdmin((res?.user?.agencyRole || 'super_admin') === 'super_admin');
+      const [res, wedRes] = await Promise.all([
+        weddingApiFetch('/planner/agency'),
+        weddingApiFetch('/planner/weddings').catch(() => ({ weddings: [] })),
+      ]);
+      setIsSuperAdmin(res?.user?.agencyRole === 'super_admin');
       const g = res?.agency?.governanceDefaults || {};
       setIdRetentionDays(String(g.defaultIdRetentionDays ?? 10));
-      setGalleryRetentionDays(String(g.defaultGalleryRetentionDays ?? 45));
       setQuietEnabled(g.whatsappQuietHoursEnabled !== false);
       setQuietStart(String(g.whatsappQuietHoursStart || '22:00'));
       setQuietEnd(String(g.whatsappQuietHoursEnd || '07:00'));
@@ -602,12 +683,21 @@ export function WeddingGovernanceDefaultsSettingsSection() {
         canOverrideCeremonies: Boolean(g.defaultHostPermissions?.canOverrideCeremonies),
         canSendBroadcasts: Boolean(g.defaultHostPermissions?.canSendBroadcasts),
       });
+      const list: any[] = Array.isArray(wedRes?.weddings) ? wedRes.weddings : [];
+      setWeddings(list);
+      const prefId =
+        typeof window !== 'undefined' ? window.localStorage.getItem('tharo_wedding_active_id') || '' : '';
+      const active = list.find((w) => String(w._id) === prefId) || list[0] || null;
+      if (active) {
+        setActiveWeddingId(String(active._id));
+        syncTimingFromWedding(active);
+      }
     } catch (err: any) {
-      setNotice({ text: err?.message || 'Unable to load governance defaults', tone: 'error' });
+      setNotice({ text: err?.message || 'Unable to load operations defaults', tone: 'error' });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [syncTimingFromWedding]);
 
   useEffect(() => {
     void loadGovernance();
@@ -615,15 +705,17 @@ export function WeddingGovernanceDefaultsSettingsSection() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isSuperAdmin) return;
     setSaving(true);
     setNotice(null);
     try {
+      const clampedRetention = Math.max(1, Math.min(90, Math.round(Number(idRetentionDays) || 10)));
+      setIdRetentionDays(String(clampedRetention));
       await weddingApiFetch('/planner/agency', {
         method: 'PATCH',
         body: JSON.stringify({
           governanceDefaults: {
-            defaultIdRetentionDays: Math.max(1, Math.min(365, Number(idRetentionDays) || 10)),
-            defaultGalleryRetentionDays: Math.max(1, Math.min(365, Number(galleryRetentionDays) || 45)),
+            defaultIdRetentionDays: clampedRetention,
             whatsappQuietHoursEnabled: quietEnabled,
             whatsappQuietHoursStart: quietStart,
             whatsappQuietHoursEnd: quietEnd,
@@ -633,11 +725,65 @@ export function WeddingGovernanceDefaultsSettingsSection() {
           },
         }),
       });
-      setNotice({ text: 'Saved Governance Defaults for newly created weddings.', tone: 'success' });
+      setNotice({ text: 'Saved studio operations defaults for new weddings.', tone: 'success' });
     } catch (err: any) {
-      setNotice({ text: err?.message || 'Failed to save governance defaults', tone: 'error' });
+      setNotice({ text: err?.message || 'Failed to save operations defaults', tone: 'error' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveActiveTiming = async () => {
+    if (!activeWeddingId) return;
+    setSavingTiming(true);
+    setNotice(null);
+    try {
+      const prepVal = Math.max(15, Math.min(360, Math.round(Number(prepLeadMin) || 60)));
+      const transitVal = Math.max(0, Math.min(360, Math.round(Number(transitLeadMin) || 45)));
+      const minVal = Math.max(0, Math.min(180, Math.round(Number(minEventMin) || 60)));
+      const [inH, inM] = checkInTime.split(':').map((n) => Number(n));
+      const [outH, outM] = checkOutTime.split(':').map((n) => Number(n));
+      setPrepLeadMin(String(prepVal));
+      setTransitLeadMin(String(transitVal));
+      setMinEventMin(String(minVal));
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(activeWeddingId)}/invite-config`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          rsvpConfig: {
+            prepReminderLeadMinutes: prepVal,
+            transitBufferMinutes: transitVal,
+            minAttendanceWindowMinutes: minVal,
+            hotelCheckInHour: Number.isFinite(inH) ? Math.max(0, Math.min(23, inH)) : 14,
+            hotelCheckInMinute: Number.isFinite(inM) && inM >= 30 ? 30 : 0,
+            hotelCheckOutHour: Number.isFinite(outH) ? Math.max(0, Math.min(23, outH)) : 11,
+            hotelCheckOutMinute: Number.isFinite(outM) && outM >= 30 ? 30 : 0,
+          },
+        }),
+      });
+      setWeddings((prev) =>
+        prev.map((w) =>
+          String(w._id) === activeWeddingId
+            ? {
+                ...w,
+                rsvpConfig: {
+                  ...(w.rsvpConfig || {}),
+                  prepReminderLeadMinutes: prepVal,
+                  transitBufferMinutes: transitVal,
+                  minAttendanceWindowMinutes: minVal,
+                  hotelCheckInHour: Number.isFinite(inH) ? inH : 14,
+                  hotelCheckInMinute: Number.isFinite(inM) && inM >= 30 ? 30 : 0,
+                  hotelCheckOutHour: Number.isFinite(outH) ? outH : 11,
+                  hotelCheckOutMinute: Number.isFinite(outM) && outM >= 30 ? 30 : 0,
+                },
+              }
+            : w
+        )
+      );
+      setNotice({ text: 'Saved Active Wedding Timing defaults.', tone: 'success' });
+    } catch (err: any) {
+      setNotice({ text: err?.message || 'Unable to save Active Wedding Timing.', tone: 'error' });
+    } finally {
+      setSavingTiming(false);
     }
   };
 
@@ -645,7 +791,7 @@ export function WeddingGovernanceDefaultsSettingsSection() {
     return (
       <div className="p-6 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
         <RefreshCw className="w-4 h-4 animate-spin text-teal-600" />
-        <span>Loading Agency Governance Defaults</span>
+        <span>Loading Operations &amp; Timing Defaults</span>
       </div>
     );
   }
@@ -654,81 +800,74 @@ export function WeddingGovernanceDefaultsSettingsSection() {
     <form data-wedding-surface="true" onSubmit={handleSave} className="space-y-4">
       <SectionNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
+      {!isSuperAdmin && (
+        <div className="rounded-xl px-3.5 py-2.5 text-xs font-medium bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 text-amber-900 dark:text-amber-200">
+          Read-only view: Only the studio owner (Super Admin) can change studio-wide defaults.
+        </div>
+      )}
+
       <div
         data-settings-anchor="wedding-governance-retention"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+        className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-4"
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
               <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-              <span>Retention, Quiet Hours &amp; Approval Guardrails</span>
+              <span>Quiet Hours, ID Default &amp; Approval Checks</span>
             </h4>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Inherited automatically by every new wedding created under this agency
+              Applied automatically to every new wedding created under this studio
             </p>
           </div>
           {isSuperAdmin && (
             <button
               type="submit"
               disabled={saving}
-              className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+              className="tahoe-touch-target h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{saving ? 'Saving' : 'Save Governance'}</span>
+              <span>{saving ? 'Saving' : 'Save Defaults'}</span>
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div className="max-w-xs text-xs">
           <label className="flex flex-col gap-1">
             <span className="font-semibold text-slate-700 dark:text-zinc-300">
-              Default Guest ID Proof Auto-Purge (Days Post-Wedding)
+              Default Guest ID Auto-Delete (Days Post-Wedding)
             </span>
             <input
               type="number"
               min={1}
-              max={365}
+              max={90}
               disabled={!isSuperAdmin}
               value={idRetentionDays}
               onChange={(e) => setIdRetentionDays(e.target.value)}
-              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="font-semibold text-slate-700 dark:text-zinc-300">
-              Default Gallery &amp; Keepsake ZIP Window (Days)
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={365}
-              disabled={!isSuperAdmin}
-              value={galleryRetentionDays}
-              onChange={(e) => setGalleryRetentionDays(e.target.value)}
+              onBlur={() => setIdRetentionDays(String(Math.max(1, Math.min(90, Math.round(Number(idRetentionDays) || 10)))))}
               className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
             />
           </label>
         </div>
 
-        <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.08] space-y-3">
+        <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 space-y-3">
           <WeddingTahoeToggle
             disabled={!isSuperAdmin}
             checked={quietEnabled}
             onChange={setQuietEnabled}
-            label="WhatsApp Quiet Hours / DND Window"
-            description="Suppress non-urgent RSVP nudges & marketing reminders overnight in the wedding's local venue timezone."
+            label="WhatsApp Quiet Hours"
+            description="Pause non-urgent RSVP reminders overnight in each wedding’s local timezone."
           />
 
           {quietEnabled && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pl-1">
               <label className="flex flex-col gap-1">
-                <span className="font-semibold text-slate-700 dark:text-zinc-300">Quiet Hours Start (Venue Clock)</span>
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">Quiet Hours Start</span>
                 <SalonSelect
                   disabled={!isSuperAdmin}
                   value={quietStart}
                   onChange={(e) => setQuietStart(e.target.value)}
-                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
+                  className="w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
                 >
                   {HALF_HOUR_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -738,12 +877,12 @@ export function WeddingGovernanceDefaultsSettingsSection() {
                 </SalonSelect>
               </label>
               <label className="flex flex-col gap-1">
-                <span className="font-semibold text-slate-700 dark:text-zinc-300">Quiet Hours End (Venue Clock)</span>
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">Quiet Hours End</span>
                 <SalonSelect
                   disabled={!isSuperAdmin}
                   value={quietEnd}
                   onChange={(e) => setQuietEnd(e.target.value)}
-                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
+                  className="w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
                 >
                   {HALF_HOUR_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -759,31 +898,145 @@ export function WeddingGovernanceDefaultsSettingsSection() {
             disabled={!isSuperAdmin}
             checked={requireESign}
             onChange={setRequireESign}
-            label="Mandatory Host E-Sign Before First Invite Broadcast"
-            description="Require family host digital proof confirmation before launching formal save-the-date blasts."
+            label="Require Host Sign-Off Before First Invite Broadcast"
+            description="Ask family hosts to confirm invite details before launching formal broadcasts."
           />
 
           <WeddingTahoeToggle
             disabled={!isSuperAdmin}
             checked={requireCoPlannerConfirm}
             onChange={setRequireCoPlannerConfirm}
-            label="Co-Planner Confirmation for Venue Swaps & Live Blasts"
-            description="Require secondary confirmation prompt before pushing emergency venue changes to guests."
+            label="Extra Confirmation for Venue Swaps"
+            description="Show a secondary confirmation prompt before notifying guests about venue changes."
           />
         </div>
       </div>
 
+      {/* Active Wedding Timing (explicitly scoped since Agency schema lacks timing defaults) */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+              Active Wedding Timing
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Saved directly to the selected wedding. Studio-wide timing defaults for all future weddings are not yet stored on the agency record.
+            </p>
+          </div>
+          {weddings.length > 0 && (
+            <button
+              type="button"
+              disabled={!isSuperAdmin || savingTiming}
+              onClick={() => void handleSaveActiveTiming()}
+              className="tahoe-touch-target h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{savingTiming ? 'Saving' : 'Save Wedding Timing'}</span>
+            </button>
+          )}
+        </div>
+
+        {weddings.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            Create a wedding first to configure hotel check-in/out and travel lead timings.
+          </p>
+        ) : (
+          <div className="space-y-3 text-xs">
+            <label className="flex flex-col gap-1 max-w-md">
+              <span className="font-semibold text-slate-700 dark:text-zinc-300">Active Wedding</span>
+              <SalonSelect
+                value={activeWeddingId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setActiveWeddingId(id);
+                  syncTimingFromWedding(weddings.find((w) => String(w._id) === id) || null);
+                }}
+                className="w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
+              >
+                {weddings.map((w) => (
+                  <option key={String(w._id)} value={String(w._id)}>
+                    {w.title}
+                  </option>
+                ))}
+              </SalonSelect>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">Prep Reminder (Min)</span>
+                <input
+                  type="number"
+                  min={15}
+                  max={360}
+                  disabled={!isSuperAdmin}
+                  value={prepLeadMin}
+                  onChange={(e) => setPrepLeadMin(e.target.value)}
+                  onBlur={() => setPrepLeadMin(String(Math.max(15, Math.min(360, Math.round(Number(prepLeadMin) || 60)))))}
+                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">Travel Lead Time (Min)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={360}
+                  disabled={!isSuperAdmin}
+                  value={transitLeadMin}
+                  onChange={(e) => setTransitLeadMin(e.target.value)}
+                  onBlur={() => setTransitLeadMin(String(Math.max(0, Math.min(360, Math.round(Number(transitLeadMin) || 45)))))}
+                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">Min Event Window (Min)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={180}
+                  disabled={!isSuperAdmin}
+                  value={minEventMin}
+                  onChange={(e) => setMinEventMin(e.target.value)}
+                  onBlur={() => setMinEventMin(String(Math.max(0, Math.min(180, Math.round(Number(minEventMin) || 60)))))}
+                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">Hotel Check-In</span>
+                <input
+                  type="time"
+                  disabled={!isSuperAdmin}
+                  value={checkInTime}
+                  onChange={(e) => setCheckInTime(e.target.value)}
+                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">Hotel Check-Out</span>
+                <input
+                  type="time"
+                  disabled={!isSuperAdmin}
+                  value={checkOutTime}
+                  onChange={(e) => setCheckOutTime(e.target.value)}
+                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                />
+              </label>
+            </div>
+          </div>
+        )}
+      </div>
+
       <div
         data-settings-anchor="wedding-governance-hosts"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+        className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-3"
       >
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-            <span>Default Family Host Portal Permissions (New Weddings)</span>
+            <span>New-Wedding Host Action Defaults</span>
           </h4>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            New weddings inherit these boundaries; Lead Planners can override per wedding anytime under Setup → Team &amp; Hosts.
+            Legacy 5 action defaults stored on the studio record. Configure the 21 per-tab read-only visibility toggles inside each wedding under Setup → Host Portal.
           </p>
         </div>
         <div className="space-y-2">
@@ -792,24 +1045,16 @@ export function WeddingGovernanceDefaultsSettingsSection() {
             disabled={!isSuperAdmin}
             checked={hostPerms.canApproveThemes}
             onChange={(v) => setHostPerms((p) => ({ ...p, canApproveThemes: v }))}
-            label="Approve Theme & Invite Proof (E-Sign)"
-            description="Default ON — lets parents confirm theme aesthetics and stationery proof."
+            label="Approve Invite Proof"
+            description="Let hosts confirm theme aesthetics and invitation copy."
           />
           <WeddingTahoeToggle
             compact
             disabled={!isSuperAdmin}
             checked={hostPerms.canManageGuestRequests}
             onChange={(v) => setHostPerms((p) => ({ ...p, canManageGuestRequests: v }))}
-            label="Suggest & Approve +1 Family Requests"
-            description="Default ON — parents can review +1 requests and submit new households."
-          />
-          <WeddingTahoeToggle
-            compact
-            disabled={!isSuperAdmin}
-            checked={hostPerms.canModerateMoments}
-            onChange={(v) => setHostPerms((p) => ({ ...p, canModerateMoments: v }))}
-            label="Moderate Guest Photos & Blessings"
-            description="Default ON — hide or approve Guest Cam posts cleanly."
+            label="Suggest New Families (+1)"
+            description="Let hosts submit additional family requests for review."
           />
           <WeddingTahoeToggle
             compact
@@ -817,15 +1062,15 @@ export function WeddingGovernanceDefaultsSettingsSection() {
             checked={hostPerms.canOverrideCeremonies}
             onChange={(v) => setHostPerms((p) => ({ ...p, canOverrideCeremonies: v }))}
             label="Live Delays & Venue Switch Control"
-            description="Default OFF (Read-Only) — toggle ON only if hosts should trigger live timeline shifts."
+            description="Default OFF — turn on only if hosts should adjust timings."
           />
           <WeddingTahoeToggle
             compact
             disabled={!isSuperAdmin}
             checked={hostPerms.canSendBroadcasts}
             onChange={(v) => setHostPerms((p) => ({ ...p, canSendBroadcasts: v }))}
-            label="Send WhatsApp Broadcasts & Reminders"
-            description="Default OFF (Read-Only) — prevents hosts from blasting hundreds of guests unintentionally."
+            label="Send WhatsApp Broadcasts"
+            description="Default OFF — prevents unintended mass messages."
           />
         </div>
       </div>
@@ -837,53 +1082,21 @@ export function WeddingGovernanceDefaultsSettingsSection() {
 // 3. WEDDING BILLING, EVENT CREDITS & META SPEND LEDGER
 // ─────────────────────────────────────────────────────────────────────────────
 
-const PLAN_OPTIONS: Array<{
-  planType: 'single_event' | 'season_pack' | 'pro_agency' | 'custom_plan';
-  label: string;
-  creditsNote: string;
-  guestCeiling: string;
-}> = [
-  {
-    planType: 'single_event',
-    label: 'Single Event',
-    creditsNote: '+1 Event Credit',
-    guestCeiling: 'Up to 350 guests',
-  },
-  {
-    planType: 'season_pack',
-    label: 'Season Pack',
-    creditsNote: '+5 Event Credits',
-    guestCeiling: 'Up to 600 guests',
-  },
-  {
-    planType: 'pro_agency',
-    label: 'Pro Agency',
-    creditsNote: '+15 Event Credits · 100 Active',
-    guestCeiling: 'Up to 2,500 guests',
-  },
-  {
-    planType: 'custom_plan',
-    label: 'Custom Pack',
-    creditsNote: 'Flexible Event Credits',
-    guestCeiling: 'Custom ceiling',
-  },
-];
-
 export function WeddingBillingCreditsSettingsSection() {
   const [loading, setLoading] = useState(true);
-  const [busyPlan, setBusyPlan] = useState<string | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const [ledgerData, setLedgerData] = useState<any>(null);
-  const [customEventsCount, setCustomEventsCount] = useState('3');
-  const [customMaxGuests, setCustomMaxGuests] = useState('500');
-
-  const isProd = process.env.NODE_ENV === 'production';
 
   const loadBilling = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await weddingApiFetch('/planner/agency/billing-ledger');
+      const [res, agRes] = await Promise.all([
+        weddingApiFetch('/planner/agency/billing-ledger'),
+        weddingApiFetch('/planner/agency').catch(() => null),
+      ]);
       setLedgerData(res);
+      setIsSuperAdmin(agRes?.user?.agencyRole === 'super_admin');
     } catch (err: any) {
       setNotice({ text: err?.message || 'Unable to load wedding billing ledger', tone: 'error' });
     } finally {
@@ -894,28 +1107,6 @@ export function WeddingBillingCreditsSettingsSection() {
   useEffect(() => {
     void loadBilling();
   }, [loadBilling]);
-
-  const handlePlanAction = async (payload: {
-    action: 'select_plan' | 'add_custom_events' | 'dev_topup';
-    planType?: string;
-    customEventsCount?: number;
-    maxGuestsPerWedding?: number;
-  }) => {
-    setBusyPlan(payload.planType || payload.action);
-    setNotice(null);
-    try {
-      await weddingApiFetch('/planner/agency/plan', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      await loadBilling();
-      setNotice({ text: 'Agency Event Credits & plan limits updated.', tone: 'success' });
-    } catch (err: any) {
-      setNotice({ text: err?.message || 'Unable to update agency plan', tone: 'error' });
-    } finally {
-      setBusyPlan(null);
-    }
-  };
 
   if (loading) {
     return (
@@ -990,85 +1181,19 @@ export function WeddingBillingCreditsSettingsSection() {
           </div>
         </div>
 
-        {/* Live Cashfree v2026-01-01 Checkout, INR Plans, Per-Wedding Add-Ons & GST Tax Invoices */}
-        <WeddingBillingCheckoutPanel onEntitledChange={loadBilling} />
+        {/* Live Checkout, INR Plans, Per-Wedding Add-Ons & GST Tax Invoices */}
+        <WeddingBillingCheckoutPanel isSuperAdmin={isSuperAdmin} onEntitledChange={loadBilling} />
+      </div>
 
-        {/* Non-Production Dev / Sandbox Provisioning */}
-        {!isProd && (
-          <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/85 dark:bg-[#17181b] p-3.5 space-y-2.5">
-            <div className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-              Dev / Sandbox Entitlement Provisioning (Non-Production Only)
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {PLAN_OPTIONS.map((plan) => (
-                <button
-                  key={plan.planType}
-                  type="button"
-                  disabled={busyPlan !== null}
-                  onClick={() =>
-                    void handlePlanAction({
-                      action: 'select_plan',
-                      planType: plan.planType,
-                      ...(plan.planType === 'custom_plan'
-                        ? {
-                            customEventsCount: Number(customEventsCount) || 3,
-                            maxGuestsPerWedding: Number(customMaxGuests) || 500,
-                          }
-                        : {}),
-                    })
-                  }
-                  className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                    ent.planType === plan.planType
-                      ? 'border-teal-600 dark:border-teal-400 bg-teal-50/80 dark:bg-teal-950/35'
-                      : 'border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14151a] hover:border-teal-500/50'
-                  }`}
-                >
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white">{plan.label}</div>
-                  <div className="text-[10.5px] text-teal-700 dark:text-teal-300 font-medium mt-0.5">{plan.creditsNote}</div>
-                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 mt-0.5">{plan.guestCeiling}</div>
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="flex flex-col gap-1">
-                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">Add Credits</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={customEventsCount}
-                  onChange={(e) => setCustomEventsCount(e.target.value)}
-                  className="w-24 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs tabular-nums"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">Guests / Event</span>
-                <input
-                  type="number"
-                  min={100}
-                  max={10000}
-                  value={customMaxGuests}
-                  onChange={(e) => setCustomMaxGuests(e.target.value)}
-                  className="w-28 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs tabular-nums"
-                />
-              </label>
-              <button
-                type="button"
-                disabled={busyPlan !== null}
-                onClick={() =>
-                  void handlePlanAction({
-                    action: 'add_custom_events',
-                    customEventsCount: Number(customEventsCount) || 1,
-                    maxGuestsPerWedding: Number(customMaxGuests) || 500,
-                  })
-                }
-                className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {busyPlan === 'add_custom_events' ? 'Adding' : '+ Add Credits'}
-              </button>
-            </div>
-          </div>
-        )}
+      {/* Honest AI Usage Notice */}
+      <div className="p-4 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-1">
+        <h4 className="font-semibold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+          <span>AI Usage Spend Summary</span>
+        </h4>
+        <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+          Live per-wedding AI usage spend (ticket scanning, contact cleanup, and concierge queries) will appear here once the summary API endpoint is connected.
+        </p>
       </div>
 
       {/* Credit Consumption & Refund Audit Log */}
@@ -1093,10 +1218,43 @@ export function WeddingBillingCreditsSettingsSection() {
           </button>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
+        {/* Mobile cards */}
+        <div className="sm:hidden space-y-2">
+          {creditLedger.length === 0 ? (
+            <div className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-4 text-center text-xs text-slate-500 dark:text-zinc-400">
+              No credit transactions recorded yet
+            </div>
+          ) : (
+            creditLedger.slice(0, 20).map((entry: any) => (
+              <div
+                key={entry.entryId || `${entry.createdAt}-${entry.type}`}
+                className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 text-xs space-y-1 tabular-nums"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900 dark:text-white truncate">{entry.note}</span>
+                  <span
+                    className={`font-bold shrink-0 ${
+                      Number(entry.deltaCredits) >= 0
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-rose-700 dark:text-rose-400'
+                    }`}
+                  >
+                    {Number(entry.deltaCredits) > 0 ? `+${entry.deltaCredits}` : entry.deltaCredits}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                  <span>{entry.createdAt ? new Date(entry.createdAt).toLocaleDateString('en-IN') : '—'}</span>
+                  <span>Balance: {entry.balanceAfter}</span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/10">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50/90 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.08]">
+              <tr className="bg-slate-50 dark:bg-[#17181b] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/10">
                 <th className="px-3 py-2 text-left font-semibold text-[11px]">Date</th>
                 <th className="px-3 py-2 text-left font-semibold text-[11px]">Event / Note</th>
                 <th className="px-3 py-2 text-right font-semibold text-[11px]">Delta</th>
@@ -1152,10 +1310,39 @@ export function WeddingBillingCreditsSettingsSection() {
           </p>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
+        {/* Mobile cards */}
+        <div className="sm:hidden space-y-2">
+          {perWeddingMetaSpend.length === 0 ? (
+            <div className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-4 text-center text-xs text-slate-500 dark:text-zinc-400">
+              No WhatsApp dispatch jobs recorded yet
+            </div>
+          ) : (
+            perWeddingMetaSpend.map((w: any) => (
+              <div
+                key={w.weddingId}
+                className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 text-xs space-y-1.5 tabular-nums"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900 dark:text-white truncate">{w.weddingTitle}</span>
+                  <span className="font-bold text-slate-900 dark:text-white shrink-0">
+                    ₹{Number(w.estimatedMetaInr || 0).toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                  <span>Mkt: {w.marketingSent}</span>
+                  <span>Util: {w.utilitySent}</span>
+                  <span>24h: {w.serviceSent}</span>
+                  <span className="text-rose-600 dark:text-rose-400">Fail: {w.failedCount}</span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/10">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50/90 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.08]">
+              <tr className="bg-slate-50 dark:bg-[#17181b] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/10">
                 <th className="px-3 py-2 text-left font-semibold text-[11px]">Wedding</th>
                 <th className="px-3 py-2 text-right font-semibold text-[11px]">Marketing</th>
                 <th className="px-3 py-2 text-right font-semibold text-[11px]">Utility</th>
@@ -1207,7 +1394,7 @@ export function WeddingBillingCreditsSettingsSection() {
 export function WeddingWabaComplianceSettingsSection() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [isSuperAdmin, setIsSuperAdmin] = useState(true);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const [statusData, setStatusData] = useState<any>(null);
   const [collisionPolicy, setCollisionPolicy] = useState<'tag_unassigned' | 'route_latest_active' | 'route_first_match'>('tag_unassigned');
@@ -1285,7 +1472,7 @@ export function WeddingWabaComplianceSettingsSection() {
           },
         }),
       });
-      setNotice({ text: 'Saved WABA Collision, Template & Retry compliance controls.', tone: 'success' });
+      setNotice({ text: 'Saved WhatsApp routing, template fallback, and retry rules.', tone: 'success' });
     } catch (err: any) {
       setNotice({ text: err?.message || 'Unable to save compliance policy', tone: 'error' });
     } finally {
@@ -1362,7 +1549,7 @@ export function WeddingWabaComplianceSettingsSection() {
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <span>Shared-WABA Collision, Retry &amp; Template Fallback Policy</span>
+              <span>Shared Number Routing, Fallback &amp; Retry Policy</span>
             </h4>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
               Controls how ambiguous multi-wedding replies and transient Meta API errors are handled
@@ -1442,7 +1629,7 @@ export function WeddingWabaComplianceSettingsSection() {
         <div className="flex items-center justify-between gap-2">
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Activity className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-            <span>WABA Pool, 7-Day Queue Health &amp; Webhooks</span>
+            <span>Number Pool, 7-Day Queue Health &amp; Endpoints</span>
           </h4>
           <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-200">
             {waba.mode === 'agency_waba' ? 'Agency Custom WABA' : 'Platform Shared Line'} · {pool.length} Pool {pluralize(pool.length, 'Line')}
@@ -1522,7 +1709,7 @@ export function WeddingWabaComplianceSettingsSection() {
               100% Manual Handover policy: replying manually switches that household to Human permanently with zero auto-resume timers.
             </p>
           </div>
-          {selectedPipoWeddingId && (
+          {selectedPipoWeddingId && isSuperAdmin && (
             <button
               type="button"
               disabled={savingPipo}
@@ -1585,16 +1772,19 @@ export function WeddingWabaComplianceSettingsSection() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <WeddingTahoeToggle
+                disabled={!isSuperAdmin}
                 checked={pipoConciergeEnabled}
                 onChange={setPipoConciergeEnabled}
                 label="24×7 Guest Concierge"
               />
               <WeddingTahoeToggle
+                disabled={!isSuperAdmin}
                 checked={pipoAllowRsvp}
                 onChange={setPipoAllowRsvp}
                 label="In-Chat RSVP Updates"
               />
               <WeddingTahoeToggle
+                disabled={!isSuperAdmin}
                 checked={pipoQuietHours}
                 onChange={setPipoQuietHours}
                 label="Venue Quiet Hours"
@@ -1634,7 +1824,7 @@ export function WeddingWabaComplianceSettingsSection() {
         <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50/90 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.08]">
+              <tr className="bg-slate-50 dark:bg-[#17181b] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/10">
                 <th className="px-3 py-2 text-left font-semibold text-[11px]">Household</th>
                 <th className="px-3 py-2 text-left font-semibold text-[11px]">Wedding</th>
                 <th className="px-3 py-2 text-left font-semibold text-[11px]">Phone</th>
@@ -1675,7 +1865,7 @@ export function WeddingWabaComplianceSettingsSection() {
 export function WeddingCatalogsSettingsSection() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [isSuperAdmin, setIsSuperAdmin] = useState(true);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
 
   const [dietaryOptions, setDietaryOptions] = useState<any[]>([]);
@@ -1688,6 +1878,7 @@ export function WeddingCatalogsSettingsSection() {
   const [newBeverageLabel, setNewBeverageLabel] = useState('');
   const [newTierLabel, setNewTierLabel] = useState('');
   const [newTierScope, setNewTierScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
+  const [newTierVip, setNewTierVip] = useState<'standard' | 'vip' | 'vvip'>('standard');
   const [newTierCap, setNewTierCap] = useState('4');
   const [newQuestionLabel, setNewQuestionLabel] = useState('');
 
@@ -1695,7 +1886,7 @@ export function WeddingCatalogsSettingsSection() {
     setLoading(true);
     try {
       const res = await weddingApiFetch('/planner/agency');
-      setIsSuperAdmin((res?.user?.agencyRole || 'super_admin') === 'super_admin');
+      setIsSuperAdmin(res?.user?.agencyRole === 'super_admin');
       const cat = res?.agency?.catalogs || {};
       setDietaryOptions(Array.isArray(cat.dietaryOptions) ? cat.dietaryOptions : []);
       setBeverageOptions(Array.isArray(cat.beverageOptions) ? cat.beverageOptions : []);
@@ -1780,40 +1971,60 @@ export function WeddingCatalogsSettingsSection() {
             <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             <span>Dietary Tag Catalog</span>
           </h4>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {dietaryOptions.map((d, idx) => (
               <div
                 key={d.key || idx}
-                className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-2.5 space-y-2 text-xs"
               >
-                <div className="min-w-0 flex items-center gap-2">
+                <div className="flex items-center gap-2">
                   <input
-                    type="checkbox"
+                    type="text"
                     disabled={!isSuperAdmin}
-                    checked={d.enabled !== false}
-                    onChange={(e) =>
+                    value={String(d.label || '')}
+                    onChange={(e) => {
+                      const val = e.target.value;
                       setDietaryOptions((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, enabled: e.target.checked } : item))
-                      )
-                    }
-                    className="rounded accent-teal-600 cursor-pointer"
+                        prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
+                      );
+                    }}
+                    className={`${WEDDING_SLATE_INPUT_CLASS} h-8 flex-1`}
                   />
-                  <span className="font-medium text-slate-900 dark:text-white truncate">{d.label}</span>
-                  {d.isChauviharEarlyMeal && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold">
-                      Jain / Early
-                    </span>
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      aria-label={`Remove ${d.label || 'dietary tag'}`}
+                      onClick={() => setDietaryOptions((prev) => prev.filter((_, i) => i !== idx))}
+                      className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   )}
                 </div>
-                {isSuperAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setDietaryOptions((prev) => prev.filter((_, i) => i !== idx))}
-                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <WeddingTahoeToggle
+                    compact
+                    disabled={!isSuperAdmin}
+                    checked={d.enabled !== false}
+                    onChange={(v) =>
+                      setDietaryOptions((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, enabled: v } : item))
+                      )
+                    }
+                    label="Enabled"
+                  />
+                  <WeddingTahoeToggle
+                    compact
+                    disabled={!isSuperAdmin}
+                    checked={Boolean(d.isChauviharEarlyMeal)}
+                    onChange={(v) =>
+                      setDietaryOptions((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, isChauviharEarlyMeal: v } : item))
+                      )
+                    }
+                    label="Early Sunset"
+                  />
+                </div>
               </div>
             ))}
           </div>
@@ -1850,15 +2061,12 @@ export function WeddingCatalogsSettingsSection() {
                   <span>Add</span>
                 </button>
               </div>
-              <label className="inline-flex items-center gap-2 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newDietJain}
-                  onChange={(e) => setNewDietJain(e.target.checked)}
-                  className="rounded accent-teal-600"
-                />
-                <span>Flag as Jain / Early Sunset Chauvihar meal for caterer split</span>
-              </label>
+              <WeddingTahoeToggle
+                compact
+                checked={newDietJain}
+                onChange={setNewDietJain}
+                label="Flag as Jain / Early Sunset meal for caterer split"
+              />
             </div>
           )}
         </div>
@@ -1868,31 +2076,41 @@ export function WeddingCatalogsSettingsSection() {
             <Wine className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             <span>Beverage &amp; Bar Catalog</span>
           </h4>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {beverageOptions.map((b, idx) => (
               <div
                 key={b.key || idx}
-                className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-2.5 flex items-center gap-2 text-xs"
               >
-                <div className="min-w-0 flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    disabled={!isSuperAdmin}
-                    checked={b.enabled !== false}
-                    onChange={(e) =>
-                      setBeverageOptions((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, enabled: e.target.checked } : item))
-                      )
-                    }
-                    className="rounded accent-teal-600 cursor-pointer"
-                  />
-                  <span className="font-medium text-slate-900 dark:text-white truncate">{b.label}</span>
-                </div>
+                <input
+                  type="text"
+                  disabled={!isSuperAdmin}
+                  value={String(b.label || '')}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setBeverageOptions((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
+                    );
+                  }}
+                  className={`${WEDDING_SLATE_INPUT_CLASS} h-8 flex-1`}
+                />
+                <WeddingTahoeToggle
+                  compact
+                  disabled={!isSuperAdmin}
+                  checked={b.enabled !== false}
+                  onChange={(v) =>
+                    setBeverageOptions((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, enabled: v } : item))
+                    )
+                  }
+                  label=""
+                />
                 {isSuperAdmin && (
                   <button
                     type="button"
+                    aria-label={`Remove ${b.label || 'drink option'}`}
                     onClick={() => setBeverageOptions((prev) => prev.filter((_, i) => i !== idx))}
-                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1940,32 +2158,114 @@ export function WeddingCatalogsSettingsSection() {
             <Tag className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             <span>Default Invite Tier Templates</span>
           </h4>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {defaultInviteTiers.map((tier, idx) => (
               <div
                 key={tier.tierId || idx}
-                className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-2.5 space-y-2 text-xs"
               >
-                <div className="min-w-0">
-                  <div className="font-semibold text-slate-900 dark:text-white">{tier.label}</div>
-                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                    Scope: {tier.defaultInviteScope} · Cap {tier.defaultSeatCap} · {String(tier.vipTier || 'standard').toUpperCase()}
-                  </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    disabled={!isSuperAdmin}
+                    value={String(tier.label || '')}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDefaultInviteTiers((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
+                      );
+                    }}
+                    className={`${WEDDING_SLATE_INPUT_CLASS} h-8 flex-1`}
+                  />
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      aria-label={`Remove ${tier.label || 'tier'}`}
+                      onClick={() => setDefaultInviteTiers((prev) => prev.filter((_, i) => i !== idx))}
+                      className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                {isSuperAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setDefaultInviteTiers((prev) => prev.filter((_, i) => i !== idx))}
-                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                <div className="grid grid-cols-3 gap-2">
+                  <SalonSelect
+                    disabled={!isSuperAdmin}
+                    value={tier.defaultInviteScope || 'sahparivar'}
+                    onChange={(e) => {
+                      const scope = e.target.value;
+                      setDefaultInviteTiers((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? {
+                                ...item,
+                                defaultInviteScope: scope,
+                                defaultSeatCap:
+                                  scope === 'individual' ? 1 : scope === 'couple' ? 2 : item.defaultSeatCap || 4,
+                              }
+                            : item
+                        )
+                      );
+                    }}
+                    className="h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-[11px]"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                    <option value="sahparivar">Sahparivar</option>
+                    <option value="couple">Couple</option>
+                    <option value="individual">Individual</option>
+                    <option value="named_only">Named Only</option>
+                  </SalonSelect>
+                  <SalonSelect
+                    disabled={!isSuperAdmin}
+                    value={tier.vipTier || 'standard'}
+                    onChange={(e) => {
+                      const vip = e.target.value;
+                      setDefaultInviteTiers((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, vipTier: vip } : item))
+                      );
+                    }}
+                    className="h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-[11px]"
+                  >
+                    <option value="standard">Standard</option>
+                    <option value="vip">VIP</option>
+                    <option value="vvip">VVIP</option>
+                  </SalonSelect>
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    disabled={
+                      !isSuperAdmin ||
+                      tier.defaultInviteScope === 'individual' ||
+                      tier.defaultInviteScope === 'couple'
+                    }
+                    value={String(tier.defaultSeatCap ?? 4)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDefaultInviteTiers((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, defaultSeatCap: val } : item))
+                      );
+                    }}
+                    onBlur={() =>
+                      setDefaultInviteTiers((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? {
+                                ...item,
+                                defaultSeatCap: Math.max(1, Math.min(30, Math.round(Number(item.defaultSeatCap) || 4))),
+                              }
+                            : item
+                        )
+                      )
+                    }
+                    aria-label={`Seat cap for ${tier.label || 'tier'}`}
+                    className={`${WEDDING_SLATE_INPUT_CLASS} h-8 tabular-nums`}
+                  />
+                </div>
               </div>
             ))}
           </div>
           {isSuperAdmin && (
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_115px_72px_auto] gap-2 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_110px_92px_68px_auto] gap-2 pt-1">
               <input
                 type="text"
                 value={newTierLabel}
@@ -1976,12 +2276,21 @@ export function WeddingCatalogsSettingsSection() {
               <SalonSelect
                 value={newTierScope}
                 onChange={(e) => setNewTierScope(e.target.value as any)}
-                className="h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs text-slate-900 dark:text-white"
+                className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs text-slate-900 dark:text-white"
               >
                 <option value="sahparivar">Sahparivar</option>
                 <option value="couple">Couple (2)</option>
                 <option value="individual">Individual (1)</option>
                 <option value="named_only">Named Only</option>
+              </SalonSelect>
+              <SalonSelect
+                value={newTierVip}
+                onChange={(e) => setNewTierVip(e.target.value as 'standard' | 'vip' | 'vvip')}
+                className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs text-slate-900 dark:text-white"
+              >
+                <option value="standard">Standard</option>
+                <option value="vip">VIP</option>
+                <option value="vvip">VVIP</option>
               </SalonSelect>
               <input
                 type="number"
@@ -1990,6 +2299,7 @@ export function WeddingCatalogsSettingsSection() {
                 value={newTierScope === 'individual' ? '1' : newTierScope === 'couple' ? '2' : newTierCap}
                 disabled={newTierScope === 'individual' || newTierScope === 'couple'}
                 onChange={(e) => setNewTierCap(e.target.value)}
+                onBlur={() => setNewTierCap(String(Math.max(1, Math.min(30, Math.round(Number(newTierCap) || 4)))))}
                 className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
               />
               <button
@@ -2010,10 +2320,11 @@ export function WeddingCatalogsSettingsSection() {
                       label,
                       defaultInviteScope: newTierScope,
                       defaultSeatCap: cap,
-                      vipTier: 'standard',
+                      vipTier: newTierVip,
                     },
                   ]);
                   setNewTierLabel('');
+                  setNewTierVip('standard');
                 }}
                 className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center justify-center gap-1 cursor-pointer"
               >
@@ -2029,31 +2340,41 @@ export function WeddingCatalogsSettingsSection() {
             <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             <span>Custom RSVP Question Presets</span>
           </h4>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {rsvpQuestionPresets.map((q, idx) => (
               <div
                 key={q.key || idx}
-                className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-2.5 flex items-center gap-2 text-xs"
               >
-                <div className="min-w-0 flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    disabled={!isSuperAdmin}
-                    checked={q.enabled !== false}
-                    onChange={(e) =>
-                      setRsvpQuestionPresets((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, enabled: e.target.checked } : item))
-                      )
-                    }
-                    className="rounded accent-teal-600 cursor-pointer"
-                  />
-                  <span className="font-medium text-slate-900 dark:text-white truncate">{q.label}</span>
-                </div>
+                <input
+                  type="text"
+                  disabled={!isSuperAdmin}
+                  value={String(q.label || '')}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setRsvpQuestionPresets((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
+                    );
+                  }}
+                  className={`${WEDDING_SLATE_INPUT_CLASS} h-8 flex-1`}
+                />
+                <WeddingTahoeToggle
+                  compact
+                  disabled={!isSuperAdmin}
+                  checked={q.enabled !== false}
+                  onChange={(v) =>
+                    setRsvpQuestionPresets((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, enabled: v } : item))
+                    )
+                  }
+                  label=""
+                />
                 {isSuperAdmin && (
                   <button
                     type="button"
+                    aria-label={`Remove ${q.label || 'question'}`}
                     onClick={() => setRsvpQuestionPresets((prev) => prev.filter((_, i) => i !== idx))}
-                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -2090,6 +2411,429 @@ export function WeddingCatalogsSettingsSection() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 6. PRIVACY, GUEST ID AUTO-DELETE & PERMITS VAULT
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface PermitRow {
+  id: string;
+  permitType: string;
+  referenceNo?: string;
+  validUntil?: string | null;
+  cutoffTime?: string;
+  notes?: string;
+}
+
+export function WeddingPrivacyPermitsSettingsSection() {
+  const [loading, setLoading] = useState(true);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [weddings, setWeddings] = useState<any[]>([]);
+  const [selectedWeddingId, setSelectedWeddingId] = useState('');
+  const [idRetentionDays, setIdRetentionDays] = useState('10');
+  const [scheduledPurgeDate, setScheduledPurgeDate] = useState<string | null>(null);
+  const [savingRetention, setSavingRetention] = useState(false);
+  const [permits, setPermits] = useState<PermitRow[]>([]);
+  const [loadingPermits, setLoadingPermits] = useState(false);
+  const [busyPermitId, setBusyPermitId] = useState<string | null>(null);
+  const [editingPermitId, setEditingPermitId] = useState<string | null>(null);
+  const [permitForm, setPermitForm] = useState({
+    permitType: '',
+    referenceNo: '',
+    validUntil: '',
+    cutoffTime: '',
+    notes: '',
+  });
+  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
+
+  const loadPermitsForWedding = useCallback(async (weddingId: string) => {
+    if (!weddingId) {
+      setPermits([]);
+      return;
+    }
+    setLoadingPermits(true);
+    try {
+      const res = await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/permits`);
+      setPermits(Array.isArray(res?.permits) ? res.permits : []);
+    } catch {
+      setPermits([]);
+    } finally {
+      setLoadingPermits(false);
+    }
+  }, []);
+
+  const syncWedding = useCallback(
+    (w: any | null) => {
+      if (!w) return;
+      setIdRetentionDays(String(w.idRetentionDays ?? 10));
+      setScheduledPurgeDate(w.retentionState?.idPurgeScheduledFor || null);
+      void loadPermitsForWedding(String(w._id));
+    },
+    [loadPermitsForWedding]
+  );
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    Promise.all([
+      weddingApiFetch('/planner/agency').catch(() => null),
+      weddingApiFetch('/planner/weddings').catch(() => ({ weddings: [] })),
+    ])
+      .then(([agRes, wedRes]) => {
+        if (!active) return;
+        setIsSuperAdmin(agRes?.user?.agencyRole === 'super_admin');
+        const list: any[] = Array.isArray(wedRes?.weddings) ? wedRes.weddings : [];
+        setWeddings(list);
+        const prefId =
+          typeof window !== 'undefined' ? window.localStorage.getItem('tharo_wedding_active_id') || '' : '';
+        const picked = list.find((w) => String(w._id) === prefId) || list[0] || null;
+        if (picked) {
+          setSelectedWeddingId(String(picked._id));
+          syncWedding(picked);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [syncWedding]);
+
+  const handleSaveRetention = async () => {
+    if (!selectedWeddingId) return;
+    const clamped = Math.max(1, Math.min(90, Math.round(Number(idRetentionDays) || 10)));
+    setIdRetentionDays(String(clamped));
+    setSavingRetention(true);
+    setNotice(null);
+    try {
+      const res = await weddingApiFetch(`/planner/weddings/${encodeURIComponent(selectedWeddingId)}/retention`, {
+        method: 'PATCH',
+        body: JSON.stringify({ idRetentionDays: clamped }),
+      });
+      setScheduledPurgeDate(res?.retentionState?.idPurgeScheduledFor || null);
+      setWeddings((prev) =>
+        prev.map((w) =>
+          String(w._id) === selectedWeddingId
+            ? { ...w, idRetentionDays: clamped, retentionState: res?.retentionState || w.retentionState }
+            : w
+        )
+      );
+      setNotice({ text: `Guest ID auto-delete updated to ${clamped} days after the wedding.`, tone: 'success' });
+    } catch (err: any) {
+      setNotice({ text: err?.message || 'Unable to update ID retention policy.', tone: 'error' });
+    } finally {
+      setSavingRetention(false);
+    }
+  };
+
+  const resetPermitForm = () => {
+    setEditingPermitId(null);
+    setPermitForm({ permitType: '', referenceNo: '', validUntil: '', cutoffTime: '', notes: '' });
+  };
+
+  const handleSavePermit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedWeddingId || !permitForm.permitType.trim()) {
+      setNotice({ text: 'Permit type is required.', tone: 'error' });
+      return;
+    }
+    setBusyPermitId(editingPermitId || 'new');
+    setNotice(null);
+    try {
+      const payload = {
+        permitType: permitForm.permitType.trim(),
+        referenceNo: permitForm.referenceNo.trim(),
+        validUntil: permitForm.validUntil ? permitForm.validUntil : null,
+        cutoffTime: permitForm.cutoffTime.trim(),
+        notes: permitForm.notes.trim(),
+      };
+      const res = editingPermitId
+        ? await weddingApiFetch(
+            `/planner/weddings/${encodeURIComponent(selectedWeddingId)}/permits/${encodeURIComponent(editingPermitId)}`,
+            { method: 'PATCH', body: JSON.stringify(payload) }
+          )
+        : await weddingApiFetch(`/planner/weddings/${encodeURIComponent(selectedWeddingId)}/permits`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+      setPermits(Array.isArray(res?.permits) ? res.permits : permits);
+      resetPermitForm();
+      setNotice({ text: editingPermitId ? 'Permit updated.' : 'Permit added.', tone: 'success' });
+    } catch (err: any) {
+      setNotice({ text: err?.message || 'Unable to save permit.', tone: 'error' });
+    } finally {
+      setBusyPermitId(null);
+    }
+  };
+
+  const handleDeletePermit = async (permitId: string) => {
+    if (!selectedWeddingId) return;
+    setBusyPermitId(`del-${permitId}`);
+    setNotice(null);
+    try {
+      const res = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(selectedWeddingId)}/permits/${encodeURIComponent(permitId)}`,
+        { method: 'DELETE' }
+      );
+      setPermits(Array.isArray(res?.permits) ? res.permits : permits.filter((p) => p.id !== permitId));
+      if (editingPermitId === permitId) resetPermitForm();
+      setNotice({ text: 'Permit removed.', tone: 'success' });
+    } catch (err: any) {
+      setNotice({ text: err?.message || 'Unable to delete permit.', tone: 'error' });
+    } finally {
+      setBusyPermitId(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="p-6 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+        <RefreshCw className="w-4 h-4 animate-spin text-teal-600" />
+        <span>Loading Privacy &amp; Permits</span>
+      </div>
+    );
+  }
+
+  return (
+    <div data-wedding-surface="true" className="space-y-4">
+      <SectionNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+      {weddings.length === 0 ? (
+        <div className="p-6 rounded-2xl bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 text-xs text-slate-500 dark:text-zinc-400 text-center">
+          Create a wedding first to manage Guest ID auto-delete schedules and venue permits.
+        </div>
+      ) : (
+        <>
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                  <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Guest ID Auto-Delete Window</span>
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Automatically deletes uploaded guest ID proof images after the wedding ends.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingRetention || !isSuperAdmin}
+                onClick={() => void handleSaveRetention()}
+                className="tahoe-touch-target h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{savingRetention ? 'Saving' : 'Save Window'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">Wedding</span>
+                <SalonSelect
+                  value={selectedWeddingId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedWeddingId(id);
+                    resetPermitForm();
+                    syncWedding(weddings.find((w) => String(w._id) === id) || null);
+                  }}
+                  className="w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                >
+                  {weddings.map((w) => (
+                    <option key={String(w._id)} value={String(w._id)}>
+                      {w.title}
+                    </option>
+                  ))}
+                </SalonSelect>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">
+                  Guest ID Auto-Delete (Days After Wedding)
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  disabled={!isSuperAdmin}
+                  value={idRetentionDays}
+                  onChange={(e) => setIdRetentionDays(e.target.value)}
+                  onBlur={() => setIdRetentionDays(String(Math.max(1, Math.min(90, Math.round(Number(idRetentionDays) || 10)))))}
+                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                />
+              </label>
+            </div>
+
+            {scheduledPurgeDate && (
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Scheduled auto-delete date:{' '}
+                <strong className="text-slate-800 dark:text-zinc-200">
+                  {new Date(scheduledPurgeDate).toLocaleDateString('en-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </strong>
+              </p>
+            )}
+          </div>
+
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-4">
+            <div>
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                Venue Permits &amp; Compliance Log
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Keep track of sound, liquor, fireworks, or drone permissions and cutoff times in one place.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleSavePermit}
+              className="rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5 text-xs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="font-semibold text-slate-600 dark:text-zinc-300">Permit Type</span>
+                  <input
+                    required
+                    type="text"
+                    value={permitForm.permitType}
+                    onChange={(e) => setPermitForm((p) => ({ ...p, permitType: e.target.value }))}
+                    placeholder="e.g. Sound / Liquor License"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-semibold text-slate-600 dark:text-zinc-300">Reference No.</span>
+                  <input
+                    type="text"
+                    value={permitForm.referenceNo}
+                    onChange={(e) => setPermitForm((p) => ({ ...p, referenceNo: e.target.value }))}
+                    placeholder="Optional"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-semibold text-slate-600 dark:text-zinc-300">Valid Until</span>
+                  <input
+                    type="date"
+                    value={permitForm.validUntil}
+                    onChange={(e) => setPermitForm((p) => ({ ...p, validUntil: e.target.value }))}
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-semibold text-slate-600 dark:text-zinc-300">Cutoff Time</span>
+                  <input
+                    type="text"
+                    value={permitForm.cutoffTime}
+                    onChange={(e) => setPermitForm((p) => ({ ...p, cutoffTime: e.target.value }))}
+                    placeholder="e.g. 10:00 PM"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="flex flex-col gap-1 flex-1 min-w-[200px]">
+                  <span className="font-semibold text-slate-600 dark:text-zinc-300">Notes</span>
+                  <input
+                    type="text"
+                    value={permitForm.notes}
+                    onChange={(e) => setPermitForm((p) => ({ ...p, notes: e.target.value }))}
+                    placeholder="Optional remarks for on-ground desk"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                {editingPermitId && (
+                  <button
+                    type="button"
+                    onClick={resetPermitForm}
+                    className="tahoe-touch-target h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={Boolean(busyPermitId)}
+                  className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{editingPermitId ? 'Update Permit' : 'Add Permit'}</span>
+                </button>
+              </div>
+            </form>
+
+            {loadingPermits ? (
+              <div className="text-xs text-slate-500 dark:text-zinc-400">Loading permits…</div>
+            ) : permits.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-white/15 bg-white dark:bg-[#17181b] p-4 text-center text-xs text-slate-500 dark:text-zinc-400">
+                No permits recorded for this wedding yet.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {permits.map((p) => (
+                  <div
+                    key={p.id}
+                    className="rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 flex flex-wrap items-start justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        {p.permitType}
+                        {p.referenceNo ? (
+                          <span className="ml-2 font-mono text-[11px] font-normal text-slate-500 dark:text-zinc-400">
+                            #{p.referenceNo}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex flex-wrap gap-x-3 gap-y-0.5">
+                        {p.validUntil && (
+                          <span>Valid until {new Date(p.validUntil).toLocaleDateString('en-IN')}</span>
+                        )}
+                        {p.cutoffTime && <span>Cutoff: {p.cutoffTime}</span>}
+                        {p.notes && <span>{p.notes}</span>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPermitId(p.id);
+                          setPermitForm({
+                            permitType: p.permitType || '',
+                            referenceNo: p.referenceNo || '',
+                            validUntil: p.validUntil ? String(p.validUntil).slice(0, 10) : '',
+                            cutoffTime: p.cutoffTime || '',
+                            notes: p.notes || '',
+                          });
+                        }}
+                        aria-label={`Edit ${p.permitType}`}
+                        className="tahoe-touch-target w-8 h-8 rounded-lg salon-tahoe-control-pill flex items-center justify-center cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyPermitId === `del-${p.id}`}
+                        onClick={() => void handleDeletePermit(p.id)}
+                        aria-label={`Delete ${p.permitType}`}
+                        className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/35 flex items-center justify-center cursor-pointer disabled:opacity-45"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1861,6 +1861,42 @@
   - Banned strings audit across Phase 2 files: **0 hits** for `DEMO MODE`, `On-Ground Hub`, `5-Minute Agency Launchpad`, `DPDP`, `Reveal Lock`, `Gate 0-3`, `Auto-Schedule`, `Share Links`; only click-only localhost button handler invokes `/auth/dev-bootstrap`.
   - Dead endpoints audit: **0 active calls** in Phase 2 files (`27` deferred Phase 3–6 hits logged separately).
 
+---
+
+## Entry 049 — 2026-12-29 — Phase 3: Setup Overhaul (3-Mode Invite Studio, Configure, Host Portal) & 8-Tab Wedding Settings
+
+- **Who:** Dev Khush + AI Coding Assistant
+- **Base Commit:** `b287fd7` (`develop`, local commit only — **NO `git push`**)
+- **Isolation:** Strictly inside Wedding writable zone (`web/src/components/weds/planner/**`, `web/src/components/weds/shared/**`, `web/src/components/weds/shell/**`, `web/src/weds/lib/**`, `WEDDING_CHANGELOG.md`). **0 edits to Zone 1A (`salon`, `salon_shell`, `UserProfileModal.tsx`, `globals.css`, `tharo-platform.css`), 0 edits to Zone 1B (`guest/**`, `themes/**`, `app/weds/**`), 0 edits to `frozen_rules`.**
+- **What Changed:**
+  1. **Setup Tab 1 — Theme & Invite Card (Slice H3: 3-Mode Invite Studio):**
+     - Added shared media helpers under `web/src/weds/lib/`: `videoHeroInspector.ts`, `pdfDeckRasterizer.ts` (reusing `pdfjs-dist`), `canvaStarterTemplates.ts`, and `rsvpFieldPolicy.ts`.
+     - Added reusable preview players under `web/src/components/weds/shared/`: `InviteHeroVideoPlayer.tsx` and `InviteHeroImageDeck.tsx`.
+     - Added `InviteHeroVideoUploader.tsx`, `InviteHeroDeckUploader.tsx`, `InviteHeroOverridesPanel.tsx`, and writable `InviteHeroMobilePreviewFrame.tsx` (wrapping frozen Zone 1B `themes/ThemeMobilePreviewFrame.tsx` read-only).
+     - Upgraded `PlannerThemeDesignTab.tsx` (3-mode picker: Video / Image-PDF Deck / Web Theme limited to `royal_haveli` and `minimal_ivory` with read-only legacy preservation, Canva starter templates, WCAG >= 4.5:1 contrast guard, `host_draft` publish, `PATCH /invite-hero` + `PATCH /theme-design`) and scrubbed copy in `PlannerCoupleStoryEditor.tsx`.
+  2. **Setup Tab 2 — Configure & Dead `/host-digest` Removal:**
+     - Rebuilt `WeddingInviteConfigPanel.tsx` into 3 balanced tabs (`RSVP & Meals` | `Guest Tiers` | `Support & ID Privacy`), cleaned `PlannerRsvpQuestionsEditor.tsx`, and removed retired `/host-digest` / Table QR handlers from `WeddingSenderSetupPanel.tsx`.
+  3. **Setup Tab 3 — Host Portal (`WeddingHostPortalTab.tsx`):**
+     - Created `WeddingHostPortalTab.tsx` and mounted it in `WeddingPlannerHubView.tsx` (replacing `WeddingTeamHostsPanel` mount; `WeddingTeamHostsPanel.tsx` left on disk).
+     - Wired `Preview as Host` (`openWeddingPreviewTab`), Copy Host Link, 4 portal access toggles (`hostPortalEnabled`, `hostOtpRequired`, `hostSideIsolationEnabled`, `hidePendingGuestNames`), authorized host CRUD + 72h WhatsApp magic-link sharing, all 21 view-only `DEFAULT_HOST_PERMISSIONS` toggles grouped across 5 tabs, and repeatable `hostSupportDirectory` CRUD with phone validation.
+  4. **Isolated 8-Tab Wedding Settings & Shell Sync:**
+     - Rebuilt `WeddingProfileSettingsModal.tsx` (`aria-modal="true"`, `<1024px` tablet breakpoint, fail-closed role labels, opaque dark surfaces) to exact 8 tabs: `agency`, `team`, `operations`, `catalogs`, `waba`, `privacy`, `billing`, `account`.
+     - Upgraded `WeddingSettingsSections.tsx` (copyable manual DNS CNAME records, `WeddingOperationsDefaultsSettingsSection` + Active Wedding Timing, inline-editable `WeddingCatalogsSettingsSection` with `vipTier` & `isChauviharEarlyMeal`, fail-closed `WeddingWabaComplianceSettingsSection`, new `WeddingPrivacyPermitsSettingsSection` via `PATCH /retention` & `/permits` CRUD, deduped `WeddingBillingCreditsSettingsSection` with mobile cards & honest AI spend notice).
+     - Hardened `WeddingTeamAccessSettingsSection.tsx` (`encodeURIComponent` on `DELETE`, `view_only` disabling `Edit`, fail-closed `isSuperAdmin`) and `WeddingBillingCheckoutPanel.tsx` (`isSuperAdmin` checkout guard, accessible custom credit button, scrubbed jargon).
+     - Synced 8-tab IDs across `WeddingUtilityRail.tsx`, `WeddingMobileDock.tsx`, and `WeddingCommandSearchModal.tsx`.
+     - Switched remaining translucent `dark:bg-white/[0.0*` surfaces in `WeddingFormControls.tsx` and `WeddingMobileDock.tsx` to solid Neutral Obsidian surfaces.
+- **Known Backend Gaps Noted (Zero Fake Endpoints Added):**
+  - `GET /ai-usage` summary endpoint not exposed yet (honest placeholder notice shown in Billing).
+  - `Agency` schema lacks 21-key host visibility defaults, agency-wide timing defaults, and agency-level Pipo default (scoped explicitly as Active Wedding controls where applicable).
+  - `inviteHeroHostDraft` publish/reject route missing (only legacy `POST /invite-media/publish` exists).
+  - No backend host WhatsApp share route (uses magic-link + `wa.me` share).
+  - `hidePrivateVenuesUntilRsvp` toggle in `WeddingInviteConfigPanel.tsx` has no matching handler in `kernel-os/src/wedding/**` yet.
+- **Verification Results (Observed 2026-12-29):**
+  - `web`: `npx next typegen` + `npx tsc --noEmit` + `npm run build` — **PASSED (`EXIT=0`, Next.js 16.4.6 Turbopack, 19/19 static pages)**.
+  - `ACTIVE_OS=wedding npm run verify:zone` — **PASSED (`EXIT=0`, `checked=32 files`)**.
+  - Phase 3 hygiene scan (25 files) — **`HYGIENE_HITS=0` (0 banned jargon hits, 0 `dark:bg-white/[0.0*` hits)**.
+  - Live interactive browser QA: not executed in this turn.
+
 
 
 

@@ -1,0 +1,132 @@
+/**
+ * Isomorphic frontend mirror of `kernel-os/src/wedding/utils/rsvpFieldPolicy.ts`.
+ * Prefers server-resolved `rsvpFieldPolicy` from guest portal responses when present,
+ * and falls back cleanly for client previews or offline hydration.
+ */
+
+export interface FrontendRsvpFieldPolicy {
+  rsvpDeadline: string | null;
+  allowMaybeRsvp: boolean;
+  dietaryOptions: Array<{
+    key: string;
+    label: string;
+    description?: string;
+    enabled: boolean;
+    isChauviharEarlyMeal?: boolean;
+    isNonVeg?: boolean;
+  }>;
+  beverageConfig: {
+    enabled: boolean;
+    label: string;
+    options: Array<{ key: string; label: string; enabled: boolean }>;
+  };
+  songRequestEnabled: boolean;
+  allowDanceOptIn: boolean;
+  allowPlusOneRequests: boolean;
+  wheelchairToggleEnabled: boolean;
+  cribToggleEnabled: boolean;
+  showAccessibility: boolean;
+  showStayNeeded: boolean;
+  showTravelArrival: boolean;
+  requireIdProofForOutstation: boolean;
+  questions: Array<{
+    key: string;
+    label: string;
+    type: 'boolean' | 'text' | 'single_choice' | 'multi_choice';
+    options?: string[];
+    required?: boolean;
+    enabled: boolean;
+    pageGroup: 'attendance' | 'dietary' | 'travel_stay';
+    ceremonyIds?: string[];
+    helperText?: string;
+  }>;
+  giftPolicy: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
+  giftPolicyNote: string;
+}
+
+export function resolveFrontendRsvpFieldPolicy(
+  wedding: any,
+  household?: any,
+  serverPolicy?: FrontendRsvpFieldPolicy | null
+): FrontendRsvpFieldPolicy {
+  if (serverPolicy) return serverPolicy;
+
+  const cfg = wedding?.rsvpConfig || {};
+  const tiers = Array.isArray(wedding?.inviteTiers) ? wedding.inviteTiers : [];
+  const matchedTier =
+    household?.inviteTierId
+      ? tiers.find((t: any) => String(t?.tierId || '') === String(household.inviteTierId))
+      : null;
+  const isLocal = String(household?.guestOrigin || 'outstation').toLowerCase() === 'local';
+  const tierVis = matchedTier?.questionVisibility || null;
+
+  const showStayNeeded =
+    tierVis?.showStayNeeded !== undefined ? Boolean(tierVis.showStayNeeded) : !isLocal;
+  const showTravelArrival =
+    tierVis?.showTravelArrival !== undefined ? Boolean(tierVis.showTravelArrival) : !isLocal;
+  const showAccessibility =
+    tierVis?.showAccessibility !== undefined ? Boolean(tierVis.showAccessibility) : true;
+  const requireIdProofForOutstation = Boolean(cfg.requireIdProofForOutstation) && !isLocal;
+
+  const rawDeadline = cfg.rsvpDeadline ? new Date(cfg.rsvpDeadline) : null;
+  const rsvpDeadline =
+    rawDeadline && !Number.isNaN(rawDeadline.getTime()) ? rawDeadline.toISOString() : null;
+
+  return {
+    rsvpDeadline,
+    allowMaybeRsvp: cfg.allowMaybeRsvp !== false,
+    dietaryOptions: Array.isArray(cfg.dietaryOptions)
+      ? cfg.dietaryOptions
+          .filter((d: any) => d && d.enabled !== false)
+          .sort((a: any, b: any) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
+          .map((d: any) => ({
+            key: String(d.key),
+            label: String(d.label),
+            ...(d.description ? { description: String(d.description) } : {}),
+            enabled: true,
+            ...(d.isChauviharEarlyMeal ? { isChauviharEarlyMeal: true } : {}),
+            ...(d.isNonVeg ? { isNonVeg: true } : {}),
+          }))
+      : [],
+    beverageConfig: {
+      enabled: Boolean(cfg.beverageConfig?.enabled),
+      label: String(cfg.beverageConfig?.label || 'Beverage Preference'),
+      options: Array.isArray(cfg.beverageConfig?.options)
+        ? cfg.beverageConfig.options
+            .filter((o: any) => o && o.enabled !== false)
+            .map((o: any) => ({
+              key: String(o.key),
+              label: String(o.label),
+              enabled: true,
+            }))
+        : [],
+    },
+    songRequestEnabled: Boolean(cfg.songRequestEnabled),
+    allowDanceOptIn: Boolean(cfg.allowDanceOptIn),
+    allowPlusOneRequests: cfg.allowPlusOneRequests !== false,
+    wheelchairToggleEnabled: cfg.wheelchairToggleEnabled !== false && showAccessibility,
+    cribToggleEnabled: cfg.cribToggleEnabled !== false && showAccessibility,
+    showAccessibility,
+    showStayNeeded,
+    showTravelArrival,
+    requireIdProofForOutstation,
+    questions: Array.isArray(cfg.questions)
+      ? cfg.questions
+          .filter((q: any) => q && q.enabled !== false)
+          .sort((a: any, b: any) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
+          .map((q: any) => ({
+            key: String(q.key),
+            label: String(q.label),
+            type: q.type || 'text',
+            ...(Array.isArray(q.options) ? { options: q.options.map(String) } : {}),
+            ...(q.required ? { required: true } : {}),
+            enabled: true,
+            pageGroup: q.pageGroup || 'attendance',
+            ...(Array.isArray(q.ceremonyIds) ? { ceremonyIds: q.ceremonyIds.map(String) } : {}),
+            ...(q.helperText ? { helperText: String(q.helperText) } : {}),
+          }))
+      : [],
+    giftPolicy: (cfg.giftPolicy || 'none') as FrontendRsvpFieldPolicy['giftPolicy'],
+    giftPolicyNote: String(cfg.giftPolicyNote || ''),
+  };
+}

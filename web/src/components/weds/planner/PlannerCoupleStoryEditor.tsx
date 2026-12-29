@@ -108,8 +108,9 @@ export function PlannerCoupleStoryEditor({
     const next = createEmptyDraft(wedding?.coupleStory);
     setDraft(next);
     onPreviewChange?.(next);
+    // Reset only when switching weddings so unrelated updates never wipe unsaved edits
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wedding?._id, wedding?.updatedAt]);
+  }, [wedding?._id]);
 
   const updateDraft = (updater: (prev: PlannerCoupleStoryDraft) => PlannerCoupleStoryDraft) => {
     setDraft((prev) => {
@@ -157,7 +158,7 @@ export function PlannerCoupleStoryEditor({
           ),
         }));
       }
-      setNotice({ text: 'Optimized WebP photo uploaded cleanly.', tone: 'success' });
+      setNotice({ text: 'Optimized photo uploaded cleanly.', tone: 'success' });
     } catch (err: any) {
       setNotice({ text: err?.message || 'Unable to upload photo.', tone: 'error' });
     } finally {
@@ -245,7 +246,7 @@ export function PlannerCoupleStoryEditor({
         type="button"
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
-        className="w-full p-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-900/[0.02] dark:hover:bg-white/[0.03]"
+        className="w-full p-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-900/[0.02] dark:hover:bg-[#191b22]"
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -266,7 +267,7 @@ export function PlannerCoupleStoryEditor({
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Optional editorial journey &amp; Bride/Groom family portraits embedded inside Guest Portal Home (zero PII, compressed WebP).
+            Optional couple journey &amp; family portraits shown inside the Guest Portal.
           </p>
         </div>
         {expanded ? (
@@ -326,7 +327,7 @@ export function PlannerCoupleStoryEditor({
               ]}
             />
             <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-              Zero PII enforced: names, relations &amp; photos only (no phone/email/room numbers).
+              Names, relations &amp; portraits only (no phone numbers or room numbers).
             </span>
           </div>
 
@@ -456,7 +457,7 @@ export function PlannerCoupleStoryEditor({
                       ) : (
                         <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                       )}
-                      <span>{ms.photoStorageKey ? 'Replace Photo' : 'Upload Photo (WebP)'}</span>
+                      <span>{ms.photoStorageKey ? 'Replace Photo' : 'Upload Photo'}</span>
                       <input
                         type="file"
                         accept="image/webp,image/png,image/jpeg"
@@ -671,7 +672,7 @@ export function PlannerCoupleStoryEditor({
 
                   <label className="block space-y-1">
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                      Short Intro / Note (optional, zero PII)
+                      Short Intro / Note (optional)
                     </span>
                     <input
                       type="text"
@@ -704,7 +705,7 @@ export function PlannerCoupleStoryEditor({
                       ) : (
                         <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                       )}
-                      <span>{person.photoStorageKey ? 'Replace Portrait' : 'Upload Portrait (256px WebP)'}</span>
+                      <span>{person.photoStorageKey ? 'Replace Portrait' : 'Upload Portrait'}</span>
                       <input
                         type="file"
                         accept="image/webp,image/png,image/jpeg"
