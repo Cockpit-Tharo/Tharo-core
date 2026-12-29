@@ -1585,7 +1585,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
         sacredCrest:
           sacredCrest !== undefined
             ? String(sacredCrest).slice(0, 140)
-            : tonePack?.recommendedSacredCrest || tonePack?.phrases?.blessingHeader || '|| à¤¶à¥à¤°à¥€ à¤—à¤£à¥‡à¤¶à¤¾à¤¯ à¤¨à¤®à¤ƒ ||',
+            : tonePack?.recommendedSacredCrest || tonePack?.phrases?.blessingHeader || '|| श्री गणेशाय नमः ||',
       }),
       baseThemeTokens: preset.ceremonySkins.pre_wedding,
       postWeddingThemeTokens: preset.ceremonySkins.post_wedding,
@@ -2290,16 +2290,16 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         telemetry: {
           wedding_confirmed_guests: { formatted: '0 Guests', status: 'No active wedding yet', percentage: 0, confirmedHh: 0, partialHh: 0, maybeHh: 0, pendingHh: 0, declinedHh: 0, items: [] },
           wedding_room_readiness: { formatted: '0/0', status: '0 visible to guests', percentage: 0, totalRooms: 0, publishedRooms: 0, draftRooms: 0, availableRooms: 0, maintenanceRooms: 0, items: [] },
-          wedding_reply_triage: { formatted: 'All Caught Up', status: '0 voice Â· 0 text', totalPending: 0, audioReplies: 0, textReplies: 0, followUps: 0, unlinkedNums: 0, noReplyCount: 0, items: [] },
+          wedding_reply_triage: { formatted: 'All Caught Up', status: '0 voice · 0 text', totalPending: 0, audioReplies: 0, textReplies: 0, followUps: 0, unlinkedNums: 0, noReplyCount: 0, items: [] },
           wedding_ceremony_pulse: { formatted: 'No Ceremonies Yet', status: '0 ceremonies', isLiveNow: false, items: [] },
           wedding_readiness_radar: { formatted: '0 Blockers', status: 'Create a wedding to start', blockersCount: 0, items: [] },
           wedding_catering_dietary: { formatted: '0 Plates', status: 'No confirmed plates yet', dietaryEntries: [], maybePax: 0, kidsCount: 0, items: [] },
           wedding_pickup_batches: { formatted: '0 Vehicles', status: '0 active crew passes', activePasses: 0, batchesCount: 0, completedBatches: 0, items: [] },
           wedding_host_approvals: { formatted: '0 Pending', status: 'All approvals clear', pendingCount: 0, totalGates: 3, items: [] },
           wedding_id_and_tickets_tracker: { formatted: '0 / 0 IDs', status: 'No outstation guests yet', idUploaded: 0, idMissing: 0, outstationMembers: 0, ticketsUploaded: 0, ticketsPending: 0, items: [] },
-          wedding_ground_crew_roster: { formatted: '0 Active Crew', status: '0 Free Â· 0 Busy Â· 0 Break', freeCount: 0, busyCount: 0, breakCount: 0, activeCount: 0, waitingArrivals: 0, items: [] },
-          wedding_moments_and_table_qr: { formatted: '0 Approved', status: '0 awaiting review Â· Table QR Active', pendingCount: 0, approvedCount: 0, hiddenCount: 0, tableQrEnabled: true, daysToArchiveLock: 45, items: [] },
-          wedding_whatsapp_delivery_health: { formatted: '0 Sent Today', status: '0 scheduled Â· 0 failed', sentToday: 0, scheduled24h: 0, failedCount: 0, optOutCount: 0, approvedTemplatesCount: 0, items: [] },
+          wedding_ground_crew_roster: { formatted: '0 Active Crew', status: '0 Free · 0 Busy · 0 Break', freeCount: 0, busyCount: 0, breakCount: 0, activeCount: 0, waitingArrivals: 0, items: [] },
+          wedding_moments_and_table_qr: { formatted: '0 Approved', status: '0 awaiting review · Table QR Active', pendingCount: 0, approvedCount: 0, hiddenCount: 0, tableQrEnabled: true, daysToArchiveLock: 45, items: [] },
+          wedding_whatsapp_delivery_health: { formatted: '0 Sent Today', status: '0 scheduled · 0 failed', sentToday: 0, scheduled24h: 0, failedCount: 0, optOutCount: 0, approvedTemplatesCount: 0, items: [] },
         },
       });
     }
@@ -2536,7 +2536,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           declinedHh,
           items: households.slice(0, 4).map((h: any) => ({
             name: h.householdName,
-            category: `${h.side || 'common'} Â· ${h.members?.length || 0} guests`,
+            category: `${h.side || 'common'} · ${h.members?.length || 0} guests`,
             status: h.rsvpStatus || 'pending',
             time: h.familyInviteCode || '',
           })),
@@ -2551,7 +2551,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           availableRooms,
           maintenanceRooms,
           items: rooms.slice(0, 4).map((r: any) => ({
-            name: `${r.hotelName} Â· ${r.roomNumber}`,
+            name: `${r.hotelName} · ${r.roomNumber}`,
             category: r.roomType || 'suite',
             status:
               r.visibility === 'published' || r.visibility === 'checked_in'
@@ -2566,7 +2566,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         },
         wedding_reply_triage: {
           formatted: totalPendingTriage > 0 ? `${totalPendingTriage} Unread` : 'All Caught Up',
-          status: `${audioReplies} voice Â· ${textReplies} text`,
+          status: `${audioReplies} voice · ${textReplies} text`,
           totalPending: totalPendingTriage,
           audioReplies,
           textReplies,
@@ -2612,7 +2612,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         },
         wedding_catering_dietary: {
           formatted: `${confirmedPax} ${confirmedPax === 1 ? 'Plate' : 'Plates'}`,
-          status: dietaryEntries.length > 0 ? dietaryEntries.map((e) => `${e.label} ${e.count}`).join(' Â· ') : 'No confirmed plates yet',
+          status: dietaryEntries.length > 0 ? dietaryEntries.map((e) => `${e.label} ${e.count}`).join(' · ') : 'No confirmed plates yet',
           dietaryEntries,
           chauviharCount: Number(catering?.chauviharCount || 0),
           maybePax: Number(catering?.totalMaybePax || 0),
@@ -2659,7 +2659,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         },
         wedding_ground_crew_roster: {
           formatted: `${activeCrew.length} Active Crew`,
-          status: `${freeCount} Free Â· ${busyCount} Busy Â· ${breakCount} Break`,
+          status: `${freeCount} Free · ${busyCount} Busy · ${breakCount} Break`,
           freeCount,
           busyCount,
           breakCount,
@@ -2673,7 +2673,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         },
         wedding_moments_and_table_qr: {
           formatted: `${approvedMoments} Approved`,
-          status: `${pendingMoments} awaiting moderation Â· Table QR ${wedding.tableQrEnabled !== false ? 'Active' : 'Paused'}`,
+          status: `${pendingMoments} awaiting moderation · Table QR ${wedding.tableQrEnabled !== false ? 'Active' : 'Paused'}`,
           pendingCount: pendingMoments,
           approvedCount: approvedMoments,
           hiddenCount: hiddenMoments,
@@ -2686,7 +2686,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         },
         wedding_whatsapp_delivery_health: {
           formatted: `${sentToday} Sent Today`,
-          status: `${scheduled24h} scheduled Â· ${failedCount} failed`,
+          status: `${scheduled24h} scheduled · ${failedCount} failed`,
           sentToday,
           scheduled24h,
           failedCount,
@@ -3050,7 +3050,7 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
         actorRole: 'planner',
         actorId: req.weddingUser!.userId,
         actorName: req.weddingUser!.name || 'Planner',
-        summary: `Published theme "${wedding.themePresetKey}" (${wedding.venueCity} Â· ${wedding.venueSetting})`,
+        summary: `Published theme "${wedding.themePresetKey}" (${wedding.venueCity} · ${wedding.venueSetting})`,
         entityType: 'wedding',
         entityId: String(wedding._id),
         hostVisible: true,
@@ -5670,7 +5670,7 @@ router.get('/weddings/:weddingId/households/:householdId/members/:memberId/id-pr
     const watermarked = await buildWatermarkedIdAsset(
       rawBuffer,
       ext,
-      `${wedding.title} Â· ${req.weddingUser!.name || 'Planner'} Â· HOTEL CHECK-IN ONLY`
+      `${wedding.title} · ${req.weddingUser!.name || 'Planner'} · HOTEL CHECK-IN ONLY`
     );
     res.setHeader('Content-Type', watermarked.contentType);
     res.setHeader('Cache-Control', 'no-store');
@@ -6246,7 +6246,7 @@ function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any; wabaPoo
           phoneNumberId: p.phoneNumberId || '',
           wabaId: p.wabaId || '',
           hasAccessToken: Boolean(t),
-          accessTokenMask: t ? `â€¢â€¢â€¢â€¢${t.slice(-4)}` : '',
+          accessTokenMask: t ? `••••${t.slice(-4)}` : '',
           coExEnabled: p.coExEnabled !== false,
           senderMode: p.senderMode || (p.coExEnabled === false ? 'dedicated_cloud_api' : 'host_coex'),
           portfolioMessagingLimit: p.portfolioMessagingLimit || 'TIER_250',
@@ -6274,7 +6274,7 @@ function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any; wabaPoo
     phoneNumberId: wc.phoneNumberId || '',
     wabaId: wc.wabaId || '',
     hasAccessToken: Boolean(decryptedToken),
-    accessTokenMask: decryptedToken ? `â€¢â€¢â€¢â€¢${decryptedToken.slice(-4)}` : '',
+    accessTokenMask: decryptedToken ? `••••${decryptedToken.slice(-4)}` : '',
     coExEnabled: wc.coExEnabled !== false,
     portfolioMessagingLimit: wc.portfolioMessagingLimit || 'TIER_250',
     portfolioNumericLimit: parsePortfolioTierNumericLimit(wc.portfolioMessagingLimit),
@@ -8666,7 +8666,7 @@ router.patch('/weddings/:weddingId/sender-display-name', async (req: Request, re
     }
     const displayName = String(req.body?.displayName || '').trim();
     if (displayName.length < 2 || displayName.length > 120) {
-      return res.status(400).json({ error: 'Display name must be 2â€“120 characters.' });
+      return res.status(400).json({ error: 'Display name must be 2–120 characters.' });
     }
     if (!effective.phoneNumberId || effective.phoneNumberId === 'wedding_shared_channel') {
       return res.status(400).json({ error: 'Assign a dedicated Pure Cloud API phone number first.' });
@@ -9207,8 +9207,8 @@ router.post('/dev/switch-persona', async (req: Request, res: Response) => {
           : 'coordinator.view@tharoevents.dev';
       const name =
         persona === 'admin_edit'
-          ? 'Priya Nair (Event Lead Â· Edit)'
-          : 'Karan Malhotra (Coordinator Â· View)';
+          ? 'Priya Nair (Event Lead · Edit)'
+          : 'Karan Malhotra (Coordinator · View)';
       targetUser = await WeddingUser.findOne({ agencyId, role: 'planner', email });
       if (!targetUser) {
         targetUser = await WeddingUser.create({
@@ -9963,7 +9963,7 @@ router.post('/weddings/:weddingId/crew-passes/:passId/send-briefing', async (req
     }
     const scopeText = scopeParts.length > 0 ? scopeParts.join(' | ') : 'Full Event Desk';
     const pinLine = req.body?.pin ? ` | 4-Digit PIN: ${String(req.body.pin).trim()}` : '';
-    const briefingText = `[Ground Crew Briefing â€” ${wedding.title}] Role: ${String(pass.role || 'crew').replace(/_/g, ' ').toUpperCase()} (${pass.label}) | Scope: ${scopeText}${pinLine} | Offline Pass Link: ${passUrl}`;
+    const briefingText = `[Ground Crew Briefing — ${wedding.title}] Role: ${String(pass.role || 'crew').replace(/_/g, ' ').toUpperCase()} (${pass.label}) | Scope: ${scopeText}${pinLine} | Offline Pass Link: ${passUrl}`;
     const waMeUrl = `https://wa.me/${pass.phoneE164 ? pass.phoneE164.replace('+', '') : ''}?text=${encodeURIComponent(briefingText)}`;
 
     const targetPhone = req.body?.phone
@@ -10302,7 +10302,7 @@ router.delete('/weddings/:weddingId/automations/:ruleId', async (req: Request, r
     if (rule.isSystemBlueprint) {
       return res.status(403).json({
         code: 'SYSTEM_BLUEPRINT_PROTECTED',
-        error: 'Built-in wedding blueprints cannot be deleted â€” pause the rule instead.',
+        error: 'Built-in wedding blueprints cannot be deleted — pause the rule instead.',
       });
     }
     await Promise.all([
@@ -10404,7 +10404,7 @@ router.get('/weddings/:weddingId/automations/:ruleId/logs', async (req: Request,
   }
 });
 
-// â”€â”€ PHASE 8.3: DUAL-MODE PIPO AI (CONCIERGE CONFIG, MANUAL MODE, COPILOT & CONFIRM) â”€â”€
+// ── PHASE 8.3: DUAL-MODE PIPO AI (CONCIERGE CONFIG, MANUAL MODE, COPILOT & CONFIRM) ──
 
 const VALID_PIPO_CULTURAL_TONES = new Set<WeddingCulturalTone>([
   'warm_en',
@@ -10613,7 +10613,7 @@ router.post('/weddings/:weddingId/pipo/confirm-action', async (req: Request, res
   }
 });
 
-// â”€â”€ PHASE 8.4: COUPLE STORY & FAMILY TREE + OPTIONAL AI FUZZY CONTACT CLEANER â”€â”€
+// ── PHASE 8.4: COUPLE STORY & FAMILY TREE + OPTIONAL AI FUZZY CONTACT CLEANER ──
 
 router.post(
   '/weddings/:weddingId/couple-story/upload',
@@ -10746,7 +10746,7 @@ router.post('/weddings/:weddingId/contacts/ai-clean-apply', async (req: Request,
   }
 });
 
-// â”€â”€ PHASE 8.2B: VISUAL WORKFLOW CANVAS & DAG ENGINE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── PHASE 8.2B: VISUAL WORKFLOW CANVAS & DAG ENGINE ───────────────────────────
 
 router.get('/weddings/:weddingId/workflows', async (req: Request, res: Response) => {
   try {

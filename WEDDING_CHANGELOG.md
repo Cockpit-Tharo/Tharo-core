@@ -1807,6 +1807,30 @@
   - `testP2ScaleAndWeddingBridge.ts` — **PASSED (`exit 0`)**.
   - Older standalone scripts (`testPhase8bOcrAndHotelPack.ts`, `testPhase82WeddingAutomate.ts`, `testPhase83DualModePipo.ts`, `testPhase84CoupleStoryAndContactCleaner.ts`, `testPhase85CashfreeBilling.ts`, `stressTestWeddingBackend.ts`) exited `1` at setup line 1 solely because Entry 046 locked `requestWeddingOtp({ purpose: 'planner_auth' })` to invited planners (`403 PLANNER_NOT_FOUND`); security lock was preserved intentionally.
 
+### Phase 1.5 Addendum — 2026-12-29 — Lossless UTF-8/LF Repair (`plannerRoutes.ts`) & 6 Regression Suites Aligned
+
+- **Encoding Repair (`kernel-os/src/wedding/routes/plannerRoutes.ts`):** Repaired via Node CP1252→UTF-8 reverse-mapping across 24 changed lines (`hasBom: false`, `crlf: 0`, `mojiCount: 0`, `445842` bytes); restored Devanagari crest (`|| श्री गणेशाय नमः ||`), `·`, `••••`, `–`, `—`, and `──` box-drawing comments. Verified via `git diff --ignore-cr-at-eol -- kernel-os/src/wedding/routes/plannerRoutes.ts` — `24 insertions(+), 24 deletions(-)`, **zero logic, identifier, or regex changes**.
+- **6 Test Suites Aligned (Entry 046 Lock Preserved Intact, `0` Salon OS / `0` `web/src/**` edits):**
+  - Seeded active `Agency` + `WeddingUser` planner records prior to `requestWeddingOtp({ purpose: 'planner_auth' })` in `testPhase82WeddingAutomate.ts`, `testPhase83DualModePipo.ts`, `testPhase84CoupleStoryAndContactCleaner.ts`, `testPhase85CashfreeBilling.ts`, `testPhase8bOcrAndHotelPack.ts`, and `stressTestWeddingBackend.ts`.
+  - `stressTestWeddingBackend.ts`: set `WEDDING_DEV_AUTH_BYPASS = 'false'` at top; wrapped `POST /auth/dev-bootstrap` (`lines 1094–1100`) in `try / finally` restoring `'false'`; seeded a queued `prep_t2h` job (`triggerType: 'auto'`); aligned retired `guestCamPhotos` / `blessingsFeed` (`lines 6089–6090`) and `pendingMediaCount` assertions to `0`.
+  - `testPhase84CoupleStoryAndContactCleaner.ts`: updated `'PREVIEW_TOKEN_READ_ONLY'` → `'PREVIEW_READ_ONLY'`.
+  - `testPhase85CashfreeBilling.ts`: updated expected `custom_credits` subtotals to match `weddingBillingCatalog.ts:124–126,179–183` (`1–4 @ ₹9,999`, `5–14 @ ₹8,000`, `15–100 @ ₹6,667`).
+  - `testPhase8bOcrAndHotelPack.ts`: aligned PDF ID masking checks with Phase 1 Option 2 fail-closed (`!idDocKey`, `autoAppliedIds === 0`) and added flat PNG ID upload via `sharp`.
+- **`[RETIRED-PHASE-1]` Skipped Assertions:**
+  - `testPhase84CoupleStoryAndContactCleaner.ts`: Step 2B Couple Story purge disabled (verified photo preserved).
+  - `stressTestWeddingBackend.ts`: Suite 11 (Step 2B gallery purge), Suite 13h (`/me/ceremony-zip/:ceremonyId`), Suite 13f (`POST /crew/:token/sync`), Suite 13l-2 (`/crew/:token/manifest` & `/id-view` blocked/allowed), Suite 13m-5/13m-6 (blessings & media moderation), Suite 13n-6 (`/archive/build` & `/archive/download`), Suite 13o (crew manifest/BTS upload-url, Games creation, Bingo/Trivia submit & leaderboard, `/me/media/:postId/react`), Suite 13p-3 (`btsFeed` `viewerHasLiked`), Suite 13p-5 (`/crew/:token/members/:id/id-view`), Suite 14v (`13t` media/games IDOR, crew `id-view` & ceremony ZIP recovery), Suite 15v (Table QR routes & `pendingMediaCount` aligned to `0`), Suite 17.6 (`guestCamPhotos`/`blessingsFeed` aligned to `0` & games/leaderboard/media/blessings host-isolation checks), Suite 17.12 (`/me/media` ownership check; ticket & ID ownership checks remain active).
+- **Final Verification Matrix (Observed 2026-12-29, ALL `EXIT=0`):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`), `npm run build` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (`EXIT=0`, `checked=14 files`).
+  - `stressTestWeddingBackend.ts` (`EXIT=0`, Suites 1–17.12v, 3m34s).
+  - `testPhase1StreamlinedBackend.ts` (`EXIT=0`, 13/13 checks).
+  - `src/scripts/testP2ScaleAndWeddingBridge.ts` (`EXIT=0`, P2.1–P2.3).
+  - `testPhase82WeddingAutomate.ts` (`EXIT=0`, Suite 22v).
+  - `testPhase83DualModePipo.ts` (`EXIT=0`, Suite 23v).
+  - `testPhase84CoupleStoryAndContactCleaner.ts` (`EXIT=0`, Suite 24v).
+  - `testPhase85CashfreeBilling.ts` (`EXIT=0`, Suite 25v).
+  - `testPhase8bOcrAndHotelPack.ts` (`EXIT=0`, Suite 20v).
+
 
 
 

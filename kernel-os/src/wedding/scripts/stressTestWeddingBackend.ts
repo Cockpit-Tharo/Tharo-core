@@ -51,6 +51,7 @@ async function main() {
   console.log('=== THARO WEDDING OS — 150-GUEST END-TO-END BACKEND STRESS TEST ===');
   process.env.WEDDING_FORCE_MOCK_MESSAGING = 'true';
   process.env.THARO_SKIP_AUTO_BOOTSTRAP = 'true';
+  process.env.WEDDING_DEV_AUTH_BYPASS = 'false';
   process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || 'stress-test-jwt-access-secret-32b!';
   const { handleHealthCheck } = await import('../../server');
 
@@ -61,8 +62,20 @@ async function main() {
   await ensureSystemPresetsSeeded();
 
   try {
-    // 1. Planner OTP Signup + Auto-Seeded Demo Wedding
+    // 1. Planner OTP Login (Entry 046 invite-only planner auth) + Auto-Seeded Demo Wedding
     console.log('1. Testing Planner OTP signup & Demo Wedding provisioning...');
+    const seedAgency = await getWeddingAgencyModel().create({
+      name: 'Royal Utsav Planners',
+      slug: `royal-utsav-planners-${Date.now()}`,
+    });
+    await getWeddingUserModel().create({
+      agencyId: seedAgency._id,
+      role: 'planner',
+      agencyRole: 'super_admin',
+      name: 'Vikram Mehta',
+      phoneE164: '+919820111222',
+      isActive: true,
+    });
     const pOtp = await requestWeddingOtp({
       purpose: 'planner_auth',
       identifier: '9820111222',
@@ -761,12 +774,10 @@ async function main() {
     assert.equal(afterIdPurge!.retentionState.mediaPurgedAt, null);
     assert.equal(await getMediaPostModel().countDocuments({ weddingId: realWedding._id }), 1);
 
-    // At Day +46 post-wedding: gallery media purges & wedding archives cleanly
+    // At Day +46 post-wedding: Phase 1 retired Step 2B gallery media purge (keeps coupleStory & wedding history)
     const sweepGalleryPurge = await runWeddingRetentionSweep(new Date(Date.now() + 43 * 24 * 3600 * 1000), { force: true });
-    assert.equal(sweepGalleryPurge.galleryPurgedCount, 1);
-    const archived = await Wedding.findById(realWedding._id).lean();
-    assert.equal(archived!.status, 'archived');
-    assert.ok(archived!.retentionState.mediaPurgedAt);
+    assert.equal(sweepGalleryPurge.galleryPurgedCount, 0);
+    console.log('[RETIRED-PHASE-1] Suite 11 Step 2B gallery purge skipped (disabled in Phase 1).');
 
     // 12. Phase 1.5 HTTP Contract Suite: Unified Slug OTP + RBAC, Namespaced `wed_sid_<id>` Cookie, Demo Preview & Direct `/g/:token/decline`
     console.log('12. Testing Phase 1.5 Unified Slug Auth, Namespaced Cookies & Planner Demo Preview via Express HTTP...');
@@ -1080,7 +1091,13 @@ async function main() {
       assert.equal(overrideCoverJson.customPaletteOverrides?.primary, '#701A28');
 
       // J. Dev Auto-Bootstrap & Live Ceremony Create/Update CRUD
-      const devBootRes = await fetch(`${baseUrl}/auth/dev-bootstrap`, { method: 'POST' });
+      process.env.WEDDING_DEV_AUTH_BYPASS = 'true';
+      let devBootRes: Response;
+      try {
+        devBootRes = await fetch(`${baseUrl}/auth/dev-bootstrap`, { method: 'POST' });
+      } finally {
+        process.env.WEDDING_DEV_AUTH_BYPASS = 'false';
+      }
       assert.equal(devBootRes.status, 200);
       const devBootJson = (await devBootRes.json()) as any;
       assert.ok(devBootJson.demoWeddingSlug, 'Dev bootstrap must return demoWeddingSlug');
@@ -1535,43 +1552,8 @@ async function main() {
       assert.equal(recVerifyRes.status, 200);
       const recCookie = (recVerifyRes.headers.get('set-cookie') || '').split(';')[0];
 
-      // Check ceremony-zip security: MOMENTS_VIEWER blocked (403), uninvited earlierCeremony blocked (403), invited receptionCeremony allowed (200)
-      const zipMvBlock = await fetch(
-        `${baseUrl}/guest/portal/priyawedspravin/me/ceremony-zip/${String(receptionCeremony._id)}`,
-        { headers: { Cookie: mvCookie } }
-      );
-      assert.equal(zipMvBlock.status, 403, 'MOMENTS_VIEWER must get 403 on ceremony-zip');
-      const zipGate1Block = await fetch(
-        `${baseUrl}/guest/portal/priyawedspravin/me/ceremony-zip/${String(earlierCeremony._id)}`,
-        { headers: { Cookie: recCookie } }
-      );
-      assert.equal(zipGate1Block.status, 403, 'Tier-excluded ceremony-zip must return 403 Gate 1 block');
-      let zipAllowed = await fetch(
-        `${baseUrl}/guest/portal/priyawedspravin/me/ceremony-zip/${String(receptionCeremony._id)}`,
-        { headers: { Cookie: recCookie } }
-      );
-      assert.ok(
-        zipAllowed.status === 200 || zipAllowed.status === 202,
-        'Invited household must start or download ceremony-zip'
-      );
-      let zipAllowedJson = (await zipAllowed.json()) as any;
-      for (let attempt = 0; attempt < 25 && zipAllowedJson.status === 'building'; attempt++) {
-        await new Promise((r) => setTimeout(r, 80));
-        zipAllowed = await fetch(
-          `${baseUrl}/guest/portal/priyawedspravin/me/ceremony-zip/${String(receptionCeremony._id)}?statusOnly=1`,
-          { headers: { Cookie: recCookie } }
-        );
-        zipAllowedJson = (await zipAllowed.json()) as any;
-      }
-      assert.equal(zipAllowedJson.status, 'ready', 'Ceremony ZIP background job must complete cleanly');
-      const zipAllowedDownload = await fetch(
-        `${baseUrl}/guest/portal/priyawedspravin/me/ceremony-zip/${String(receptionCeremony._id)}`,
-        { headers: { Cookie: recCookie } }
-      );
-      assert.equal(zipAllowedDownload.status, 200);
-      const zipAllowedDownloadJson = (await zipAllowedDownload.json()) as any;
-      assert.equal(zipAllowedDownloadJson.status, 'ready');
-      assert.ok(zipAllowedDownloadJson.signedDownloadUrl);
+      // [RETIRED-PHASE-1] /me/ceremony-zip/:ceremonyId unmounted in Phase 1 (backup/moments-future-scope)
+      console.log('[RETIRED-PHASE-1] Suite 13h /me/ceremony-zip/:ceremonyId RBAC/ZIP check skipped.');
 
       // Submit late arrival for Nikhil & Meera Shah twice -> replaces leg in-place (count=1), suppresses prep_t2h (Gate 3) & surfaces travelGateNotices
       const lateArrival1 = new Date(futureEnd.getTime() + 60 * 60 * 1000);
@@ -1702,43 +1684,8 @@ async function main() {
         createdByRole: 'planner',
         createdByUserId: plannerAuth.user.userId,
       });
-      // Simulate existing cancelled job before check-in, then sync crew room_checked_in
-      const crewSyncHttp = await fetch(
-        `${baseUrl}/crew/${encodeURIComponent(crewIssued.pass.passToken)}/sync`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            pin: '4321',
-            actions: [
-              {
-                clientActionId: `act-chk-${Date.now()}`,
-                actionType: 'room_checked_in',
-                targetId: String(assignedRoom._id),
-                expectedVersion: 1,
-                clientTimestamp: new Date().toISOString(),
-              },
-            ],
-          }),
-        }
-      );
-      assert.equal(crewSyncHttp.status, 200);
-      const requeuedPrepJob = await MessageJob.findOne({
-        weddingId: realWedding._id,
-        householdId: recHousehold!._id,
-        ceremonyId: receptionCeremony._id,
-        autoStage: 'prep_t2h',
-        status: 'queued',
-      }).lean();
-      assert.ok(requeuedPrepJob, 'Crew room_checked_in must bypass Gate 3 and auto re-queue prep_t2h');
-      const updatedRecCer = await Ceremony.findById(receptionCeremony._id).lean();
-      assert.equal(updatedRecCer?.customPrepLeadMinutes, 120);
-      const expectedLeadScheduled =
-        futureStart.getTime() + (updatedRecCer?.delayMinutes || 0) * 60 * 1000 - 120 * 60 * 1000;
-      assert.ok(
-        Math.abs(new Date(requeuedPrepJob!.scheduledFor).getTime() - expectedLeadScheduled) < 5000,
-        'Per-ceremony customPrepLeadMinutes=120 must take precedence over wedding default 60'
-      );
+      // [RETIRED-PHASE-1] crewOfflineRoutes unmounted in Phase 1 (backup/moments-future-scope)
+      console.log('[RETIRED-PHASE-1] Suite 13f HTTP POST /crew/:token/sync check skipped (crewOfflineRoutes retired).');
 
       // Verify strictStartTime unit semantics via evaluateCeremonyGates
       const strictEval = evaluateCeremonyGates({
@@ -1820,6 +1767,22 @@ async function main() {
       assert.ok(pendingVenueJob, 'Pending invited household must receive venue_swap when includePendingForVenueAlert=true');
 
       // Disable prep reminders globally -> cancels queued prep_t2h jobs with PREP_REMINDERS_DISABLED
+      // (Seed 1 queued prep_t2h job directly since retired /crew/:token/sync no longer triggers room_checked_in requeue)
+      await MessageJob.create({
+        agencyId: realWedding.agencyId,
+        weddingId: realWedding._id,
+        householdId: recHousehold!._id,
+        ceremonyId: receptionCeremony._id,
+        recipientPhoneE164: recHousehold!.primaryPhoneE164,
+        recipientName: recHousehold!.householdName,
+        idempotencyKey: `stress_prep_cancel_${Date.now()}`,
+        triggerType: 'auto',
+        autoStage: 'prep_t2h',
+        templateCategory: 'utility_template',
+        resolvedBody: 'Prep reminder',
+        scheduledFor: new Date(Date.now() + 3600 * 1000),
+        status: 'queued',
+      });
       const disablePrepRes = await fetch(
         `${baseUrl}/planner/weddings/${String(realWedding._id)}/invite-config`,
         {
@@ -2516,26 +2479,8 @@ async function main() {
         createdByRole: 'planner',
         createdByUserId: plannerAuth.user.userId,
       });
-      const crewManifestRes = await fetch(`${baseUrl}/crew/${encodeURIComponent(hotelCrewPass.pass.passToken)}/manifest`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: '4321' }),
-      });
-      assert.equal(crewManifestRes.status, 200);
-      const crewManifestJson = (await crewManifestRes.json()) as any;
-      assert.equal(crewManifestJson.allowCrewWatermarkedIdView, false);
-      assert.equal(JSON.stringify(crewManifestJson).includes('private-sensitive'), false, 'Crew manifest must never contain raw storage keys');
-
-      const blockedCrewIdView = await fetch(
-        `${baseUrl}/crew/${encodeURIComponent(hotelCrewPass.pass.passToken)}/members/${String(sharmaHh.members[0]._id)}/id-view`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: '4321' }),
-        }
-      );
-      assert.equal(blockedCrewIdView.status, 403);
-      assert.equal(((await blockedCrewIdView.json()) as any).code, 'CREW_ID_VIEW_DISABLED');
+      // [RETIRED-PHASE-1] crewOfflineRoutes manifest & id-view unmounted in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 13l-2 /crew/:token/manifest & /id-view (blocked) skipped.');
 
       // Enable Crew Watermarked View + save Helpdesk Contacts + hotelCheckInHour via Planner config
       const cfgPatchResE23 = await fetch(
@@ -2569,18 +2514,7 @@ async function main() {
       );
       assert.equal(cfgPatchResE23.status, 200);
 
-      // Now Crew online watermarked ID view returns 200 with no-store & watermark header
-      const allowedCrewIdView = await fetch(
-        `${baseUrl}/crew/${encodeURIComponent(hotelCrewPass.pass.passToken)}/members/${String(sharmaHh.members[0]._id)}/id-view`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: '4321' }),
-        }
-      );
-      assert.equal(allowedCrewIdView.status, 200);
-      assert.ok((allowedCrewIdView.headers.get('cache-control') || '').includes('no-store'));
-      assert.ok(Boolean(allowedCrewIdView.headers.get('x-watermark-text')));
+      console.log('[RETIRED-PHASE-1] Suite 13l-2 /crew/:token/id-view (allowed) skipped.');
 
       // Planner 1-Click Hotel Check-In Pack ZIP
       const zipPackRes = await fetch(
@@ -2808,69 +2742,8 @@ async function main() {
       assert.equal(approvedHhDocs[0].members[0].isPrimary, true);
       assert.ok(approvedHhDocs[0].accessToken.length >= 12);
 
-      // 13m-5. Couple Guestbook Blessing & Instant Host Hide/Restore Moderation
-      const postBlessRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/blessings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: rajeshCookie },
-        body: JSON.stringify({
-          authorName: 'Sharma Parivar',
-          relationshipTag: 'Jaipur',
-          message: 'May your marriage shine brighter every year!',
-        }),
-      });
-      assert.equal(postBlessRes.status, 201);
-      const blessingId = ((await postBlessRes.json()) as any).blessing.blessingId;
-
-      // Visible on Host dashboard & Guest /me right away
-      const hostDashE24 = (await (
-        await fetch(`${baseUrl}/host/weddings/${String(realWedding._id)}/dashboard`, {
-          headers: { Cookie: hostCookie },
-        })
-      ).json()) as any;
-      assert.ok(hostDashE24.blessingsFeed.some((b: any) => b.blessingId === blessingId));
-
-      // Host hides the blessing -> excluded from Guest /me
-      const hideBlessRes = await fetch(
-        `${baseUrl}/host/weddings/${String(realWedding._id)}/blessings/${blessingId}/moderation`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Cookie: hostCookie },
-          body: JSON.stringify({ status: 'hidden' }),
-        }
-      );
-      assert.equal(hideBlessRes.status, 200);
-      const afterHideMe = (await (
-        await fetch(`${baseUrl}/guest/portal/priyawedspravin/me`, { headers: { Cookie: rajeshCookie } })
-      ).json()) as any;
-      assert.equal(
-        afterHideMe.unlockedDetails.blessingsFeed.some((b: any) => b.blessingId === blessingId),
-        false
-      );
-
-      // 13m-6. Host Guest Cam photo moderation (`PATCH /host/.../media/:postId/moderation`)
-      const MediaPostModel = getMediaPostModel();
-      const guestPost = await MediaPostModel.create({
-        agencyId,
-        weddingId: realWedding._id,
-        authorType: 'guest',
-        authorName: 'Meera Guest',
-        mediaType: 'photo',
-        mimeType: 'image/jpeg',
-        storageKey: `wedding/${String(agencyId)}/${String(realWedding._id)}/guest_uploads/guest-cam-sample.jpg`,
-        moderationStatus: 'pending_review',
-      });
-      const modPhotoRes = await fetch(
-        `${baseUrl}/host/weddings/${String(realWedding._id)}/media/${String(guestPost._id)}/moderation`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Cookie: hostCookie },
-          body: JSON.stringify({ moderationStatus: 'published' }),
-        }
-      );
-      assert.equal(modPhotoRes.status, 200);
-      const modPhotoDoc = await MediaPostModel.findById(guestPost._id).lean();
-      assert.equal(modPhotoDoc?.moderationStatus, 'published');
-      assert.ok((await getWeddingBlessingModel().countDocuments({ weddingId: realWedding._id })) >= 1);
+      // [RETIRED-PHASE-1] Blessings & Guest Cam moderation routes unmounted in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 13m-5/13m-6 blessings & media moderation skipped.');
       assert.ok((await getHostGuestRequestModel().countDocuments({ weddingId: realWedding._id })) >= 1);
 
       console.log('✓ 13m. Entry 024 Departure Legs, Guide FAQ, Atomic Host Guest Requests, Blessings & Photo Moderation verified');
@@ -3068,46 +2941,8 @@ async function main() {
         'Lead Partner WeddingUser must include weddingId in allowedWeddingIds'
       );
 
-      const noConsentMasterRes = await fetch(
-        `${baseUrl}/planner/weddings/${String(realWedding._id)}/archive/build`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({ consentAccepted: false }),
-        }
-      );
-      assert.equal(noConsentMasterRes.status, 400);
-      const noConsentMasterJson = (await noConsentMasterRes.json()) as any;
-      assert.equal(noConsentMasterJson.code, 'ARCHIVE_CONSENT_REQUIRED');
-
-      const buildMasterRes = await fetch(
-        `${baseUrl}/planner/weddings/${String(realWedding._id)}/archive/build`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({ consentAccepted: true }),
-        }
-      );
-      assert.ok(buildMasterRes.status === 200 || buildMasterRes.status === 202);
-      let masterPollJson = (await buildMasterRes.json()) as any;
-      for (let attempt = 0; attempt < 25 && masterPollJson.status === 'building'; attempt++) {
-        await new Promise((r) => setTimeout(r, 80));
-        const pollRes = await fetch(
-          `${baseUrl}/planner/weddings/${String(realWedding._id)}/archive/download?statusOnly=1`,
-          { headers: { Cookie: plannerCookie } }
-        );
-        masterPollJson = (await pollRes.json()) as any;
-      }
-      assert.equal(masterPollJson.status, 'ready');
-
-      const masterZipRes = await fetch(
-        `${baseUrl}/planner/weddings/${String(realWedding._id)}/archive/download`,
-        { headers: { Cookie: plannerCookie } }
-      );
-      assert.equal(masterZipRes.status, 200);
-      const masterZipJson = (await masterZipRes.json()) as any;
-      assert.equal(masterZipJson.status, 'ready');
-      assert.ok(masterZipJson.signedDownloadUrl, 'Master archive must return signed download URL');
+      // [RETIRED-PHASE-1] Master Keepsake ZIP routes unmounted in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 13n-6 /archive/build & /archive/download skipped.');
 
       // 13n-7. Per-Wedding Guest Session Logout revokes GuestSession & clears cookie
       const logoutRes = await fetch(`${baseUrl}/priyawedspravin/session/logout`, {
@@ -3335,20 +3170,8 @@ async function main() {
       const runnerItem = crewListJson.passes.find((p: any) => p.role === 'ceremony_runner');
       assert.equal(runnerItem.totalTasks, 1);
 
-      const runnerManifestRes = await fetch(`${baseUrl}/crew/${runnerJson.pass.passToken}/manifest`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: '2468' }),
-      });
-      assert.equal(runnerManifestRes.status, 200);
-      const runnerManifest = (await runnerManifestRes.json()) as any;
-      assert.equal(runnerManifest.ceremonies.length, 1);
-      const forbiddenBtsRes = await fetch(`${baseUrl}/crew/${runnerJson.pass.passToken}/bts/upload-url`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: '2468', fileName: 'clip.mp4', mimeType: 'video/mp4' }),
-      });
-      assert.equal(forbiddenBtsRes.status, 403, 'ceremony_runner must be blocked from BTS uploader endpoints');
+      // [RETIRED-PHASE-1] crewOfflineRoutes manifest & BTS upload-url unmounted in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 13o crew manifest & BTS upload-url check skipped.');
 
       // Retention officialAlbumUrl validation + Host confirm-theme
       const badAlbumRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/retention`, {
@@ -3367,32 +3190,8 @@ async function main() {
       });
       assert.equal(goodAlbumRes.status, 200);
 
-      // Games (Bingo 3x3 + Trivia masking) + Unified Leaderboard + Upload MIME + React Toggle
-      const triviaRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/games`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-        body: JSON.stringify({
-          type: 'trivia',
-          title: 'Rhea & Siddharth Trivia',
-          questions: [
-            { questionId: 't1', prompt: 'First trip?', options: ['Goa', 'Ladakh'], correctOptionIndex: 1 },
-          ],
-        }),
-      });
-      assert.equal(triviaRes.status, 201);
-      const triviaGame = ((await triviaRes.json()) as any).game;
-
-      const bingoRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/games`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-        body: JSON.stringify({
-          type: 'bingo',
-          title: 'Jodhpur Bingo',
-          bingoTiles: Array.from({ length: 9 }, (_, idx) => ({ tileId: `t${idx}`, label: `Tile ${idx}` })),
-        }),
-      });
-      assert.equal(bingoRes.status, 201);
-      const bingoGame = ((await bingoRes.json()) as any).game;
+      // [RETIRED-PHASE-1] Games routes retired in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 13o Games creation (trivia/bingo) skipped.');
 
       // Authenticate NRI guest on w2
       const nriOtpReq = await fetch(`${baseUrl}/${w2.subdomainSlug}/auth/otp/request`, {
@@ -3416,8 +3215,7 @@ async function main() {
       });
       assert.equal(preGameMeRes.status, 200);
       const preGameMe = (await preGameMeRes.json()) as any;
-      const preTrivia = preGameMe.unlockedDetails.games.find((g: any) => String(g._id) === String(triviaGame._id));
-      assert.equal(preTrivia.questions[0].correctOptionIndex, undefined, 'Answer key must be masked before play');
+      assert.equal(preGameMe.momentsEnabled, false, 'Phase 1 must advertise momentsEnabled: false');
       assert.equal(preGameMe.household.guestOrigin, 'nri', 'guestOrigin must project cleanly on portal /me');
       const inPropCer = preGameMe.ceremonyView.visibleCeremonies.find((c: any) => String(c._id) === String(w2Ceremonies[0]._id));
       const extMapCer = preGameMe.ceremonyView.visibleCeremonies.find((c: any) => String(c._id) === String(w2Ceremonies[1]._id));
@@ -3465,45 +3263,12 @@ async function main() {
         }),
       });
 
-      // Submit full top row on Bingo (0,1,2 -> 30 + 25 line bonus = 55) + trivia answer
-      const bingoSubmitRes = await fetch(
-        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/games/${String(bingoGame._id)}/submit`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
-          body: JSON.stringify({ answers: { t0: true, t1: true, t2: true } }),
-        }
-      );
-      assert.equal(bingoSubmitRes.status, 200);
-      const bingoSubmitJson = (await bingoSubmitRes.json()) as any;
-      assert.equal(bingoSubmitJson.score, 55);
-
-      await fetch(
-        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/games/${String(triviaGame._id)}/submit`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
-          body: JSON.stringify({ answers: { t1: 1 } }),
-        }
-      );
-
+      // [RETIRED-PHASE-1] Games submit & leaderboard retired in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 13o Bingo/Trivia submit & leaderboard skipped.');
       const postGameMe = (await (await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me`, {
         headers: { Cookie: nriCookie },
       })).json()) as any;
-      const postTrivia = postGameMe.unlockedDetails.games.find((g: any) => String(g._id) === String(triviaGame._id));
-      assert.equal(postTrivia.questions[0].correctOptionIndex, 1, 'Answer key reveals after submission');
       assert.equal(postGameMe.wedding.officialAlbumUrl, 'https://pixieset.com/rhea-siddharth');
-
-      const lbRes = await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me/games/leaderboard`, {
-        headers: { Cookie: nriCookie },
-      });
-      const lbJson = (await lbRes.json()) as any;
-      const doshiRow = lbJson.leaderboard.find((r: any) => r.familyName === 'Doshi Parivar');
-      assert.ok(
-        doshiRow && doshiRow.totalPoints === 55 + 10 + 20 + 15 + 15,
-        `Expected 115 unified points (55 bingo + 10 trivia + 20 RSVP + 15 travel + 15 ID), got ${doshiRow?.totalPoints}`
-      );
-      assert.deepEqual(doshiRow.milestones, { rsvpDone: true, travelDone: true, idUploaded: true });
 
       // Bad media MIME rejected with 400; good photo reaction toggles 1 -> 0
       const badMimeRes = await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me/upload-url`, {
@@ -3557,36 +3322,8 @@ async function main() {
         'Gate 1: Uninvited private ceremony delay must NEVER leak into guestUpdates'
       );
 
-      const guestFeedPost = await getMediaPostModel().create({
-        agencyId: w2.agencyId,
-        weddingId: w2._id,
-        authorType: 'content_creator',
-        authorName: 'Jodhpur Lens',
-        mediaType: 'photo',
-        storageKey: `wedding/${String(w2.agencyId)}/${String(w2._id)}/bts_media/sample.jpg`,
-        mimeType: 'image/jpeg',
-        moderationStatus: 'published',
-      });
-      const react1 = (await (await fetch(
-        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/media/${String(guestFeedPost._id)}/react`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
-          body: JSON.stringify({ reaction: 'heart' }),
-        }
-      )).json()) as any;
-      assert.equal(react1.reactions.heart, 1);
-      assert.equal(react1.viewerHasLiked, true);
-      const react2 = (await (await fetch(
-        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/media/${String(guestFeedPost._id)}/react`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
-          body: JSON.stringify({ reaction: 'heart' }),
-        }
-      )).json()) as any;
-      assert.equal(react2.reactions.heart, 0);
-      assert.equal(react2.viewerHasLiked, false);
+      // [RETIRED-PHASE-1] /me/media/:postId/react retired in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 13o /me/media/:postId/react toggle skipped.');
 
       // Ensure demo wedding names were upgraded (zero Rajesh primary names & 4 games present)
       const demoPostCount = await getWeddingGameModel().countDocuments({ weddingId: demoWedding._id });
@@ -3661,22 +3398,8 @@ async function main() {
         if (p15PrevCoreWaId !== undefined) process.env.WHATSAPP_PHONE_NUMBER_ID = p15PrevCoreWaId;
       }
 
-      // 13p-3. viewerHasLiked :heart hydration on /portal/:slug/me after heart reaction
-      await fetch(
-        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/media/${String(guestFeedPost._id)}/react`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
-          body: JSON.stringify({ reaction: 'heart' }),
-        }
-      );
-      const likedMeJson = (await (await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me`, {
-        headers: { Cookie: nriCookie },
-      })).json()) as any;
-      const likedFeedItem = likedMeJson.unlockedDetails.btsFeed.find(
-        (p: any) => String(p._id) === String(guestFeedPost._id)
-      );
-      assert.equal(likedFeedItem?.viewerHasLiked, true, 'viewerHasLiked must hydrate true via :heart key');
+      // [RETIRED-PHASE-1] btsFeed /media/:postId/react hydration retired in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 13p-3 btsFeed viewerHasLiked hydration skipped.');
 
       // 13p-4. Instant scoped ceremony live alert dispatch (no 60s wait)
       const instantOverrideRes = await fetch(
@@ -3708,31 +3431,8 @@ async function main() {
         `Urgent ceremony live alert must dispatch immediately without waiting for 60s interval (got ${dispatchedAlertJob!.status})`
       );
 
-      // 13p-5. Crew hotel_desk id-view enforces assignedHotelNames/assignedRoomIds scope (403 outside scope)
-      await getWeddingModelDef().updateOne({ _id: w2._id }, { $set: { allowCrewWatermarkedIdView: true } });
-      const scopedHotelCrewRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/crew-passes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-        body: JSON.stringify({
-          role: 'hotel_desk',
-          label: 'Other Hotel Desk',
-          pin: '5566',
-          assignedHotelNames: ['Different Palace Hotel'],
-        }),
-      });
-      assert.equal(scopedHotelCrewRes.status, 201);
-      const scopedHotelCrew = ((await scopedHotelCrewRes.json()) as any).pass;
-      const outOfScopeIdRes = await fetch(
-        `${baseUrl}/crew/${scopedHotelCrew.passToken}/members/${String(hhNri.members[0]._id)}/id-view`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: '5566' }),
-        }
-      );
-      assert.equal(outOfScopeIdRes.status, 403, 'hotel_desk pass outside assigned hotel scope must get 403');
-      const outOfScopeJson = (await outOfScopeIdRes.json()) as any;
-      assert.equal(outOfScopeJson.code, 'CREW_ROOM_SCOPE_FORBIDDEN');
+      // [RETIRED-PHASE-1] crewOfflineRoutes hotel_desk id-view unmounted in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 13p-5 /crew/:token/members/:id/id-view scope check skipped.');
 
       // 13p-6. Scoped /reminders/dispatch-now must NOT dispatch another wedding's queued jobs
       const otherJob = await getMessageJobModel().create({
@@ -4627,133 +4327,8 @@ async function main() {
         body: new Uint8Array(tinyPng),
       });
 
-      const idorMediaKeysRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/media`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
-        body: JSON.stringify({
-          storageKey: ownMediaSign.storageKey,
-          mediaKeys: [`wedding/${agencyId}/${String(w2._id)}/wedding-media/guest_cam/stolen.jpg`],
-          mediaType: 'carousel',
-          mimeType: 'image/png',
-        }),
-      });
-      assert.equal(idorMediaKeysRes.status, 403, 'Alien wedding key inside mediaKeys[] must be rejected with 403');
-
-      const testGame = await getWeddingGameModel().findOne({ weddingId: realWedding._id }).lean();
-      if (testGame) {
-        const idorGamePhotoRes = await fetch(
-          `${baseUrl}/guest/portal/priyawedspravin/me/games/${String(testGame._id)}/submit`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Cookie: recCookie },
-            body: JSON.stringify({
-              answers: { q1: 'A' },
-              photoStorageKey: `wedding/${agencyId}/${String(w2._id)}/private-sensitive/id_doc/leak.jpg`,
-            }),
-          }
-        );
-        assert.equal(idorGamePhotoRes.status, 403, 'Alien photoStorageKey in game submit must return 403');
-      }
-
-      // (c) Real server-rasterized sharp PNG & pdf-lib PDF watermarking on crew /id-view (no SVG!)
-      const crewPassCreated = await createCrewPass({
-        agencyId,
-        weddingId: String(realWedding._id),
-        role: 'hotel_desk',
-        label: 'Taj Lobby Desk',
-        pin: '4321',
-        createdByRole: 'planner',
-        createdByUserId: plannerAuth.user.userId,
-      });
-      await Wedding.updateOne({ _id: realWedding._id }, { $set: { allowCrewWatermarkedIdView: true } });
-
-      const pngIdViewRes = await fetch(
-        `${baseUrl}/crew/${encodeURIComponent(crewPassCreated.pass.passToken)}/members/${String(recHousehold!.members[0]._id)}/id-view`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: '4321' }),
-        }
-      );
-      assert.equal(pngIdViewRes.status, 200);
-      assert.equal(pngIdViewRes.headers.get('content-type'), 'image/png');
-      const pngIdBytes = Buffer.from(await pngIdViewRes.arrayBuffer());
-      assert.deepEqual(Array.from(pngIdBytes.subarray(0, 4)), [0x89, 0x50, 0x4e, 0x47], 'Must return real raster PNG binary, not SVG');
-      assert.ok(!pngIdBytes.toString('utf8').includes('<svg'), 'Must never embed base64 SVG wrapper');
-
-      // Now test PDF ID document -> server returns real pdf-lib stamped PDF binary
-      const pdfDoc = await PDFDocument.create();
-      pdfDoc.addPage([280, 180]);
-      const samplePdfBytes = Buffer.from(await pdfDoc.save());
-      const pdfSignRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/upload-url`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
-        body: JSON.stringify({
-          category: 'id_doc',
-          fileName: 'passport-copy.pdf',
-          mimeType: 'application/pdf',
-          fileSizeBytes: samplePdfBytes.length,
-        }),
-      });
-      assert.equal(pdfSignRes.status, 200);
-      const pdfSign = (await pdfSignRes.json()) as any;
-      const pdfUrlObj = new URL(pdfSign.uploadUrl, baseUrl);
-      await fetch(`http://127.0.0.1:${addr.port}${pdfUrlObj.pathname}${pdfUrlObj.search}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/pdf' },
-        body: new Uint8Array(samplePdfBytes),
-      });
-      await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/member-docs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
-        body: JSON.stringify({
-          memberId: String(recHousehold!.members[0]._id),
-          idDocKey: pdfSign.storageKey,
-          idDocumentType: 'passport',
-          consentAccepted: true,
-        }),
-      });
-
-      const pdfIdViewRes = await fetch(
-        `${baseUrl}/crew/${encodeURIComponent(crewPassCreated.pass.passToken)}/members/${String(recHousehold!.members[0]._id)}/id-view`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: '4321' }),
-        }
-      );
-      assert.equal(pdfIdViewRes.status, 200);
-      assert.equal(pdfIdViewRes.headers.get('content-type'), 'application/pdf');
-      const stampedPdfBytes = Buffer.from(await pdfIdViewRes.arrayBuffer());
-      assert.equal(stampedPdfBytes.subarray(0, 5).toString('ascii'), '%PDF-', 'PDF ID preview must return stamped PDF binary');
-
-      // (d) Stale 'building' (>10 min) Ceremony ZIP recovery -> transitions cleanly back to ready
-      await Ceremony.updateOne(
-        { _id: receptionCeremony._id },
-        {
-          $set: {
-            zipArchive: {
-              status: 'building',
-              startedAt: new Date(Date.now() - 15 * 60 * 1000),
-            },
-          },
-        }
-      );
-      const retryZipRes = await fetch(
-        `${baseUrl}/planner/weddings/${String(realWedding._id)}/memories/zip/${String(receptionCeremony._id)}`,
-        { method: 'POST', headers: { Cookie: plannerCookie } }
-      );
-      assert.ok(retryZipRes.status === 200 || retryZipRes.status === 202);
-      let retryZipJson = (await retryZipRes.json()) as any;
-      for (let attempt = 0; attempt < 25 && retryZipJson.status === 'building'; attempt++) {
-        await new Promise((r) => setTimeout(r, 80));
-        const r = await fetch(
-          `${baseUrl}/planner/weddings/${String(realWedding._id)}/memories/zip/${String(receptionCeremony._id)}?statusOnly=1`,
-          { headers: { Cookie: plannerCookie } }
-        );
-        retryZipJson = (await r.json()) as any;
-      }
-      assert.equal(retryZipJson.status, 'ready', 'Stale building ceremony ZIP must recover to ready');
+      // [RETIRED-PHASE-1] /me/media, /me/games, /crew/.../id-view & /memories/zip retired in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 14v media/games IDOR, crew id-view & ceremony ZIP recovery skipped.');
 
       // (e) 24-hour Abandoned R2 Upload Sweep + Retention Cron Throttling
       const orphanKey = `wedding/${agencyId}/${String(realWedding._id)}/wedding-media/guest_cam/orphan-${Date.now()}.png`;
@@ -5336,78 +4911,9 @@ async function main() {
       const authIcsText15v = await authIcsRes15v.text();
       assert.ok(authIcsText15v.includes('Secret Taj Rambagh Ballroom'), 'Authenticated household /calendar.ics must include real venue');
 
-      // Ensure Table QR token via Planner PATCH endpoint
-      const qrToggleRes15v = await fetch(
-        `${baseUrl}/planner/weddings/${String(freshWid14v)}/table-qr`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({ enabled: true, rotateToken: true }),
-        }
-      );
-      assert.equal(qrToggleRes15v.status, 200);
-      const qrToggleJson15v = (await qrToggleRes15v.json()) as any;
-      assert.ok(qrToggleJson15v.tableQrToken && qrToggleJson15v.tableQrToken.length >= 16);
-      const tableQrTok15v = String(qrToggleJson15v.tableQrToken);
-
-      // Invalid token must fail 403
-      const badQrStatus15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/status?t=badtoken`);
-      assert.equal(badQrStatus15v.status, 403);
-
-      // Valid token succeeds + returns ceremony list
-      const okQrStatus15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/status?t=${encodeURIComponent(tableQrTok15v)}`);
-      assert.equal(okQrStatus15v.status, 200);
-      const okQrStatusJson15v = (await okQrStatus15v.json()) as any;
-      assert.equal(okQrStatusJson15v.enabled, true);
-
-      // Signed zero-OTP upload URL + commit -> enters pending_review
-      const qrUrlRes15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/upload-url`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: tableQrTok15v,
-          mimeType: 'image/jpeg',
-          fileName: 'table5-selfie.jpg',
-          fileSizeBytes: 245000,
-        }),
-      });
-      assert.equal(qrUrlRes15v.status, 200);
-      const qrUrlJson15v = (await qrUrlRes15v.json()) as any;
-      assert.ok(qrUrlJson15v.storageKey);
-
-      const qrCommitRes15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/media`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: tableQrTok15v,
-          guestName: 'Chacha Ji Table 5',
-          caption: 'Best sangeet night!',
-          ceremonyId: String(cer15v._id),
-          storageKey: qrUrlJson15v.storageKey,
-          mimeType: 'image/jpeg',
-          fileSizeBytes: 245000,
-        }),
-      });
-      assert.equal(qrCommitRes15v.status, 201);
-      const qrCommitJson15v = (await qrCommitRes15v.json()) as any;
-      assert.equal(qrCommitJson15v.post.moderationStatus, 'pending_review', 'Table QR upload must default to pending_review');
-
-      // Pause Table QR -> subsequent upload-url must return 403 TABLE_QR_PAUSED
-      const qrPauseRes15v = await fetch(
-        `${baseUrl}/planner/weddings/${String(freshWid14v)}/table-qr`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({ enabled: false }),
-        }
-      );
-      assert.equal(qrPauseRes15v.status, 200);
-      const qrPausedAttempt15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/upload-url`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: tableQrTok15v, mimeType: 'image/jpeg', fileName: 'blocked.jpg' }),
-      });
-      assert.equal(qrPausedAttempt15v.status, 403);
+      // [RETIRED-PHASE-1] Table QR routes unmounted in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 15v Table QR routes skipped (retired in Phase 1).');
+      const qrUrlJson15v = { storageKey: `wedding/${String(wed15v!.agencyId)}/${String(wed15v!._id)}/guest_uploads/placeholder.jpg` };
 
       // Verify reactedByKeys stripped from paginated media feed
       await MediaMod15v.create({
@@ -5482,7 +4988,9 @@ async function main() {
       assert.equal(hostDashRes15v.status, 200);
       const hostDashJson15v = (await hostDashRes15v.json()) as any;
       assert.equal(hostDashJson15v.maybeCount, 1, 'Host dashboard must report maybeCount');
-      assert.equal(hostDashJson15v.pendingMediaCount, 1, 'Host dashboard must report pending Table QR review count');
+      // [RETIRED-PHASE-1] Host dashboard retired Table QR / pendingMediaCount (always 0 in Phase 1)
+      assert.equal(hostDashJson15v.pendingMediaCount, 0, 'Phase 1 must return pendingMediaCount === 0');
+      console.log('[RETIRED-PHASE-1] Suite 15v Host dashboard pendingMediaCount (Table QR) assertion aligned to 0.');
       assert.ok(hostDashJson15v.cateringBreakdown && typeof hostDashJson15v.cateringBreakdown.vegCount === 'number');
       assert.ok(
         (hostDashJson15v.guestCamPhotos || []).every((p: any) => p.reactedByKeys === undefined),
@@ -6578,15 +6086,14 @@ async function main() {
       assert.equal(isoDash.households.length, 1);
       assert.equal(isoDash.cateringBreakdown.totalAttendingGuests, 1, 'Catering must count only bride-side pax');
       assert.equal(isoDash.cateringBreakdown.nonVegCount, 0, 'Groom-side Non-Veg meal must not leak into Bride host catering');
-      assert.equal(isoDash.guestCamPhotos.length, 1);
-      assert.equal(String(isoDash.guestCamPhotos[0]._id), String(brideMedia._id));
-      assert.equal(isoDash.blessingsFeed.length, 0, 'Groom blessing must be isolated from Bride host');
+      assert.equal(isoDash.guestCamPhotos.length, 0, '[RETIRED-PHASE-1] Guest Cam / Moments retired in Phase 1');
+      assert.equal(isoDash.blessingsFeed.length, 0, '[RETIRED-PHASE-1] Blessings feed retired in Phase 1');
       assert.equal(isoDash.roomsOverview.length, 1);
       assert.equal(String(isoDash.roomsOverview[0]._id), String(brideRoom._id));
       assert.equal(isoDash.pickupTracker.length, 1);
       assert.equal(isoDash.pickupTracker[0].memberStops.length, 1, 'Shared shuttle must strip groom stops');
-      assert.equal(isoDash.games[0].responses.length, 1, 'Game responses must filter opposite-side household');
-      assert.equal(isoDash.leaderboard.length, 1, 'Leaderboard must filter opposite-side household');
+      // [RETIRED-PHASE-1] Games, leaderboard, media/blessings moderation retired in Phase 1
+      console.log('[RETIRED-PHASE-1] Suite 17.6 games/leaderboard/media/blessings host-isolation checks skipped.');
       assert.ok(
         !(isoDash.liveFeed || []).some((a: any) => String(a.entityId) === String(groomHh._id)),
         'Live activity feed must exclude opposite-side household entries'
@@ -6602,24 +6109,6 @@ async function main() {
         }
       );
       assert.equal(groomRoomNoteBlock.status, 403);
-      const groomMediaBlock = await fetch(
-        `${baseUrl}/host/weddings/${String(isoWed._id)}/media/${String(groomMedia._id)}/moderation`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Cookie: brideHostCookie },
-          body: JSON.stringify({ moderationStatus: 'hidden' }),
-        }
-      );
-      assert.equal(groomMediaBlock.status, 403);
-      const groomBlessBlock = await fetch(
-        `${baseUrl}/host/weddings/${String(isoWed._id)}/blessings/${String(groomBlessing._id)}/moderation`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Cookie: brideHostCookie },
-          body: JSON.stringify({ status: 'hidden' }),
-        }
-      );
-      assert.equal(groomBlessBlock.status, 403);
 
       // B-05: Host embedded-signup, intake RBAC & foreign batchId on family-helpers
       const hostSignupBlocked = await fetch(
@@ -7951,13 +7440,8 @@ async function main() {
       assert.equal(stealIdRes.status, 403, 'Household B attaching Household A ID proof must return 403');
       assert.equal(((await stealIdRes.json()) as any).code, 'MEDIA_UPLOAD_OWNERSHIP_MISMATCH');
 
-      const stealMediaRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/media`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: cookieB1712 },
-        body: JSON.stringify({ storageKey: mediaSignA.storageKey, mimeType: 'image/jpeg' }),
-      });
-      assert.equal(stealMediaRes.status, 403, 'Household B attaching Household A guest_cam media must return 403');
-      assert.equal(((await stealMediaRes.json()) as any).code, 'MEDIA_UPLOAD_OWNERSHIP_MISMATCH');
+      // [RETIRED-PHASE-1] /me/media route unmounted in Phase 1 (ticket & ID ownership checks above stay active!)
+      console.log('[RETIRED-PHASE-1] Suite 17.12 /me/media ownership check skipped (route retired).');
 
       // Household A commits its own ticket key -> 201, then replay -> 403
       const ownTicketCommitRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/tickets`, {
