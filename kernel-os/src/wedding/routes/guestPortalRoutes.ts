@@ -423,19 +423,24 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
 
     const seatState = computeEffectiveSeatState(household);
 
-    // Pre-OTP `/g/<accessToken>` hides private ceremonies & private helpdesk directory until OTP verified!
-    const publicVisibleCeremonies = isVerifiedSession
+    // Pre-OTP `/g/<accessToken>` hides private ceremonies until OTP verified.
+    // When `rsvpConfig.hidePrivateVenuesUntilRsvp` is ON, private ceremonies stay hidden
+    // until the verified household has confirmed RSVP as well.
+    const requireConfirmedForPrivate = Boolean(wedding?.rsvpConfig?.hidePrivateVenuesUntilRsvp);
+    const canRevealPrivateCeremonies =
+      isVerifiedSession && (!requireConfirmedForPrivate || household.rsvpStatus === 'confirmed');
+    const publicVisibleCeremonies = canRevealPrivateCeremonies
       ? ceremonyView.visibleCeremonies
       : (ceremonyView.visibleCeremonies || []).filter((c: any) => !c.isPrivate);
-    const hasPrivateCeremoniesCount = isVerifiedSession
+    const hasPrivateCeremoniesCount = canRevealPrivateCeremonies
       ? 0
       : (ceremonyView.visibleCeremonies || []).filter((c: any) => Boolean(c.isPrivate)).length;
     const publicOngoing =
-      isVerifiedSession || !(ceremonyView.ongoingCeremony as any)?.isPrivate
+      canRevealPrivateCeremonies || !(ceremonyView.ongoingCeremony as any)?.isPrivate
         ? ceremonyView.ongoingCeremony
         : null;
     const publicUpNext =
-      isVerifiedSession || !(ceremonyView.upNextCeremony as any)?.isPrivate
+      canRevealPrivateCeremonies || !(ceremonyView.upNextCeremony as any)?.isPrivate
         ? ceremonyView.upNextCeremony
         : null;
     const [guestCoupleStory, guestRoyalHaveliMedia, guestCeremonyMediaMap] = await Promise.all([
@@ -1323,7 +1328,11 @@ router.get('/portal/:slug/g/:accessToken/calendar.ics', async (req: Request, res
     household as any
   );
 
-  const exportedCeremonies = isVerifiedCalendarViewer
+  const requireConfirmedForPrivateCal = Boolean(wedding?.rsvpConfig?.hidePrivateVenuesUntilRsvp);
+  const canRevealPrivateCal =
+    isVerifiedCalendarViewer &&
+    (!requireConfirmedForPrivateCal || household.rsvpStatus === 'confirmed');
+  const exportedCeremonies = canRevealPrivateCal
     ? state.visibleCeremonies
     : (state.visibleCeremonies || []).filter((c: any) => !c.isPrivate);
 
@@ -1331,7 +1340,7 @@ router.get('/portal/:slug/g/:accessToken/calendar.ics', async (req: Request, res
   const ics = buildHouseholdIcsCalendar(wedding, exportedCeremonies, {
     household: household as any,
     attendingOnly,
-    hidePrivateVenueDetails: !isVerifiedCalendarViewer,
+    hidePrivateVenueDetails: !canRevealPrivateCal,
   });
   res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${wedding.subdomainSlug}-schedule.ics"`);

@@ -377,6 +377,7 @@ export function WeddingInviteConfigPanel({
         hotelCheckOutMinute: co.minute,
         giftPolicy: rsvpConfig.giftPolicy || 'none',
         giftPolicyNote: String(rsvpConfig.giftPolicyNote || '').trim(),
+        hidePrivateVenuesUntilRsvp: Boolean(rsvpConfig?.hidePrivateVenuesUntilRsvp),
       };
 
       const clampedTiers = tiers.map((t, idx) => ({
@@ -442,7 +443,6 @@ export function WeddingInviteConfigPanel({
         method: 'PATCH',
         body: JSON.stringify({
           dietaryPreset,
-          hidePrivateVenuesUntilRsvp: Boolean(rsvpConfig?.hidePrivateVenuesUntilRsvp),
         }),
       }).catch(() => {});
 

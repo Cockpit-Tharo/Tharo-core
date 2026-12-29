@@ -19,7 +19,6 @@ import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import '@/styles/tharo-platform.css';
 import { WeddingWidgetGrid } from '@/components/weds/shell/WeddingWidgetGrid';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import {
   useActiveWeddingBundle,
@@ -35,6 +34,7 @@ import { WeddingReadOnlyGuard, pluralize } from './WeddingFormControls';
 import { WeddingHostPortalTab } from './WeddingHostPortalTab';
 import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
 import { WeddingContactsView } from './WeddingContactsView';
+import { WeddingGuestIssuesPanel } from './WeddingGuestIssuesPanel';
 
 export type WeddingPlannerSubTab =
   | 'dashboard'
@@ -229,6 +229,18 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const [batches, setBatches] = useState<any[]>([]);
   const [guestIssues, setGuestIssues] = useState<any[]>([]);
   const [issuesDrawerOpen, setIssuesDrawerOpen] = useState(false);
+  const [issuesFilterCtx, setIssuesFilterCtx] = useState<{
+    householdId?: string | null;
+    roomId?: string | null;
+    pickupBatchId?: string | null;
+  }>({});
+  const openIssuesPanel = useCallback(
+    (opts?: { householdId?: string | null; roomId?: string | null; pickupBatchId?: string | null }) => {
+      setIssuesFilterCtx(opts || {});
+      setIssuesDrawerOpen(true);
+    },
+    []
+  );
   const [guestRequests, setGuestRequests] = useState<any[]>([]);
   const detailsSeqRef = useRef(0);
   const [liveToastNotice, setLiveToastNotice] = useState<{
@@ -1848,6 +1860,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   showKpiWidgets={showKpiWidgets}
                   isReadOnly={currentWeddingAccess === 'view'}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                  onOpenIssues={(householdId) => openIssuesPanel({ householdId: householdId || null })}
+                  openIssuesCount={openIssuesList.length}
                 />
               </WeddingReadOnlyGuard>
             )}
@@ -1920,10 +1934,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   rooms={rooms}
                   households={households}
                   batches={batches}
-                  crewPasses={[]}
                   showKpiWidgets={showKpiWidgets}
                   isReadOnly={currentWeddingAccess === 'view'}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                  onOpenIssues={(opts) => openIssuesPanel(opts)}
+                  openIssuesCount={openIssuesList.length}
                 />
               </WeddingReadOnlyGuard>
             )}
@@ -1937,10 +1952,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   rooms={rooms}
                   households={households}
                   batches={batches}
-                  crewPasses={[]}
                   showKpiWidgets={showKpiWidgets}
                   isReadOnly={currentWeddingAccess === 'view'}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                  onOpenIssues={(opts) => openIssuesPanel(opts)}
+                  openIssuesCount={openIssuesList.length}
                 />
               </WeddingReadOnlyGuard>
             )}
@@ -1972,68 +1988,26 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           </div>
         </div>
 
-        {/* Lightweight Read-Only Open Guest Issues Slide-Over (Full CRUD lands in Phase 4) */}
-        <SalonSplitInspector
-          isOpen={issuesDrawerOpen}
-          panelKey={`wedding-issues-${activeWeddingId || 'none'}`}
-          onClose={() => setIssuesDrawerOpen(false)}
-          size="compact"
-          workspaceId="wedding-os-workspace"
-          ariaLabel="Open Guest Issues"
-        >
-          <div className="flex flex-col flex-1 min-h-0">
-            <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                  Open Guest Issues ({openIssuesList.length})
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                  Active issues reported for this wedding
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIssuesDrawerOpen(false)}
-                aria-label="Close"
-                className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 space-y-2.5 scrollbar-none">
-              {openIssuesList.length === 0 ? (
-                <div className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-4 text-center text-xs text-slate-500 dark:text-zinc-400">
-                  No open guest issues right now.
-                </div>
-              ) : (
-                openIssuesList.map((iss: any) => (
-                  <div
-                    key={String(iss._id || iss.id)}
-                    className="rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                        {iss.title || iss.summary || iss.category || 'Guest Issue'}
-                      </p>
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-200 text-[10px] font-semibold uppercase shrink-0">
-                        {String(iss.status || 'open').replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                    {(iss.description || iss.notes) && (
-                      <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
-                        {iss.description || iss.notes}
-                      </p>
-                    )}
-                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                      {iss.householdName ? `${iss.householdName} · ` : ''}
-                      {iss.priority ? `Priority: ${iss.priority}` : 'Standard priority'}
-                    </p>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </SalonSplitInspector>
+        {/* Full-CRUD Guest Issues Slide-Over (Phase 4) */}
+        {activeWeddingId && (
+          <WeddingGuestIssuesPanel
+            isOpen={issuesDrawerOpen}
+            onClose={() => {
+              setIssuesDrawerOpen(false);
+              setIssuesFilterCtx({});
+            }}
+            weddingId={activeWeddingId}
+            households={households}
+            rooms={rooms}
+            initialHouseholdId={issuesFilterCtx.householdId || null}
+            initialRoomId={issuesFilterCtx.roomId || null}
+            initialPickupBatchId={issuesFilterCtx.pickupBatchId || null}
+            isReadOnly={currentWeddingAccess === 'view'}
+            onCountChange={() => {
+              void loadActiveWeddingDetails(activeWeddingId);
+            }}
+          />
+        )}
       </MotionConfig>
     </div>
   );

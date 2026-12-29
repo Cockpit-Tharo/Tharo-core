@@ -4508,6 +4508,10 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
           nextCfg.hotelCheckoutNote !== undefined
             ? String(nextCfg.hotelCheckoutNote || '').trim().slice(0, 240) || undefined
             : current.hotelCheckoutNote,
+        hidePrivateVenuesUntilRsvp:
+          nextCfg.hidePrivateVenuesUntilRsvp !== undefined
+            ? Boolean(nextCfg.hidePrivateVenuesUntilRsvp)
+            : Boolean(current.hidePrivateVenuesUntilRsvp),
       };
       wedding.markModified('rsvpConfig');
     }
@@ -5620,7 +5624,10 @@ router.post('/weddings/:weddingId/households/:householdId/members/:memberId/id-p
       },
     });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({
+      error: err.message,
+      ...(err.code ? { code: err.code } : {}),
+    });
   }
 });
 

@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
-  Eye,
+  ExternalLink,
   FileText,
   RefreshCw,
   RotateCcw,
@@ -14,7 +14,29 @@ import {
 } from 'lucide-react';
 import { WEDDING_API_BASE, weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
+
+function containsRaw12DigitDomesticId(val: string): boolean {
+  const digits = String(val || '').replace(/[\s-]/g, '');
+  return /\d{12}/.test(digits);
+}
+
+function safeDobToIsoDate(dob?: string): string {
+  const s = String(dob || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  return '';
+}
+
+function isoDateToDdMmYyyy(iso?: string): string {
+  const s = String(iso || '').trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  return s;
+}
 
 export interface OcrReviewQueueItem {
   _id: string;
@@ -137,13 +159,14 @@ export function WeddingOcrReviewPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const dirtyIdsRef = useRef<Set<string>>(new Set());
   const [drafts, setDrafts] = useState<
     Record<
       string,
       {
         memberIds: string[];
         mode: 'flight' | 'train' | 'bus' | 'road';
-        direction: 'arrival' | 'departure';
+        direction: 'arrival' | 'departure' | 'roundtrip';
         carrierCode: string;
         originCity: string;
         destinationCity: string;
@@ -163,6 +186,18 @@ export function WeddingOcrReviewPanel({
     >
   >({});
 
+  const updateDraft = useCallback(
+    (itemId: string, patch: (prev: (typeof drafts)[string]) => (typeof drafts)[string]) => {
+      dirtyIdsRef.current.add(itemId);
+      setDrafts((prev) => {
+        const current = prev[itemId];
+        if (!current) return prev;
+        return { ...prev, [itemId]: patch(current) };
+      });
+    },
+    []
+  );
+
   const loadQueue = useCallback(async () => {
     setLoading(true);
     try {
@@ -176,45 +211,58 @@ export function WeddingOcrReviewPanel({
         ? (res.items || []).filter((i) => i.householdId === householdIdFilter)
         : res.items || [];
       setItems(filtered);
-      const nextDrafts: typeof drafts = {};
-      for (const it of filtered) {
-        nextDrafts[it._id] = {
-          memberIds:
-            it.matchedMemberIds && it.matchedMemberIds.length > 0
-              ? it.matchedMemberIds
-              : it.members[0]
-              ? [it.members[0]._id]
-              : [],
-          mode: it.extractedTicket?.mode || 'flight',
-          direction: it.extractedTicket?.direction === 'departure' ? 'departure' : 'arrival',
-          carrierCode: [it.extractedTicket?.carrier, it.extractedTicket?.flightOrTrainNumber]
-            .filter(Boolean)
-            .join(' ')
-            .trim(),
-          originCity: it.extractedTicket?.originCity || '',
-          destinationCity:
-            it.extractedTicket?.destinationCity ||
-            (it.extractedTicket?.mode &&
-            it.extractedTicket.mode !== 'flight' &&
-            it.extractedTicket?.terminalOrStation &&
-            !/^terminal\b/i.test(it.extractedTicket.terminalOrStation)
-              ? it.extractedTicket.terminalOrStation
-              : ''),
-          terminalOrStation: it.extractedTicket?.terminalOrStation || '',
-          pnrOrBookingRef: it.extractedTicket?.pnrOrBookingRef || '',
-          arrivalLocal: toDatetimeLocal(it.extractedTicket?.arrivalAtUtc, nextTz),
-          departureLocal: toDatetimeLocal(it.extractedTicket?.departureAtUtc, nextTz),
-          bookingStatus: it.extractedTicket?.bookingStatus || 'unknown',
-          bookingStatusDetail: it.extractedTicket?.bookingStatusDetail || '',
-          idDocType: it.extractedId?.idDocType || 'aadhaar_masked',
-          holderName: it.extractedId?.holderName || '',
-          dateOfBirth: it.extractedId?.dateOfBirth || '',
-          age: typeof it.extractedId?.age === 'number' ? String(it.extractedId.age) : '',
-          gender: it.extractedId?.gender || '',
-          idNumber: it.extractedId?.idNumber || '',
-        };
-      }
-      setDrafts(nextDrafts);
+      setDrafts((prevDrafts) => {
+        const nextDrafts: typeof prevDrafts = {};
+        for (const it of filtered) {
+          if (dirtyIdsRef.current.has(it._id) && prevDrafts[it._id]) {
+            nextDrafts[it._id] = prevDrafts[it._id];
+            continue;
+          }
+          const rawIdNumber = String(it.extractedId?.idNumber || '');
+          const safeIdNumber = containsRaw12DigitDomesticId(rawIdNumber) ? '' : rawIdNumber;
+          nextDrafts[it._id] = {
+            memberIds:
+              it.matchedMemberIds && it.matchedMemberIds.length > 0
+                ? it.matchedMemberIds
+                : it.members.length === 1
+                ? [it.members[0]._id]
+                : [],
+            mode: it.extractedTicket?.mode || 'flight',
+            direction:
+              it.extractedTicket?.direction === 'departure'
+                ? 'departure'
+                : it.extractedTicket?.direction === 'roundtrip'
+                ? 'roundtrip'
+                : 'arrival',
+            carrierCode: [it.extractedTicket?.carrier, it.extractedTicket?.flightOrTrainNumber]
+              .filter(Boolean)
+              .join(' ')
+              .trim(),
+            originCity: it.extractedTicket?.originCity || '',
+            destinationCity:
+              it.extractedTicket?.destinationCity ||
+              (it.extractedTicket?.mode &&
+              it.extractedTicket.mode !== 'flight' &&
+              it.extractedTicket?.terminalOrStation &&
+              !/^terminal\b/i.test(it.extractedTicket.terminalOrStation)
+                ? it.extractedTicket.terminalOrStation
+                : ''),
+            terminalOrStation: it.extractedTicket?.terminalOrStation || '',
+            pnrOrBookingRef: it.extractedTicket?.pnrOrBookingRef || '',
+            arrivalLocal: toDatetimeLocal(it.extractedTicket?.arrivalAtUtc, nextTz),
+            departureLocal: toDatetimeLocal(it.extractedTicket?.departureAtUtc, nextTz),
+            bookingStatus: it.extractedTicket?.bookingStatus || 'unknown',
+            bookingStatusDetail: it.extractedTicket?.bookingStatusDetail || '',
+            idDocType: it.extractedId?.idDocType || 'aadhaar_masked',
+            holderName: it.extractedId?.holderName || '',
+            dateOfBirth: it.extractedId?.dateOfBirth || '',
+            age: typeof it.extractedId?.age === 'number' ? String(it.extractedId.age) : '',
+            gender: it.extractedId?.gender || '',
+            idNumber: safeIdNumber,
+          };
+        }
+        return nextDrafts;
+      });
       if (filtered.length > 0) {
         const firstReview = filtered.find((i) => i.status === 'needs_review') || filtered[0];
         setExpandedId((prev) => (prev && filtered.some((x) => x._id === prev) ? prev : firstReview._id));
@@ -253,6 +301,10 @@ export function WeddingOcrReviewPanel({
   const handleConfirm = async (item: OcrReviewQueueItem) => {
     const d = drafts[item._id];
     if (!d) return;
+    if (item.kind === 'id_doc' && d.idNumber && containsRaw12DigitDomesticId(d.idNumber)) {
+      setNotice('Raw 12-digit national ID numbers cannot be saved here. Use masked last 4 digits only.');
+      return;
+    }
     setBusyId(item._id);
     setNotice(null);
     try {
@@ -279,7 +331,9 @@ export function WeddingOcrReviewPanel({
               dateOfBirth: d.dateOfBirth.trim() || undefined,
               age: d.age.trim() ? Number(d.age) : null,
               gender: d.gender || undefined,
-              ...(d.idNumber.trim() ? { idNumber: d.idNumber.trim() } : {}),
+              ...(d.idNumber.trim() && !containsRaw12DigitDomesticId(d.idNumber)
+                ? { idNumber: d.idNumber.trim() }
+                : {}),
             };
       await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(weddingId)}/households/${encodeURIComponent(
@@ -287,6 +341,7 @@ export function WeddingOcrReviewPanel({
         )}/ocr-review/${encodeURIComponent(item._id)}/confirm`,
         { method: 'POST', body: JSON.stringify({ edits }) }
       );
+      dirtyIdsRef.current.delete(item._id);
       setNotice(`Applied ${item.kind === 'travel_ticket' ? 'travel leg' : 'Guest ID Proof'} for ${item.householdName}.`);
       await loadQueue();
       await onChanged();
@@ -307,6 +362,7 @@ export function WeddingOcrReviewPanel({
         )}/ocr-review/${encodeURIComponent(item._id)}/discard`,
         { method: 'POST' }
       );
+      dirtyIdsRef.current.delete(item._id);
       setNotice(`Discarded scanned item from ${item.householdName}.`);
       await loadQueue();
       await onChanged();
@@ -327,6 +383,7 @@ export function WeddingOcrReviewPanel({
         )}/ocr-review/${encodeURIComponent(item._id)}/undo`,
         { method: 'POST' }
       );
+      dirtyIdsRef.current.delete(item._id);
       setNotice(`Reverted auto-filled entry for ${item.householdName}.`);
       await loadQueue();
       await onChanged();
@@ -429,7 +486,7 @@ export function WeddingOcrReviewPanel({
                         {isPending ? `Needs Review · ${confPct}%` : isAutoApplied ? `Auto-Applied · ${confPct}%` : `Confirmed · ${confPct}%`}
                       </span>
                       {item.kind === 'travel_ticket' && item.extractedTicket?.pnrOrBookingRef && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10px] font-semibold tabular-nums">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-[10px] font-semibold tabular-nums">
                           PNR: {item.extractedTicket.pnrOrBookingRef}
                         </span>
                       )}
@@ -468,7 +525,7 @@ export function WeddingOcrReviewPanel({
                       }}
                       className="min-h-[36px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
-                      <Eye className="w-3 h-3" />
+                      <ExternalLink className="w-3 h-3" />
                       <span>Preview</span>
                     </button>
                   )}
@@ -554,15 +611,16 @@ export function WeddingOcrReviewPanel({
                             disabled={!isPending || isReadOnly}
                             value={d.direction}
                             onChange={(e) =>
-                              setDrafts((prev) => ({
-                                ...prev,
-                                [item._id]: { ...d, direction: e.target.value as 'arrival' | 'departure' },
+                              updateDraft(item._id, (cur) => ({
+                                ...cur,
+                                direction: e.target.value as 'arrival' | 'departure' | 'roundtrip',
                               }))
                             }
                             className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                           >
                             <option value="arrival">Arrival</option>
                             <option value="departure">Departure</option>
+                            <option value="roundtrip">Round Trip</option>
                           </SalonSelect>
                         </label>
                         <label className="space-y-1 sm:col-span-2">
@@ -654,40 +712,70 @@ export function WeddingOcrReviewPanel({
                             className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
                           />
                         </label>
-                        <label className="space-y-1">
+                        <div className="space-y-1 sm:col-span-2">
                           <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                             Arrival ({tz})
                           </span>
-                          <input
-                            type="datetime-local"
-                            disabled={!isPending || isReadOnly}
-                            value={d.arrivalLocal}
-                            onChange={(e) =>
-                              setDrafts((prev) => ({
-                                ...prev,
-                                [item._id]: { ...d, arrivalLocal: e.target.value },
-                              }))
-                            }
-                            className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
-                          />
-                        </label>
-                        <label className="space-y-1">
+                          <div className="grid grid-cols-2 gap-2">
+                            <SalonDatePicker
+                              disabled={!isPending || isReadOnly}
+                              value={d.arrivalLocal.slice(0, 10)}
+                              onChange={(e) => {
+                                const time = d.arrivalLocal.slice(11, 16) || '10:00';
+                                updateDraft(item._id, (cur) => ({
+                                  ...cur,
+                                  arrivalLocal: e.target.value ? `${e.target.value}T${time}` : '',
+                                }));
+                              }}
+                              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
+                            />
+                            <SalonTimePicker
+                              disabled={!isPending || isReadOnly}
+                              value={d.arrivalLocal.slice(11, 16) || '10:00'}
+                              onChange={(e) => {
+                                const date = d.arrivalLocal.slice(0, 10);
+                                if (!date) return;
+                                updateDraft(item._id, (cur) => ({
+                                  ...cur,
+                                  arrivalLocal: `${date}T${e.target.value}`,
+                                }));
+                              }}
+                              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1 sm:col-span-2">
                           <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                             Departure ({tz})
                           </span>
-                          <input
-                            type="datetime-local"
-                            disabled={!isPending || isReadOnly}
-                            value={d.departureLocal}
-                            onChange={(e) =>
-                              setDrafts((prev) => ({
-                                ...prev,
-                                [item._id]: { ...d, departureLocal: e.target.value },
-                              }))
-                            }
-                            className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
-                          />
-                        </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <SalonDatePicker
+                              disabled={!isPending || isReadOnly}
+                              value={d.departureLocal.slice(0, 10)}
+                              onChange={(e) => {
+                                const time = d.departureLocal.slice(11, 16) || '18:00';
+                                updateDraft(item._id, (cur) => ({
+                                  ...cur,
+                                  departureLocal: e.target.value ? `${e.target.value}T${time}` : '',
+                                }));
+                              }}
+                              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
+                            />
+                            <SalonTimePicker
+                              disabled={!isPending || isReadOnly}
+                              value={d.departureLocal.slice(11, 16) || '18:00'}
+                              onChange={(e) => {
+                                const date = d.departureLocal.slice(0, 10);
+                                if (!date) return;
+                                updateDraft(item._id, (cur) => ({
+                                  ...cur,
+                                  departureLocal: `${date}T${e.target.value}`,
+                                }));
+                              }}
+                              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
+                            />
+                          </div>
+                        </div>
                         <label className="space-y-1">
                           <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                             Ticket Status
@@ -774,97 +862,102 @@ export function WeddingOcrReviewPanel({
                             className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
                           />
                         </label>
+                        <div className="space-y-1 sm:col-span-2">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            Date of Birth
+                          </span>
+                          <SalonDatePicker
+                            disabled={!isPending || isReadOnly}
+                            value={safeDobToIsoDate(d.dateOfBirth)}
+                            onChange={(e) =>
+                              updateDraft(item._id, (cur) => ({
+                                ...cur,
+                                dateOfBirth: e.target.value ? isoDateToDdMmYyyy(e.target.value) : '',
+                              }))
+                            }
+                            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs tabular-nums"
+                          />
+                        </div>
                         <label className="space-y-1">
                           <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                            Date of Birth (DD-MM-YYYY)
+                            Age
                           </span>
                           <input
-                            type="text"
+                            type="number"
+                            min={0}
+                            max={120}
                             disabled={!isPending || isReadOnly}
-                            value={d.dateOfBirth}
-                            placeholder="e.g. 14-08-1992"
+                            value={d.age}
+                            placeholder="e.g. 34"
                             onChange={(e) =>
-                              setDrafts((prev) => ({
-                                ...prev,
-                                [item._id]: { ...d, dateOfBirth: e.target.value },
+                              updateDraft(item._id, (cur) => ({
+                                ...cur,
+                                age: e.target.value,
                               }))
                             }
                             className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
                           />
                         </label>
-                        <div className="grid grid-cols-2 gap-2">
-                          <label className="space-y-1">
+                        <label className="space-y-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            Gender
+                          </span>
+                          <SalonSelect
+                            disabled={!isPending || isReadOnly}
+                            value={d.gender}
+                            onChange={(e) =>
+                              updateDraft(item._id, (cur) => ({
+                                ...cur,
+                                gender: e.target.value as any,
+                              }))
+                            }
+                            className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                          >
+                            <option value="">Not specified</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                            <option value="other">Other</option>
+                          </SalonSelect>
+                        </label>
+                        <div className="sm:col-span-2 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                              Age
+                              Masked ID Reference (Last 4 Digits Only)
                             </span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={120}
-                              disabled={!isPending || isReadOnly}
-                              value={d.age}
-                              placeholder="e.g. 34"
-                              onChange={(e) =>
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [item._id]: { ...d, age: e.target.value },
-                                }))
-                              }
-                              className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
-                            />
-                          </label>
-                          <label className="space-y-1">
-                            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                              Gender
-                            </span>
-                            <SalonSelect
-                              disabled={!isPending || isReadOnly}
-                              value={d.gender}
-                              onChange={(e) =>
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [item._id]: { ...d, gender: e.target.value as any },
-                                }))
-                              }
-                              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-                            >
-                              <option value="">Not specified</option>
-                              <option value="male">Male</option>
-                              <option value="female">Female</option>
-                              <option value="other">Other</option>
-                            </SalonSelect>
-                          </label>
-                        </div>
-                        {item.extractedId?.maskedOnServer === false || d.idNumber ? (
-                          <label className="sm:col-span-2 space-y-1">
-                            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                              ID Number
-                            </span>
+                            {(item.extractedId?.maskedLast4 || item.extractedId?.last4Digits) && (
+                              <span className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1 tabular-nums">
+                                <ShieldCheck className="w-3 h-3" />
+                                XXXX-{item.extractedId.maskedLast4 || item.extractedId.last4Digits}
+                              </span>
+                            )}
+                          </div>
+                          {item.extractedId?.idDocType === 'aadhaar_masked' ? (
+                            <p className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-2 text-[11px] text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1.5 w-full">
+                              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                Raw 12-digit domestic ID numbers cannot be typed or stored. Only the masked server-side reference is kept.
+                              </span>
+                            </p>
+                          ) : (
                             <input
                               type="text"
                               disabled={!isPending || isReadOnly}
                               value={d.idNumber}
-                              placeholder="Full ID / PAN / Passport number"
-                              onChange={(e) =>
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [item._id]: { ...d, idNumber: e.target.value },
-                                }))
-                              }
+                              placeholder="Last 4 digits or non-numeric reference (no 12-digit IDs)"
+                              onChange={(e) => {
+                                const next = e.target.value;
+                                if (containsRaw12DigitDomesticId(next)) {
+                                  setNotice(
+                                    'Blocked: raw 12-digit domestic ID numbers cannot be entered. Keep only the last 4 digits.'
+                                  );
+                                  return;
+                                }
+                                updateDraft(item._id, (cur) => ({ ...cur, idNumber: next }));
+                              }}
                               className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
                             />
-                          </label>
-                        ) : (
-                          (item.extractedId?.maskedLast4 || item.extractedId?.last4Digits) && (
-                            <p className="sm:col-span-2 text-[11px] text-emerald-600 dark:text-emerald-300 inline-flex items-center gap-1">
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>
-                                Masked server-side · ending XXXX-
-                                {item.extractedId.maskedLast4 || item.extractedId.last4Digits}
-                              </span>
-                            </p>
-                          )
-                        )}
+                          )}
+                        </div>
                       </div>
                     )}
 

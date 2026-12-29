@@ -284,6 +284,7 @@ export interface IWeddingRsvpConfig {
   giftPolicy?: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
   giftPolicyNote?: string;
   requireIdProofForOutstation?: boolean;
+  hidePrivateVenuesUntilRsvp?: boolean;
   allowPlusOneRequests?: boolean;
   allowMaybeRsvp?: boolean;
   allowDanceOptIn?: boolean;

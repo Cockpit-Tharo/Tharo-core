@@ -522,6 +522,7 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
       cfg.requireIdProofForOutstation !== undefined
         ? Boolean(cfg.requireIdProofForOutstation)
         : Boolean(fallback.requireIdProofForOutstation),
+    hidePrivateVenuesUntilRsvp: Boolean(cfg.hidePrivateVenuesUntilRsvp),
     autoRsvpNudgeEnabled:
       cfg.autoRsvpNudgeEnabled !== undefined
         ? Boolean(cfg.autoRsvpNudgeEnabled)

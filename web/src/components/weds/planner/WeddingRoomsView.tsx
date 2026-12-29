@@ -2,12 +2,14 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeftRight,
   BedDouble,
   Building2,
   Check,
   Copy,
   Download,
+  Gift,
   LayoutGrid,
   Link2,
   List,
@@ -33,8 +35,10 @@ import {
   SalonAdaptiveFilterDrawer,
   SalonEmptyState,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
@@ -53,10 +57,6 @@ import {
   useSalonScrollSelectedIntoView,
 } from '@/components/salon/shared/SalonSemanticAtlas';
 import {
-  SALON_BENTO_STATUS_SURFACES,
-  SALON_STATUS_BADGE_BASE,
-} from '@/components/salon/shared/SalonStatusTheme';
-import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
   SalonInspectorKvRow,
@@ -69,6 +69,14 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle, pluralize } from './WeddingFormControls';
+import {
+  HAMPER_STATUS_OPTIONS,
+  getHamperStatusLabel,
+  getHamperStatusTone,
+  getRoomVisibilityTone,
+  getWeddingStatusClass,
+  type HamperStatusValue,
+} from './WeddingStatusTheme';
 
 export interface WeddingRoomsViewProps {
   wedding: any;
@@ -77,6 +85,15 @@ export interface WeddingRoomsViewProps {
   showKpiWidgets?: boolean;
   isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
+  onOpenIssues?: (roomId?: string) => void;
+  openIssuesCount?: number;
+}
+
+function normalizeWaPhone(raw?: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
 }
 
 type StayUnitType = 'room' | 'villa' | 'cottage' | 'suite' | 'tent';
@@ -98,9 +115,7 @@ function formatUnitType(raw?: string): string {
 
 function doesHouseholdNeedRoomClient(hh: any): boolean {
   if (!hh || hh.rsvpStatus === 'declined') return false;
-  if (hh.needsRoom === 'yes') return true;
-  if (hh.needsRoom === 'own_stay' || hh.needsRoom === 'not_needed') return false;
-  return hh.guestOrigin !== 'local';
+  return hh.needsRoom === 'yes';
 }
 
 function getRoomStatusDisplay(room: any): { label: string; badgeClass: string } {
@@ -141,24 +156,30 @@ export function WeddingRoomsView({
   showKpiWidgets = true,
   isReadOnly = false,
   onRefresh,
+  onOpenIssues,
+  openIssuesCount = 0,
 }: WeddingRoomsViewProps) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<RoomStatusFilter>('all');
   const [hotelFilter, setHotelFilter] = useState('all');
   const [wingFilter, setWingFilter] = useState('all');
   const [unitTypeFilter, setUnitTypeFilter] = useState<'all' | StayUnitType>('all');
+  const [hamperFilter, setHamperFilter] = useState<'all' | 'unfulfilled' | HamperStatusValue>('all');
   const [elderOnlyFilter, setElderOnlyFilter] = useState(false);
   const [earlyOnlyFilter, setEarlyOnlyFilter] = useState(false);
   const [maintenanceOnlyFilter, setMaintenanceOnlyFilter] = useState(false);
   const [sortBy, setSortBy] = useState<'room' | 'hotel' | 'status'>('room');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
-  const [statusOpen, setStatusOpen] = useState(true);
-  const [hotelOpen, setHotelOpen] = useState(true);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [hotelOpen, setHotelOpen] = useState(false);
   const [wingOpen, setWingOpen] = useState(false);
-  const [unitTypeOpen, setUnitTypeOpen] = useState(true);
+  const [unitTypeOpen, setUnitTypeOpen] = useState(false);
+  const [hamperOpen, setHamperOpen] = useState(false);
   const [specialOpen, setSpecialOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
   const [highlightedRoomId, triggerRoomPulse] = useSalonAtlasReturnPulse();
@@ -195,7 +216,7 @@ export function WeddingRoomsView({
     setDrawerMode(null);
     setSelectedRoomId(null);
     setDeleteTarget(null);
-  }, [wedding?._id, wedding?.venueName]);
+  }, [wedding?._id]);
   const [addWing, setAddWing] = useState('Main Wing');
   const [addFloor, setAddFloor] = useState('1st Floor');
   const [addUnitType, setAddUnitType] = useState<StayUnitType>('room');
@@ -220,7 +241,15 @@ export function WeddingRoomsView({
   const [editAssignedHhId, setEditAssignedHhId] = useState('');
   const [editVisibility, setEditVisibility] = useState<'available' | 'draft_assigned' | 'published' | 'checked_in' | 'maintenance'>('draft_assigned');
   const [editElderFriendly, setEditElderFriendly] = useState(false);
+  const [editAccessible, setEditAccessible] = useState(false);
   const [editEarlyReserved, setEditEarlyReserved] = useState(false);
+  const [editLateCheckoutReserved, setEditLateCheckoutReserved] = useState(false);
+  const [editCapacityInput, setEditCapacityInput] = useState('2');
+  const [editExtraBedsInput, setEditExtraBedsInput] = useState('0');
+  const [editPreferredSide, setEditPreferredSide] = useState<RoomPreferredSide>('any');
+  const [editHamperStatus, setEditHamperStatus] = useState<HamperStatusValue>('not_needed');
+  const [editHamperTier, setEditHamperTier] = useState('');
+  const [editHamperNotes, setEditHamperNotes] = useState('');
   const [editHostNote, setEditHostNote] = useState('');
 
   const householdById = useMemo(() => {
@@ -261,6 +290,9 @@ export function WeddingRoomsView({
     const available = rooms.filter((r) => !r.assignedHouseholdId && r.visibility !== 'maintenance').length;
     const draftCount = rooms.filter((r) => r.visibility === 'draft_assigned').length;
     const checkedInCount = rooms.filter((r) => r.visibility === 'checked_in' || r.keyHandedOver).length;
+    const unfulfilledHampers = rooms.filter(
+      (r) => r.hamperStatus === 'pending' || r.hamperStatus === 'packed'
+    ).length;
     return {
       total: rooms.length,
       allocated,
@@ -268,20 +300,37 @@ export function WeddingRoomsView({
       maintenance,
       draftCount,
       checkedInCount,
+      unfulfilledHampers,
       needsQueueCount: needsRoomQueue.length,
     };
   }, [rooms, needsRoomQueue]);
 
   useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 180);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
+  useEffect(() => {
     setCurrentPage(1);
-  }, [search, hotelFilter, wingFilter, unitTypeFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, sortBy]);
+  }, [debouncedSearch, hotelFilter, wingFilter, unitTypeFilter, hamperFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, sortBy, sortDir]);
+
+  const toggleSort = (col: 'room' | 'hotel' | 'status') => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir('asc');
+    }
+  };
 
   const filteredRooms = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     const list = rooms.filter((r) => {
       if (hotelFilter !== 'all' && String(r.hotelName || '') !== hotelFilter) return false;
       if (wingFilter !== 'all' && String(r.wing || '') !== wingFilter) return false;
       if (unitTypeFilter !== 'all' && String(r.unitType || 'room') !== unitTypeFilter) return false;
+      if (hamperFilter === 'unfulfilled' && r.hamperStatus !== 'pending' && r.hamperStatus !== 'packed') return false;
+      if (hamperFilter !== 'all' && hamperFilter !== 'unfulfilled' && (r.hamperStatus || 'not_needed') !== hamperFilter) return false;
       if (elderOnlyFilter && !r.elderFriendly) return false;
       if (earlyOnlyFilter && !r.earlyArrivalReserved) return false;
       if (maintenanceOnlyFilter && r.visibility !== 'maintenance') return false;
@@ -301,17 +350,18 @@ export function WeddingRoomsView({
         String(hh?.householdName || '').toLowerCase().includes(q)
       );
     });
+    const mult = sortDir === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
       if (sortBy === 'hotel') {
         const cmp = String(a.hotelName || '').localeCompare(String(b.hotelName || ''));
-        if (cmp !== 0) return cmp;
+        if (cmp !== 0) return cmp * mult;
       } else if (sortBy === 'status') {
         const cmp = String(a.visibility || '').localeCompare(String(b.visibility || ''));
-        if (cmp !== 0) return cmp;
+        if (cmp !== 0) return cmp * mult;
       }
-      return String(a.roomNumber || '').localeCompare(String(b.roomNumber || ''), undefined, { numeric: true });
+      return String(a.roomNumber || '').localeCompare(String(b.roomNumber || ''), undefined, { numeric: true }) * mult;
     });
-  }, [rooms, search, hotelFilter, wingFilter, unitTypeFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, sortBy, householdById]);
+  }, [rooms, debouncedSearch, hotelFilter, wingFilter, unitTypeFilter, hamperFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, sortBy, sortDir, householdById]);
 
   const filterController = useSalonFilterController(
     'tharo_wedding_rooms_filters_open',
@@ -333,6 +383,9 @@ export function WeddingRoomsView({
     viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: filterController.isRightDocked,
+    rightInspectorSize: 'standard',
+    deterministicTransition: true,
+    extraTopOffset: 0,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
     gridCardHeight: 196,
@@ -367,14 +420,6 @@ export function WeddingRoomsView({
       filteredRooms.map((r, index) => {
         const hh = r.assignedHouseholdId ? householdById.get(String(r.assignedHouseholdId)) : null;
         const vis = String(r.visibility || 'available');
-        const statusSurface =
-          vis === 'published' || vis === 'checked_in' || r.keyHandedOver
-            ? SALON_BENTO_STATUS_SURFACES.teal
-            : vis === 'maintenance'
-            ? SALON_BENTO_STATUS_SURFACES.cancelled
-            : vis === 'draft_assigned'
-            ? SALON_BENTO_STATUS_SURFACES.lavender
-            : SALON_BENTO_STATUS_SURFACES.pastelYellow;
         return {
           id: String(r._id),
           index,
@@ -382,7 +427,7 @@ export function WeddingRoomsView({
           subtitle: hh ? `${hh.householdName} · ${r.hotelName}` : `${r.hotelName} · Open Unit`,
           metric: r.wing || undefined,
           statusLabel: vis === 'draft_assigned' ? 'Hidden' : vis === 'published' ? 'Visible' : vis.replace(/_/g, ' '),
-          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          statusBadgeClass: getWeddingStatusClass(getRoomVisibilityTone(vis)),
           secondaryBadge: r.elderFriendly ? 'Elder Friendly' : undefined,
           domainGroup: String(r.hotelName || 'Main Property'),
           isSelected: selectedRoomId === String(r._id) && drawerMode !== null,
@@ -416,7 +461,15 @@ export function WeddingRoomsView({
         : room.visibility || (room.assignedHouseholdId ? 'draft_assigned' : 'available')
     );
     setEditElderFriendly(Boolean(room.elderFriendly));
+    setEditAccessible(Boolean(room.isAccessible));
     setEditEarlyReserved(Boolean(room.earlyArrivalReserved));
+    setEditLateCheckoutReserved(Boolean(room.lateCheckoutReserved));
+    setEditCapacityInput(String(room.capacity || 2));
+    setEditExtraBedsInput(String(room.extraBedCount || 0));
+    setEditPreferredSide((room.preferredSide as RoomPreferredSide) || 'any');
+    setEditHamperStatus((room.hamperStatus as HamperStatusValue) || (room.hamperPlaced ? 'placed_in_room' : 'not_needed'));
+    setEditHamperTier(String(room.hamperTier || ''));
+    setEditHamperNotes(String(room.hamperNotes || ''));
     setEditHostNote(String(room.hostPreferenceNote || ''));
     setDrawerMode('edit');
   };
@@ -651,7 +704,11 @@ export function WeddingRoomsView({
     }
   };
 
-  const handleQuickPatchRoom = async (room: any, patch: Record<string, any>, successMsg: string) => {
+  const handleQuickPatchRoom = async (
+    room: any,
+    patch: Record<string, any>,
+    successMsg: string
+  ): Promise<boolean> => {
     setBusy(true);
     setNotice(null);
     try {
@@ -664,9 +721,18 @@ export function WeddingRoomsView({
       );
       setNotice(successMsg);
       await onRefresh();
+      return true;
     } catch (err: any) {
-      setNotice(err?.message || 'Unable to update room.');
+      const msg = String(err?.message || '');
+      if (err?.status === 409 || /conflict|version|concurrent|modified/i.test(msg)) {
+        setNotice(
+          `Room ${room.roomNumber} was just updated by another teammate. Latest data has been reloaded — please review and retry.`
+        );
+      } else {
+        setNotice(msg || 'Unable to update room.');
+      }
       await onRefresh();
+      return false;
     } finally {
       setBusy(false);
     }
@@ -675,7 +741,7 @@ export function WeddingRoomsView({
   const handleSaveEditRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedRoom) return;
-    await handleQuickPatchRoom(
+    const ok = await handleQuickPatchRoom(
       selectedRoom,
       {
         hotelName: editHotelName.trim(),
@@ -683,15 +749,26 @@ export function WeddingRoomsView({
         floor: editFloor.trim(),
         unitType: editUnitType,
         roomType: editUnitType === 'suite' || editUnitType === 'villa' ? 'suite' : editCategory,
+        capacity: Math.max(1, Math.min(10, Number(editCapacityInput) || 2)),
+        extraBedCount: Math.max(0, Math.min(4, Number(editExtraBedsInput) || 0)),
+        preferredSide: editPreferredSide,
         assignedHouseholdId: editAssignedHhId || null,
         visibility: editAssignedHhId ? (editVisibility === 'available' ? 'draft_assigned' : editVisibility) : editVisibility === 'maintenance' ? 'maintenance' : 'available',
         elderFriendly: editElderFriendly,
+        isAccessible: editAccessible,
         earlyArrivalReserved: editEarlyReserved,
+        lateCheckoutReserved: editLateCheckoutReserved,
+        hamperStatus: editHamperStatus,
+        hamperPlaced: editHamperStatus === 'placed_in_room' || editHamperStatus === 'handed_over',
+        hamperTier: editHamperTier.trim(),
+        hamperNotes: editHamperNotes.trim(),
         hostPreferenceNote: editHostNote,
       },
       `Saved Room ${selectedRoom.roomNumber}.`
     );
-    setDrawerMode('view');
+    if (ok) {
+      setDrawerMode('view');
+    }
   };
 
   const handleSwapClick = async (roomId: string) => {
@@ -755,12 +832,15 @@ export function WeddingRoomsView({
     setHotelFilter('all');
     setWingFilter('all');
     setUnitTypeFilter('all');
+    setHamperFilter('all');
     setElderOnlyFilter(false);
     setEarlyOnlyFilter(false);
     setMaintenanceOnlyFilter(false);
     setStatusFilter('all');
     setSortBy('room');
+    setSortDir('asc');
     setSearch('');
+    setDebouncedSearch('');
     setCurrentPage(1);
   };
 
@@ -859,7 +939,6 @@ export function WeddingRoomsView({
     {
       id: 'room-range-flags',
       pageGroup: 1,
-      strictPageBreak: true,
       content: (
         <div className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2">
@@ -1033,6 +1112,89 @@ export function WeddingRoomsView({
               </SalonSelect>
             </label>
           )}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Capacity (Guests)</span>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={editCapacityInput}
+                onChange={(e) => setEditCapacityInput(e.target.value)}
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Extra Beds</span>
+              <input
+                type="number"
+                min={0}
+                max={4}
+                value={editExtraBedsInput}
+                onChange={(e) => setEditExtraBedsInput(e.target.value)}
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+          </div>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Preferred Side</span>
+            <SalonSelect
+              value={editPreferredSide}
+              onChange={(e) => setEditPreferredSide(e.target.value as RoomPreferredSide)}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="any">Any Side</option>
+              <option value="bride">Bride Side</option>
+              <option value="groom">Groom Side</option>
+              <option value="vip">VIP Wing</option>
+            </SalonSelect>
+          </label>
+          <div className="rounded-xl bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
+              <Gift className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              Welcome Hamper Tracker
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <SalonSelect
+                aria-label="Welcome Hamper Status"
+                value={editHamperStatus}
+                onChange={(e) => setEditHamperStatus(e.target.value as HamperStatusValue)}
+                className="h-8 w-full rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
+              >
+                {HAMPER_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </SalonSelect>
+              <input
+                type="text"
+                value={editHamperTier}
+                onChange={(e) => setEditHamperTier(e.target.value)}
+                placeholder="Tier (e.g. Royal / Standard)"
+                className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-white"
+              />
+            </div>
+            <input
+              type="text"
+              value={editHamperNotes}
+              onChange={(e) => setEditHamperNotes(e.target.value)}
+              placeholder="Hamper note (e.g. Jain dry fruits, sugar-free)"
+              className="w-full h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-white"
+            />
+          </div>
+          <WeddingTahoeToggle
+            compact
+            checked={editAccessible}
+            onChange={setEditAccessible}
+            label="Wheelchair / Accessible Unit"
+          />
+          <WeddingTahoeToggle
+            compact
+            checked={editLateCheckoutReserved}
+            onChange={setEditLateCheckoutReserved}
+            label="Late Check-Out Reserved"
+          />
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Host / Desk Note</span>
             <input
@@ -1094,13 +1256,13 @@ export function WeddingRoomsView({
           label="Allocated"
           value={metrics.allocated}
           subtext={`${metrics.checkedInCount} keys handed over · ${metrics.draftCount} hidden`}
-          tone="blue"
+          tone="teal"
           onClick={() => setStatusFilter((s) => (s === 'allocated' ? 'all' : 'allocated'))}
           isActive={statusFilter === 'allocated'}
           microVisual={
             <MicroGradientRing
               pct={metrics.total > 0 ? Math.round((metrics.allocated / metrics.total) * 100) : 0}
-              tone="blue"
+              tone="teal"
               sizePx={36}
             />
           }
@@ -1108,7 +1270,11 @@ export function WeddingRoomsView({
         <SalonKpiCard
           label="Available"
           value={metrics.available}
-          subtext="Open units ready to assign"
+          subtext={
+            metrics.unfulfilledHampers > 0
+              ? `${metrics.unfulfilledHampers} hamper${metrics.unfulfilledHampers === 1 ? '' : 's'} pending/packed`
+              : 'Open units ready to assign'
+          }
           tone="amber"
           onClick={() => setStatusFilter((s) => (s === 'available' ? 'all' : 'available'))}
           isActive={statusFilter === 'available'}
@@ -1116,8 +1282,8 @@ export function WeddingRoomsView({
         <SalonKpiCard
           label="Needs Room Queue"
           value={metrics.needsQueueCount}
-          subtext="Outstation/NRI confirmed (excludes Local & Own Stay)"
-          tone="purple"
+          subtext="Confirmed guests requesting a hotel room"
+          tone="mint"
           onClick={() => setDrawerMode('needs_queue')}
         />
       </SalonKpiStrip>
@@ -1334,18 +1500,29 @@ export function WeddingRoomsView({
                 </div>
               </SalonFilterDisclosureSection>
 
-              <SalonFilterDisclosureSection title="Sort By" isOpen={sortOpen} onToggle={() => setSortOpen((v) => !v)}>
+              <SalonFilterDisclosureSection
+                title="Welcome Hampers"
+                isOpen={hamperOpen}
+                onToggle={() => setHamperOpen((v) => !v)}
+                summary={
+                  hamperFilter === 'all'
+                    ? 'All Rooms'
+                    : hamperFilter === 'unfulfilled'
+                    ? 'Pending / Packed'
+                    : getHamperStatusLabel(hamperFilter)
+                }
+              >
                 {[
-                  { value: 'room' as const, label: 'Room Number' },
-                  { value: 'hotel' as const, label: 'Hotel Name' },
-                  { value: 'status' as const, label: 'Visibility Status' },
+                  { value: 'all' as const, label: 'All Rooms' },
+                  { value: 'unfulfilled' as const, label: `Unfulfilled (${metrics.unfulfilledHampers})` },
+                  ...HAMPER_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
                 ].map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setSortBy(opt.value)}
+                    onClick={() => setHamperFilter(opt.value)}
                     className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      sortBy === opt.value
+                      hamperFilter === opt.value
                         ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
@@ -1354,6 +1531,21 @@ export function WeddingRoomsView({
                   </button>
                 ))}
               </SalonFilterDisclosureSection>
+
+              <SalonFilterSortSection
+                title="Sort By"
+                isOpen={sortOpen}
+                onToggle={() => setSortOpen((v) => !v)}
+                activeValue={sortBy}
+                activeDirection={sortDir}
+                defaultValue="room"
+                options={[
+                  { value: 'room', label: 'Room Number', direction: sortBy === 'room' ? sortDir : 'asc' },
+                  { value: 'hotel', label: 'Hotel Name', direction: sortBy === 'hotel' ? sortDir : 'asc' },
+                  { value: 'status', label: 'Visibility Status', direction: sortBy === 'status' ? sortDir : 'asc' },
+                ]}
+                onSelect={(val) => toggleSort(val as 'room' | 'hotel' | 'status')}
+              />
             </div>
           </div>
         </SalonAdaptiveFilterDrawer>
@@ -1368,6 +1560,20 @@ export function WeddingRoomsView({
                   onClick={filterController.toggleFilters}
                   activeCount={activeFiltersCount + (sortBy !== 'room' ? 1 : 0)}
                 />
+              )}
+              {onOpenIssues && (
+                <button
+                  type="button"
+                  onClick={() => onOpenIssues()}
+                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums ${
+                    openIssuesCount > 0
+                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-900 dark:text-amber-200'
+                      : 'border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200'
+                  }`}
+                >
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>Issues ({openIssuesCount})</span>
+                </button>
               )}
               {statusFilter !== 'all' && (
                 <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize">
@@ -1610,9 +1816,23 @@ export function WeddingRoomsView({
                       <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
                         <thead className="sticky top-0 z-10">
                           <tr>
-                            <th className="py-2.5 px-3 text-center text-[11px] font-semibold">Room &amp; Property</th>
+                            <th className="py-2.5 px-3 text-center text-[11px] font-semibold">
+                              <SalonSortableHeader
+                                label="Room & Property"
+                                active={sortBy === 'room' || sortBy === 'hotel'}
+                                direction={sortBy === 'room' || sortBy === 'hotel' ? sortDir : null}
+                                onClick={() => toggleSort('room')}
+                              />
+                            </th>
                             <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center text-[11px] font-semibold">Assigned Family</th>
-                            <th className="py-2.5 px-3 text-center text-[11px] font-semibold">Status &amp; Key</th>
+                            <th className="py-2.5 px-3 text-center text-[11px] font-semibold">
+                              <SalonSortableHeader
+                                label="Status & Key"
+                                active={sortBy === 'status'}
+                                direction={sortBy === 'status' ? sortDir : null}
+                                onClick={() => toggleSort('status')}
+                              />
+                            </th>
                             <th className="w-24 py-2.5 px-3 text-center text-[11px] font-semibold">Actions</th>
                           </tr>
                         </thead>
@@ -1645,6 +1865,11 @@ export function WeddingRoomsView({
                                     {r.elderFriendly && (
                                       <span className="px-1.5 py-0.5 rounded bg-teal-500/12 text-teal-800 dark:text-teal-300 text-[10px] font-semibold">
                                         Elder Friendly
+                                      </span>
+                                    )}
+                                    {r.hamperStatus && r.hamperStatus !== 'not_needed' && (
+                                      <span className={getWeddingStatusClass(getHamperStatusTone(r.hamperStatus))}>
+                                        Hamper: {getHamperStatusLabel(r.hamperStatus)}
                                       </span>
                                     )}
                                   </div>
@@ -1802,7 +2027,7 @@ export function WeddingRoomsView({
                             icon: <Pencil className="w-3.5 h-3.5" />,
                             onSelect: () => openEditRoom(selectedRoom),
                           },
-                          ...(hh?.primaryPhoneE164
+                          ...(hh?.primaryPhoneE164 && normalizeWaPhone(hh.primaryPhoneE164)
                             ? [
                                 {
                                   id: 'share-wa',
@@ -1810,10 +2035,20 @@ export function WeddingRoomsView({
                                   icon: <MessageCircle className="w-3.5 h-3.5" />,
                                   onSelect: () =>
                                     window.open(
-                                      `https://wa.me/${String(hh.primaryPhoneE164).replace(/\D/g, '')}?text=${encodeURIComponent(waText)}`,
+                                      `https://wa.me/${normalizeWaPhone(hh.primaryPhoneE164)}?text=${encodeURIComponent(waText)}`,
                                       '_blank',
                                       'noopener,noreferrer'
                                     ),
+                                },
+                              ]
+                            : []),
+                          ...(onOpenIssues
+                            ? [
+                                {
+                                  id: 'log-room-issue',
+                                  label: 'View / Log Room Issue',
+                                  icon: <AlertCircle className="w-3.5 h-3.5" />,
+                                  onSelect: () => onOpenIssues(String(selectedRoom._id)),
                                 },
                               ]
                             : []),
@@ -1886,16 +2121,30 @@ export function WeddingRoomsView({
                       />
                       <WeddingTahoeToggle
                         compact
-                        checked={Boolean(selectedRoom.hamperPlaced)}
+                        checked={Boolean(selectedRoom.hamperPlaced || selectedRoom.hamperStatus === 'placed_in_room' || selectedRoom.hamperStatus === 'handed_over')}
                         onChange={(checked) =>
                           void handleQuickPatchRoom(
                             selectedRoom,
-                            { hamperPlaced: checked },
-                            checked ? 'Welcome Hamper marked placed' : 'Cleared Welcome Hamper tick'
+                            {
+                              hamperPlaced: checked,
+                              hamperStatus: checked ? 'placed_in_room' : 'pending',
+                            },
+                            checked ? 'Welcome Hamper marked Placed in Room' : 'Welcome Hamper reset to Pending'
                           )
                         }
                         label="Welcome Hamper Placed"
+                        description={
+                          selectedRoom.hamperStatus && selectedRoom.hamperStatus !== 'not_needed'
+                            ? `Status: ${getHamperStatusLabel(selectedRoom.hamperStatus)}${selectedRoom.hamperTier ? ` · ${selectedRoom.hamperTier}` : ''}`
+                            : 'Use Edit Room to choose tier, packing stage, or notes'
+                        }
                       />
+                      {(selectedRoom.hamperNotes || selectedRoom.hamperUpdatedBy) && (
+                        <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 px-1">
+                          {selectedRoom.hamperNotes ? `${selectedRoom.hamperNotes} ` : ''}
+                          {selectedRoom.hamperUpdatedBy ? `· Updated by ${selectedRoom.hamperUpdatedBy}` : ''}
+                        </p>
+                      )}
                       {selectedRoom.visibility === 'draft_assigned' && (
                         <button
                           type="button"

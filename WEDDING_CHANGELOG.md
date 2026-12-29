@@ -1897,6 +1897,46 @@
   - Phase 3 hygiene scan (25 files) — **`HYGIENE_HITS=0` (0 banned jargon hits, 0 `dark:bg-white/[0.0*` hits)**.
   - Live interactive browser QA: not executed in this turn.
 
+---
+
+## Entry 050 — 2026-12-29 — Phase 4: Operations Full Parity, Inline Ceremony Live Actions, Welcome Hampers, Guest Issues & PDF ID Rasterizer
+
+- **Who:** Dev Khush + AI Coding Assistant
+- **Base Commit:** `8860901` (`develop`, local commit only — **NO `git push`**)
+- **Isolation:** Strictly inside Wedding writable scope (`web/src/components/weds/planner/**`, `web/src/weds/lib/**`, plus minimal backend alignment in `kernel-os/src/wedding/**` for `hidePrivateVenuesUntilRsvp` and `err.code` forwarding on `POST .../id-proof`). **0 edits to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`), 0 edits to Zone 1B (`guest/**`, `themes/**`, `app/weds/**`), 0 edits to `frozen_rules`.**
+- **What Changed:**
+  1. **Shared Operations Infrastructure & Phase 3 Gap Closure:**
+     - **NEW** `WeddingStatusTheme.ts`: centralized calm pill tokens (`neutral | teal | emerald | amber | rose`) across Ceremonies, RSVP/Households, Rooms/Hampers (`HAMPER_STATUS_OPTIONS`), Pickups, and Guest Issues (`GUEST_ISSUE_CATEGORIES`); added `getRoomVisibilityTone`.
+     - **NEW** `web/src/weds/lib/pdfIdRasterizer.ts`: client-side PDF Guest ID rasterizer reusing `pdfjs-dist` (`^6.5.438`, max 12 MB / 2 pages / 1600px wide, zeroing canvas memory immediately) wired into `PlannerHouseholdsTab.tsx` so Planner PDF ID uploads satisfy Phase 1's fail-closed `ID_PDF_REQUIRES_RASTERIZED_IMAGE` check.
+     - Closed Phase 3's **`hidePrivateVenuesUntilRsvp`** gap end-to-end across `Wedding.ts`, `rsvpSuggestionRegistry.ts`, `plannerRoutes.ts` (`PATCH /invite-config`), `guestPortalRoutes.ts` (portal bootstrap + `/calendar.ics`), and `WeddingInviteConfigPanel.tsx` (removed redundant secondary `PATCH /weddings/:id` key).
+     - Forwarded `err.code` on `POST .../members/:memberId/id-proof` in `plannerRoutes.ts`.
+  2. **Reusable Full-CRUD `WeddingGuestIssuesPanel.tsx`:**
+     - Replaced `WeddingPlannerHubView.tsx`'s read-only Issues slide-over with full-CRUD `WeddingGuestIssuesPanel.tsx` (`GET/POST/PATCH/DELETE /issues`), filters (`Status`, `Priority`, `Category`), optional `householdId` / `roomId` / `pickupBatchId` pre-filters, 1-click transitions (`Open -> In Progress -> Resolved`), `TahoeConfirmPopover` delete, `WeddingReadOnlyGuard`, and live sync via shared `subscribeToWeddingSse` (`issue.created` / `issue.updated`).
+     - Added `Issues (N)` toolbar triggers and Inspector `View / Log Issue` actions on `Households & CSV`, `Rooms & Keys`, and `Pickups & Vehicles`.
+  3. **Operations Module 1 — `Ceremonies` (`WeddingCeremoniesView.tsx`):**
+     - Removed 3 `strictPageBreak`, 8 `dark:bg-white/[0.0*` hits, banned `purple`/`blue`/`lavender` tones, and `Solemn Ritual` / `"quiet rituals"` / `"Games Paused"` wording.
+     - Stacked Start/End Date & Time pickers (`venueTimezone` formatted), tightened `endTime <= startTime` validation, memoized KPI/view lookups & `ceremonyFormBlocks`, added `rightInspectorSize="standard"` + `deterministicTransition: true` + 180ms debounced search + `SalonSortableHeader` + `SalonFilterSortSection` (`defaultOpen = false`).
+     - Added inline **Quick Live Actions** (`Start Live`, `Delay +15m/+30m/+45m/+60m/Custom` w/ same-day-only shift & `TahoeConfirmPopover` WhatsApp alert confirmation, `Use Backup Venue`, `Restore Primary`, `Mark Ended` -> `POST /ceremonies/override`) and **`Copy Caterer Link`** (`POST /caterer-link`).
+  4. **Operations Module 2 — `WeddingOcrReviewPanel.tsx` & `PlannerHouseholdsTab.tsx`:**
+     - Blocked raw 12-digit domestic ID typing in `WeddingOcrReviewPanel.tsx` (`containsRaw12DigitDomesticId`), restored `'roundtrip'` direction option, replaced `<Eye>` with `<ExternalLink>`, replaced `datetime-local` & text DOB with `SalonDatePicker` + `SalonTimePicker`, fixed Age/Gender squish, removed `[0]` member fallback, and added `dirtyIdsRef` guarding background reloads.
+     - Upgraded `PlannerHouseholdsTab.tsx` with `identityDirtyRef` (stopping SSE overwrite), `ticketMemberIds` clear after upload, `ensureFlatIdImageFile()` PDF ID rasterization, **`+ Add Walk-In / +1`** drawer (`POST /households/walk-in` w/ dynamic dietary options & ceremony picker), **`Reset Initial RSVP Link`** (`POST /households/:id/reset-initial-rsvp` behind `TahoeConfirmPopover`), **`Sample Sheet`** shortcut, `Issues (N)` trigger, `rightInspectorSize="wide"` + `deterministicTransition: true` + 180ms search debounce + `SalonSortableHeader` + `SalonFilterSortSection`; removed `strictPageBreak`, `cerulean`, `tone="blue"`, and all 6 `dark:bg-white/[0.0*` hits.
+  5. **Operations Module 3 — `WeddingRoomsView.tsx`:**
+     - Scoped drawer reset strictly to `[wedding?._id]` (fixed forced drawer close on `venueName` refresh), tightened `doesHouseholdNeedRoomClient` strictly to `hh.needsRoom === 'yes'`, added CAS `409` conflict copy + kept Edit drawer open on error, added `normalizeWaPhone` for WhatsApp share.
+     - Added full **Welcome Hamper** tracker (`hamperStatus`, `hamperTier`, `hamperNotes`, updated-by readout) + Hamper filter + unfulfilled hampers KPI, plus `capacity`, `extraBedCount`, `preferredSide`, `isAccessible`, and `lateCheckoutReserved` in Edit Room.
+     - Removed `strictPageBreak` and banned `purple`/`blue`/`lavender`/`pastelYellow` tones; added `extraTopOffset: 0`, `rightInspectorSize="standard"`, `deterministicTransition: true`, 180ms search debounce, `SalonSortableHeader`, `SalonFilterSortSection`, and `Issues (N)` trigger.
+  6. **Operations Module 4 — `WeddingPickupsView.tsx`, `PlannerLogisticsTab.tsx` & Hub Cleanup:**
+     - Hard-removed **`Ground Crew`** sub-tab and ALL 5 dead `/crew-passes*` API calls (`reset-pin`, `send-briefing`, `PATCH`, `revoke`, `POST`); removed `crewPasses` prop from `PlannerLogisticsTab.tsx` and `WeddingPlannerHubView.tsx`.
+     - Fixed `actionsMenuWrapRef` `.map()` clobber so Delete Vehicle popover anchors reliably to the top header menu; added `'other'` vehicle type, fixed Date/Time layout & removed silent `startDate`/UTC fallback, added live over-capacity warning in family picker, added **`Export Driver Sheet (.csv)`** (CSV-formula escaped), replaced `bg-[#008069]` with `bg-teal-700`, scrubbed `"PWA"` copy, removed `strictPageBreak` & banned tones, and added `extraTopOffset: 0` + `rightInspectorSize="standard"` + `deterministicTransition: true` + 180ms debounce + `SalonSortableHeader` + `SalonFilterSortSection`.
+- **Unmodeled Backend Fields Noted Honestly (Zero Fake No-Op Inputs):**
+  - `Ceremony.ts` does not currently persist `servingFormat`, etiquette/cutoff/booklet PDF, or permit notes; `PATCH /rooms/:roomId` does not forward `roomNumber` or `checkInDate`/`checkOutDate`; `Household.ts` has no NRI/FRRO-specific subfields.
+- **Verification Results (Observed 2026-12-29):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`), `npm run build` (`EXIT=0`).
+  - `web`: `npx next typegen` (`EXIT=0`), `npx tsc --noEmit` (`EXIT=0`), `npm run build` (`EXIT=0`, Next.js 16.4.6 Turbopack, 19/19 static pages).
+  - `ACTIVE_OS=wedding npm run verify:zone` — **PASSED (`EXIT=0`, `checked=22 files`)**.
+  - Phase 4 hygiene scan (11 files): `0` `/crew-passes`, `0` `/live/*`, `0` `strictPageBreak`, `0` `dark:bg-white/[0.0*`, `0` `bg-[#008069]`, `0` `PWA`/`crewPasses`/`<Eye>`, `0` banned privacy jargon (only 5 airport terminal strings `Arrival Gate 1` / `Airport Gate 2`).
+  - Dead-endpoint scan outside Phase 4: `0` active hits in Phase 2–4 files (`11` hits remain solely in 4 retired/unmounted files: `TableQrUploadView.tsx`, `WeddingLiveControlView.tsx`, `WeddingRetentionArchiveView.tsx`, `WeddingShareLinksDrawer.tsx`).
+  - Live interactive browser QA: not executed in this turn.
+
 
 
 
