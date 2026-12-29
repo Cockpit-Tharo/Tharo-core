@@ -46,7 +46,9 @@ export default function GoogleSignInButton({
 }: GoogleSignInButtonProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const onCredentialRef = useRef(onCredential);
-  onCredentialRef.current = onCredential;
+  useEffect(() => {
+    onCredentialRef.current = onCredential;
+  }, [onCredential]);
   const [clientId, setClientId] = useState<string>(
     () => (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '').trim()
   );

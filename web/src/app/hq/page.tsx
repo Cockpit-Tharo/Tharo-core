@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Building2,
   ExternalLink,
+  Fingerprint,
   ListChecks,
   Loader2,
   LogOut,
@@ -32,6 +33,7 @@ import HqLeadsPanel from '@/components/hq/HqLeadsPanel';
 import HqUsersPanel from '@/components/hq/HqUsersPanel';
 import HqDataDeletionPanel from '@/components/hq/HqDataDeletionPanel';
 import HqBillingAndWalletsPanel from '@/components/hq/HqBillingAndWalletsPanel';
+import HqPasskeysModal from '@/components/hq/HqPasskeysModal';
 import type {
   HqWorkspaceRow,
   PlatformRuntimeConfigData,
@@ -334,6 +336,7 @@ export default function HqDashboardPage() {
   const [rollingUp, setRollingUp] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [showAddVendor, setShowAddVendor] = useState(false);
+  const [showPasskeysModal, setShowPasskeysModal] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
 
@@ -677,7 +680,7 @@ export default function HqDashboardPage() {
 
   if (loading) {
     return (
-      <main className="min-h-screen w-full flex items-center justify-center bg-[#f6f7f9] dark:bg-[#0b0c0e] text-[#5c6670] dark:text-[#9ca3af] text-[13px] gap-2">
+      <main className="fixed inset-0 h-[100dvh] w-full overflow-y-auto flex items-center justify-center bg-[#f6f7f9] dark:bg-[#0b0c0e] text-[#5c6670] dark:text-[#9ca3af] text-[13px] gap-2">
         <Loader2 className="h-4 w-4 animate-spin" />
         <span>Loading Owner Control Plane</span>
       </main>
@@ -685,7 +688,7 @@ export default function HqDashboardPage() {
   }
 
   return (
-    <main className="min-h-screen w-full bg-[#f6f7f9] dark:bg-[#0b0c0e] text-[#111827] dark:text-[#f4f5f7] px-4 sm:px-6 py-5">
+    <main className="fixed inset-0 h-[100dvh] w-full overflow-y-auto bg-[#f6f7f9] dark:bg-[#0b0c0e] text-[#111827] dark:text-[#f4f5f7] px-4 sm:px-6 py-5">
       <div className="mx-auto max-w-[1380px] space-y-3">
         {/* Top Action Header */}
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 px-4 py-3">
@@ -728,6 +731,15 @@ export default function HqDashboardPage() {
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Workspace</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPasskeysModal(true)}
+              className="h-8 px-3 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-white/[0.04] text-[12px] font-semibold inline-flex items-center gap-1.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.08]"
+            >
+              <Fingerprint className="h-3.5 w-3.5" />
+              <span>Passkeys</span>
             </button>
 
             <button
@@ -2082,6 +2094,12 @@ export default function HqDashboardPage() {
           </div>
         )}
       </div>
+
+      <HqPasskeysModal
+        open={showPasskeysModal}
+        onClose={() => setShowPasskeysModal(false)}
+        onNotice={setNotice}
+      />
     </main>
   );
 }

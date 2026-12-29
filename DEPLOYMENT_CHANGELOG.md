@@ -15,6 +15,37 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.26-dev (29 December 2026)
+
+### HQ Hardware Passkeys (WebAuthn), Standalone Scroll & Onboarding Redesign, Role Isolation & 6-Question Plan Recommender (`kernel-os` + `web` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 29 December 2026
+* **Feature / Modification (`kernel-os`, `web`, `uncomplic8`)**:
+  - **HQ Hardware Passkey Auth (Touch ID / Face ID / Windows Hello) + TOTP Recovery Backup + 12h Multi-Device Sessions:**
+    - Added `kernel-os/src/core/hq/HqPasskey.ts` (`HqPasskey` + TTL `HqWebAuthnChallenge` models) and `kernel-os/src/core/hq/webauthnService.ts` (zero-dependency Node `crypto` WebAuthn ES256/RS256 verifier with CBOR/COSE decoding, `rpIdHash`, `origin`, `UP`/`UV` biometric checks, monotonic `signCount`, and atomic single-use challenge consumption).
+    - Extended `kernel-os/src/core/hq/hqAuthMiddleware.ts`, `HqSession.ts`, `hqRouter.ts`, and `.env.example` with configurable `HQ_SESSION_HOURS` (default `12`, clamped `1..24`), `HQ_RP_ID`, two-step Password -> Passkey login (`POST /api/hq/auth/passkey/verify`) with TOTP fallback, and authenticated passkey CRUD (`GET /api/hq/auth/passkeys`, `POST /api/hq/auth/passkeys/register/options`, `POST /api/hq/auth/passkeys/register/verify`, `DELETE /api/hq/auth/passkeys/:id`). Supports unlimited concurrent partner devices and independent 12h sessions.
+    - Added `web/src/lib/hqPasskeyClient.ts`, `web/src/components/hq/HqPasskeysModal.tsx`, updated `web/src/app/hq/login/page.tsx` (Password -> Biometric Passkey with TOTP recovery toggle), and added the Passkeys device manager modal in `web/src/app/hq/page.tsx`.
+    - Added automated test suite `kernel-os/src/scripts/testHqPasskeyAuth.ts`.
+  - **Super Admin / Demo Salon Role Isolation (`kernel-os/src/scripts/`):**
+    - Fixed `seedLaunchSalons.ts` so seeded launch demo owners (`Himank L` and `Ronak R`) are provisioned as tenant-isolated `TENANT_ADMIN` (`owner` membership) instead of global `SUPER_ADMIN`, with a safety guard excluding `HQ_OWNER_EMAILS` / `SUPER_ADMIN_EMAIL`. Updated `testLaunchSalonsVaultAndSupport.ts` assertions to match.
+    - Enhanced `seedSuperAdmin.ts` with email normalization and `--reset-password` (syncs password hash, activates owner account, and revokes stale `HqSession` documents).
+  - **Standalone Scroll-Lock Fixes & UI Redesign (`tharo-core/web`):**
+    - Fixed scroll clipping caused by protected `globals.css` (`html, body { overflow: hidden; height: 100dvh; }`) by wrapping standalone pages (`web/src/app/onboarding/page.tsx`, `web/src/components/auth/ZeroAccessHoldingView.tsx`, `web/src/app/login/page.tsx`, `web/src/app/hq/login/page.tsx`, `web/src/app/hq/page.tsx`) in `fixed inset-0 h-[100dvh] w-full overflow-y-auto`.
+    - Redesigned `salon.tharo.tech/onboarding` into a minimal Salon-first 2-column checkout experience and redesigned `ZeroAccessHoldingView.tsx` with Title Case greeting, Plan Finder link, Copy Email, and live invite refresh.
+    - Fixed ESLint `react-hooks/refs` in `GoogleSignInButton.tsx` across `tharo-core/web` and `uncomplic8`.
+  - **Product-Wise 6-Question Plan Recommender (`kernel-os` + `uncomplic8`):**
+    - Upgraded `recommendPlanFromQuiz()` and `RecommendPlanSchema` in `planCatalog.ts` and `saasCheckoutRouter.ts` to evaluate 6 inputs (`teamSize`, `whatsappNumbers`, `branchCount`, `priority`, `automationLevel`, `integrations`) and return `needsSalesConsultation`, `confidence`, and `matchedSignals`.
+    - Rebuilt `uncomplic8/src/components/pricing/PlanRecommenderQuiz.tsx` with universal Q1/Q2 + domain-specific Q3 to Q6, removed upfront "Talk to Sales" badges on industry tiles, and fixed top onboarding stepper overlap in `AuthFlow.module.css`.
+* **Verification**:
+  - **Zone Guard (`npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS; `testHqPasskeyAuth.ts` PASS; `testP5AHqIsolatedAuth.ts` PASS; `testSharedWebsiteLeadsAndDynamicPricing.ts` PASS; `testLaunchSalonsVaultAndSupport.ts` PASS.
+  - **Frontend (`tharo-core/web`)**: `npx tsc --noEmit` PASS.
+  - **Website (`uncomplic8`)**: `npx tsc --noEmit` PASS, `npx eslint` PASS.
+* **Why Added / Business Necessity**: Secures Owner HQ (`hq.tharo.tech`) with phishing-resistant hardware Passkeys usable simultaneously across all three partners' laptops without daily 2FA code fatigue, eliminates Super Admin role overlap with demo salon accounts, fixes stuck scroll on standalone onboarding/holding/HQ pages, and turns the plan finder into an accurate consultative recommendation engine.
+* **Decision Rationale & Architecture**: Implemented WebAuthn verification natively with Node `crypto` (zero added npm supply-chain dependencies) backed by single-use MongoDB TTL challenges so verification remains multi-instance safe, and isolated standalone route scroll containers via `fixed inset-0 h-[100dvh] overflow-y-auto` to preserve `globals.css` inside the protected `salon` zone.
+
+---
+
 ## Release: v3.14.25-dev (28 December 2026)
 
 ### Phase 5: Google Identity Services Sign-In Across `tharo.tech` & `salon.tharo.tech` (`kernel-os` + `web` + `uncomplic8`)

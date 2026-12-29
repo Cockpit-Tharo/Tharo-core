@@ -488,7 +488,7 @@ export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition>
     shortName: 'Wedding & Events',
     launchStatus: 'coming_soon',
     defaultBillingUnit: 'event',
-    headline: 'Custom per-event & planner agency deployments — talk to sales for early access.',
+    headline: 'Custom per-event and planner agency deployments. Talk to sales for early access.',
     plans: [
       {
         id: 'single_event',
@@ -541,7 +541,7 @@ export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition>
     shortName: 'Dental & Clinics',
     launchStatus: 'coming_soon',
     defaultBillingUnit: 'month',
-    headline: 'Private rollout for dental & specialty clinics — talk to sales to onboard.',
+    headline: 'Private rollout for dental and specialty clinics. Talk to sales to onboard.',
     plans: [
       {
         id: 'clinic_suite',
@@ -572,7 +572,7 @@ export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition>
     shortName: 'Real Estate Brokers',
     launchStatus: 'coming_soon',
     defaultBillingUnit: 'month',
-    headline: 'Private rollout for channel partners & brokerages — talk to sales to onboard.',
+    headline: 'Private rollout for channel partners and brokerages. Talk to sales to onboard.',
     plans: [
       {
         id: 'brokerage_suite',
@@ -603,7 +603,7 @@ export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition>
     shortName: 'Real Estate Developers',
     launchStatus: 'coming_soon',
     defaultBillingUnit: 'month',
-    headline: 'Private rollout for builders & township developers — talk to sales to onboard.',
+    headline: 'Private rollout for builders and township developers. Talk to sales to onboard.',
     plans: [
       {
         id: 'developer_suite',
@@ -680,14 +680,20 @@ export interface PlanQuizInput {
   vertical?: string;
   branchCount?: string | number;
   teamSize?: string | number;
+  whatsappNumbers?: string | number;
   priority?: string;
+  automationLevel?: string;
+  integrations?: string;
 }
 
 export interface PlanQuizRecommendation {
   vertical: string;
   launchStatus: VerticalLaunchStatus;
   recommendedPlanId: string;
+  needsSalesConsultation: boolean;
+  confidence: 'high' | 'custom_required';
   reason: string;
+  matchedSignals: string[];
   catalogCard: VerticalPlanCard;
   verticalCatalog: VerticalCatalogDefinition;
 }
@@ -696,63 +702,149 @@ function parseUpperBoundCount(raw?: string | number): number {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
   const s = String(raw || '').trim().toLowerCase();
   if (!s) return 1;
-  if (s.includes('16') || s.includes('20+') || s.includes('enterprise') || s.includes('multi-event')) return 20;
-  if (s.includes('15') || s.includes('4')) return 8;
-  if (s.includes('6') || s.includes('10')) return 8;
-  if (s.includes('2') || s.includes('3')) return 3;
+  if (
+    s.includes('16+') ||
+    s.includes('15+') ||
+    s.includes('45+') ||
+    s.includes('20+') ||
+    s.includes('enterprise') ||
+    s.includes('multi-event') ||
+    s.includes('multi_clinic')
+  ) {
+    return 20;
+  }
+  if (s.includes('4-15') || s.includes('4_15') || s.includes('16-45') || s.includes('5+')) return 8;
+  if (s.includes('6-15') || s.includes('6-20') || s.includes('4-10') || s.includes('2-10')) return 6;
+  if (s.includes('2-3') || s.includes('2-4')) return 3;
   const num = Number(s.replace(/[^0-9]/g, ''));
   return Number.isFinite(num) && num > 0 ? num : 1;
 }
 
 export function recommendPlanFromQuiz(input: PlanQuizInput): PlanQuizRecommendation {
-  const verticalCatalog = getVerticalCatalog(input.vertical);
+  const rawVert = String(input.vertical || 'salon').trim().toLowerCase();
+  const isUnknownOtherVertical = rawVert === 'other' || rawVert === 'general';
+  const verticalCatalog = getVerticalCatalog(isUnknownOtherVertical ? 'salon' : rawVert);
+
   const branches = parseUpperBoundCount(input.branchCount);
   const team = parseUpperBoundCount(input.teamSize);
+  const waNumbers = parseUpperBoundCount(input.whatsappNumbers);
   const priority = String(input.priority || '').trim().toLowerCase();
+  const automation = String(input.automationLevel || '').trim().toLowerCase();
+  const integrations = String(input.integrations || '').trim().toLowerCase();
+
+  const unsureOrCustom =
+    priority.includes('unsure') ||
+    priority.includes('custom') ||
+    automation.includes('unsure') ||
+    automation.includes('custom') ||
+    integrations.includes('bespoke') ||
+    integrations.includes('unsure') ||
+    String(input.branchCount || '').toLowerCase().includes('unsure') ||
+    String(input.whatsappNumbers || '').toLowerCase().includes('unsure');
 
   let recommendedPlanId = verticalCatalog.plans[0]?.id || 'basic';
   let reason = 'Tailored to your operational setup.';
+  let needsSalesConsultation = false;
+  const matchedSignals: string[] = [];
 
-  if (verticalCatalog.vertical === 'salon') {
-    if (branches >= 16) {
+  if (isUnknownOtherVertical) {
+    recommendedPlanId = 'custom';
+    needsSalesConsultation = true;
+    reason =
+      'Your business workflow spans outside our standard presets. Share your answers with our engineering team so we can scope the right automation architecture.';
+    matchedSignals.push('Custom industry workflow');
+  } else if (verticalCatalog.vertical === 'salon') {
+    if (branches >= 16 || waNumbers >= 16 || integrations.includes('bespoke') || integrations.includes('custom_arch')) {
       recommendedPlanId = 'custom';
-      reason = 'Your 16+ branch footprint is best served by a custom multi-region architecture and ERP sync.';
+      needsSalesConsultation = true;
+      reason =
+        'Your scale or bespoke ERP requirements exceed self-serve tiers. Our engineering team will configure a dedicated multi-region rollout.';
+      if (branches >= 16) matchedSignals.push('16+ branch footprint');
+      if (waNumbers >= 16) matchedSignals.push('15+ WhatsApp lines');
+      if (integrations.includes('bespoke') || integrations.includes('custom_arch')) {
+        matchedSignals.push('Bespoke ERP / architecture');
+      }
     } else if (
       branches >= 4 ||
+      waNumbers >= 4 ||
       team >= 16 ||
       priority.includes('multi') ||
-      priority.includes('chain') ||
+      priority.includes('stock') ||
       priority.includes('erp') ||
-      priority.includes('analytics')
+      automation.includes('heavy') ||
+      integrations.includes('erp') ||
+      integrations.includes('transfer')
     ) {
       recommendedPlanId = 'ultra';
-      reason = 'Ultra unlocks 4–15 branches, cross-branch package roaming, stock transfers, and 6,000 Pipo AI credits.';
+      reason =
+        'Ultra covers 4 to 15 branches, up to 15 WhatsApp numbers, cross-branch package roaming, inter-branch stock transfers, and 6,000 monthly Pipo AI credits.';
+      if (branches >= 4) matchedSignals.push('Multi-branch chain (4 to 15 locations)');
+      if (waNumbers >= 4) matchedSignals.push('4+ official WhatsApp lines');
+      if (team >= 16) matchedSignals.push('Larger staff roster and dashboard team');
+      if (integrations.includes('erp') || integrations.includes('transfer') || automation.includes('heavy')) {
+        matchedSignals.push('Chain analytics, transfers, and ERP connectors');
+      }
     } else if (
       branches >= 2 ||
+      waNumbers >= 2 ||
       team >= 6 ||
+      priority.includes('pos') ||
+      priority.includes('package') ||
       priority.includes('broadcast') ||
       priority.includes('pipo') ||
-      priority.includes('package') ||
-      priority.includes('pos') ||
-      priority.includes('billing')
+      automation.includes('regular') ||
+      integrations.includes('reports')
     ) {
       recommendedPlanId = 'pro';
-      reason = 'Pro supports up to 3 branches, gift cards/packages, WhatsApp broadcasts, and Pipo voice automation.';
+      reason =
+        'Pro fits growing salons with up to 3 branches, 3 WhatsApp numbers, POS packages and gift cards, Pipo voice automation, and 2,500 monthly AI credits.';
+      if (branches >= 2) matchedSignals.push('Up to 3 branches');
+      if (waNumbers >= 2) matchedSignals.push('2 to 3 WhatsApp numbers');
+      if (team >= 6) matchedSignals.push('6 to 15 team seats');
+      if (priority.includes('pos') || priority.includes('package') || priority.includes('pipo') || automation.includes('regular')) {
+        matchedSignals.push('Packages, broadcasts, and Pipo voice AI');
+      }
+    } else if (unsureOrCustom) {
+      recommendedPlanId = 'custom';
+      needsSalesConsultation = true;
+      reason =
+        'Since some requirements are still open, our team can quickly review your workflow and recommend the exact setup without overpaying.';
+      matchedSignals.push('Open requirements needing guided scoping');
     } else {
       recommendedPlanId = 'basic';
-      reason = 'Basic gives a single-branch salon complete chair bookings, POS billing, and WhatsApp reminders.';
+      reason =
+        'Basic gives a single-studio salon complete chair scheduling, POS billing, WhatsApp reminders, 1 official WhatsApp line, and 1,000 monthly Pipo AI credits.';
+      matchedSignals.push('Single studio location');
+      matchedSignals.push('1 WhatsApp number & lean team');
+      matchedSignals.push('Core bookings, reminders, and billing');
     }
   } else if (verticalCatalog.vertical === 'wedding') {
-    if (branches >= 2 || team >= 6 || priority.includes('agency') || priority.includes('multi')) {
+    if (branches >= 2 || team >= 6 || waNumbers >= 2 || priority.includes('agency') || priority.includes('multi')) {
       recommendedPlanId = 'agency_pack';
-      reason = 'Our sales team will scope a multi-wedding Planner Agency Pass for your hospitality desk.';
+      reason =
+        'Based on your team and multi-event volume, Planner Agency Pass fits best with reusable ceremony flows, multi-line hospitality desks, and live guest telemetry.';
+      matchedSignals.push('Multi-celebration agency volume');
+      matchedSignals.push('Team hospitality desk & reusable templates');
     } else {
       recommendedPlanId = 'single_event';
-      reason = 'Our sales team will configure a dedicated Single Celebration suite for your upcoming wedding.';
+      reason =
+        'Single Celebration fits your upcoming wedding with custom digital invites, zero-OTP WhatsApp RSVPs, live memories, and QR gate check-in.';
+      matchedSignals.push('Dedicated single celebration suite');
+      matchedSignals.push('1-tap WhatsApp RSVPs & QR check-in');
     }
+    needsSalesConsultation = verticalCatalog.launchStatus !== 'live' || unsureOrCustom;
   } else {
     recommendedPlanId = verticalCatalog.plans[0]?.id || 'custom';
-    reason = `${verticalCatalog.displayName} is currently onboarding privately — speak with sales for white-glove setup.`;
+    needsSalesConsultation = verticalCatalog.launchStatus !== 'live' || unsureOrCustom;
+    reason =
+      verticalCatalog.vertical === 'dental'
+        ? `Based on your clinic scale and workflow goals, ${verticalCatalog.plans[0]?.label || 'Clinic Suite'} covers multi-doctor scheduling, 6-month recalls, consent forms, and GST billing.`
+        : verticalCatalog.vertical === 'broker_os'
+        ? `Based on your team size and WhatsApp needs, ${verticalCatalog.plans[0]?.label || 'Brokerage Suite'} matches your multi-agent inbox, mandate catalog sharing, and site-visit automation.`
+        : `Based on your project footprint, ${verticalCatalog.plans[0]?.label || 'Developer Suite'} matches your tower inventory ledger, channel partner routing, and milestone pings.`;
+    if (waNumbers >= 2) matchedSignals.push(`${waNumbers}+ WhatsApp numbers`);
+    if (team >= 6) matchedSignals.push('Multi-seat team collaboration');
+    if (matchedSignals.length === 0) matchedSignals.push(`${verticalCatalog.displayName} tailored setup`);
   }
 
   const catalogCard =
@@ -762,7 +854,10 @@ export function recommendPlanFromQuiz(input: PlanQuizInput): PlanQuizRecommendat
     vertical: verticalCatalog.vertical,
     launchStatus: verticalCatalog.launchStatus,
     recommendedPlanId: catalogCard.id,
+    needsSalesConsultation,
+    confidence: needsSalesConsultation && recommendedPlanId === 'custom' ? 'custom_required' : 'high',
     reason,
+    matchedSignals,
     catalogCard,
     verticalCatalog,
   };

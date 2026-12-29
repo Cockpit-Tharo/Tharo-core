@@ -50,10 +50,20 @@ export function getHqJwtSecret(): string {
   return DEV_HQ_JWT_SECRET;
 }
 
+export function getHqSessionHours(): number {
+  const parsed = Number(process.env.HQ_SESSION_HOURS);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 12;
+  return Math.min(24, Math.max(1, Math.round(parsed)));
+}
+
+export function getHqSessionTtlMs(): number {
+  return getHqSessionHours() * 60 * 60 * 1000;
+}
+
 export function signHqToken(payload: Omit<IHqJwtPayload, 'iat' | 'exp'>): string {
   return jwt.sign(payload, getHqJwtSecret(), {
     algorithm: 'HS256',
-    expiresIn: '2h',
+    expiresIn: Math.floor(getHqSessionTtlMs() / 1000),
     issuer: HQ_JWT_ISSUER,
     audience: HQ_JWT_AUDIENCE,
   });
@@ -97,7 +107,7 @@ export function setHqAuthCookie(res: Response, token: string): void {
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'strict',
     path: '/api/hq',
-    maxAge: 2 * 60 * 60 * 1000,
+    maxAge: getHqSessionTtlMs(),
   });
 }
 

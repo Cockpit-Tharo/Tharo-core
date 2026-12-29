@@ -503,7 +503,10 @@ const RecommendPlanSchema = z.object({
   vertical: z.string().trim().max(60).optional(),
   branchCount: z.union([z.string().trim().max(60), z.number()]).optional(),
   teamSize: z.union([z.string().trim().max(60), z.number()]).optional(),
+  whatsappNumbers: z.union([z.string().trim().max(60), z.number()]).optional(),
   priority: z.string().trim().max(120).optional(),
+  automationLevel: z.string().trim().max(120).optional(),
+  integrations: z.string().trim().max(120).optional(),
 });
 
 /**

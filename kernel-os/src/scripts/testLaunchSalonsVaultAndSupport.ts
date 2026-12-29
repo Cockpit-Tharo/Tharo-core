@@ -69,7 +69,7 @@ async function run() {
       body: { email: 'himanklalani@gmail.com', password: 'LaunchTestPassword@2026!' },
     });
     assert.equal(himankLogin.status, 200);
-    assert.equal(himankLogin.data.user.role, 'SUPER_ADMIN');
+    assert.equal(himankLogin.data.user.role, 'TENANT_ADMIN');
     assert.equal(himankLogin.data.user.name, 'Himank L');
     const himankHeaders = {
       Authorization: `Bearer ${himankLogin.data.accessToken}`,
@@ -91,7 +91,7 @@ async function run() {
       body: { email: 'rathodronak006@gmail.com', password: 'LaunchTestPassword@2026!' },
     });
     assert.equal(ronakLogin.status, 200);
-    assert.equal(ronakLogin.data.user.role, 'SUPER_ADMIN');
+    assert.equal(ronakLogin.data.user.role, 'TENANT_ADMIN');
     assert.equal(ronakLogin.data.user.name, 'Ronak R');
     const ronakHeaders = {
       Authorization: `Bearer ${ronakLogin.data.accessToken}`,

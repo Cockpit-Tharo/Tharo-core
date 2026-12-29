@@ -187,7 +187,8 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-screen w-full flex items-center justify-center px-4 py-10 bg-[#f6f7f9] dark:bg-[#0b0c0e] text-[#111827] dark:text-[#f4f5f7]">
+    <main className="fixed inset-0 h-[100dvh] w-full overflow-y-auto bg-[#f6f7f9] dark:bg-[#0b0c0e] text-[#111827] dark:text-[#f4f5f7]">
+      <div className="min-h-full w-full flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-[400px] rounded-[24px] border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 shadow-[0_18px_48px_rgba(0,0,0,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)] p-7 sm:p-8">
         <div className="mb-5">
           <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-sm font-semibold tracking-tight mb-4">
@@ -362,7 +363,7 @@ export default function LoginPage() {
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
               <p className="text-[11px] text-[#6b7280] dark:text-[#9ca3af]/80">
-                Salon OS is pre-selected — pick your plan &amp; connect WhatsApp in 2 minutes.
+                Salon OS is pre-selected. Pick your plan and connect WhatsApp in 2 minutes.
               </p>
             </div>
           </form>
@@ -408,7 +409,7 @@ export default function LoginPage() {
                         setEmail(acct.email);
                         setErrorMessage(
                           data?.error ||
-                            'Account not found yet — ensure kernel-os backend is running in dev mode.'
+                            'Account not found yet. Ensure the kernel-os backend is running in dev mode.'
                         );
                         return;
                       }
@@ -442,6 +443,7 @@ export default function LoginPage() {
             </div>
           </div>
         )}
+      </div>
       </div>
     </main>
   );

@@ -42,6 +42,16 @@ import PlatformRuntimeConfig, {
 import { invalidatePlatformTenantContextCache } from './platformStatusMiddleware';
 import { verifyTotpCode } from './totpService';
 import HqSession from './HqSession';
+import HqPasskey from './HqPasskey';
+import {
+  consumeWebAuthnChallenge,
+  createWebAuthnChallenge,
+  getAllowedHqWebAuthnOrigins,
+  resolveHqWebAuthnRpId,
+  toBase64Url,
+  verifyPasskeyAssertion,
+  verifyPasskeyRegistration,
+} from './webauthnService';
 import VendorSubscription from './VendorSubscription';
 import TenantDailyCogs from './TenantDailyCogs';
 import { runDailyCogsRollup, toUtcDateKey } from './cogsRollupService';
@@ -60,6 +70,8 @@ import { exportSupportAuditToWormR2 } from './supportAuditExporter';
 import { DEFAULT_USD_TO_INR_FX } from '../ai/geminiService';
 import {
   clearHqAuthCookie,
+  getHqSessionHours,
+  getHqSessionTtlMs,
   requireHqAuth,
   requireHqIpAllowlist,
   setHqAuthCookie,
@@ -88,18 +100,72 @@ function getConfiguredOwnerEmails(): Set<string> {
   );
 }
 
+async function issueHqOwnerSession(
+  req: Request,
+  res: Response,
+  user: { _id: mongoose.Types.ObjectId; email: string; name: string },
+  authMethod: 'password_passkey' | 'password_totp' | 'password_only'
+) {
+  const sid = `hq_${crypto.randomUUID()}`;
+  const expiresAt = new Date(Date.now() + getHqSessionTtlMs());
+  await HqSession.create({
+    sid,
+    ownerUserId: user._id,
+    ownerEmail: user.email,
+    ipAddress: req.ip || req.socket?.remoteAddress || 'unknown',
+    userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+    totpVerifiedAt: new Date(),
+    lastActiveAt: new Date(),
+    expiresAt,
+  });
+
+  const token = signHqToken({
+    sid,
+    userId: user._id.toString(),
+    email: user.email,
+    name: user.name,
+    role: 'PLATFORM_OWNER',
+    totpVerified: true,
+  });
+
+  setHqAuthCookie(res, token);
+
+  return res.status(200).json({
+    accessToken: token,
+    authMethod,
+    owner: {
+      userId: user._id.toString(),
+      email: user.email,
+      name: user.name,
+      role: 'PLATFORM_OWNER',
+      totpVerified: true,
+    },
+    session: {
+      sid,
+      expiresAt: expiresAt.toISOString(),
+      sessionHours: getHqSessionHours(),
+    },
+  });
+}
+
 /**
  * GET /api/hq/auth/config
- * Reports whether 2FA TOTP is currently enforced on HQ login (Stage 0 = false, Phase 6+ = true).
+ * Reports HQ authentication policy (TOTP requirement, Passkey support, and session window).
  */
 router.get('/auth/config', (_req: Request, res: Response) => {
   const requireTotp = process.env.HQ_REQUIRE_TOTP !== 'false';
-  return res.status(200).json({ requireTotp });
+  return res.status(200).json({
+    requireTotp,
+    passkeySupported: true,
+    sessionHours: getHqSessionHours(),
+  });
 });
 
 /**
  * POST /api/hq/auth/login
- * Authenticates a Platform Owner with email + password (+ mandatory 6-digit TOTP 2FA when HQ_REQUIRE_TOTP !== 'false').
+ * Authenticates a Platform Owner with email + password, then enforces either:
+ * 1) Hardware Passkey (Touch ID / Face ID / Windows Hello) when registered for the account, or
+ * 2) 6-digit TOTP authenticator code (mandatory backup when HQ_REQUIRE_TOTP !== 'false').
  */
 router.post('/auth/login', requireHqIpAllowlist, hqLoginLimiter, async (req: Request, res: Response) => {
   try {
@@ -107,21 +173,12 @@ router.post('/auth/login', requireHqIpAllowlist, hqLoginLimiter, async (req: Req
     const password = String(req.body?.password || '');
     const totpCode = String(req.body?.totpCode || '').trim();
     const requireTotp = process.env.HQ_REQUIRE_TOTP !== 'false';
-
-    if (!email || !password || (requireTotp && !totpCode)) {
-      return res.status(400).json({
-        error: requireTotp
-          ? 'Email, password, and 6-digit authenticator code are required.'
-          : 'Email and password are required.',
-        code: 'HQ_MISSING_CREDENTIALS',
-      });
-    }
-
     const totpSecret = (process.env.HQ_TOTP_SECRET || '').trim();
-    if (requireTotp && !totpSecret) {
-      return res.status(503).json({
-        error: 'HQ_TOTP_SECRET is not configured on the server.',
-        code: 'HQ_TOTP_NOT_CONFIGURED',
+
+    if (!email || !password) {
+      return res.status(400).json({
+        error: 'Email and password are required.',
+        code: 'HQ_MISSING_CREDENTIALS',
       });
     }
 
@@ -149,7 +206,60 @@ router.post('/auth/login', requireHqIpAllowlist, hqLoginLimiter, async (req: Req
       });
     }
 
-    if (requireTotp) {
+    const activePasskeys = await HqPasskey.find({
+      ownerUserId: user._id,
+      revokedAt: null,
+    })
+      .select('credentialId transports')
+      .lean();
+
+    // If the founder has registered at least one device passkey and did not submit a TOTP backup code,
+    // require cryptographic biometric/passkey verification before issuing any HQ session.
+    if (activePasskeys.length > 0 && !totpCode) {
+      const rpId = resolveHqWebAuthnRpId(req);
+      const { challenge, challengeToken, expiresAt } = await createWebAuthnChallenge({
+        type: 'authenticate',
+        ownerUserId: user._id,
+        ownerEmail: user.email,
+        rpId,
+      });
+
+      return res.status(200).json({
+        requiresPasskey: true,
+        passkeyChallengeToken: challengeToken,
+        expiresAt: expiresAt.toISOString(),
+        hasTotpFallback: Boolean(totpSecret),
+        deviceCount: activePasskeys.length,
+        options: {
+          challenge,
+          rpId,
+          timeout: 60000,
+          userVerification: 'required',
+          allowCredentials: activePasskeys.map((pk) => ({
+            id: pk.credentialId,
+            type: 'public-key',
+            ...(pk.transports && pk.transports.length > 0 ? { transports: pk.transports } : {}),
+          })),
+        },
+      });
+    }
+
+    // Either caller submitted a TOTP backup code, or no passkeys are registered yet.
+    const mustVerifyTotp = requireTotp || activePasskeys.length > 0;
+    if (mustVerifyTotp) {
+      if (!totpCode) {
+        return res.status(400).json({
+          error: 'Enter your 6-digit authenticator code to complete sign-in.',
+          code: 'HQ_MISSING_CREDENTIALS',
+          requiresTotp: true,
+        });
+      }
+      if (!totpSecret) {
+        return res.status(503).json({
+          error: 'HQ_TOTP_SECRET is not configured on the server.',
+          code: 'HQ_TOTP_NOT_CONFIGURED',
+        });
+      }
       const totpOk = verifyTotpCode(totpSecret, totpCode, { window: 1 });
       if (!totpOk) {
         return res.status(401).json({
@@ -157,49 +267,335 @@ router.post('/auth/login', requireHqIpAllowlist, hqLoginLimiter, async (req: Req
           code: 'HQ_TOTP_INVALID',
         });
       }
+      return issueHqOwnerSession(req, res, user, 'password_totp');
     }
 
-    const sid = `hq_${crypto.randomUUID()}`;
-    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    await HqSession.create({
-      sid,
-      ownerUserId: user._id,
-      ownerEmail: user.email,
-      ipAddress: req.ip || req.socket?.remoteAddress || 'unknown',
-      userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
-      totpVerifiedAt: new Date(),
-      lastActiveAt: new Date(),
-      expiresAt,
-    });
-
-    const token = signHqToken({
-      sid,
-      userId: user._id.toString(),
-      email: user.email,
-      name: user.name,
-      role: 'PLATFORM_OWNER',
-      totpVerified: true,
-    });
-
-    setHqAuthCookie(res, token);
-
-    return res.status(200).json({
-      accessToken: token,
-      owner: {
-        userId: user._id.toString(),
-        email: user.email,
-        name: user.name,
-        role: 'PLATFORM_OWNER',
-        totpVerified: true,
-      },
-      session: {
-        sid,
-        expiresAt: expiresAt.toISOString(),
-      },
-    });
+    return issueHqOwnerSession(req, res, user, 'password_only');
   } catch (err: any) {
     console.error('[HQ Login Error]', err?.message || err);
     return res.status(500).json({ error: 'Unable to complete HQ authentication.' });
+  }
+});
+
+/**
+ * POST /api/hq/auth/passkey/verify
+ * Verifies a WebAuthn passkey assertion (Touch ID / Face ID / Windows Hello) and issues an HQ session.
+ */
+router.post('/auth/passkey/verify', requireHqIpAllowlist, hqLoginLimiter, async (req: Request, res: Response) => {
+  try {
+    const challengeToken = String(req.body?.passkeyChallengeToken || '').trim();
+    const credential = req.body?.credential || {};
+    const credentialId = String(credential?.id || credential?.rawId || '').trim();
+    const response = credential?.response || {};
+
+    if (
+      !challengeToken ||
+      !credentialId ||
+      !response?.clientDataJSON ||
+      !response?.authenticatorData ||
+      !response?.signature
+    ) {
+      return res.status(400).json({
+        error: 'Incomplete passkey verification payload.',
+        code: 'HQ_PASSKEY_PAYLOAD_INVALID',
+      });
+    }
+
+    const challengeDoc = await consumeWebAuthnChallenge(challengeToken, 'authenticate');
+    if (!challengeDoc) {
+      return res.status(401).json({
+        error: 'Passkey verification session expired or already used. Sign in again.',
+        code: 'HQ_PASSKEY_CHALLENGE_EXPIRED',
+      });
+    }
+
+    const ownerAllowlist = getConfiguredOwnerEmails();
+    if (ownerAllowlist.size > 0 && !ownerAllowlist.has(challengeDoc.ownerEmail)) {
+      return res.status(403).json({
+        error: 'Account is not authorized for Owner Control Plane access.',
+        code: 'HQ_OWNER_NOT_ALLOWED',
+      });
+    }
+
+    const [user, passkey] = await Promise.all([
+      User.findOne({ _id: challengeDoc.ownerUserId, role: 'SUPER_ADMIN', isActive: true }),
+      HqPasskey.findOne({
+        ownerUserId: challengeDoc.ownerUserId,
+        credentialId,
+        revokedAt: null,
+      }),
+    ]);
+
+    if (!user || !passkey) {
+      return res.status(401).json({
+        error: 'Passkey is not recognized for this Founder account.',
+        code: 'HQ_PASSKEY_NOT_FOUND',
+      });
+    }
+
+    const allowedOrigins = getAllowedHqWebAuthnOrigins(req, challengeDoc.rpId);
+    let verified: { newCounter: number };
+    try {
+      verified = verifyPasskeyAssertion({
+        input: {
+          credentialId,
+          clientDataJSON: String(response.clientDataJSON),
+          authenticatorData: String(response.authenticatorData),
+          signature: String(response.signature),
+        },
+        expectedChallenge: challengeDoc.challenge,
+        expectedRpId: challengeDoc.rpId,
+        allowedOrigins,
+        publicKeySpkiBase64: passkey.publicKeySpkiBase64,
+        storedCounter: passkey.counter || 0,
+      });
+    } catch (verifyErr: any) {
+      return res.status(401).json({
+        error: verifyErr?.message || 'Passkey verification failed.',
+        code: 'HQ_PASSKEY_INVALID',
+      });
+    }
+
+    passkey.counter = verified.newCounter;
+    passkey.lastUsedAt = new Date();
+    await passkey.save();
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'HQ_PASSKEY_LOGIN',
+      summary: `Founder "${user.email}" verified HQ login via passkey "${passkey.deviceLabel}".`,
+      req,
+      details: { passkeyId: String(passkey._id), deviceLabel: passkey.deviceLabel },
+    });
+
+    return issueHqOwnerSession(req, res, user, 'password_passkey');
+  } catch (err: any) {
+    console.error('[HQ Passkey Verify Error]', err?.message || err);
+    return res.status(500).json({ error: 'Unable to verify passkey.' });
+  }
+});
+
+/**
+ * GET /api/hq/auth/passkeys
+ * Lists active hardware passkeys registered for the authenticated Platform Owner.
+ */
+router.get('/auth/passkeys', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const passkeys = await HqPasskey.find({
+      ownerUserId: req.hqOwner!.userId,
+      revokedAt: null,
+    })
+      .select('deviceLabel transports createdAt lastUsedAt algorithm')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      passkeys: passkeys.map((pk) => ({
+        _id: String(pk._id),
+        deviceLabel: pk.deviceLabel,
+        transports: pk.transports || [],
+        algorithm: pk.algorithm,
+        createdAt: pk.createdAt,
+        lastUsedAt: pk.lastUsedAt || null,
+      })),
+      hasTotpBackup: Boolean((process.env.HQ_TOTP_SECRET || '').trim()),
+      sessionHours: getHqSessionHours(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load passkeys.' });
+  }
+});
+
+/**
+ * POST /api/hq/auth/passkeys/register/options
+ * Generates WebAuthn registration options so the authenticated Founder can bind Touch ID / Face ID / Windows Hello.
+ */
+router.post('/auth/passkeys/register/options', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const owner = req.hqOwner!;
+    const rpId = resolveHqWebAuthnRpId(req);
+
+    const existing = await HqPasskey.find({
+      ownerUserId: owner.userId,
+      revokedAt: null,
+    })
+      .select('credentialId transports')
+      .lean();
+
+    const { challenge, challengeToken, expiresAt } = await createWebAuthnChallenge({
+      type: 'register',
+      ownerUserId: owner.userId,
+      ownerEmail: owner.email,
+      rpId,
+    });
+
+    return res.status(200).json({
+      registrationChallengeToken: challengeToken,
+      expiresAt: expiresAt.toISOString(),
+      options: {
+        challenge,
+        rp: {
+          name: 'Tharo Owner Control Plane',
+          id: rpId,
+        },
+        user: {
+          id: toBase64Url(Buffer.from(owner.userId, 'utf8')),
+          name: owner.email,
+          displayName: owner.name || owner.email,
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        timeout: 60000,
+        attestation: 'none',
+        authenticatorSelection: {
+          residentKey: 'preferred',
+          userVerification: 'required',
+        },
+        excludeCredentials: existing.map((pk) => ({
+          id: pk.credentialId,
+          type: 'public-key',
+          ...(pk.transports && pk.transports.length > 0 ? { transports: pk.transports } : {}),
+        })),
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Unable to prepare passkey registration.' });
+  }
+});
+
+/**
+ * POST /api/hq/auth/passkeys/register/verify
+ * Verifies WebAuthn registration response and saves the hardware passkey for future HQ sign-ins.
+ */
+router.post('/auth/passkeys/register/verify', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const owner = req.hqOwner!;
+    const challengeToken = String(req.body?.registrationChallengeToken || '').trim();
+    const deviceLabel = String(req.body?.deviceLabel || '').trim().slice(0, 80) || 'Founder Device';
+    const credential = req.body?.credential || {};
+    const response = credential?.response || {};
+
+    if (!challengeToken || !response?.clientDataJSON) {
+      return res.status(400).json({
+        error: 'Incomplete passkey registration payload.',
+        code: 'HQ_PASSKEY_REGISTER_INVALID',
+      });
+    }
+
+    const challengeDoc = await consumeWebAuthnChallenge(challengeToken, 'register');
+    if (!challengeDoc || String(challengeDoc.ownerUserId) !== String(owner.userId)) {
+      return res.status(401).json({
+        error: 'Passkey registration challenge expired or invalid. Try again.',
+        code: 'HQ_PASSKEY_CHALLENGE_EXPIRED',
+      });
+    }
+
+    const allowedOrigins = getAllowedHqWebAuthnOrigins(req, challengeDoc.rpId);
+    let verified: ReturnType<typeof verifyPasskeyRegistration>;
+    try {
+      verified = verifyPasskeyRegistration({
+        input: {
+          credentialId: String(credential?.id || ''),
+          rawId: String(credential?.rawId || ''),
+          clientDataJSON: String(response.clientDataJSON),
+          attestationObject: response.attestationObject ? String(response.attestationObject) : undefined,
+          publicKeySpkiBase64Url: response.publicKey ? String(response.publicKey) : undefined,
+          publicKeyAlgorithm:
+            typeof response.publicKeyAlgorithm === 'number' ? response.publicKeyAlgorithm : undefined,
+          authenticatorData: response.authenticatorData ? String(response.authenticatorData) : undefined,
+          transports: Array.isArray(response.transports) ? response.transports : undefined,
+        },
+        expectedChallenge: challengeDoc.challenge,
+        expectedRpId: challengeDoc.rpId,
+        allowedOrigins,
+      });
+    } catch (verifyErr: any) {
+      return res.status(400).json({
+        error: verifyErr?.message || 'Passkey registration verification failed.',
+        code: 'HQ_PASSKEY_REGISTER_FAILED',
+      });
+    }
+
+    const duplicate = await HqPasskey.findOne({ credentialId: verified.credentialId }).select('_id').lean();
+    if (duplicate) {
+      return res.status(409).json({
+        error: 'This device passkey is already registered.',
+        code: 'HQ_PASSKEY_DUPLICATE',
+      });
+    }
+
+    const created = await HqPasskey.create({
+      ownerUserId: new mongoose.Types.ObjectId(owner.userId),
+      ownerEmail: owner.email,
+      credentialId: verified.credentialId,
+      publicKeySpkiBase64: verified.publicKeySpkiBase64,
+      algorithm: verified.algorithm,
+      counter: verified.counter,
+      transports: verified.transports,
+      deviceLabel,
+      aaguid: verified.aaguid,
+    });
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'HQ_PASSKEY_REGISTERED',
+      summary: `Founder "${owner.email}" registered HQ passkey "${deviceLabel}".`,
+      req,
+      details: { passkeyId: String(created._id), deviceLabel },
+    });
+
+    return res.status(201).json({
+      success: true,
+      passkey: {
+        _id: String(created._id),
+        deviceLabel: created.deviceLabel,
+        transports: created.transports,
+        algorithm: created.algorithm,
+        createdAt: created.createdAt,
+        lastUsedAt: created.lastUsedAt,
+      },
+    });
+  } catch (err: any) {
+    console.error('[HQ Passkey Register Error]', err?.message || err);
+    return res.status(500).json({ error: 'Unable to register passkey.' });
+  }
+});
+
+/**
+ * DELETE /api/hq/auth/passkeys/:id
+ * Revokes a registered hardware passkey for the authenticated Platform Owner.
+ */
+router.delete('/auth/passkeys/:id', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid passkey ID.' });
+    }
+    const owner = req.hqOwner!;
+    const revoked = await HqPasskey.findOneAndUpdate(
+      { _id: req.params.id, ownerUserId: owner.userId, revokedAt: null },
+      { $set: { revokedAt: new Date() } },
+      { new: true }
+    );
+    if (!revoked) {
+      return res.status(404).json({ error: 'Passkey not found.' });
+    }
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'HQ_PASSKEY_REVOKED',
+      summary: `Founder "${owner.email}" revoked HQ passkey "${revoked.deviceLabel}".`,
+      req,
+      details: { passkeyId: String(revoked._id), deviceLabel: revoked.deviceLabel },
+    });
+
+    return res.status(200).json({ success: true, revokedId: String(revoked._id) });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to revoke passkey.' });
   }
 });
 
