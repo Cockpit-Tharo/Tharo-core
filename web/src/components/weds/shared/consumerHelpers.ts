@@ -57,6 +57,31 @@ export function buildHospitalityEntries(
     });
   };
 
+  const hostSupportDir: any[] = Array.isArray(wedding.hostSupportDirectory)
+    ? wedding.hostSupportDirectory
+    : [];
+  for (const item of hostSupportDir) {
+    if (!item?.phoneE164) continue;
+    const tagLower = String(item.responsibilityTag || '').toLowerCase();
+    const cat: HospitalityDirectoryEntry['category'] =
+      tagLower.includes('hotel') || tagLower.includes('room') || tagLower.includes('desk')
+        ? 'hotel'
+        : tagLower.includes('transport') || tagLower.includes('pickup') || tagLower.includes('airport')
+        ? 'transport'
+        : tagLower.includes('medical') || tagLower.includes('doctor') || tagLower.includes('elder')
+        ? 'medical'
+        : tagLower.includes('planner') || tagLower.includes('concierge') || tagLower.includes('lead')
+        ? 'planner'
+        : 'other';
+    pushEntry(
+      String(item.id || `${cat}-${item.phoneE164}`),
+      cat,
+      item.name || item.responsibilityTag || 'Hospitality Desk',
+      [item.responsibilityTag, item.propertyScope].filter(Boolean).join(' · ') || 'Celebration support desk',
+      item.phoneE164
+    );
+  }
+
   pushEntry(
     'planner_concierge',
     'planner',

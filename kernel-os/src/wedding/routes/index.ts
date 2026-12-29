@@ -62,6 +62,7 @@ import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
 import { resolveSignedCoupleStory, resolveSignedRoyalHaveliMedia } from '../services/coupleStoryService';
 import getWeddingGameModel from '../models/WeddingGame';
 import { previewPortalTicketOcr } from '../services/weddingOcrService';
+import { resolveInviteHeroForHousehold } from '../services/heroResolverService';
 
 const weddingRouter = Router();
 
@@ -292,10 +293,12 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
           }
         : null;
 
-    const publicCeremonyCount = await getCeremonyModel().countDocuments({
-      weddingId: wedding._id,
-      isPrivate: { $ne: true },
-    });
+    const ceremoniesForHero = await getCeremonyModel()
+      .find({ weddingId: wedding._id })
+      .select('_id isPrivate')
+      .sort({ sortOrder: 1 })
+      .lean();
+    const publicCeremonyCount = ceremoniesForHero.filter((c: any) => !c.isPrivate).length;
 
     const storage = getStorageAdapter();
     const signOptionalArtwork = async (key?: string): Promise<string> => {
@@ -307,22 +310,34 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
         return '';
       }
     };
-    const [backdropWebpUrl, archFrameWebpUrl, crestWebpUrl, guestCoupleStory, royalHaveliMedia, publicGamesRaw] =
-      await Promise.all([
-        signOptionalArtwork((wedding as any).backdropWebpKey),
-        signOptionalArtwork((wedding as any).archFrameWebpKey),
-        signOptionalArtwork((wedding as any).crestWebpKey),
-        resolveSignedCoupleStory(wedding, { onlyWhenEnabled: true, forPublicGuest: true }),
-        resolveSignedRoyalHaveliMedia(wedding, { forPublicGuest: true }),
-        getWeddingGameModel()
-          .find({
-            weddingId: wedding._id,
-            isEnabled: true,
-            type: { $in: ['trivia', 'predictions', 'this_or_that'] },
-          })
-          .select('type title description questions')
-          .lean(),
-      ]);
+    const [
+      backdropWebpUrl,
+      archFrameWebpUrl,
+      crestWebpUrl,
+      guestCoupleStory,
+      royalHaveliMedia,
+      publicGamesRaw,
+      publicHero,
+    ] = await Promise.all([
+      signOptionalArtwork((wedding as any).backdropWebpKey),
+      signOptionalArtwork((wedding as any).archFrameWebpKey),
+      signOptionalArtwork((wedding as any).crestWebpKey),
+      resolveSignedCoupleStory(wedding, { onlyWhenEnabled: true, forPublicGuest: true }),
+      resolveSignedRoyalHaveliMedia(wedding, { forPublicGuest: true }),
+      getWeddingGameModel()
+        .find({
+          weddingId: wedding._id,
+          isEnabled: true,
+          type: { $in: ['trivia', 'predictions', 'this_or_that'] },
+        })
+        .select('type title description questions')
+        .lean(),
+      resolveInviteHeroForHousehold({
+        wedding,
+        ceremonies: ceremoniesForHero as any[],
+        isPublicNeutral: true,
+      }),
+    ]);
 
     const publicGames = (publicGamesRaw || []).map((g: any) => ({
       _id: String(g._id),
@@ -350,8 +365,19 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
       sacredCrest: wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || '',
       tonePackKey: wedding.tonePackKey,
       status: wedding.status,
+      lifecycleStatus: (wedding as any).lifecycleStatus || 'active',
+      completedAt: (wedding as any).completedAt || null,
+      officialAlbumUrl:
+        (wedding as any).lifecycleStatus === 'completed'
+          ? wedding.officialAlbumUrl || null
+          : null,
+      officialAlbumLabel:
+        (wedding as any).lifecycleStatus === 'completed'
+          ? wedding.officialAlbumLabel || null
+          : null,
       isDemoPlannerPreview,
       publicCeremonyCount,
+      hero: publicHero,
       hasWeddingGuide: Array.isArray(wedding.weddingGuideItems) && wedding.weddingGuideItems.length > 0,
       allowMomentsViewerSharing: Boolean(wedding.rsvpConfig?.allowMomentsViewerSharing),
       coverMedia: publishedCoverMedia,
@@ -748,6 +774,8 @@ weddingRouter.get('/:slug/caterer', async (req: Request, res: Response) => {
         kidsCount: summary.kidsCount,
         barGuestsCount: summary.barGuestsCount,
         chauviharCount: summary.chauviharCount,
+        totalVipPax: (summary as any).totalVipPax ?? 0,
+        totalVvipPax: (summary as any).totalVvipPax ?? 0,
         dietaryTotals: summary.dietaryTotals,
         beverageTotals: summary.beverageTotals,
         perCeremony: summary.perCeremony,

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { notFound } from 'next/navigation';
 import {
@@ -6,6 +7,39 @@ import {
   getWeddingRequestHost,
 } from '@/weds/lib/serverSession';
 import { PublicInviteExperience } from '@/components/weds/guest/PublicInviteExperience';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const cover = await fetchPublicInviteServer(slug);
+  if (!cover) {
+    return {
+      title: 'Wedding Invitation',
+      referrer: 'no-referrer',
+      robots: { index: false, follow: false, nocache: true },
+    };
+  }
+  const coupleTitle = `${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`;
+  return {
+    title: `${coupleTitle} — Wedding Invitation`,
+    description: `${cover.title} · ${cover.venueCity}`,
+    referrer: 'no-referrer',
+    robots: { index: false, follow: false, nocache: true },
+    openGraph: {
+      title: `${coupleTitle} — Wedding Celebration`,
+      description: `Celebrating in ${cover.venueCity}`,
+      type: 'website',
+    },
+    twitter: {
+      card: 'summary',
+      title: `${coupleTitle} — Wedding Celebration`,
+      description: `Celebrating in ${cover.venueCity}`,
+    },
+  };
+}
 
 export default async function WeddingPublicCoverPage({
   params,
@@ -34,10 +68,6 @@ export default async function WeddingPublicCoverPage({
       ? 'home'
       : session.role === 'HOST'
       ? 'host'
-      : session.role === 'CREW'
-      ? 'crew'
-      : session.role === 'MOMENTS_VIEWER'
-      ? 'moments'
       : 'home'
     : null;
 
@@ -45,6 +75,9 @@ export default async function WeddingPublicCoverPage({
     <PublicInviteExperience
       cover={cover}
       host={host}
+      lifecycleStatus={(cover as any).lifecycleStatus || 'active'}
+      officialAlbumUrl={(cover as any).officialAlbumUrl || null}
+      officialAlbumLabel={(cover as any).officialAlbumLabel || null}
       authenticatedDefaultSubpath={authenticatedDefaultSubpath}
       isPlannerPreview={Boolean(session?.authenticated && session?.role === 'PLANNER')}
       initialReplaySeal={replaySeal}

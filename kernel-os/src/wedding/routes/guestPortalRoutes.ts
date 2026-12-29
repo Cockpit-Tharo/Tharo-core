@@ -371,8 +371,10 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
           customCoverBannerUrl: wedding.customCoverBannerUrl || '',
           customPaletteOverrides: wedding.customPaletteOverrides || null,
           helpdeskContacts: [],
-          officialAlbumUrl: null,
-          officialAlbumLabel: null,
+          officialAlbumUrl:
+            wedding.lifecycleStatus === 'completed' ? wedding.officialAlbumUrl || null : null,
+          officialAlbumLabel:
+            wedding.lifecycleStatus === 'completed' ? wedding.officialAlbumLabel || null : null,
           galleryRetentionDays: wedding.galleryRetentionDays ?? 45,
           galleryPurgeScheduledFor: wedding.retentionState?.galleryPurgeScheduledFor || null,
           allowCrewWatermarkedIdView: undefined,
@@ -531,8 +533,14 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         helpdeskContacts: isVerifiedSession ? wedding.helpdeskContacts || [] : [],
         privacyContactEmail: isVerifiedSession ? wedding.privacyContactEmail || '' : undefined,
         privacyContactPhoneE164: isVerifiedSession ? wedding.privacyContactPhoneE164 || '' : undefined,
-        officialAlbumUrl: isVerifiedSession ? wedding.officialAlbumUrl || null : null,
-        officialAlbumLabel: isVerifiedSession ? wedding.officialAlbumLabel || null : null,
+        officialAlbumUrl:
+          isVerifiedSession || wedding.lifecycleStatus === 'completed'
+            ? wedding.officialAlbumUrl || null
+            : null,
+        officialAlbumLabel:
+          isVerifiedSession || wedding.lifecycleStatus === 'completed'
+            ? wedding.officialAlbumLabel || null
+            : null,
         galleryRetentionDays: wedding.galleryRetentionDays ?? 45,
         galleryPurgeScheduledFor: wedding.retentionState?.galleryPurgeScheduledFor || null,
         allowCrewWatermarkedIdView: undefined,

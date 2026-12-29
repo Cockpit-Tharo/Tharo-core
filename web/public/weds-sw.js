@@ -1,9 +1,10 @@
-/* Tharo Wedding OS — Lightweight Offline Guest & Crew Service Worker
- * - Strictly keeps BTS videos & cloud presigned media URLs NetworkOnly so phones never bloat cache.
- * - Caches static Wedding UI shell assets & ~3 KB locale chunks for instant offline fallback at resorts.
+/* Tharo Wedding OS — Lightweight Offline Guest Service Worker
+ * - Strictly keeps BTS videos, cloud presigned media, SSE streams, and ALL authenticated/tokenized
+ *   HTML navigations NetworkOnly so private guest passes & host views never linger in CacheStorage.
+ * - Caches static immutable assets & ~3 KB locale chunks cleanly with versioned cache eviction.
  */
 
-const SHELL_CACHE = 'tharo-weds-shell-v1';
+const SHELL_CACHE = 'tharo-weds-shell-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -27,7 +28,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // HARD GUARDRAIL: Never cache BTS video streams, presigned cloud downloads, or SSE streams
+  // HARD GUARDRAIL 1: Never cache videos, presigned cloud downloads, or SSE streams
   if (
     req.destination === 'video' ||
     url.pathname.includes('/events/stream') ||
@@ -39,13 +40,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // API GET responses: Network-first (IndexedDB handles structured guest pass persistence cleanly)
-  if (url.pathname.startsWith('/api/wedding/')) {
+  // HARD GUARDRAIL 2: Never cache API responses or authenticated / tokenized HTML navigations
+  if (
+    url.pathname.startsWith('/api/wedding/') ||
+    req.mode === 'navigate' ||
+    req.destination === 'document' ||
+    /\/(host|crew|caterer|hotel|planner|planner-live)\b/i.test(url.pathname) ||
+    url.pathname.includes('/g/') ||
+    url.searchParams.has('preview') ||
+    url.searchParams.has('magic') ||
+    url.searchParams.has('householdId')
+  ) {
     return;
   }
 
-  // Static Next.js assets & Wedding HTML pages: Network-first with cache fallback for offline resort Wi-Fi
-  if (url.origin === self.location.origin) {
+  // Cache static immutable assets only (`_next/static`, `/themes/`, icons, fonts)
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith('/_next/static/') ||
+      url.pathname.startsWith('/themes/') ||
+      url.pathname.startsWith('/weds/') ||
+      url.pathname.startsWith('/weds-icon-') ||
+      /\.(css|js|woff2|webp|png|jpg|svg|json)$/i.test(url.pathname))
+  ) {
     event.respondWith(
       fetch(req)
         .then((res) => {

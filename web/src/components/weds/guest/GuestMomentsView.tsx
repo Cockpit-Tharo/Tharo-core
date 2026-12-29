@@ -490,7 +490,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
     <GuestBottomNavShell
       slug={slug}
       host={host}
-      activeTab="moments"
+      activeTab="home"
       coupleLabel={coupleLabel}
       householdName={familyTitle}
       isOffline={isOffline}

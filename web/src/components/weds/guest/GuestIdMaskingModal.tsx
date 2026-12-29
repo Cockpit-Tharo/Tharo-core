@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Eraser, RotateCcw, ShieldCheck, Sparkles, Undo2, X } from 'lucide-react';
+import { isPdfIdFile, rasterizeIdPdfToFlatImages } from '@/weds/lib/pdfIdRasterizer';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 
 interface MaskRect {
@@ -64,38 +65,33 @@ export function GuestIdMaskingModal({
           throw new Error('File is larger than 8 MB. Please choose a smaller photo or PDF.');
         }
 
-        const isPdf =
-          file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        const isPdf = isPdfIdFile(file);
         setIsPdfSource(isPdf);
 
         const offscreen = document.createElement('canvas');
 
         if (isPdf) {
-          const pdfjs: any = await import('pdfjs-dist');
-          if (pdfjs?.GlobalWorkerOptions) {
-            pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+          const pages = await rasterizeIdPdfToFlatImages(file, {
+            maxPages: 1,
+            preferMime: 'image/png',
+          });
+          const flatPage = pages[0];
+          if (!flatPage?.dataUrl) {
+            throw new Error('Could not flatten PDF page to image.');
           }
-          const arrayBuffer = await file.arrayBuffer();
-          const loadingTask = pdfjs.getDocument({ data: arrayBuffer });
-          const pdfDoc = await loadingTask.promise;
-          const page = await pdfDoc.getPage(1);
-          const unscaledViewport = page.getViewport({ scale: 1 });
-          const longest = Math.max(unscaledViewport.width, unscaledViewport.height, 1);
-          const dprCap = Math.min(window.devicePixelRatio || 1, 2);
-          const targetEdge = Math.min(MAX_LONGEST_EDGE_PX, Math.round(longest * dprCap * 1.35));
-          const scale = Math.min(2.5, Math.max(0.5, targetEdge / longest));
-          const viewport = page.getViewport({ scale });
-
-          const finalW = Math.min(MAX_LONGEST_EDGE_PX, Math.max(1, Math.round(viewport.width)));
-          const finalH = Math.min(MAX_LONGEST_EDGE_PX, Math.max(1, Math.round(viewport.height)));
-          offscreen.width = finalW;
-          offscreen.height = finalH;
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Could not read flattened PDF ID image.'));
+            el.src = flatPage.dataUrl;
+          });
+          offscreen.width = flatPage.width || img.naturalWidth || 1;
+          offscreen.height = flatPage.height || img.naturalHeight || 1;
           const ctx = offscreen.getContext('2d', { alpha: false });
           if (!ctx) throw new Error('Could not initialize canvas renderer.');
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, finalW, finalH);
-          await page.render({ canvasContext: ctx, viewport }).promise;
-          await pdfDoc.destroy?.();
+          ctx.fillRect(0, 0, offscreen.width, offscreen.height);
+          ctx.drawImage(img, 0, 0, offscreen.width, offscreen.height);
         } else {
           objectUrl = URL.createObjectURL(file);
           const img = await new Promise<HTMLImageElement>((resolve, reject) => {

@@ -25,7 +25,8 @@ import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { LocalePillSwitcher } from '../LocalePillSwitcher';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, buildWeddingPlannerHref } from '@/weds/lib/routing';
-import { clearOfflineGuestPass } from '@/weds/lib/offlineVault';
+import { purgeAllWeddingClientCaches } from '@/weds/lib/offlineVault';
+import { resolveFrontendRsvpFieldPolicy } from '@/weds/lib/rsvpFieldPolicy';
 import {
   buildHospitalityEntries,
   formatHour12,
@@ -131,22 +132,31 @@ export function GuestMyInfoSheet({
   const invitedSeatCap = Number(household?.invitedSeatCap ?? household?.maxMembersCap ?? 6);
   const isHardCappedFamily = inviteScope !== 'sahparivar';
   const isSeatLimitReached = isHardCappedFamily && members.length >= invitedSeatCap;
-  const allowPlusOneRequests = wedding?.rsvpConfig?.allowPlusOneRequests !== false;
+  const policy = useMemo(
+    () => resolveFrontendRsvpFieldPolicy(wedding, household, data?.rsvpFieldPolicy),
+    [wedding, household, data?.rsvpFieldPolicy]
+  );
+  const allowPlusOneRequests = policy.allowPlusOneRequests;
 
   const isLocal = isLocalGuestOrigin(household);
-  const showRoomSection = !isLocal || publishedRooms.length > 0;
-  const showTravelSection = !isLocal;
+  const showRoomSection = policy.showStayNeeded || publishedRooms.length > 0;
+  const showTravelSection = policy.showTravelArrival;
+  const showIdProofControls = !isLocal || policy.requireIdProofForOutstation;
 
+  const hasExplicitDietaryPolicy = Array.isArray(wedding?.rsvpConfig?.dietaryOptions);
   const mealTagOptions: string[] = useMemo(() => {
+    if (policy.dietaryOptions.length > 0) {
+      return policy.dietaryOptions.map((d) => String(d.label));
+    }
+    if (hasExplicitDietaryPolicy) {
+      return [];
+    }
     const raw = wedding?.rsvpConfig?.mealTags;
     if (Array.isArray(raw) && raw.length > 0) {
       return raw.filter((tag: any) => typeof tag === 'string' && tag.trim().length > 0);
     }
-    const dietaryOpts = (wedding?.rsvpConfig?.dietaryOptions || [])
-      .filter((d: any) => d?.enabled !== false && d?.label)
-      .map((d: any) => String(d.label));
-    return dietaryOpts.length > 0 ? dietaryOpts : DEFAULT_MEAL_TAGS;
-  }, [wedding?.rsvpConfig?.mealTags, wedding?.rsvpConfig?.dietaryOptions]);
+    return DEFAULT_MEAL_TAGS;
+  }, [policy.dietaryOptions, hasExplicitDietaryPolicy, wedding?.rsvpConfig?.mealTags]);
 
   // Member RSVP (`attending | maybe | declined`) + Per-Ceremony Selection + Meal + Sangeet Dance draft
   const [memberDraft, setMemberDraft] = useState<
@@ -186,8 +196,8 @@ export function GuestMyInfoSheet({
   const aiOcrEnabled = wedding?.aiOcrEnabled !== false;
   const ocrAutoAppliedItems: any[] = data?.unlockedDetails?.ocrAutoAppliedItems || [];
 
-  const allowMaybeRsvp = wedding?.rsvpConfig?.allowMaybeRsvp !== false;
-  const allowDanceOptIn = Boolean(wedding?.rsvpConfig?.allowDanceOptIn);
+  const allowMaybeRsvp = policy.allowMaybeRsvp;
+  const allowDanceOptIn = policy.allowDanceOptIn;
 
   // ID Proof upload state
   const [dpdpConsent, setDpdpConsent] = useState(true);
@@ -763,7 +773,7 @@ export function GuestMyInfoSheet({
         method: 'POST',
         body: JSON.stringify({ clearPlanner: false }),
       }).catch(() => { });
-      await clearOfflineGuestPass(weddingId).catch(() => { });
+      await purgeAllWeddingClientCaches(weddingId).catch(() => { });
       window.location.href = buildWeddingHref(host, slug, '');
     } finally {
       setSigningOut(false);
@@ -1035,8 +1045,8 @@ export function GuestMyInfoSheet({
                     </div>
                   )}
 
-                  {/* Meal Tag Pills */}
-                  {draft.status !== 'declined' && (
+                  {/* Meal Tag Pills (honors rsvpFieldPolicy) */}
+                  {draft.status !== 'declined' && mealTagOptions.length > 0 && (
                     <div className="space-y-1.5">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[color:var(--wed-muted-ink)]">
                         {t('label_meal_preference')}
@@ -1068,10 +1078,10 @@ export function GuestMyInfoSheet({
                     </div>
                   )}
 
-                  {/* 1-Tap ID Proof Upload (Outstation/NRI) + Member Edit/Remove (All Origins) */}
-                  {(!isLocal || !isReadOnlyPreview) && (
+                  {/* 1-Tap ID Proof Upload (policy-gated) + Member Edit/Remove */}
+                  {(showIdProofControls || !isReadOnlyPreview) && (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[color:var(--wed-accent)]/15">
-                      {!isLocal && (
+                      {showIdProofControls && (
                         <label className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-surface)] text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
                           <FileUp className="w-3.5 h-3.5 shrink-0" />
                           <span>
@@ -1096,7 +1106,7 @@ export function GuestMyInfoSheet({
                           />
                         </label>
                       )}
-                      {!isLocal && hasId && !isReadOnlyPreview && (
+                      {showIdProofControls && hasId && !isReadOnlyPreview && (
                         <button
                           type="button"
                           disabled={deletingMemberId === mId}
@@ -1141,7 +1151,7 @@ export function GuestMyInfoSheet({
             })}
           </div>
 
-          {!isLocal && (
+          {showIdProofControls && (
             <button
               type="button"
               role="switch"

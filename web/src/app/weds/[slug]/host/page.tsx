@@ -38,10 +38,6 @@ export default async function WeddingHostPage({
     redirect(buildWeddingHref(host, slug));
   }
 
-  if (session.role === 'MOMENTS_VIEWER') {
-    redirect(buildWeddingHref(host, slug, 'moments'));
-  }
-
   if (session.role !== 'HOST' && session.role !== 'PLANNER' && !session.hasPlannerAccess) {
     redirect(buildWeddingHref(host, slug, 'home'));
   }

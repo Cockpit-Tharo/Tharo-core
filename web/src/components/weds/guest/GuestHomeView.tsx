@@ -61,12 +61,6 @@ export function GuestHomeView({
   const [openInfoSection, setOpenInfoSection] = useState<GuestMyInfoFocusSection>(initialOpenInfoSection);
   const [storySheetOpen, setStorySheetOpen] = useState(false);
 
-  useEffect(() => {
-    if (data?.role === 'MOMENTS_VIEWER' || data?.isMomentsViewer) {
-      router.replace(buildWeddingHref(host, slug, 'moments'));
-    }
-  }, [data?.role, data?.isMomentsViewer, host, slug, router]);
-
   // Support legacy deep links like /my-stay?open=travel|id|room
   useEffect(() => {
     if (typeof window === 'undefined') return;

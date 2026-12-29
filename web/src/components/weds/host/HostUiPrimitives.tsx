@@ -50,7 +50,7 @@ export function HostSearchInput({
           type="button"
           onClick={() => onChange('')}
           aria-label="Clear search"
-          className="absolute right-1 min-w-[36px] min-h-[36px] rounded-lg inline-flex items-center justify-center text-[#57534E] hover:text-[#1C1917] hover:bg-[#E7E2D8]/55 cursor-pointer"
+          className="absolute right-0 min-w-[44px] min-h-[44px] rounded-lg inline-flex items-center justify-center text-[#57534E] hover:text-[#1C1917] hover:bg-[#E7E2D8]/55 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>

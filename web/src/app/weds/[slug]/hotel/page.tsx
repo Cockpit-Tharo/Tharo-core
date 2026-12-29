@@ -43,6 +43,10 @@ interface HotelDeskRoomRow {
   unitType: string;
   visibility: string;
   keyHandedOver: boolean;
+  hamperPlaced?: boolean;
+  hamperStatus?: 'not_needed' | 'pending' | 'packed' | 'placed_in_room' | 'handed_over';
+  hamperTier?: string;
+  hamperNotes?: string;
   earlyArrivalReserved: boolean;
   lateCheckoutReserved: boolean;
   checkInDate: string | null;
@@ -98,6 +102,8 @@ export default function LiveHotelDeskPage() {
   const [pinInput, setPinInput] = useState('');
   const [activePin, setActivePin] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
+  const [updatingHamperRoomId, setUpdatingHamperRoomId] = useState<string | null>(null);
+  const [hamperUpdateError, setHamperUpdateError] = useState<string | null>(null);
 
   // Press-and-hold watermarked ID preview modal (never downloads raw bytes)
   const [previewGuest, setPreviewGuest] = useState<{
@@ -276,12 +282,75 @@ export default function LiveHotelDeskPage() {
   const tz = data?.venueTimezone || 'Asia/Kolkata';
 
   const pageBgCls = nightMode
-    ? 'bg-[#0a0a0c] text-zinc-100 print:bg-white print:text-slate-950'
+    ? 'bg-[#131316] text-zinc-100 print:bg-white print:text-slate-950'
     : 'bg-slate-50 text-slate-900 print:bg-white print:text-slate-950';
   const cardCls = nightMode
     ? 'bg-[#14151a] border-white/10 text-zinc-100 print:bg-white print:border-slate-300 print:text-slate-950'
     : 'bg-white border-slate-200 text-slate-900 shadow-xs print:shadow-none print:border-slate-300';
   const mutedTextCls = nightMode ? 'text-zinc-400 print:text-slate-600' : 'text-slate-600';
+
+  const keysHandedOverCount = useMemo(
+    () => (data?.rooms || []).filter((r) => Boolean(r.keyHandedOver)).length,
+    [data?.rooms]
+  );
+  const hampersPlacedCount = useMemo(
+    () =>
+      (data?.rooms || []).filter(
+        (r) =>
+          r.hamperStatus === 'placed_in_room' ||
+          r.hamperStatus === 'handed_over' ||
+          r.hamperPlaced
+      ).length,
+    [data?.rooms]
+  );
+  const hampersPendingCount = useMemo(
+    () =>
+      (data?.rooms || []).filter(
+        (r) =>
+          Boolean(r.householdName) &&
+          (r.hamperStatus === 'pending' || r.hamperStatus === 'packed')
+      ).length,
+    [data?.rooms]
+  );
+
+  const handleUpdateHamperStatus = async (roomId: string, hamperStatus: string) => {
+    if (!slug || !token || updatingHamperRoomId) return;
+    setUpdatingHamperRoomId(roomId);
+    setHamperUpdateError(null);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (activePin) headers['x-hotel-pin'] = activePin;
+      const res = await fetch(
+        `${WEDDING_API_BASE}/${encodeURIComponent(slug)}/hotel-desk/rooms/${encodeURIComponent(roomId)}/hamper?t=${encodeURIComponent(token)}`,
+        {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ hamperStatus }),
+        }
+      );
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j?.error || 'Could not update welcome hamper status.');
+      }
+      const nextPlaced = hamperStatus === 'placed_in_room' || hamperStatus === 'handed_over';
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              rooms: (prev.rooms || []).map((r) =>
+                r.roomId === roomId
+                  ? { ...r, hamperStatus: hamperStatus as any, hamperPlaced: nextPlaced }
+                  : r
+              ),
+            }
+          : prev
+      );
+    } catch (err: any) {
+      setHamperUpdateError(err?.message || 'Unable to update hamper status.');
+    } finally {
+      setUpdatingHamperRoomId(null);
+    }
+  };
 
   const handlePinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -367,7 +436,13 @@ export default function LiveHotelDeskPage() {
             {t('msg_loading_hotel_desk')}
           </div>
         ) : error ? (
-          <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-500/30 p-6 text-center text-sm font-medium text-rose-900 dark:text-rose-200">
+          <div
+            className={`rounded-2xl border p-6 text-center text-sm font-medium ${
+              nightMode
+                ? 'bg-rose-950/60 border-rose-500/35 text-rose-200'
+                : 'bg-rose-50 border-rose-300 text-rose-900'
+            }`}
+          >
             {error}
           </div>
         ) : data?.pinRequired ? (
@@ -375,7 +450,11 @@ export default function LiveHotelDeskPage() {
             onSubmit={handlePinSubmit}
             className={`max-w-sm mx-auto rounded-2xl border p-6 space-y-4 text-center ${cardCls}`}
           >
-            <div className="w-11 h-11 mx-auto rounded-full bg-teal-500/12 text-teal-600 dark:text-emerald-300 inline-flex items-center justify-center">
+            <div
+              className={`w-11 h-11 mx-auto rounded-full bg-teal-500/15 inline-flex items-center justify-center ${
+                nightMode ? 'text-[#80ef80]' : 'text-teal-600'
+              }`}
+            >
               <Lock className="w-5 h-5" />
             </div>
             <div className="space-y-1">
@@ -403,13 +482,13 @@ export default function LiveHotelDeskPage() {
           </form>
         ) : data ? (
           <>
-            {/* KPI Summary Row */}
-            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+            {/* KPI Summary Row (Rooms, Guests, Early Check-Ins, Verified IDs, Keys Issued, Welcome Hampers) */}
+            <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
               {[
                 {
                   label: t('label_assigned_rooms'),
                   value: `${data.stats?.assignedRooms || 0}/${data.stats?.totalRooms || 0}`,
-                  accent: nightMode ? 'text-emerald-300' : 'text-teal-700',
+                  accent: nightMode ? 'text-[#80ef80]' : 'text-teal-700',
                 },
                 { label: t('label_total_guests'), value: data.stats?.totalGuests || 0, accent: '' },
                 {
@@ -422,15 +501,41 @@ export default function LiveHotelDeskPage() {
                   value: `${data.stats?.verifiedIds || 0}/${data.stats?.totalGuests || 0}`,
                   accent: nightMode ? 'text-emerald-300' : 'text-emerald-700',
                 },
+                {
+                  label: t('label_keys_handed_over'),
+                  value: `${keysHandedOverCount}/${data.stats?.assignedRooms || data.stats?.totalRooms || 0}`,
+                  accent: nightMode ? 'text-sky-300' : 'text-sky-700',
+                },
+                {
+                  label: t('label_hampers_ready'),
+                  value: hampersPlacedCount,
+                  sub: `${hampersPendingCount} ${t('label_hampers_pending')}`,
+                  accent: nightMode ? 'text-[#80ef80]' : 'text-teal-700',
+                },
               ].map((stat) => (
                 <div key={stat.label} className={`rounded-2xl border p-4 ${cardCls}`}>
                   <div className={`text-xs font-semibold ${mutedTextCls}`}>{stat.label}</div>
                   <div className={`text-2xl font-bold mt-1 ${stat.accent} print:text-slate-950`}>
                     {stat.value}
                   </div>
+                  {'sub' in stat && stat.sub && (
+                    <div className={`text-[11px] font-medium mt-0.5 ${mutedTextCls}`}>{stat.sub}</div>
+                  )}
                 </div>
               ))}
             </section>
+
+            {hamperUpdateError && (
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                  nightMode
+                    ? 'bg-rose-950/60 border-rose-500/35 text-rose-200'
+                    : 'bg-rose-50 border-rose-300 text-rose-900'
+                }`}
+              >
+                {hamperUpdateError}
+              </div>
+            )}
 
             {/* Search Filter */}
             <div className="print:hidden relative max-w-md">
@@ -472,12 +577,20 @@ export default function LiveHotelDeskPage() {
                         </div>
                         <div className="flex flex-wrap justify-end gap-1">
                           {r.earlyArrivalReserved && (
-                            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-300">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                                nightMode ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-500/15 text-amber-700'
+                              }`}
+                            >
                               {t('label_early_arrival_tag')}
                             </span>
                           )}
                           {r.keyHandedOver && (
-                            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                                nightMode ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-500/15 text-emerald-700'
+                              }`}
+                            >
                               {t('label_key_handed')}
                             </span>
                           )}
@@ -491,8 +604,38 @@ export default function LiveHotelDeskPage() {
                         </span>
                       </div>
 
+                      {/* Welcome Hamper Live Control */}
+                      {r.householdName && (
+                        <div className="flex items-center justify-between gap-2 print:hidden">
+                          <span className={`text-xs font-semibold ${mutedTextCls}`}>
+                            {t('label_welcome_hamper')}
+                          </span>
+                          <select
+                            aria-label={`${t('label_welcome_hamper')} · ${r.roomNumber}`}
+                            disabled={updatingHamperRoomId === r.roomId}
+                            value={r.hamperStatus || (r.hamperPlaced ? 'placed_in_room' : 'pending')}
+                            onChange={(e) => void handleUpdateHamperStatus(r.roomId, e.target.value)}
+                            className={`min-h-[44px] px-2.5 rounded-xl border text-base md:text-xs font-semibold cursor-pointer ${
+                              nightMode
+                                ? 'bg-[#17181b] border-white/15 text-zinc-100'
+                                : 'bg-slate-50 border-slate-300 text-slate-900'
+                            }`}
+                          >
+                            <option value="not_needed">{t('hamper_not_needed')}</option>
+                            <option value="pending">{t('hamper_pending')}</option>
+                            <option value="packed">{t('hamper_packed')}</option>
+                            <option value="placed_in_room">{t('hamper_placed_in_room')}</option>
+                            <option value="handed_over">{t('hamper_handed_over')}</option>
+                          </select>
+                        </div>
+                      )}
+
                       {r.householdName ? (
-                        <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                        <div
+                          className={`space-y-2 pt-2 border-t ${
+                            nightMode ? 'border-white/10' : 'border-slate-200/70'
+                          }`}
+                        >
                           <div className="text-xs font-semibold">{r.householdName}</div>
                           {r.guests.map((g) => (
                             <div
@@ -530,7 +673,11 @@ export default function LiveHotelDeskPage() {
                                 <button
                                   type="button"
                                   onClick={() => void openGuestIdPreview(r, g)}
-                                  className="min-h-[44px] px-3 rounded-xl bg-teal-700/12 dark:bg-emerald-500/15 text-teal-800 dark:text-emerald-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                    nightMode
+                                      ? 'bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                                      : 'bg-teal-700/12 text-teal-800 hover:bg-teal-700/20'
+                                  }`}
                                 >
                                   <Eye className="w-3.5 h-3.5" />
                                   <span>{t('cta_hold_view_id')}</span>
@@ -565,12 +712,13 @@ export default function LiveHotelDeskPage() {
                         <th className="px-4 py-3 font-semibold">{t('label_household_guests')}</th>
                         <th className="px-4 py-3 font-semibold">{t('label_checkin_checkout')}</th>
                         <th className="px-4 py-3 font-semibold">{t('label_arrival_flight')}</th>
+                        <th className="px-4 py-3 font-semibold print:hidden">{t('label_welcome_hamper')}</th>
                         <th className="px-4 py-3 font-semibold text-right print:hidden">{t('label_id_status')}</th>
                       </tr>
                     </thead>
                     <tbody className={`divide-y ${nightMode ? 'divide-white/10 print:divide-slate-200' : 'divide-slate-200'}`}>
                       {filteredRooms.map((r) => (
-                        <tr key={r.roomId} className={nightMode ? 'hover:bg-white/[0.02]' : 'hover:bg-slate-50/70'}>
+                        <tr key={r.roomId} className={nightMode ? 'hover:bg-[#1c1c22]' : 'hover:bg-slate-50/70'}>
                           <td className="px-4 py-3 align-top">
                             <div className="font-bold text-sm">{r.roomNumber}</div>
                             <div className={`text-[11px] ${mutedTextCls}`}>
@@ -578,17 +726,29 @@ export default function LiveHotelDeskPage() {
                             </div>
                             <div className="flex flex-wrap gap-1 mt-1">
                               {r.earlyArrivalReserved && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[10px] font-semibold">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                    nightMode ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-500/15 text-amber-700'
+                                  }`}
+                                >
                                   {t('label_early_arrival_tag')}
                                 </span>
                               )}
                               {r.lateCheckoutReserved && (
-                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-300 text-[10px] font-semibold">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                    nightMode ? 'bg-sky-500/15 text-sky-300' : 'bg-sky-500/15 text-sky-700'
+                                  }`}
+                                >
                                   {t('label_late_checkout_tag')}
                                 </span>
                               )}
                               {r.keyHandedOver && (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                    nightMode ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-500/15 text-emerald-700'
+                                  }`}
+                                >
                                   {t('label_key_handed')}
                                 </span>
                               )}
@@ -647,6 +807,29 @@ export default function LiveHotelDeskPage() {
                               )}
                             </div>
                           </td>
+                          <td className="px-4 py-3 align-top print:hidden">
+                            {r.householdName ? (
+                              <select
+                                aria-label={`${t('label_welcome_hamper')} · ${r.roomNumber}`}
+                                disabled={updatingHamperRoomId === r.roomId}
+                                value={r.hamperStatus || (r.hamperPlaced ? 'placed_in_room' : 'pending')}
+                                onChange={(e) => void handleUpdateHamperStatus(r.roomId, e.target.value)}
+                                className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                                  nightMode
+                                    ? 'bg-[#17181b] border-white/15 text-zinc-100'
+                                    : 'bg-slate-50 border-slate-300 text-slate-900'
+                                }`}
+                              >
+                                <option value="not_needed">{t('hamper_not_needed')}</option>
+                                <option value="pending">{t('hamper_pending')}</option>
+                                <option value="packed">{t('hamper_packed')}</option>
+                                <option value="placed_in_room">{t('hamper_placed_in_room')}</option>
+                                <option value="handed_over">{t('hamper_handed_over')}</option>
+                              </select>
+                            ) : (
+                              <span className={mutedTextCls}>—</span>
+                            )}
+                          </td>
                           <td className="px-4 py-3 align-top text-right print:hidden">
                             <div className="flex flex-col items-end gap-1.5">
                               {r.guests.map((g) =>
@@ -655,9 +838,13 @@ export default function LiveHotelDeskPage() {
                                     key={g.memberId}
                                     type="button"
                                     onClick={() => void openGuestIdPreview(r, g)}
-                                    className="min-h-[34px] px-2.5 rounded-lg bg-teal-700/12 dark:bg-emerald-500/15 text-teal-800 dark:text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                    className={`min-h-[44px] px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                                      nightMode
+                                        ? 'bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                                        : 'bg-teal-700/12 text-teal-800 hover:bg-teal-700/20'
+                                    }`}
                                   >
-                                    <Eye className="w-3 h-3" />
+                                    <Eye className="w-3.5 h-3.5" />
                                     <span>{g.fullName.split(' ')[0]} · {t('label_id_masked')}</span>
                                   </button>
                                 ) : (
@@ -706,7 +893,9 @@ export default function LiveHotelDeskPage() {
                 type="button"
                 onClick={closePreview}
                 aria-label="Close ID preview"
-                className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-black/10 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer"
+                className={`min-w-[44px] min-h-[44px] rounded-xl inline-flex items-center justify-center cursor-pointer ${
+                  nightMode ? 'hover:bg-[#202227]' : 'hover:bg-slate-100'
+                }`}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -718,7 +907,11 @@ export default function LiveHotelDeskPage() {
             </p>
 
             {previewLoading ? (
-              <div className="h-56 rounded-xl bg-black/10 dark:bg-white/5 flex items-center justify-center text-xs">
+              <div
+                className={`h-56 rounded-xl flex items-center justify-center text-xs ${
+                  nightMode ? 'bg-[#1c1c22]' : 'bg-slate-100'
+                }`}
+              >
                 Loading watermarked preview...
               </div>
             ) : previewError ? (
@@ -727,7 +920,9 @@ export default function LiveHotelDeskPage() {
               </div>
             ) : (
               <div
-                className="relative rounded-xl overflow-hidden bg-black/15 dark:bg-black/50 min-h-[240px] flex items-center justify-center select-none"
+                className={`relative rounded-xl overflow-hidden min-h-[240px] flex items-center justify-center select-none ${
+                  nightMode ? 'bg-black/60' : 'bg-black/15'
+                }`}
                 onPointerDown={() => setPreviewRevealed(true)}
                 onPointerUp={() => setPreviewRevealed(false)}
                 onPointerLeave={() => setPreviewRevealed(false)}
