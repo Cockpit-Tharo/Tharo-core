@@ -11,9 +11,9 @@ import { sendWhatsAppSmartMessage } from './smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { systemLogService } from '../logging';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 
 const router = Router();
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 
 router.use(requireAuth);
 router.use(enforceTenantScope);
@@ -351,7 +351,7 @@ router.post('/', async (req: Request, res: Response) => {
     if (req.body?.publishToMeta && channel?.wabaId && !isSimulatedChannel(channel)) {
       try {
         const metaRes = await axios.post(
-          `${GRAPH_URL}/${channel.wabaId}/flows`,
+          buildMetaGraphUrl(`/${channel.wabaId}/flows`),
           {
             name,
             categories: [flowType === 'booking' || flowType === 'site_visit' ? 'APPOINTMENT_BOOKING' : 'LEAD_GENERATION'],

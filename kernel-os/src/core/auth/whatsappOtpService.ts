@@ -1,5 +1,6 @@
 import axios from 'axios';
 import crypto from 'node:crypto';
+import { buildMetaGraphUrl, getMetaGraphVersion } from '../meta/metaGraphConfig';
 
 export function normalizeOtpPhoneDigits(raw?: string | null): string {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -77,10 +78,7 @@ export function getPlatformWhatsAppOtpConfig() {
     'en'
   ).trim();
 
-  const graphVersion = (
-    process.env.META_GRAPH_API_VERSION ||
-    'v24.0'
-  ).trim();
+  const graphVersion = getMetaGraphVersion();
 
   const configured = Boolean(phoneNumberId && accessToken);
   return {
@@ -106,9 +104,7 @@ export async function sendPlatformWhatsAppOtp(params: {
 }): Promise<SendPlatformOtpResult> {
   const isProd = process.env.NODE_ENV === 'production';
   const cfg = getPlatformWhatsAppOtpConfig();
-  const baseUrl = `https://graph.facebook.com/${cfg.graphVersion}/${encodeURIComponent(
-    cfg.phoneNumberId
-  )}/messages`;
+  const baseUrl = buildMetaGraphUrl(`/${encodeURIComponent(cfg.phoneNumberId)}/messages`);
 
   if (cfg.configured) {
     // 1. Primary path: Official Meta AUTHENTICATION template

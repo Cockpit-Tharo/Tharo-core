@@ -127,7 +127,7 @@ export async function launchMetaEmbeddedSignupV5(params: {
         appId: metaAppId,
         autoLogAppEvents: true,
         xfbml: true,
-        version: (process.env.NEXT_PUBLIC_META_GRAPH_API_VERSION || 'v24.0').trim(),
+        version: (process.env.NEXT_PUBLIC_META_GRAPH_API_VERSION || 'v27.0').trim(),
       });
       initializedMetaAppId = metaAppId;
     }

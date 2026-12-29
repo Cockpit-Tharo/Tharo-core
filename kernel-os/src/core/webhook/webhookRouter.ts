@@ -1004,6 +1004,28 @@ export async function processWebhookPayload(payload: any) {
                   healthStatus: 'disconnected',
                   coexStatus: 'disconnected',
                 });
+              } else if (val.event === 'CALLING_VOICEMAIL_AUTO_ENABLED') {
+                systemLogService.logInfo(
+                  'CHANNELS',
+                  'CALLING_VOICEMAIL_AUTO_ENABLED',
+                  `Meta automatically enabled voicemail for ${channel.displayPhoneNumber} due to low call pickup rates.`,
+                  {
+                    tenantId: tenant._id,
+                    tenantSlug: tenant.slug,
+                    details: {
+                      channelId: channel.channelId,
+                      phoneNumberId: channel.phoneNumberId,
+                      event: val.event,
+                    },
+                  }
+                );
+                await broadcastRealtimeEvent(tenant._id.toString(), 'channel:settings_updated', {
+                  channelId: channel.channelId,
+                  phoneNumberId: channel.phoneNumberId,
+                  displayPhoneNumber: channel.displayPhoneNumber,
+                  event: 'CALLING_VOICEMAIL_AUTO_ENABLED',
+                  voicemailAutoEnabled: true,
+                }).catch(() => {});
               } else if (val.current_limit) {
                 channel.messagingLimitTier = val.current_limit;
                 await tenant.save();
@@ -1017,6 +1039,63 @@ export async function processWebhookPayload(payload: any) {
               }
             }
           }
+        }
+        continue;
+      }
+
+      // ── ACCOUNT SETTINGS UPDATE WEBHOOK (v26/v27 Calling Voicemail, Encryption, Storage) ──
+      if (change.field === 'account_settings_update') {
+        const val = change.value || {};
+        const metadataPhoneId = String(val.metadata?.phone_number_id || '').trim();
+        const rawPhone = String(val.phone_number || val.display_phone_number || '').trim();
+        const digitsOnly = rawPhone.replace(/\D/g, '');
+        const phoneCandidates = Array.from(
+          new Set([rawPhone, digitsOnly ? `+${digitsOnly}` : '', digitsOnly].filter(Boolean))
+        );
+
+        let settingsTenant = metadataPhoneId
+          ? await getTenantByPhoneNumberIdCached(metadataPhoneId)
+          : null;
+        if (!settingsTenant && phoneCandidates.length > 0) {
+          settingsTenant = await Tenant.findOne({ 'channels.displayPhoneNumber': { $in: phoneCandidates } });
+        }
+        if (!settingsTenant && wabaTenant?._id) {
+          settingsTenant = await Tenant.findById(wabaTenant._id);
+        }
+
+        const matchedChannel = settingsTenant
+          ? metadataPhoneId
+            ? settingsTenant.channels.find((c) => c.phoneNumberId === metadataPhoneId)
+            : phoneCandidates.length > 0
+            ? settingsTenant.channels.find((c) => {
+                const chDigits = String(c.displayPhoneNumber || '').replace(/\D/g, '');
+                return phoneCandidates.includes(c.displayPhoneNumber) || (digitsOnly && chDigits === digitsOnly);
+              })
+            : settingsTenant.channels.find((c) => !entryWabaId || c.wabaId === entryWabaId)
+          : undefined;
+
+        systemLogService.logInfo(
+          'CHANNELS',
+          'META_ACCOUNT_SETTINGS_UPDATED',
+          `Received Meta account_settings_update webhook${matchedChannel ? ` for ${matchedChannel.displayPhoneNumber}` : entryWabaId ? ` (WABA ${entryWabaId})` : ''}.`,
+          {
+            ...(settingsTenant ? { tenantId: settingsTenant._id, tenantSlug: settingsTenant.slug } : {}),
+            details: {
+              wabaId: entryWabaId || undefined,
+              phoneNumberId: matchedChannel?.phoneNumberId || metadataPhoneId || undefined,
+              payload: val,
+            },
+          }
+        );
+
+        if (settingsTenant) {
+          await broadcastRealtimeEvent(settingsTenant._id.toString(), 'channel:settings_updated', {
+            channelId: matchedChannel?.channelId,
+            phoneNumberId: matchedChannel?.phoneNumberId || metadataPhoneId || undefined,
+            displayPhoneNumber: matchedChannel?.displayPhoneNumber,
+            field: 'account_settings_update',
+            settings: val,
+          }).catch(() => {});
         }
         continue;
       }
@@ -1252,6 +1331,12 @@ export async function processWebhookPayload(payload: any) {
                 await updateChannelHealthState(tenant._id.toString(), incomingPhoneNumberId, {
                   healthStatus: 'needs_reauth',
                 });
+              }
+
+              if (err.code === 131049 || err.code === 131066) {
+                console.warn(
+                  `[Webhook Marketing Cap] Message ${wamid} suppressed by Meta recipient quality/frequency caps (${err.code}); channel circuit breaker left intact and contact opt-out unchanged.`
+                );
               }
 
               if (err.code === 131042) {

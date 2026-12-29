@@ -15,6 +15,7 @@ import WhatsAppFlow from '../messaging/WhatsAppFlow';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 import {
   dispatchWhatsAppTypingIndicator,
   uploadWhatsAppMedia,
@@ -70,7 +71,6 @@ function hashApiKey(rawKey: string): string {
 const VALID_WEBHOOK_METHODS = ['POST', 'GET', 'PUT', 'PATCH', 'DELETE'] as const;
 const VALID_WEBHOOK_FORMATS = ['JSON', 'FORM_DATA'] as const;
 
-const META_GRAPH_VERSION = (process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
 const VALID_WA_PROFILE_VERTICALS = [
   'UNDEFINED',
   'OTHER',
@@ -139,7 +139,7 @@ async function fetchMetaChannelBusinessProfile(channel: IWhatsAppChannel): Promi
 
   try {
     const graphRes = await axios.get(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(channel.phoneNumberId)}/whatsapp_business_profile`,
+      buildMetaGraphUrl(`/${encodeURIComponent(channel.phoneNumberId)}/whatsapp_business_profile`),
       {
         params: { fields: 'about,address,description,email,profile_picture_url,websites,vertical' },
         headers: { Authorization: `Bearer ${chToken}` },
@@ -1330,7 +1330,7 @@ publicV1Router.patch('/organization/channel/profile/:integrationId', requireScop
 
       try {
         await axios.post(
-          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(ch.phoneNumberId)}/whatsapp_business_profile`,
+          buildMetaGraphUrl(`/${encodeURIComponent(ch.phoneNumberId)}/whatsapp_business_profile`),
           metaPayload,
           {
             headers: {

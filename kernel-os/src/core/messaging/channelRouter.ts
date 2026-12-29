@@ -20,6 +20,7 @@ import {
 import { cacheGet, cacheSet } from '../resilience/redisClient';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { syncCoreTenantChannelsToWeddingAgency } from '../../wedding/services/coreBridgeService';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 
 const router = Router();
 router.use(requireAuth);
@@ -76,7 +77,6 @@ function serializeChannel(c: IWhatsAppChannel) {
   };
 }
 
-const META_GRAPH_VERSION = process.env.META_GRAPH_API_VERSION || 'v24.0';
 const VALID_WA_PROFILE_VERTICALS = [
   'UNDEFINED',
   'OTHER',
@@ -299,7 +299,7 @@ export async function fetchAndCachePortfolioMessagingLimit(
 
   try {
     const res = await axios.get(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(phoneId)}`,
+      buildMetaGraphUrl(`/${encodeURIComponent(phoneId)}`),
       {
         params: {
           fields:
@@ -403,7 +403,7 @@ async function fetchMetaChannelBusinessProfile(channel: IWhatsAppChannel): Promi
 
   try {
     const graphRes = await axios.get(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(channel.phoneNumberId)}/whatsapp_business_profile`,
+      buildMetaGraphUrl(`/${encodeURIComponent(channel.phoneNumberId)}/whatsapp_business_profile`),
       {
         params: { fields: 'about,address,description,email,profile_picture_url,websites,vertical' },
         headers: { Authorization: `Bearer ${chToken}` },
@@ -1009,7 +1009,7 @@ router.patch(
             const imgBuf = Buffer.from(imgRes.data);
             const rawMime = String(imgRes.headers?.['content-type'] || 'image/jpeg').split(';')[0].trim();
             const startRes = await axios.post(
-              `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(metaAppId)}/uploads`,
+              buildMetaGraphUrl(`/${encodeURIComponent(metaAppId)}/uploads`),
               null,
               {
                 params: {
@@ -1024,7 +1024,7 @@ router.patch(
             const uploadSessionId = startRes.data?.id;
             if (uploadSessionId) {
               const uploadRes = await axios.post(
-                `https://graph.facebook.com/${META_GRAPH_VERSION}/${uploadSessionId}`,
+                buildMetaGraphUrl(`/${uploadSessionId}`),
                 imgBuf,
                 {
                   headers: {
@@ -1063,7 +1063,7 @@ router.patch(
         if (Object.keys(metaPayload).length > 1) {
           try {
             await axios.post(
-              `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(ch.phoneNumberId)}/whatsapp_business_profile`,
+              buildMetaGraphUrl(`/${encodeURIComponent(ch.phoneNumberId)}/whatsapp_business_profile`),
               metaPayload,
               {
                 headers: {
@@ -1192,7 +1192,7 @@ router.post(
       let newNameStatus: string | undefined;
       if (isLiveMetaToken) {
         try {
-          const verifyRes = await axios.get(`https://graph.facebook.com/${META_GRAPH_VERSION}/${cleanPhoneId}`, {
+          const verifyRes = await axios.get(buildMetaGraphUrl(`/${cleanPhoneId}`), {
             params: {
               fields:
                 'display_phone_number,verified_name,name_status,new_name_status,whatsapp_business_manager_messaging_limit,quality_rating,throughput',
@@ -1703,7 +1703,7 @@ router.patch(
       if (isLiveMetaToken(chToken) && ch.phoneNumberId) {
         try {
           await axios.post(
-            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(ch.phoneNumberId)}`,
+            buildMetaGraphUrl(`/${encodeURIComponent(ch.phoneNumberId)}`),
             { new_display_name: requestedName },
             {
               headers: {
@@ -1787,7 +1787,7 @@ router.post(
       if (isLiveMetaToken(chToken) && ch.phoneNumberId) {
         try {
           await axios.post(
-            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(ch.phoneNumberId)}/register`,
+            buildMetaGraphUrl(`/${encodeURIComponent(ch.phoneNumberId)}/register`),
             { messaging_product: 'whatsapp', pin: parse.data.pin },
             {
               headers: {

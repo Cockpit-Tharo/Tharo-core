@@ -10,8 +10,9 @@ import { resolveChannelAccessToken } from '../security/secretCrypto';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { acquireLock, releaseLock } from '../resilience/redisClient';
 import { systemLogService } from '../logging';
+import { buildMetaGraphUrl, DEFAULT_META_GRAPH_VERSION } from '../meta/metaGraphConfig';
 
-export const META_GRAPH_VERSION = (process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
+export const META_GRAPH_VERSION = DEFAULT_META_GRAPH_VERSION;
 export const COEX_SUBSCRIBED_FIELDS = [
   'messages',
   'history',
@@ -125,7 +126,7 @@ export async function subscribeMetaWabaApps(
   wabaId: string,
   accessToken: string
 ): Promise<{ subscribed: boolean; usedFallbackEmptyBody: boolean }> {
-  const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(wabaId)}/subscribed_apps`;
+  const url = buildMetaGraphUrl(`/${encodeURIComponent(wabaId)}/subscribed_apps`);
   const headers = { Authorization: `Bearer ${accessToken}` };
 
   try {
@@ -167,7 +168,7 @@ export async function exchangeEmbeddedSignupOAuth(params: {
   const { code, appId, appSecret, sessionMeta } = params;
 
   const tokenRes = await axios.get(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token`,
+    buildMetaGraphUrl('/oauth/access_token'),
     {
       params: { client_id: appId, client_secret: appSecret, code },
       timeout: 12000,
@@ -179,7 +180,7 @@ export async function exchangeEmbeddedSignupOAuth(params: {
   }
 
   const debugRes = await axios.get(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/debug_token`,
+    buildMetaGraphUrl('/debug_token'),
     {
       params: { input_token: accessToken, access_token: `${appId}|${appSecret}` },
       timeout: 10000,
@@ -233,7 +234,7 @@ export async function exchangeEmbeddedSignupOAuth(params: {
   }
 
   const phoneRes = await axios.get(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(targetWabaId)}/phone_numbers`,
+    buildMetaGraphUrl(`/${encodeURIComponent(targetWabaId)}/phone_numbers`),
     {
       params: {
         fields: 'id,display_phone_number,quality_rating,throughput,platform_type,is_on_biz_app,status,code_verification_status,verified_name',
@@ -279,7 +280,7 @@ export async function exchangeEmbeddedSignupOAuth(params: {
       }
       try {
         await axios.post(
-          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(primaryPhone.id)}/register`,
+          buildMetaGraphUrl(`/${encodeURIComponent(primaryPhone.id)}/register`),
           { messaging_product: 'whatsapp', pin: cloudApiPin },
           {
             headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
@@ -323,7 +324,7 @@ export async function triggerCoexSmbAppDataSync(
   errorCode?: number;
   message?: string;
 }> {
-  const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/smb_app_data`;
+  const url = buildMetaGraphUrl(`/${encodeURIComponent(phoneNumberId)}/smb_app_data`);
   const headers = {
     Authorization: `Bearer ${accessToken}`,
     'Content-Type': 'application/json',

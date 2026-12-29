@@ -15,6 +15,41 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.28-dev (29 December 2026)
+
+### Platform-Wide Meta Graph API `v24.0` to `v27.0` Upgrade, Dynamic Resolver & `v27.0` Hardening (`kernel-os` + `web` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 29 December 2026
+* **Feature / Modification (`kernel-os`, `web`, `uncomplic8`)**:
+  - **Centralized Dynamic Meta Graph Config (`kernel-os/src/core/meta/metaGraphConfig.ts`):**
+    - Added single runtime resolver exporting `DEFAULT_META_GRAPH_VERSION = 'v27.0'`, `getMetaGraphVersion()`, `getMetaGraphBaseUrl()`, and `buildMetaGraphUrl(path)` so future Meta version bumps update in one place and runtime env overrides always apply without import-time staleness.
+  - **Core Backend Migration (18 files + `kernel-os/.env.example`):**
+    - Upgraded `kernel-os/.env.example` (`META_GRAPH_API_VERSION=v27.0`) and converted all 18 core Meta Graph callers (`server.ts`, `whatsAppCallingService.ts`, `capiConnector.ts`, `leadAdsIngestor.ts`, `omnichannelRouter.ts`, `whatsappOtpService.ts`, `templateSyncService.ts`, `developerApiRouter.ts`, `channelRouter.ts`, `coexOnboardingHelper.ts`, `customerRouter.ts`, `flowRouter.ts`, `groupRouter.ts`, `metaBillingService.ts`, `numberVerifier.ts`, `smartInterceptor.ts`, `whatsappCallingRouter.ts`, `r2StorageService.ts`) to dynamic `buildMetaGraphUrl()` / `getMetaGraphVersion()` calls.
+    - Cleaned stale `v22.0` comments in `templateSyncService.ts`, `smartInterceptor.ts`, and `numberVerifier.ts`.
+  - **Meta `v25.0` to `v27.0` Compliance Hardening:**
+    - `webhookRouter.ts`: Added explicit handling for `account_update` `CALLING_VOICEMAIL_AUTO_ENABLED` and `change.field === 'account_settings_update'` with safe multi-key lookup (`metadata.phone_number_id` -> `display_phone_number` -> `entry.id` WABA fallback -> safe log + `200 OK`), broadcasting non-breaking `channel:settings_updated` without disconnecting channels or tripping circuit breakers.
+    - `smartInterceptor.ts` & `webhookRouter.ts`: Explicitly treated Meta marketing recipient-quality/frequency/max-price suppression codes `131049` and `131066` as non-retryable per-message failures without tripping channel circuit breakers, setting `customer.optOut`, or marking phones invalid.
+    - `errorTaxonomy.ts`: Added calm customer-facing resolution playbooks for `131049`, `131066`, and `131063` (using valid `OPEN_TEMPLATES` / `NAVIGATE` CTA action types).
+    - `testMeta2026AndCoexParity.ts`: Updated assertions to `v27.0` and added Fix 7 verifying `131049`/`131066` non-retryable non-opt-out guards plus `account_settings_update` and `CALLING_VOICEMAIL_AUTO_ENABLED` webhooks.
+  - **Wedding Zone Migration (`UNLOCK_ZONES=wedding`, strictly 2 files):**
+    - `MetaWhatsAppWeddingAdapter.ts`: Bumped `getWeddingMetaGraphVersion()` default from `'v24.0'` to `'v27.0'` and added isolated `NON_RETRYABLE_MARKETING_CAP_CODES` (`131049`, `131066`) so retries stop cleanly for that single `MessageJob` without affecting guest opt-out or phone validity.
+    - `testPhase81MetaSenderAndFlows.ts`: Updated version compliance assertions to `'v27.0'` (`!/v2[0-6]\.0/`).
+  - **Frontend FB JS SDK & Env Templates (`tharo-core/web` + `uncomplic8`):**
+    - Updated `web/.env.example`, `ConnectorsView.tsx`, `SimulatorView.tsx`, `web/src/lib/metaEmbeddedSignup.ts`, `uncomplic8/.env.example`, and `uncomplic8/src/lib/metaEmbeddedSignup.ts` to default `'v27.0'` while preserving `extras: { version: 'v5', setup: {} }`.
+* **Meta `v25.0` to `v27.0` Audit Outcome**:
+  - Zero occurrences of deprecated/removed legacy Graph params (`date_format`, `pretty=1`, `debug=all`, root `GET /?ids=`, `If-None-Match`, `metadata=1`, Commerce Order Management endpoints, `/{catalog-id}/batch`, `is_phone_sms_verify_enabled`, `total_video_consumption_rate`).
+  - Both frontends already run Embedded Signup `version: 'v5'`; mTLS stays OFF with HMAC-SHA256 (`X-Hub-Signature-256`) primary.
+  - Zero edits to frozen/protected zones (`salon`, `salon_shell`, `clinic`, `real_estate`, `frozen_rules`).
+* **Verification**:
+  - **Stale Version Scan (`v20.0` to `v26.0`)**: `0` active stale Meta Graph API refs remaining.
+  - **Zone Guard (`UNLOCK_ZONES=wedding ACTIVE_OS=salon npm run verify:zone`)**: PASS (`checked=75 files, activeOs=salon`).
+  - **Builds**: `kernel-os` `npm run type-check && npm run build` PASS; `web` `npx tsc --noEmit && npm run build` PASS (19 routes); `uncomplic8` `npx tsc --noEmit && npx eslint && npm run build` PASS (37/37 static pages).
+  - **Automated Suites**: `testMeta2026AndCoexParity.ts` PASS (incl. Fix 7), `testPlatformWhatsappOtpAuth.ts` PASS, `testP02CoexWebhooksAndSignup.ts` PASS, `testBsuidWebhooksAndDispatch.ts` PASS, `testP3ARedisSseAndCircuitBreaker.ts` PASS, `testSystemLogging.ts` PASS (`19 passed, 0 failed`). `testPhase81MetaSenderAndFlows.ts`: L65-71 `v27.0` assertions PASS; L82 exited `1` on pre-existing `403 PLANNER_NOT_FOUND` (commit `8185321` closed planner OTP auto-signup; outside scope).
+* **Why Added / Business Necessity**: Aligns all Meta Graph API, WhatsApp Cloud API, Marketing Messages API, Ads/CAPI, Calling, Flows, and Embedded Signup SDK calls with Meta's current `v27.0` platform release while preventing false circuit-breaker trips and unhandled `v27.0` webhook events.
+* **Decision Rationale & Architecture**: Centralizing core URL resolution in `metaGraphConfig.ts` eliminates 18 duplicated import-time constants without coupling Wedding OS across zone boundaries, and isolating `131049`/`131066` in dedicated non-retryable checks guarantees single-message throttles never poison contact opt-out state or channel health.
+
+---
+
 ## Release: v3.14.27-dev (29 December 2026)
 
 ### Plan Recommender Range-Parser Bug Fix, Honest Salon/Clinic Tiers & Real Estate Commercial Bands (`kernel-os` + `uncomplic8`)

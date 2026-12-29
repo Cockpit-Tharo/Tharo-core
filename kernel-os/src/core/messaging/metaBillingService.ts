@@ -5,8 +5,8 @@ import { resolveChannelAccessToken } from '../security/secretCrypto';
 import Message from './Message';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 
-const GRAPH_VERSION = process.env.META_GRAPH_API_VERSION || 'v24.0';
 const META_BILLING_HUB_URL = 'https://business.facebook.com/billing_hub/accounts';
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -338,7 +338,7 @@ export async function syncMetaPricingAnalyticsFromGraph(tenant: ITenant): Promis
   const startSec = Math.floor(monthStart.getTime() / 1000);
 
   const fields = `pricing_analytics.start(${startSec}).end(${nowSec}).granularity(MONTHLY).dimensions(["PRICING_CATEGORY","PRICING_TYPE"]).metric_types(["VOLUME","COST"])`;
-  const url = `https://graph.facebook.com/${GRAPH_VERSION}/${liveChannel.wabaId}`;
+  const url = buildMetaGraphUrl(`/${liveChannel.wabaId}`);
 
   const response = await axios.get(url, {
     params: { fields },

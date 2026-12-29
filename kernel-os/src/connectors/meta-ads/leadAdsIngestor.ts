@@ -4,8 +4,7 @@ import Message from '../../core/messaging/Message';
 import Tenant from '../../core/tenant/Tenant';
 import { sendWhatsAppSmartMessage } from '../../core/messaging/smartInterceptor';
 import { sendMetaCAPIEvent } from './capiConnector';
-
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
+import { buildMetaGraphUrl } from '../../core/meta/metaGraphConfig';
 
 export interface IMetaLeadData {
   leadgenId: string;
@@ -26,7 +25,7 @@ export interface IMetaLeadData {
  */
 export async function fetchMetaLeadPayload(leadgenId: string, accessToken: string): Promise<IMetaLeadData | null> {
   try {
-    const res = await axios.get(`${GRAPH_URL}/${leadgenId}`, {
+    const res = await axios.get(buildMetaGraphUrl(`/${leadgenId}`), {
       params: { access_token: accessToken }
     });
 

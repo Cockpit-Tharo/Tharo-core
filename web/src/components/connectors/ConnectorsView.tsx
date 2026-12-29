@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MotionConfig } from 'framer-motion';
 import { TabType, Tenant } from '@/types';
 
-const META_GRAPH_VERSION = (process.env.NEXT_PUBLIC_META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
+const META_GRAPH_VERSION = (process.env.NEXT_PUBLIC_META_GRAPH_API_VERSION || 'v27.0').trim() || 'v27.0';
 const META_GRAPH_LABEL = `Graph ${META_GRAPH_VERSION}`;
 import { apiClient, getAuthToken } from '@/lib/api';
 import {

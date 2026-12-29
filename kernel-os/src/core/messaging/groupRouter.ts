@@ -24,9 +24,9 @@ import {
   ensureTenantCreditWalletsInitialized,
 } from '../wallet/walletService';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 
 const router = Router();
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 const MAX_CLOUD_GROUP_PARTICIPANTS = 8;
 
 router.use(requireAuth);
@@ -160,7 +160,7 @@ router.post('/', async (req: Request, res: Response) => {
           ...(rawJoinMode !== undefined ? { join_approval_mode: joinApprovalMode } : {}),
         };
         const metaRes = await axios.post(
-          `${GRAPH_URL}/${channel.phoneNumberId}/groups`,
+          buildMetaGraphUrl(`/${channel.phoneNumberId}/groups`),
           metaGroupPayload,
           {
             headers: {
@@ -379,7 +379,7 @@ router.post('/:id/messages', async (req: Request, res: Response) => {
       try {
         await leakyBucketPacer.acquireToken(channel.phoneNumberId, channel.messagingLimitTier || 'TIER_10K');
         const resGraph = await executeWithMetaBackoff(() =>
-          axios.post(`${GRAPH_URL}/${channel.phoneNumberId}/messages`, graphPayload, {
+          axios.post(buildMetaGraphUrl(`/${channel.phoneNumberId}/messages`), graphPayload, {
             headers: {
               Authorization: `Bearer ${resolveChannelAccessToken(channel)}`,
               'Content-Type': 'application/json',
@@ -564,7 +564,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
       const channel = resolveChannel(tenant, group.channelId);
       if (channel && !isSimulatedChannel(channel)) {
         try {
-          await axios.delete(`${GRAPH_URL}/${encodeURIComponent(group.metaGroupId)}`, {
+          await axios.delete(buildMetaGraphUrl(`/${encodeURIComponent(group.metaGroupId)}`), {
             headers: { Authorization: `Bearer ${resolveChannelAccessToken(channel)}` },
             timeout: 10000,
           });

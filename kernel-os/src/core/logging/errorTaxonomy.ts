@@ -200,6 +200,51 @@ export function translateErrorToResolution(
     };
   }
 
+  // 1F. Marketing Message Recipient Suppression or MM API Opt-In (131049, 131063, 131066)
+  if (metaCodeNum === 131049 || metaCodeNum === 131066) {
+    technical.upstreamProvider = 'meta';
+    return {
+      technical,
+      clientResolution: {
+        friendlyTitle: 'Marketing Message Temporarily Held by Meta',
+        plainExplanation: 'Meta held this promotional template for this single contact due to ecosystem frequency caps, recipient engagement signals, or bid thresholds. Your WhatsApp number remains connected.',
+        operationalImpact: 'Only this promotional send was skipped. Utility reminders, OTPs, and 24-hour chat replies continue normally.',
+        incidentReferenceCode: incidentRef,
+        actionSteps: [
+          'Do not resend the same promotional template immediately to this customer.',
+          'Check template quality and engagement ratings inside Meta WhatsApp Manager.',
+          'Wait until the customer initiates a reply or reduce promotional broadcast frequency.'
+        ],
+        actionCta: {
+          label: 'Open Meta WhatsApp Manager',
+          url: 'https://business.facebook.com/wa/manage/message-templates/',
+          actionType: 'OPEN_TEMPLATES'
+        }
+      }
+    };
+  }
+
+  if (metaCodeNum === 131063 || /131063|marketing_messages.*not eligible/i.test(rawMessage)) {
+    technical.upstreamProvider = 'meta';
+    return {
+      technical,
+      clientResolution: {
+        friendlyTitle: 'Marketing Messages API Not Enabled Yet',
+        plainExplanation: 'Your WhatsApp Business Account has not completed opt-in or eligibility approval for the dedicated Marketing Messages route.',
+        operationalImpact: 'Promotional templates routed to Marketing Messages are paused until eligibility is active.',
+        incidentReferenceCode: incidentRef,
+        actionSteps: [
+          'Turn off the Marketing Messages API toggle in Channel Settings to send via standard Cloud API, or enable eligibility in Meta Business Manager.'
+        ],
+        actionCta: {
+          label: 'Check Channel Settings',
+          route: 'connectors',
+          actionType: 'NAVIGATE'
+        }
+      }
+    };
+  }
+
   // ── 2. WALLET & PAYMENT ERRORS ─────────────────────────────────────────────
   if (/insufficient.*wallet|wallet.*balance|low.*funds/i.test(rawMessage) || rawCode === 'WALLET_INSUFFICIENT_FUNDS') {
     technical.upstreamProvider = 'internal';

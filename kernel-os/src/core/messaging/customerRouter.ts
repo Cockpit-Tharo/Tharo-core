@@ -17,6 +17,7 @@ import { broadcastRealtimeEvent } from '../events/pusherService';
 import Tenant from '../tenant/Tenant';
 import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
 import { sendWhatsAppSmartMessage, sendTypingIndicator } from './smartInterceptor';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 import SavedInboxView from './SavedInboxView';
 import UnmaskAuditLog from '../logging/UnmaskAuditLog';
 import { recordCustomerPhoneUnmask } from '../logging/CustomerUnmaskAudit';
@@ -3222,8 +3223,7 @@ router.post('/:id/messages/:messageId/react', requireRole('SUPER_ADMIN', 'TENANT
             if (channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_')) {
               console.log(`[Reaction Simulated] Dispatched reaction "${reaction}" (emoji: "${emojiToSend}") for wamid: ${targetWamid}`);
             } else {
-              const metaGraphVersion = (process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
-              const url = `https://graph.facebook.com/${metaGraphVersion}/${channel.phoneNumberId}/messages`;
+              const url = buildMetaGraphUrl(`/${channel.phoneNumberId}/messages`);
               await axios.post(
                 url,
                 {
