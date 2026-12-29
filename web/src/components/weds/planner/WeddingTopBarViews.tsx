@@ -490,7 +490,7 @@ export function WeddingTemplatesView({
         data-salon-mint-selects="true"
         className={
           embedded
-            ? '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden'
+            ? '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden'
             : '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4'
         }
       >
@@ -837,7 +837,7 @@ export function WeddingTemplatesView({
           <div
             ref={listContainerRef}
             data-salon-scroll-canvas="true"
-            className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+            className={`flex-1 min-w-0 lg:min-h-0 pb-2 lg:pb-2 @container ${
               filtered.length > 0 && viewMode === 'table'
                 ? 'lg:flex lg:flex-col lg:overflow-hidden'
                 : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
@@ -2131,7 +2131,7 @@ export function WeddingConnectorsView({
           <div
             ref={connectorsScrollRef}
             data-salon-scroll-canvas="true"
-            className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none pb-6 salon-grid-shadow-canvas"
+            className="@container flex-1 min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 lg:pb-6 salon-grid-shadow-canvas"
           >
             {loading && !wedding && !loadFailed ? (
               <div className={SALON_STANDARD_GRID_COLS_CLASS}>
@@ -2370,7 +2370,7 @@ export function WeddingConnectorsView({
                                 type="button"
                                 onClick={() =>
                                   onNavigateWeddingSubTab(
-                                    c.id === 'ics_feed' ? 'live_control' : c.id === 'vault' ? 'retention' : 'triage'
+                                    c.id === 'ics_feed' ? 'ceremonies' : c.id === 'vault' ? 'wedding_setup' : 'chats'
                                   )
                                 }
                                 className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200 cursor-pointer"
@@ -3070,10 +3070,10 @@ export function WeddingConnectorsView({
                 onClick={() =>
                   onNavigateWeddingSubTab(
                     activePanel === 'ics_feed'
-                      ? 'live_control'
+                      ? 'ceremonies'
                       : activePanel === 'vault'
-                      ? 'retention'
-                      : 'triage'
+                      ? 'wedding_setup'
+                      : 'chats'
                   )
                 }
                 className="mt-auto w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"

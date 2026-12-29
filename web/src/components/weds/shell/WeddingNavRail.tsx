@@ -9,13 +9,6 @@ import {
   PanelLeftClose,
   ChevronDown,
   Sparkles,
-  LayoutGrid,
-  MessageSquare,
-  Megaphone,
-  Users,
-  FileText,
-  Workflow,
-  Plug,
 } from 'lucide-react';
 import styles from '@/components/layout/TahoeShell.module.css';
 
@@ -31,6 +24,7 @@ interface WeddingNavRailProps {
   onCloseMobile: () => void;
   onOpenEditWidgets: () => void;
   plannerLabel?: string;
+  agencyName?: string;
 }
 
 export const WeddingNavRail: React.FC<WeddingNavRailProps> = ({
@@ -43,8 +37,8 @@ export const WeddingNavRail: React.FC<WeddingNavRailProps> = ({
   isWeddingHostLocked,
   isMobileOpen,
   onCloseMobile,
-  onOpenEditWidgets,
   plannerLabel,
+  agencyName: propAgencyName,
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
   const desktopScrollRef = useRef<HTMLDivElement>(null);
@@ -53,7 +47,7 @@ export const WeddingNavRail: React.FC<WeddingNavRailProps> = ({
   const asideRef = useRef<HTMLElement>(null);
   const [hoverTooltip, setHoverTooltip] = useState<{ label: string; top: number } | null>(null);
 
-  const [agencyName, setAgencyName] = useState<string>(() => {
+  const [localAgencyName, setLocalAgencyName] = useState<string>(() => {
     if (typeof window === 'undefined') return weddingConfig.displayName;
     try {
       return (window.localStorage.getItem('tharo_wedding_agency_name') || '').trim() || weddingConfig.displayName;
@@ -61,18 +55,19 @@ export const WeddingNavRail: React.FC<WeddingNavRailProps> = ({
       return weddingConfig.displayName;
     }
   });
+  const agencyName = (propAgencyName && propAgencyName.trim()) || localAgencyName;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncAgencyName = (ev?: Event) => {
       const detailName = (ev as CustomEvent<{ name?: string }> | undefined)?.detail?.name;
       if (typeof detailName === 'string' && detailName.trim()) {
-        setAgencyName(detailName.trim());
+        setLocalAgencyName(detailName.trim());
         return;
       }
       try {
         const stored = (window.localStorage.getItem('tharo_wedding_agency_name') || '').trim();
-        if (stored) setAgencyName(stored);
+        if (stored) setLocalAgencyName(stored);
       } catch {}
     };
     syncAgencyName();
@@ -164,9 +159,7 @@ export const WeddingNavRail: React.FC<WeddingNavRailProps> = ({
   const touchCurrentY = useRef<number | null>(null);
 
   const isPageActive = (pageId: string) => {
-    if (activeTab === 'wedding_os') return weddingSubTab === pageId;
-    if (activeTab === 'templates' && pageId === 'setup_templates') return true;
-    return false;
+    return activeTab === 'wedding_os' && weddingSubTab === pageId;
   };
 
   const handlePageClick = (pageId: string, requiresActiveWedding?: boolean) => {
@@ -456,10 +449,10 @@ export const WeddingNavRail: React.FC<WeddingNavRailProps> = ({
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="font-semibold text-[13px] text-slate-900 dark:text-white leading-tight truncate">
+              <div className="font-semibold text-[13px] text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
                 {agencyName}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-tight truncate">
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-tight whitespace-normal break-words">
                 {plannerLabel || studioSubtitle}
               </div>
             </div>
@@ -475,122 +468,21 @@ export const WeddingNavRail: React.FC<WeddingNavRailProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs overscroll-contain">
-          <div className="space-y-0.5">
-            {navGroups.map((group, groupIdx) => (
-              <div key={group.id} className="space-y-0.5">
-                {groupIdx > 0 && (
-                  <div
-                    className="mx-2 my-2 border-t border-slate-900/[0.075] dark:border-white/[0.08]"
-                    aria-hidden="true"
-                  />
-                )}
-                <div className="px-2 pb-1 text-[11px] font-semibold tracking-normal text-slate-400/95 dark:text-zinc-500">
-                  {group.label}
-                </div>
-                {group.items.map(renderMobileNavItem)}
+        <div className="flex-1 overflow-y-auto p-3 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1 text-xs overscroll-contain">
+          {navGroups.map((group, groupIdx) => (
+            <div key={group.id} className="space-y-0.5">
+              {groupIdx > 0 && (
+                <div
+                  className="mx-2 my-2 border-t border-slate-900/[0.075] dark:border-white/[0.08]"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="px-2 pb-1 text-[11px] font-semibold tracking-normal text-slate-400/95 dark:text-zinc-500">
+                {group.label}
               </div>
-            ))}
-          </div>
-
-          <div className="space-y-0.5 pt-2 border-t border-slate-900/[0.075] dark:border-white/[0.08]">
-            <div className="px-2 pb-1 text-[11px] font-semibold tracking-normal text-slate-400/95 dark:text-zinc-500">
-              Communication &amp; Studio
+              {group.items.map(renderMobileNavItem)}
             </div>
-            {(
-              [
-                {
-                  id: 'chats',
-                  label: 'WhatsApp Chats',
-                  icon: <MessageSquare className="w-4 h-4" />,
-                  locked: false,
-                },
-                {
-                  id: 'broadcast',
-                  label: 'Broadcast',
-                  icon: <Megaphone className="w-4 h-4" />,
-                  locked: !weddingHasActiveSlug,
-                },
-                {
-                  id: 'contacts',
-                  label: 'Contacts',
-                  icon: <Users className="w-4 h-4" />,
-                  locked: false,
-                },
-                {
-                  id: 'templates',
-                  label: 'Templates',
-                  icon: <FileText className="w-4 h-4" />,
-                  locked: false,
-                },
-                {
-                  id: 'automation',
-                  label: 'Automate',
-                  icon: <Workflow className="w-4 h-4" />,
-                  locked: !weddingHasActiveSlug,
-                },
-                {
-                  id: 'connectors',
-                  label: 'Connectors',
-                  icon: <Plug className="w-4 h-4" />,
-                  locked: false,
-                },
-                {
-                  id: 'suggestions',
-                  label: 'Suggestions',
-                  icon: <Sparkles className="w-4 h-4" />,
-                  locked: false,
-                },
-              ] as Array<{ id: TabType; label: string; icon: React.ReactNode; locked: boolean }>
-            ).map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  disabled={item.locked}
-                  aria-disabled={item.locked || undefined}
-                  onClick={() => {
-                    if (item.locked) return;
-                    onTabChange(item.id);
-                    onCloseMobile();
-                  }}
-                  className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} ${
-                    item.locked ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
-                  } group w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-left relative`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={
-                        isActive
-                          ? 'text-current'
-                          : 'text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-zinc-100'
-                      }
-                    >
-                      {item.icon}
-                    </span>
-                    <span className="text-[13px] leading-snug whitespace-normal break-words">
-                      {item.label}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="p-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200/70 dark:border-white/8 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onOpenEditWidgets();
-              onCloseMobile();
-            }}
-            className="w-full flex items-center justify-center gap-2 min-h-[44px] py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-white/8 dark:hover:bg-white/12 text-slate-800 dark:text-zinc-100 text-xs font-semibold cursor-pointer transition-colors"
-          >
-            <LayoutGrid className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
-            <span>Edit Widgets</span>
-          </button>
+          ))}
         </div>
       </aside>
     </>

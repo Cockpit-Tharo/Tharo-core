@@ -622,13 +622,13 @@ export function useWeddingSuggestions({
         phase: 'before',
         contextLabel: 'Pre-Broadcast Governance',
         category: 'Account',
-        title: 'Collect Host E-Sign Approval Before Full Launch',
-        description: 'Share the Host Portal link from Live Control so hosts sign off prior to large invite broadcasts.',
-        actionLabel: 'Open Live Control',
+        title: 'Collect Host Approval Before Full Launch',
+        description: 'Share the Host Portal link from Host Portal so hosts sign off prior to large invite broadcasts.',
+        actionLabel: 'Open Host Portal',
         targetTab: 'wedding_os',
-        weddingSubTab: 'live_control',
+        weddingSubTab: 'team_hosts',
         relevantTabs: ['broadcast', 'wedding_os'],
-        relevantSubTabs: ['live_control', 'dashboard'],
+        relevantSubTabs: ['team_hosts', 'dashboard'],
         priorityScore: 83,
       });
     }

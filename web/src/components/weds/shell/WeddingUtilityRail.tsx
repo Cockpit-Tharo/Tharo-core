@@ -36,6 +36,7 @@ import {
   WEDDING_SETTINGS_GROUPS,
   type WeddingSettingsSectionId,
 } from './WeddingProfileSettingsModal';
+import { performWeddingSignOut } from './WeddingAuthGate';
 
 export type WeddingUtilityPanelType = 'profile' | 'settings' | null;
 type SettingsSubmenuId = 'modules' | 'os' | null;
@@ -351,18 +352,7 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                     type="button"
                     onClick={() => {
                       handleClose();
-                      void fetch('/api/wedding/auth/logout', { method: 'POST', credentials: 'include' })
-                        .catch(() => {})
-                        .finally(() => {
-                          try {
-                            Object.keys(window.localStorage).forEach((k) => {
-                              if (k.startsWith('tharo_wedding_') || k === 'wed_active_id') {
-                                window.localStorage.removeItem(k);
-                              }
-                            });
-                          } catch {}
-                          window.dispatchEvent(new Event('tharo:wedding-session-updated'));
-                        });
+                      void performWeddingSignOut();
                     }}
                     data-testid="sign-out-btn"
                     className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[12.5px] text-left transition-colors cursor-pointer text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/35"
@@ -544,19 +534,19 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                                 requiresWedding: false,
                               },
                               {
-                                id: 'live_control',
+                                id: 'ceremonies_ops',
                                 title: 'Ceremonies & Delay Rules',
-                                subtitle: 'Live timetable overrides, contingencies & Host link',
+                                subtitle: 'Timetable overrides, contingencies & Host link',
                                 tab: 'wedding_os',
-                                subTab: 'live_control',
+                                subTab: 'ceremonies',
                                 requiresWedding: true,
                               },
                               {
-                                id: 'retention',
-                                title: 'Guest ID Proof Vault & Archive',
-                                subtitle: '10d Guest ID Proof purge & 45d keepsake gallery lock',
+                                id: 'privacy_retention',
+                                title: 'Guest ID Proof Retention',
+                                subtitle: 'Configure automatic post-wedding ID proof purge',
                                 tab: 'wedding_os',
-                                subTab: 'retention',
+                                subTab: 'wedding_setup',
                                 requiresWedding: true,
                               },
                             ].map((item) => {

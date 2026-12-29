@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { weddingApiFetch, WeddingApiError } from '@/weds/lib/apiClient';
 
 export type WeddingSenderMode = 'platform_shared' | 'agency_waba';
 
@@ -235,6 +235,8 @@ export function normalizeApiTemplate(t: any): WeddingTemplateItem {
   };
 }
 
+export type WeddingSseEventHandler = (eventType: string, payload: unknown) => void;
+
 export interface ActiveWeddingBundleValue {
   wedding: any;
   households: any[];
@@ -253,8 +255,10 @@ export interface ActiveWeddingBundleValue {
   };
   loading: boolean;
   loadFailed: boolean;
+  sseConnected: boolean;
   reload: () => Promise<void>;
   silentReload: () => Promise<void>;
+  subscribeToWeddingSse: (handler: WeddingSseEventHandler) => () => void;
 }
 
 interface InternalWeddingBundleContextValue extends ActiveWeddingBundleValue {
@@ -264,9 +268,42 @@ interface InternalWeddingBundleContextValue extends ActiveWeddingBundleValue {
 
 const WeddingActiveBundleContext = createContext<InternalWeddingBundleContextValue | null>(null);
 
-let sessionCoreSsoSynced = false;
+const SHARED_PLANNER_SSE_EVENTS = [
+  'chat.message_updated',
+  'chat.pipo_mode_changed',
+  'chat.status_updated',
+  'chat.meta_updated',
+  'reply.text_received',
+  'reply.audio_received',
+  'ceremony.status_changed',
+  'host.design_requested',
+  'wedding.esign_approved',
+  'host.esign_approved',
+  'host.invite_draft_uploaded',
+  'family_member_joined',
+  'family_slot_claimed',
+  'room.published',
+  'room.updated',
+  'room.hamper_updated',
+  'pickup.updated',
+  'rsvp.updated',
+  'wedding.theme_published',
+  'edit_access.requested',
+  'edit_access.resolved',
+  'wedding.lead_delegated',
+  'host.guest_suggested',
+  'issue.created',
+  'issue.updated',
+] as const;
 
-function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWeddingBundleContextValue {
+function isUnauthorizedError(err: unknown): boolean {
+  return err instanceof WeddingApiError && (err.status === 401 || err.status === 403);
+}
+
+function useActiveWeddingBundleState(
+  initialSkipCoreData: boolean,
+  enabled = true
+): InternalWeddingBundleContextValue {
   const [needCoreData, setNeedCoreData] = useState(!initialSkipCoreData);
   const [coreDataLoaded, setCoreDataLoaded] = useState(false);
   const [wedding, setWedding] = useState<any>(null);
@@ -284,26 +321,96 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
     inboundMessages: any[];
     threadMeta: Record<string, any>;
   }>({ outboundMessages: [], inboundMessages: [], threadMeta: {} });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [sseConnected, setSseConnected] = useState(false);
 
   const needCoreDataRef = useRef(needCoreData);
   needCoreDataRef.current = needCoreData;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+  const authStoppedRef = useRef(false);
+  const requestSeqRef = useRef(0);
   const sseOpenRef = useRef(false);
   const sseDebounceTimerRef = useRef<number | null>(null);
-  const inFlightPromiseRef = useRef<Promise<void> | null>(null);
+  const sseSubscribersRef = useRef<Set<WeddingSseEventHandler>>(new Set());
+  const inFlightRef = useRef<{ promise: Promise<void>; includesCore: boolean } | null>(null);
+  const currentWeddingIdRef = useRef<string | null>(null);
+
+  const subscribeToWeddingSse = useCallback((handler: WeddingSseEventHandler) => {
+    sseSubscribersRef.current.add(handler);
+    return () => {
+      sseSubscribersRef.current.delete(handler);
+    };
+  }, []);
 
   const load = useCallback(async (silent = false, forceCoreData = false) => {
-    if (inFlightPromiseRef.current && silent && !forceCoreData) {
-      return inFlightPromiseRef.current;
-    }
+    if (!enabledRef.current || authStoppedRef.current) return;
 
     const fetchCore = forceCoreData || needCoreDataRef.current;
-    const run = (async () => {
+
+    if (inFlightRef.current) {
+      if (inFlightRef.current.includesCore || !fetchCore) {
+        return inFlightRef.current.promise;
+      }
+      // Wait for light load to finish, then fetch only the missing core endpoints
+      await inFlightRef.current.promise.catch(() => {});
+      if (!enabledRef.current || authStoppedRef.current) return;
+      const wid = currentWeddingIdRef.current;
+      if (wid) {
+        const coreSeq = ++requestSeqRef.current;
+        const encodedWid = encodeURIComponent(wid);
+        const [ov, hh, tr, rm, gr, pk, ct] = await Promise.allSettled([
+          weddingApiFetch(`/planner/weddings/${encodedWid}/overview`),
+          weddingApiFetch(`/planner/weddings/${encodedWid}/households`),
+          weddingApiFetch(`/planner/weddings/${encodedWid}/replies/triage`),
+          weddingApiFetch(`/planner/weddings/${encodedWid}/rooms`),
+          weddingApiFetch(`/planner/weddings/${encodedWid}/groups`),
+          weddingApiFetch(`/planner/weddings/${encodedWid}/pickups`),
+          weddingApiFetch(`/planner/weddings/${encodedWid}/chats/timeline`),
+        ]);
+        if (coreSeq !== requestSeqRef.current) return;
+        const hitAuth = [ov, hh, tr, rm, gr, pk, ct].some(
+          (r) => r.status === 'rejected' && isUnauthorizedError(r.reason)
+        );
+        if (hitAuth) {
+          authStoppedRef.current = true;
+          setCoreDataLoaded(false);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('tharo:wedding-auth-required'));
+          }
+          return;
+        }
+        if (ov.status === 'fulfilled') setCeremonies(ov.value.ceremonies || []);
+        if (hh.status === 'fulfilled') setHouseholds(hh.value.households || []);
+        if (tr.status === 'fulfilled') setTriage(tr.value);
+        if (rm.status === 'fulfilled') setRooms(rm.value.rooms || []);
+        if (gr.status === 'fulfilled') setGroups(gr.value.groups || []);
+        if (pk.status === 'fulfilled') setBatches(pk.value.batches || []);
+        if (ct.status === 'fulfilled' && ct.value) {
+          setChatTimeline({
+            outboundMessages: ct.value.outboundMessages || [],
+            inboundMessages: ct.value.inboundMessages || [],
+            threadMeta: ct.value.threadMeta || {},
+          });
+        }
+        const criticalSucceeded =
+          ov.status === 'fulfilled' || hh.status === 'fulfilled';
+        if (criticalSucceeded) {
+          setCoreDataLoaded(true);
+        }
+        return;
+      }
+    }
+
+    const seq = ++requestSeqRef.current;
+    let run: Promise<void> | undefined;
+    run = (async () => {
       if (!silent) setLoading(true);
       setLoadFailed(false);
       try {
         const weddingsRes = await weddingApiFetch('/planner/weddings');
+        if (seq !== requestSeqRef.current) return;
         const list: any[] = Array.isArray(weddingsRes?.weddings) ? weddingsRes.weddings : [];
         const demo: any | null = weddingsRes?.demoWedding || null;
         const allKnown = demo ? [...list, demo] : list;
@@ -314,6 +421,7 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
           list[0] ||
           demo ||
           null;
+        currentWeddingIdRef.current = selected?._id ? String(selected._id) : null;
         setWedding(selected);
 
         const agencyLevelCalls = Promise.allSettled([
@@ -328,6 +436,17 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
               Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/campaigns`)]).then((r) => r[0]),
               agencyLevelCalls,
             ]);
+            if (seq !== requestSeqRef.current) return;
+            const hitAuth =
+              (cmp.status === 'rejected' && isUnauthorizedError(cmp.reason)) ||
+              agencySettled.some((r) => r.status === 'rejected' && isUnauthorizedError(r.reason));
+            if (hitAuth) {
+              authStoppedRef.current = true;
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('tharo:wedding-auth-required'));
+              }
+              return;
+            }
             if (cmp.status === 'fulfilled' && Array.isArray(cmp.value?.campaigns)) {
               setCampaigns(cmp.value.campaigns);
             }
@@ -348,6 +467,16 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
               Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/campaigns`)]).then((r) => r[0]),
               agencyLevelCalls,
             ]);
+            if (seq !== requestSeqRef.current) return;
+            const allSettled = [ov, hh, tr, rm, gr, pk, ct, cmp, ...agencySettled];
+            if (allSettled.some((r) => r.status === 'rejected' && isUnauthorizedError(r.reason))) {
+              authStoppedRef.current = true;
+              setCoreDataLoaded(false);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('tharo:wedding-auth-required'));
+              }
+              return;
+            }
             if (ov.status === 'fulfilled') setCeremonies(ov.value.ceremonies || []);
             if (hh.status === 'fulfilled') setHouseholds(hh.value.households || []);
             if (tr.status === 'fulfilled') setTriage(tr.value);
@@ -365,40 +494,67 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
               setCampaigns(cmp.value.campaigns);
             }
             const [wb, tpl] = agencySettled;
-            if (wb.status === 'fulfilled') {
-              setWabaConfig(mapApiWabaConfig(wb.value));
-            }
+            if (wb.status === 'fulfilled') setWabaConfig(mapApiWabaConfig(wb.value));
             if (tpl.status === 'fulfilled' && Array.isArray(tpl.value?.templates)) {
               setTemplates(tpl.value.templates.map(normalizeApiTemplate));
             }
-            setCoreDataLoaded(true);
+            // Only mark core data loaded if critical core endpoints actually succeeded
+            if (ov.status === 'fulfilled' || hh.status === 'fulfilled') {
+              setCoreDataLoaded(true);
+            } else {
+              setCoreDataLoaded(false);
+              setLoadFailed(true);
+            }
           }
         } else {
           const [wb, tpl] = await agencyLevelCalls;
-          if (wb.status === 'fulfilled') {
-            setWabaConfig(mapApiWabaConfig(wb.value));
+          if (seq !== requestSeqRef.current) return;
+          if (
+            (wb.status === 'rejected' && isUnauthorizedError(wb.reason)) ||
+            (tpl.status === 'rejected' && isUnauthorizedError(tpl.reason))
+          ) {
+            authStoppedRef.current = true;
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('tharo:wedding-auth-required'));
+            }
+            return;
           }
+          if (wb.status === 'fulfilled') setWabaConfig(mapApiWabaConfig(wb.value));
           if (tpl.status === 'fulfilled' && Array.isArray(tpl.value?.templates)) {
             setTemplates(tpl.value.templates.map(normalizeApiTemplate));
           }
         }
-      } catch {
+      } catch (err) {
+        if (seq !== requestSeqRef.current) return;
+        if (isUnauthorizedError(err)) {
+          authStoppedRef.current = true;
+          setCoreDataLoaded(false);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('tharo:wedding-auth-required'));
+          }
+          return;
+        }
         setLoadFailed(true);
       } finally {
-        if (!silent) setLoading(false);
-        inFlightPromiseRef.current = null;
+        if (seq === requestSeqRef.current && !silent) setLoading(false);
+        if (run && inFlightRef.current?.promise === run) {
+          inFlightRef.current = null;
+        }
       }
     })();
 
-    inFlightPromiseRef.current = run;
+    inFlightRef.current = { promise: run, includesCore: fetchCore };
     return run;
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
+    authStoppedRef.current = false;
     void load(false);
-  }, [load]);
+  }, [enabled, load]);
 
   const ensureCoreData = useCallback(() => {
+    if (!enabledRef.current || authStoppedRef.current) return;
     if (!needCoreDataRef.current) {
       needCoreDataRef.current = true;
       setNeedCoreData(true);
@@ -410,72 +566,162 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
 
   // Listen for cross-component sender updates and active wedding context transitions
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!enabled || typeof window === 'undefined') return;
     const onSenderChanged = () => {
       void load(true);
     };
+    const onAuthRequired = () => {
+      authStoppedRef.current = true;
+    };
     window.addEventListener(WEDDING_SENDER_EVENT, onSenderChanged);
     window.addEventListener(WEDDING_ACTIVE_CHANGED_EVENT, onSenderChanged);
+    window.addEventListener('tharo:wedding-auth-required', onAuthRequired);
     return () => {
       window.removeEventListener(WEDDING_SENDER_EVENT, onSenderChanged);
       window.removeEventListener(WEDDING_ACTIVE_CHANGED_EVENT, onSenderChanged);
+      window.removeEventListener('tharo:wedding-auth-required', onAuthRequired);
     };
-  }, [load]);
+  }, [enabled, load]);
 
-  // Real-time cross-device WhatsApp chat & webhook updates via debounced Planner SSE + 60s fallback when SSE offline
+  // Single shared, debounced (400ms) Planner SSE hub with exponential backoff & 401/403 stop-retry guard
   useEffect(() => {
-    if (!wedding?._id || typeof window === 'undefined') return;
+    if (!enabled || !wedding?._id || typeof window === 'undefined' || authStoppedRef.current) {
+      return;
+    }
     const wid = encodeURIComponent(String(wedding._id));
     let es: EventSource | null = null;
+    let disposed = false;
+    let retryTimer: number | null = null;
+    let backoffMs = 2000;
+    const MAX_BACKOFF_MS = 30000;
     sseOpenRef.current = false;
 
-    try {
-      const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-      es = new EventSource(`${sseBase}/api/wedding/planner/weddings/${wid}/events/stream`, {
-        withCredentials: true,
-      });
-      const onUpdate = () => {
-        if (sseDebounceTimerRef.current !== null) {
-          window.clearTimeout(sseDebounceTimerRef.current);
+    const clearTimers = () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (sseDebounceTimerRef.current !== null) {
+        window.clearTimeout(sseDebounceTimerRef.current);
+        sseDebounceTimerRef.current = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (disposed || authStoppedRef.current || retryTimer !== null) return;
+      const delay = backoffMs;
+      backoffMs = Math.min(MAX_BACKOFF_MS, backoffMs * 2);
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        if (!disposed && !authStoppedRef.current) connect();
+      }, delay);
+    };
+
+    const connect = () => {
+      if (disposed || authStoppedRef.current) return;
+      try {
+        const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+        const nextEs = new EventSource(
+          `${sseBase}/api/wedding/planner/weddings/${wid}/events/stream`,
+          { withCredentials: true }
+        );
+        es = nextEs;
+
+        nextEs.onopen = () => {
+          if (disposed) {
+            nextEs.close();
+            return;
+          }
+          backoffMs = 2000;
+          sseOpenRef.current = true;
+          setSseConnected(true);
+        };
+
+        nextEs.onerror = () => {
+          sseOpenRef.current = false;
+          setSseConnected(false);
+          nextEs.close();
+          if (es === nextEs) es = null;
+          if (disposed || authStoppedRef.current) return;
+
+          // 401/403 stop-retry guard before scheduling reconnect
+          void fetch('/api/wedding/planner/agency', { credentials: 'include' })
+            .then((res) => {
+              if (disposed) return;
+              if (res.status === 401 || res.status === 403) {
+                authStoppedRef.current = true;
+                clearTimers();
+                window.dispatchEvent(new CustomEvent('tharo:wedding-auth-required'));
+                return;
+              }
+              scheduleReconnect();
+            })
+            .catch(() => {
+              if (!disposed && !authStoppedRef.current) scheduleReconnect();
+            });
+        };
+
+        const dispatchSseEvent = (eventType: string) => (evt: Event) => {
+          let payload: unknown = null;
+          const raw = (evt as MessageEvent)?.data;
+          if (typeof raw === 'string' && raw) {
+            try {
+              payload = JSON.parse(raw);
+            } catch {
+              payload = raw;
+            }
+          }
+          sseSubscribersRef.current.forEach((handler) => {
+            try {
+              handler(eventType, payload);
+            } catch {
+              // Isolate subscriber errors
+            }
+          });
+          if (sseDebounceTimerRef.current !== null) {
+            window.clearTimeout(sseDebounceTimerRef.current);
+          }
+          sseDebounceTimerRef.current = window.setTimeout(() => {
+            sseDebounceTimerRef.current = null;
+            void load(true);
+          }, 400);
+        };
+
+        for (const eventType of SHARED_PLANNER_SSE_EVENTS) {
+          nextEs.addEventListener(eventType, dispatchSseEvent(eventType));
         }
-        sseDebounceTimerRef.current = window.setTimeout(() => {
-          sseDebounceTimerRef.current = null;
-          void load(true);
-        }, 600);
-      };
-      es.onopen = () => {
-        sseOpenRef.current = true;
-      };
-      es.onerror = () => {
+      } catch {
         sseOpenRef.current = false;
-      };
-      es.addEventListener('chat.message_updated', onUpdate);
-      es.addEventListener('chat.pipo_mode_changed', onUpdate);
-      es.addEventListener('chat.status_updated', onUpdate);
-      es.addEventListener('chat.meta_updated', onUpdate);
-      es.addEventListener('reply.text_received', onUpdate);
-      es.addEventListener('reply.audio_received', onUpdate);
-      es.addEventListener('ceremony.status_changed', onUpdate);
-    } catch {
-      sseOpenRef.current = false;
-    }
+        setSseConnected(false);
+        scheduleReconnect();
+      }
+    };
+
+    connect();
 
     const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !sseOpenRef.current) {
+      if (
+        !disposed &&
+        !authStoppedRef.current &&
+        document.visibilityState === 'visible' &&
+        !sseOpenRef.current
+      ) {
         void load(true);
       }
     }, 60000);
 
     return () => {
+      disposed = true;
       es?.close();
       sseOpenRef.current = false;
-      if (sseDebounceTimerRef.current !== null) {
-        window.clearTimeout(sseDebounceTimerRef.current);
-        sseDebounceTimerRef.current = null;
-      }
+      setSseConnected(false);
+      clearTimers();
       window.clearInterval(interval);
     };
-  }, [wedding?._id, load]);
+  }, [enabled, wedding?._id, load]);
+
+  const reload = useCallback(() => load(false), [load]);
+  const silentReload = useCallback(() => load(true), [load]);
 
   return useMemo(
     () => ({
@@ -492,8 +738,10 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
       chatTimeline,
       loading,
       loadFailed,
-      reload: () => load(false),
-      silentReload: () => load(true),
+      sseConnected,
+      reload,
+      silentReload,
+      subscribeToWeddingSse,
       coreDataLoaded,
       ensureCoreData,
     }),
@@ -511,7 +759,10 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
       chatTimeline,
       loading,
       loadFailed,
-      load,
+      sseConnected,
+      reload,
+      silentReload,
+      subscribeToWeddingSse,
       coreDataLoaded,
       ensureCoreData,
     ]
@@ -519,18 +770,15 @@ function useActiveWeddingBundleState(initialSkipCoreData: boolean): InternalWedd
 }
 
 export const WeddingActiveBundleProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const value = useActiveWeddingBundleState(true);
+  const value = useActiveWeddingBundleState(true, true);
   return React.createElement(WeddingActiveBundleContext.Provider, { value }, children);
 };
-
-function useActiveWeddingBundleStandalone(skipCoreData: boolean): ActiveWeddingBundleValue {
-  return useActiveWeddingBundleState(skipCoreData);
-}
 
 export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }): ActiveWeddingBundleValue {
   const skipCoreData = Boolean(options?.skipCoreData);
   const shared = useContext(WeddingActiveBundleContext);
-  const shouldUseShared = Boolean(shared);
+  // Always called unconditionally (disabled when inside WeddingActiveBundleProvider)
+  const standalone = useActiveWeddingBundleState(skipCoreData, !shared);
 
   useEffect(() => {
     if (shared && !skipCoreData && !shared.coreDataLoaded) {
@@ -538,7 +786,5 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }): Ac
     }
   }, [shared, skipCoreData]);
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const standalone = shouldUseShared ? null : useActiveWeddingBundleStandalone(skipCoreData);
-  return (shared || standalone)!;
+  return shared || standalone;
 }

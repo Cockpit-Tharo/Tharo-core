@@ -1831,6 +1831,37 @@
   - `testPhase85CashfreeBilling.ts` (`EXIT=0`, Suite 25v).
   - `testPhase8bOcrAndHotelPack.ts` (`EXIT=0`, Suite 20v).
 
+---
+
+## Entry 048 — 2026-12-29 — Phase 2: Shell Pruning, 1:1 Salon Mobile Chrome, SSE/Auth Stability, Dashboard & All Weddings
+
+- **Who:** Dev Khush + AI Coding Assistant
+- **Base Commit:** `bb17432` (`develop`, local commit only — **NO `git push`**)
+- **Isolation:** Strictly inside Wedding writable zone (`web/src/components/weds/**` excluding Zone 1B, `web/src/weds/lib/weddingLifecycle.ts`, `web/src/components/widgets/WeddingBentoWidgets.tsx`, `web/src/config/verticals/weddingConfig.tsx`). **0 edits to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`), 0 edits to Zone 1B (`guest/**`, `themes/**`, `app/weds/**`), 0 edits to `frozen_rules`.**
+- **What Changed:**
+  1. **Stability, Consolidated SSE Hub & Auth Gate (`WeddingAuthGate.tsx`, `weddingTopBarShared.ts`, `WeddingAppShell.tsx`, `WeddingPlannerHubView.tsx`):**
+     - Added full-screen `WeddingAuthGate.tsx` hiding all authenticated sidebar/top-bar chrome behind OTP sign-in (`{ identifier, identifierType, purpose: 'planner_auth' }` + `{ role: 'planner', challengeId, code }`), mapping `PLANNER_NOT_FOUND`, `PLANNER_INACTIVE`, `HOST_PORTAL_DISABLED`, `OTP_RATE_LIMITED`, and keeping `POST /api/wedding/auth/dev-bootstrap` strictly click-only behind `NODE_ENV !== 'production'` + `localhost`.
+     - Exported `clearWeddingLocalSessionStorage()` & `performWeddingSignOut()` (wired into `WeddingUtilityRail`, `WeddingProfileSettingsModal`, and `WeddingMobileDock` — zero Salon `/login` redirect leak).
+     - Consolidated duplicate `EventSource` streams into one shared, 400ms-debounced SSE hub (`SHARED_PLANNER_SSE_EVENTS` with `room.hamper_updated`, `issue.created`, `issue.updated`; removed retired `guest.blessing_posted` / `media.moderated`) with exponential backoff (`2s -> 30s`) and `401/403` stop-retry guard.
+     - Fixed conditional hook violation, `inFlightRef` race, `run` TDZ self-reference, stale `requestSeqRef` / `detailsSeqRef` guards, false `coreDataLoaded = true`, and kept `WeddingPlannerHubView` permanently mounted across Top-Bar switches (`hidden` CSS toggle + `resize` event re-measure on re-entry).
+     - Stabilized shell callbacks (`useCallback` / `handleOpenSettings` declaration order) and added `data-tharo-workspace="true" data-salon-mint-selects="true"` to fallback error state.
+  2. **Navigation Pruning & 1:1 Salon OS Mobile Shell (`weddingConfig.tsx`, `WeddingNavRail.tsx`, `WeddingHeader.tsx`, `WeddingMobileDock.tsx`, `WeddingUtilityRail.tsx`, `WeddingCommandSearchModal.tsx`, `WeddingNextStepPopup.tsx`, `useWeddingNotifications.ts`, `useWeddingSuggestions.ts`, `WeddingBroadcastView.tsx`, `WeddingTopBarViews.tsx`, `WeddingAutomate*.tsx`):**
+     - Pruned desktop Left Sidebar & Mobile Drawer strictly to **9 items in 3 groups** (`Workspace`: `Dashboard`, `All Weddings` | `Operations`: `Ceremonies`, `Households & CSV`, `Rooms & Keys`, `Pickups & Vehicles` | `Setup`: `Theme & Invite Card`, `Configure`, `Host Portal`), removing `Live Control`, duplicate `Templates`, and `Memories & Archive` (legacy routes normalize cleanly to `ceremonies` / `dashboard` / Top-Bar `templates`).
+     - Converted Mobile Bottom Floating Pill Dock to **4 slots** (`Automate | Connect | Suggestions | Profile`) with real planner initials, Light/Dark/System theme toggle, Switch Account & Sign Out; synced swipe array; tightened Mobile Top Bar (`360px` headroom + circular `<` back button + gated Pipo orb); normalized single safe-area bottom clearance; removed `<1024px` `overflow-hidden` scroll traps; replaced `NextStepPopup` `MutationObserver` storm with debounced resize/drawer event listeners.
+  3. **Dashboard & 6 Live Bento Widgets (`WeddingPlannerHubView.tsx`, `useWeddingWidgets.ts`, `WeddingBentoWidgets.tsx`, `WeddingWidgetGrid.tsx`, `WeddingSetupProgressStrip.tsx`):**
+     - Removed `DEMO MODE`, `Share Links`, `On-Ground Hub`, `Preview & Share`, `Today | Week | Event`, `WeddingShareLinksDrawer`, `WeddingLiveControlView`, `WeddingRetentionArchiveView`, and retired widgets (`wedding_moments_and_table_qr`, `wedding_ground_crew_roster`, `wedding_readiness_radar` removed from registry/default layout).
+     - Replaced `GET /crew-passes` with `GET /issues` (`Open Guest Issues (N)` pill + lightweight read-only slide-over), added `Edit Widgets` / compact `⊞ ⌄` pill + `Refresh` + error pill only on sync failure, converted `WeddingSetupProgressStrip` into a slim collapsible 3-step `Draft Setup Checklist`.
+     - Upgraded the 6 default live widgets (`RSVP Overview` 4-status donut, `Happening Now / Next Ceremony` in `venueTimezone`, `Pending Replies & WhatsApp Inbox` + `Nudge X Pending Families`, `Rooms, Check-In & Hampers`, `Today's Arrivals & Pickups` 4-state mutually exclusive tracker, `Catering & Dietary Headcount` click routed to `ceremonies`), added clamped `WeddingProportionalTrack` (`0–100%`), enforced `WEDDING_ADMIN_ONLY_WIDGET_KEYS` in `WeddingWidgetGrid`, and scoped widget layout storage per `tharo_wedding_user_id` + `weddingId`.
+  4. **All Weddings & Lifecycle (`WeddingPortfolioView.tsx`, `weddingLifecycle.ts`):**
+     - Added `lifecycleStatus === 'completed'` priority in `resolveWeddingLifecycleStage`; removed `5-Minute Agency Launchpad` and `Pre-Sale Demo Mode` copy; added 6-tab `SalonSegmentedControl` (`All | Live | Active | Upcoming | Draft | Completed`) above the toolbar.
+     - Fixed fail-open `isAgencySuperAdmin`, gated 4th KPI click, fixed `viewingWedding` stale clear, single-dot slug regex, `openEditDrawer` falsy dates, `leadPartnerName` preservation, `dietaryPreset === 'custom'`, read-only auto-mapped timezone display, post-create `loadPortfolio` ordering, unguarded Create drawer `else` branch, prod-gated `Local Sandbox Tools` & `Grant +10 Dev Credits`, `TahoeConfirmPopover` guards, `#17181b` dark surfaces, `text-base md:text-xs` inputs, and `tahoe-touch-target` coverage.
+- **Verification Results (Observed 2026-12-29):**
+  - `web`: `npx next typegen` + `npx tsc --noEmit` + `npm run build` — **PASSED (`EXIT=0`, Next.js 16.4.6 Turbopack, 19/19 static pages)**.
+  - `ACTIVE_OS=wedding npm run verify:zone` — **PASSED (`EXIT=0`, `checked=32 files`)**.
+  - Banned strings audit across Phase 2 files: **0 hits** for `DEMO MODE`, `On-Ground Hub`, `5-Minute Agency Launchpad`, `DPDP`, `Reveal Lock`, `Gate 0-3`, `Auto-Schedule`, `Share Links`; only click-only localhost button handler invokes `/auth/dev-bootstrap`.
+  - Dead endpoints audit: **0 active calls** in Phase 2 files (`27` deferred Phase 3–6 hits logged separately).
+
+
 
 
 

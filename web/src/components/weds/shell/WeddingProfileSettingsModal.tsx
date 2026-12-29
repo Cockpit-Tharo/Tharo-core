@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { logoutAndRedirect } from '@/lib/api';
+import { performWeddingSignOut } from './WeddingAuthGate';
 import { WeddingTeamAccessSettingsSection } from '@/components/weds/planner/WeddingTeamAccessSettingsSection';
 import {
   WeddingAgencyIdentitySettingsSection,
@@ -721,11 +721,7 @@ export const WeddingSettingsModal: React.FC<{
                         <button
                           type="button"
                           onClick={() => {
-                            void fetch('/api/wedding/auth/logout', { method: 'POST', credentials: 'include' })
-                              .catch(() => {})
-                              .finally(() => {
-                                void logoutAndRedirect();
-                              });
+                            void performWeddingSignOut();
                           }}
                           className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                         >

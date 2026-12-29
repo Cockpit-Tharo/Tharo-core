@@ -105,9 +105,9 @@ function addWeddingIdsToStorage(storageKey: string, ids: string[]): void {
 
 function mapWeddingActionToSubTab(action: string, entityType?: string): string {
   if (action.startsWith('reply.')) return 'chats';
-  if (action.startsWith('ceremony.')) return 'live_control';
+  if (action.startsWith('ceremony.')) return 'ceremonies';
   if (action.startsWith('room.')) return 'rooms';
-  if (action.startsWith('pickup.') || action.startsWith('crew.')) return 'pickups';
+  if (action.startsWith('pickup.')) return 'pickups';
   if (action.startsWith('host.design') || action.startsWith('wedding.theme')) return 'theme_design';
   if (action.startsWith('wedding.esign') || action.startsWith('host.invite_draft')) return 'theme_design';
   if (action.startsWith('rsvp.') || action.startsWith('host.guest') || action.startsWith('family_')) {
@@ -123,6 +123,10 @@ export function useWeddingNotifications() {
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
   const [isPushPaused, setIsPushPaused] = useState<boolean>(false);
   const originalTitleRef = useRef<string>('');
+  const isSoundEnabledRef = useRef<boolean>(isSoundEnabled);
+  const isPushPausedRef = useRef<boolean>(isPushPaused);
+  isSoundEnabledRef.current = isSoundEnabled;
+  isPushPausedRef.current = isPushPaused;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -190,7 +194,7 @@ export function useWeddingNotifications() {
 
       if (silent) return;
 
-      if (isSoundEnabled) {
+      if (isSoundEnabledRef.current) {
         playSyntheticChime();
       }
 
@@ -198,7 +202,7 @@ export function useWeddingNotifications() {
         typeof window !== 'undefined' &&
         'Notification' in window &&
         Notification.permission === 'granted' &&
-        !isPushPaused
+        !isPushPausedRef.current
       ) {
         try {
           const banner = new Notification(newNotif.title, {
@@ -215,7 +219,7 @@ export function useWeddingNotifications() {
         }
       }
     },
-    [isSoundEnabled, isPushPaused]
+    []
   );
 
   // Hydrate ActivityLog notifications & subscribe to live Wedding SSE events

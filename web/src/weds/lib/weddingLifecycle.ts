@@ -21,6 +21,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * - `upcoming`: 30+ days out from startDate
  */
 export function resolveWeddingLifecycleStage(wedding: any, nowMs = Date.now()): WeddingLifecycleStage {
+  if (String(wedding?.lifecycleStatus || '').toLowerCase() === 'completed') {
+    return 'completed';
+  }
   const rawStatus = String(wedding?.status || 'active').toLowerCase();
   const startMs = wedding?.startDate ? new Date(wedding.startDate).getTime() : NaN;
   const endMs = wedding?.endDate ? new Date(wedding.endDate).getTime() : startMs;
