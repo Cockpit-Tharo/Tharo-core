@@ -568,7 +568,7 @@ router.post('/tenants/:tenantId/invite', requireSuperAdmin, async (req: Request,
     name: z.string().min(2),
     email: z.string().email(),
     password: z.string().min(8),
-    role: z.enum(['TENANT_ADMIN', 'AGENT', 'VIEWER']).default('AGENT'),
+    role: z.enum(['TENANT_ADMIN', 'MANAGER', 'AGENT', 'VIEWER']).default('AGENT'),
     assignedQueues: z.array(z.string()).default([])
   });
 

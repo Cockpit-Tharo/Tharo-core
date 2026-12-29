@@ -4,6 +4,7 @@ export type SettingsSectionId =
   | 'roles'
   | 'clinic'
   | 'integrations'
+  | 'salon_staff_bot'
   | 'wedding_catalogs'
   | 'billing'
   | 'security'
@@ -52,6 +53,7 @@ export function buildSettingsCatalog(
 ): SettingsModuleMeta[] {
   const permCount = verticalConfig?.permissionModules?.length ?? 12;
   const isWeddingOs = verticalConfig?.id === 'wedding_os';
+  const isSalonOs = verticalConfig?.id === 'salon';
 
   if (isWeddingOs) {
     return [
@@ -278,6 +280,33 @@ export function buildSettingsCatalog(
         'do not disturb'
       ]
     },
+    ...(isSalonOs
+      ? [
+          {
+            id: 'salon_staff_bot' as SettingsSectionId,
+            groupId: 'ai_messaging' as SettingsGroupId,
+            title: 'Staff WhatsApp Bot',
+            shortSubtitle: 'Self-service triggers, privacy guards & query audit log',
+            keywords: [
+              'staff bot',
+              'whatsapp bot',
+              'staff schedule',
+              'self service',
+              'triggers',
+              'commands',
+              'commission trigger',
+              'attendance trigger',
+              'leave trigger',
+              'walk-in slots',
+              'waitlist',
+              'service rates',
+              'low stock',
+              'eod summary',
+              'query log'
+            ]
+          }
+        ]
+      : []),
     {
       id: 'payments_gst',
       groupId: 'billing_security',
@@ -755,6 +784,15 @@ export function buildSettingsSearchItems(
             sectionTitle: titleOf('integrations'),
             subtitle: 'Pause outbound notifications overnight & map approved Meta template names per event',
             keywords: ['quiet hours', 'dnd', 'whatsapp', 'template map', 'booking confirm', 'birthday', 'rebooking', 'waitlist', 'payment recovery']
+          },
+          {
+            id: 'deep-salon-staff-whatsapp-bot',
+            sectionId: 'salon_staff_bot' as SettingsSectionId,
+            anchorId: 'salon-staff-whatsapp-bot',
+            title: 'Staff WhatsApp Self-Service Triggers & Audit Log',
+            sectionTitle: titleOf('salon_staff_bot'),
+            subtitle: '15 exact-word commands for stylists & managers (zero Meta fee, zero client phone leaks) + 90d query log',
+            keywords: ['staff bot', 'schedule', 'next client', 'commission', 'attendance', 'leave', 'free slots', 'rates', 'stock', 'eod', 'dues', 'audit log']
           },
           {
             id: 'deep-salon-pipo-governance',

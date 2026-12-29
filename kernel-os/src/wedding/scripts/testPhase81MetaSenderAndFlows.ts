@@ -62,13 +62,13 @@ async function main() {
   );
   process.env.WEDDING_FORCE_MOCK_MESSAGING = 'true';
 
-  // 1. Assert Meta Graph Version Compliance (zero v20.0 / v21.0)
+  // 1. Assert Meta Graph Version Compliance (zero v20.0 - v26.0 stale versions)
   const originalGraphEnv = process.env.META_GRAPH_API_VERSION;
   delete process.env.META_GRAPH_API_VERSION;
   const defaultVer = getWeddingMetaGraphVersion();
-  assert.equal(defaultVer, 'v24.0', 'Default Meta Graph API version should be v24.0');
-  assert.ok(!/v20\.0|v21\.0/.test(defaultVer), 'Meta Graph version must never use deprecated v20.0/v21.0');
-  assert.ok(getWeddingMetaGraphBaseUrl().endsWith('/v24.0'));
+  assert.equal(defaultVer, 'v27.0', 'Default Meta Graph API version should be v27.0');
+  assert.ok(!/v2[0-6]\.0/.test(defaultVer), 'Meta Graph version must never use deprecated v20.0-v26.0');
+  assert.ok(getWeddingMetaGraphBaseUrl().endsWith('/v27.0'));
   if (originalGraphEnv) process.env.META_GRAPH_API_VERSION = originalGraphEnv;
 
   const mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });

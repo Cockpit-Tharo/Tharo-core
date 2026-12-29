@@ -123,6 +123,8 @@ router.post('/data-deletion', async (req: Request, res: Response) => {
     await MetaDataDeletionRequest.create({
       confirmationCode,
       metaUserIdHash,
+      source: 'meta_callback',
+      maskedSubject: `Meta User sha256:${metaUserIdHash.slice(0, 6)}…${metaUserIdHash.slice(-4)}`,
       appId: process.env.META_APP_ID || undefined,
       status: 'completed',
       summary: {

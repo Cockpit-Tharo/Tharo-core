@@ -7,8 +7,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import axios from 'axios';
 import mongoose from 'mongoose';
 import Tenant from '../tenant/Tenant';
-
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 
 /**
  * Lightweight atomic R2 storage & operation COGS counter on Tenant.
@@ -170,7 +169,7 @@ export async function streamMediaToR2(
 
   try {
     // 1. Fetch ephemeral download URL from Meta
-    const metaRes = await axios.get(`${GRAPH_URL}/${mediaId}`, {
+    const metaRes = await axios.get(buildMetaGraphUrl(`/${mediaId}`), {
       headers: { Authorization: `Bearer ${accessToken}` },
       timeout: 15000,
     });

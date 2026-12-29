@@ -28,9 +28,9 @@ import {
 } from '../wallet/walletService';
 import { verifyAccessToken } from '../auth/authService';
 import { enqueueWebhookInbox, processWebhookInboxById } from './webhookDurabilityService';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 
 const router = Router();
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 
 function normalizePortalPhone(raw: string): string {
   const trimmed = String(raw || '').trim();
@@ -126,7 +126,7 @@ export async function dispatchInstagramReply(params: {
     savedMessageType = igAttachmentType === 'file' ? 'document' : (igAttachmentType as any);
 
     const mediaRes = await axios.post(
-      `${GRAPH_URL}/me/messages`,
+      buildMetaGraphUrl('/me/messages'),
       {
         recipient: { id: igScopedId },
         messaging_type: 'RESPONSE',
@@ -147,7 +147,7 @@ export async function dispatchInstagramReply(params: {
 
   if (cleanText) {
     const igRes = await axios.post(
-      `${GRAPH_URL}/me/messages`,
+      buildMetaGraphUrl('/me/messages'),
       {
         recipient: { id: igScopedId },
         messaging_type: 'RESPONSE',

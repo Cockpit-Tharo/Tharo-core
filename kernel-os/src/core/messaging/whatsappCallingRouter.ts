@@ -8,9 +8,9 @@ import Customer from './Customer';
 import CallRecord from '../../models/telephony/CallRecord';
 import { createSystemTimelineEvent } from './leadRoutingService';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 
 const router = Router();
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 
 router.use(requireAuth);
 router.use(enforceTenantScope);
@@ -93,7 +93,7 @@ router.get('/eligibility', async (req: Request, res: Response) => {
 // ── 2. POST /api/whatsapp-calling/call-permissions/request ─────────────────
 router.post(
   '/call-permissions/request',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {
@@ -138,7 +138,7 @@ router.post(
         rawResponse = { simulated: true, messages: [{ id: responseMessageId }] };
       } else {
         const graphRes = await axios.post(
-          `${GRAPH_URL}/${channel.phoneNumberId}/messages`,
+          buildMetaGraphUrl(`/${channel.phoneNumberId}/messages`),
           {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
@@ -185,7 +185,7 @@ router.post(
 // ── 3. POST /api/whatsapp-calling/outbound ─────────────────────────────────
 router.post(
   '/outbound',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {
@@ -224,7 +224,7 @@ router.post(
       }
 
       const graphRes = await axios.post(
-        `${GRAPH_URL}/${channel.phoneNumberId}/calls`,
+        buildMetaGraphUrl(`/${channel.phoneNumberId}/calls`),
         graphPayload,
         {
           headers: { Authorization: `Bearer ${channelToken}` },
@@ -263,7 +263,7 @@ router.post(
 // ── 4. POST /api/whatsapp-calling/accept : Accept Inbound WhatsApp Call ─────
 router.post(
   '/accept',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {
@@ -288,7 +288,7 @@ router.post(
       }
 
       const graphRes = await axios.post(
-        `${GRAPH_URL}/${channel.phoneNumberId}/calls`,
+        buildMetaGraphUrl(`/${channel.phoneNumberId}/calls`),
         graphPayload,
         {
           headers: { Authorization: `Bearer ${channelToken}` },
@@ -313,7 +313,7 @@ router.post(
 // ── 5. POST /api/whatsapp-calling/end : Terminate WhatsApp Call ─────────────
 router.post(
   '/end',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {
@@ -328,7 +328,7 @@ router.post(
       }
 
       const graphRes = await axios.post(
-        `${GRAPH_URL}/${channel.phoneNumberId}/calls`,
+        buildMetaGraphUrl(`/${channel.phoneNumberId}/calls`),
         {
           messaging_product: 'whatsapp',
           call_id: callId,
@@ -357,7 +357,7 @@ router.post(
 // ── 6. POST /api/whatsapp-calling/reconnect : Reconnect WhatsApp Call Leg ───
 router.post(
   '/reconnect',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'AGENT'),
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER', 'AGENT'),
   checkCallingEligibility,
   async (req: Request, res: Response) => {
     try {
@@ -382,7 +382,7 @@ router.post(
       }
 
       const graphRes = await axios.post(
-        `${GRAPH_URL}/${channel.phoneNumberId}/calls`,
+        buildMetaGraphUrl(`/${channel.phoneNumberId}/calls`),
         graphPayload,
         {
           headers: { Authorization: `Bearer ${channelToken}` },
@@ -449,7 +449,7 @@ router.get(
         try {
           const cleanDigits = String(customer.phone || '').replace(/\D/g, '');
           const graphRes = await axios.get(
-            `${GRAPH_URL}/${channel.phoneNumberId}/call_permissions`,
+            buildMetaGraphUrl(`/${channel.phoneNumberId}/call_permissions`),
             {
               params: { user_wa_id: cleanDigits },
               headers: { Authorization: `Bearer ${token}` },

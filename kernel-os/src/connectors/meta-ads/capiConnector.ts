@@ -1,8 +1,7 @@
 import axios from 'axios';
 import crypto from 'crypto';
 import { decryptSecret } from '../../core/security/secretCrypto';
-
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
+import { buildMetaGraphUrl } from '../../core/meta/metaGraphConfig';
 
 export type MetaCAPIEventName =
   | 'Schedule'
@@ -108,7 +107,7 @@ export async function sendMetaCAPIEvent(options: IMetaCAPIEventOptions) {
   }
 
   try {
-    const url = `${GRAPH_URL}/${pixelId}/events?access_token=${encodeURIComponent(resolvedToken)}`;
+    const url = buildMetaGraphUrl(`/${pixelId}/events?access_token=${encodeURIComponent(resolvedToken)}`);
     const response = await axios.post(url, payload);
     console.log(`[Meta CAPI] Dispatched "${eventName}" event to Pixel ${pixelId} (Events received: ${response.data.events_received})`);
     return { success: true, eventsReceived: response.data.events_received };

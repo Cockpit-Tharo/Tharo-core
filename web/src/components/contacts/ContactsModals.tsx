@@ -43,7 +43,7 @@ import {
   TeamAgentOption,
 } from '../chats/ChatAssignmentControls';
 
-const WRITE_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'];
+const WRITE_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'];
 const ADMIN_ROLES = ['TENANT_ADMIN', 'SUPER_ADMIN'];
 
 export interface TenantTagSummary {

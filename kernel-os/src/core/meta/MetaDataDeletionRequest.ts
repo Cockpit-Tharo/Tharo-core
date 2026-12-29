@@ -1,10 +1,15 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
 export type MetaDeletionStatus = 'pending' | 'completed' | 'failed';
+export type DataDeletionSource = 'meta_callback' | 'manual_hq' | 'website_request';
 
 export interface IMetaDataDeletionRequest extends Document {
   confirmationCode: string;
   metaUserIdHash: string;
+  source?: DataDeletionSource;
+  maskedSubject?: string;
+  note?: string;
+  processedBy?: string;
   appId?: string;
   status: MetaDeletionStatus;
   summary: {
@@ -27,6 +32,23 @@ const MetaDataDeletionRequestSchema = new Schema<IMetaDataDeletionRequest>(
       type: String,
       required: true,
       index: true,
+    },
+    source: {
+      type: String,
+      enum: ['meta_callback', 'manual_hq', 'website_request'],
+      default: 'meta_callback',
+    },
+    maskedSubject: {
+      type: String,
+      trim: true,
+    },
+    note: {
+      type: String,
+      trim: true,
+    },
+    processedBy: {
+      type: String,
+      trim: true,
     },
     appId: {
       type: String,

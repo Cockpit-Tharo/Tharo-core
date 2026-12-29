@@ -25,6 +25,11 @@ import { invalidateSalonReportCache } from '../salon/salonReportService';
 import { invalidateSalonTierCache } from '../salon/salonTierAndRoleGuards';
 import { buildEntitlementsForPlanTier, normalizeCanonicalPlanTier } from '../billing/planCatalog';
 import WebsiteLead from '../leads/WebsiteLead';
+import Customer from '../messaging/Customer';
+import MetaDataDeletionRequest from '../meta/MetaDataDeletionRequest';
+import SaasCheckoutOrder from '../billing/SaasCheckoutOrder';
+import WalletTransaction from '../wallet/WalletTransaction';
+import AiUsageLog from '../ai/AiUsageLog';
 import { isRedisAvailable, acquireLock, releaseLock } from '../resilience/redisClient';
 import { isBullMqEnabled } from '../queue/bullmqQueues';
 import PlatformRuntimeConfig, {
@@ -37,6 +42,16 @@ import PlatformRuntimeConfig, {
 import { invalidatePlatformTenantContextCache } from './platformStatusMiddleware';
 import { verifyTotpCode } from './totpService';
 import HqSession from './HqSession';
+import HqPasskey from './HqPasskey';
+import {
+  consumeWebAuthnChallenge,
+  createWebAuthnChallenge,
+  getAllowedHqWebAuthnOrigins,
+  resolveHqWebAuthnRpId,
+  toBase64Url,
+  verifyPasskeyAssertion,
+  verifyPasskeyRegistration,
+} from './webauthnService';
 import VendorSubscription from './VendorSubscription';
 import TenantDailyCogs from './TenantDailyCogs';
 import { runDailyCogsRollup, toUtcDateKey } from './cogsRollupService';
@@ -55,6 +70,8 @@ import { exportSupportAuditToWormR2 } from './supportAuditExporter';
 import { DEFAULT_USD_TO_INR_FX } from '../ai/geminiService';
 import {
   clearHqAuthCookie,
+  getHqSessionHours,
+  getHqSessionTtlMs,
   requireHqAuth,
   requireHqIpAllowlist,
   setHqAuthCookie,
@@ -83,18 +100,72 @@ function getConfiguredOwnerEmails(): Set<string> {
   );
 }
 
+async function issueHqOwnerSession(
+  req: Request,
+  res: Response,
+  user: { _id: mongoose.Types.ObjectId; email: string; name: string },
+  authMethod: 'password_passkey' | 'password_totp' | 'password_only'
+) {
+  const sid = `hq_${crypto.randomUUID()}`;
+  const expiresAt = new Date(Date.now() + getHqSessionTtlMs());
+  await HqSession.create({
+    sid,
+    ownerUserId: user._id,
+    ownerEmail: user.email,
+    ipAddress: req.ip || req.socket?.remoteAddress || 'unknown',
+    userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+    totpVerifiedAt: new Date(),
+    lastActiveAt: new Date(),
+    expiresAt,
+  });
+
+  const token = signHqToken({
+    sid,
+    userId: user._id.toString(),
+    email: user.email,
+    name: user.name,
+    role: 'PLATFORM_OWNER',
+    totpVerified: true,
+  });
+
+  setHqAuthCookie(res, token);
+
+  return res.status(200).json({
+    accessToken: token,
+    authMethod,
+    owner: {
+      userId: user._id.toString(),
+      email: user.email,
+      name: user.name,
+      role: 'PLATFORM_OWNER',
+      totpVerified: true,
+    },
+    session: {
+      sid,
+      expiresAt: expiresAt.toISOString(),
+      sessionHours: getHqSessionHours(),
+    },
+  });
+}
+
 /**
  * GET /api/hq/auth/config
- * Reports whether 2FA TOTP is currently enforced on HQ login (Stage 0 = false, Phase 6+ = true).
+ * Reports HQ authentication policy (TOTP requirement, Passkey support, and session window).
  */
 router.get('/auth/config', (_req: Request, res: Response) => {
   const requireTotp = process.env.HQ_REQUIRE_TOTP !== 'false';
-  return res.status(200).json({ requireTotp });
+  return res.status(200).json({
+    requireTotp,
+    passkeySupported: true,
+    sessionHours: getHqSessionHours(),
+  });
 });
 
 /**
  * POST /api/hq/auth/login
- * Authenticates a Platform Owner with email + password (+ mandatory 6-digit TOTP 2FA when HQ_REQUIRE_TOTP !== 'false').
+ * Authenticates a Platform Owner with email + password, then enforces either:
+ * 1) Hardware Passkey (Touch ID / Face ID / Windows Hello) when registered for the account, or
+ * 2) 6-digit TOTP authenticator code (mandatory backup when HQ_REQUIRE_TOTP !== 'false').
  */
 router.post('/auth/login', requireHqIpAllowlist, hqLoginLimiter, async (req: Request, res: Response) => {
   try {
@@ -102,21 +173,12 @@ router.post('/auth/login', requireHqIpAllowlist, hqLoginLimiter, async (req: Req
     const password = String(req.body?.password || '');
     const totpCode = String(req.body?.totpCode || '').trim();
     const requireTotp = process.env.HQ_REQUIRE_TOTP !== 'false';
-
-    if (!email || !password || (requireTotp && !totpCode)) {
-      return res.status(400).json({
-        error: requireTotp
-          ? 'Email, password, and 6-digit authenticator code are required.'
-          : 'Email and password are required.',
-        code: 'HQ_MISSING_CREDENTIALS',
-      });
-    }
-
     const totpSecret = (process.env.HQ_TOTP_SECRET || '').trim();
-    if (requireTotp && !totpSecret) {
-      return res.status(503).json({
-        error: 'HQ_TOTP_SECRET is not configured on the server.',
-        code: 'HQ_TOTP_NOT_CONFIGURED',
+
+    if (!email || !password) {
+      return res.status(400).json({
+        error: 'Email and password are required.',
+        code: 'HQ_MISSING_CREDENTIALS',
       });
     }
 
@@ -144,7 +206,60 @@ router.post('/auth/login', requireHqIpAllowlist, hqLoginLimiter, async (req: Req
       });
     }
 
-    if (requireTotp) {
+    const activePasskeys = await HqPasskey.find({
+      ownerUserId: user._id,
+      revokedAt: null,
+    })
+      .select('credentialId transports')
+      .lean();
+
+    // If the founder has registered at least one device passkey and did not submit a TOTP backup code,
+    // require cryptographic biometric/passkey verification before issuing any HQ session.
+    if (activePasskeys.length > 0 && !totpCode) {
+      const rpId = resolveHqWebAuthnRpId(req);
+      const { challenge, challengeToken, expiresAt } = await createWebAuthnChallenge({
+        type: 'authenticate',
+        ownerUserId: user._id,
+        ownerEmail: user.email,
+        rpId,
+      });
+
+      return res.status(200).json({
+        requiresPasskey: true,
+        passkeyChallengeToken: challengeToken,
+        expiresAt: expiresAt.toISOString(),
+        hasTotpFallback: Boolean(totpSecret),
+        deviceCount: activePasskeys.length,
+        options: {
+          challenge,
+          rpId,
+          timeout: 60000,
+          userVerification: 'required',
+          allowCredentials: activePasskeys.map((pk) => ({
+            id: pk.credentialId,
+            type: 'public-key',
+            ...(pk.transports && pk.transports.length > 0 ? { transports: pk.transports } : {}),
+          })),
+        },
+      });
+    }
+
+    // Either caller submitted a TOTP backup code, or no passkeys are registered yet.
+    const mustVerifyTotp = requireTotp || activePasskeys.length > 0;
+    if (mustVerifyTotp) {
+      if (!totpCode) {
+        return res.status(400).json({
+          error: 'Enter your 6-digit authenticator code to complete sign-in.',
+          code: 'HQ_MISSING_CREDENTIALS',
+          requiresTotp: true,
+        });
+      }
+      if (!totpSecret) {
+        return res.status(503).json({
+          error: 'HQ_TOTP_SECRET is not configured on the server.',
+          code: 'HQ_TOTP_NOT_CONFIGURED',
+        });
+      }
       const totpOk = verifyTotpCode(totpSecret, totpCode, { window: 1 });
       if (!totpOk) {
         return res.status(401).json({
@@ -152,49 +267,335 @@ router.post('/auth/login', requireHqIpAllowlist, hqLoginLimiter, async (req: Req
           code: 'HQ_TOTP_INVALID',
         });
       }
+      return issueHqOwnerSession(req, res, user, 'password_totp');
     }
 
-    const sid = `hq_${crypto.randomUUID()}`;
-    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    await HqSession.create({
-      sid,
-      ownerUserId: user._id,
-      ownerEmail: user.email,
-      ipAddress: req.ip || req.socket?.remoteAddress || 'unknown',
-      userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
-      totpVerifiedAt: new Date(),
-      lastActiveAt: new Date(),
-      expiresAt,
-    });
-
-    const token = signHqToken({
-      sid,
-      userId: user._id.toString(),
-      email: user.email,
-      name: user.name,
-      role: 'PLATFORM_OWNER',
-      totpVerified: true,
-    });
-
-    setHqAuthCookie(res, token);
-
-    return res.status(200).json({
-      accessToken: token,
-      owner: {
-        userId: user._id.toString(),
-        email: user.email,
-        name: user.name,
-        role: 'PLATFORM_OWNER',
-        totpVerified: true,
-      },
-      session: {
-        sid,
-        expiresAt: expiresAt.toISOString(),
-      },
-    });
+    return issueHqOwnerSession(req, res, user, 'password_only');
   } catch (err: any) {
     console.error('[HQ Login Error]', err?.message || err);
     return res.status(500).json({ error: 'Unable to complete HQ authentication.' });
+  }
+});
+
+/**
+ * POST /api/hq/auth/passkey/verify
+ * Verifies a WebAuthn passkey assertion (Touch ID / Face ID / Windows Hello) and issues an HQ session.
+ */
+router.post('/auth/passkey/verify', requireHqIpAllowlist, hqLoginLimiter, async (req: Request, res: Response) => {
+  try {
+    const challengeToken = String(req.body?.passkeyChallengeToken || '').trim();
+    const credential = req.body?.credential || {};
+    const credentialId = String(credential?.id || credential?.rawId || '').trim();
+    const response = credential?.response || {};
+
+    if (
+      !challengeToken ||
+      !credentialId ||
+      !response?.clientDataJSON ||
+      !response?.authenticatorData ||
+      !response?.signature
+    ) {
+      return res.status(400).json({
+        error: 'Incomplete passkey verification payload.',
+        code: 'HQ_PASSKEY_PAYLOAD_INVALID',
+      });
+    }
+
+    const challengeDoc = await consumeWebAuthnChallenge(challengeToken, 'authenticate');
+    if (!challengeDoc) {
+      return res.status(401).json({
+        error: 'Passkey verification session expired or already used. Sign in again.',
+        code: 'HQ_PASSKEY_CHALLENGE_EXPIRED',
+      });
+    }
+
+    const ownerAllowlist = getConfiguredOwnerEmails();
+    if (ownerAllowlist.size > 0 && !ownerAllowlist.has(challengeDoc.ownerEmail)) {
+      return res.status(403).json({
+        error: 'Account is not authorized for Owner Control Plane access.',
+        code: 'HQ_OWNER_NOT_ALLOWED',
+      });
+    }
+
+    const [user, passkey] = await Promise.all([
+      User.findOne({ _id: challengeDoc.ownerUserId, role: 'SUPER_ADMIN', isActive: true }),
+      HqPasskey.findOne({
+        ownerUserId: challengeDoc.ownerUserId,
+        credentialId,
+        revokedAt: null,
+      }),
+    ]);
+
+    if (!user || !passkey) {
+      return res.status(401).json({
+        error: 'Passkey is not recognized for this Founder account.',
+        code: 'HQ_PASSKEY_NOT_FOUND',
+      });
+    }
+
+    const allowedOrigins = getAllowedHqWebAuthnOrigins(req, challengeDoc.rpId);
+    let verified: { newCounter: number };
+    try {
+      verified = verifyPasskeyAssertion({
+        input: {
+          credentialId,
+          clientDataJSON: String(response.clientDataJSON),
+          authenticatorData: String(response.authenticatorData),
+          signature: String(response.signature),
+        },
+        expectedChallenge: challengeDoc.challenge,
+        expectedRpId: challengeDoc.rpId,
+        allowedOrigins,
+        publicKeySpkiBase64: passkey.publicKeySpkiBase64,
+        storedCounter: passkey.counter || 0,
+      });
+    } catch (verifyErr: any) {
+      return res.status(401).json({
+        error: verifyErr?.message || 'Passkey verification failed.',
+        code: 'HQ_PASSKEY_INVALID',
+      });
+    }
+
+    passkey.counter = verified.newCounter;
+    passkey.lastUsedAt = new Date();
+    await passkey.save();
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'HQ_PASSKEY_LOGIN',
+      summary: `Founder "${user.email}" verified HQ login via passkey "${passkey.deviceLabel}".`,
+      req,
+      details: { passkeyId: String(passkey._id), deviceLabel: passkey.deviceLabel },
+    });
+
+    return issueHqOwnerSession(req, res, user, 'password_passkey');
+  } catch (err: any) {
+    console.error('[HQ Passkey Verify Error]', err?.message || err);
+    return res.status(500).json({ error: 'Unable to verify passkey.' });
+  }
+});
+
+/**
+ * GET /api/hq/auth/passkeys
+ * Lists active hardware passkeys registered for the authenticated Platform Owner.
+ */
+router.get('/auth/passkeys', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const passkeys = await HqPasskey.find({
+      ownerUserId: req.hqOwner!.userId,
+      revokedAt: null,
+    })
+      .select('deviceLabel transports createdAt lastUsedAt algorithm')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      passkeys: passkeys.map((pk) => ({
+        _id: String(pk._id),
+        deviceLabel: pk.deviceLabel,
+        transports: pk.transports || [],
+        algorithm: pk.algorithm,
+        createdAt: pk.createdAt,
+        lastUsedAt: pk.lastUsedAt || null,
+      })),
+      hasTotpBackup: Boolean((process.env.HQ_TOTP_SECRET || '').trim()),
+      sessionHours: getHqSessionHours(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load passkeys.' });
+  }
+});
+
+/**
+ * POST /api/hq/auth/passkeys/register/options
+ * Generates WebAuthn registration options so the authenticated Founder can bind Touch ID / Face ID / Windows Hello.
+ */
+router.post('/auth/passkeys/register/options', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const owner = req.hqOwner!;
+    const rpId = resolveHqWebAuthnRpId(req);
+
+    const existing = await HqPasskey.find({
+      ownerUserId: owner.userId,
+      revokedAt: null,
+    })
+      .select('credentialId transports')
+      .lean();
+
+    const { challenge, challengeToken, expiresAt } = await createWebAuthnChallenge({
+      type: 'register',
+      ownerUserId: owner.userId,
+      ownerEmail: owner.email,
+      rpId,
+    });
+
+    return res.status(200).json({
+      registrationChallengeToken: challengeToken,
+      expiresAt: expiresAt.toISOString(),
+      options: {
+        challenge,
+        rp: {
+          name: 'Tharo Owner Control Plane',
+          id: rpId,
+        },
+        user: {
+          id: toBase64Url(Buffer.from(owner.userId, 'utf8')),
+          name: owner.email,
+          displayName: owner.name || owner.email,
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        timeout: 60000,
+        attestation: 'none',
+        authenticatorSelection: {
+          residentKey: 'preferred',
+          userVerification: 'required',
+        },
+        excludeCredentials: existing.map((pk) => ({
+          id: pk.credentialId,
+          type: 'public-key',
+          ...(pk.transports && pk.transports.length > 0 ? { transports: pk.transports } : {}),
+        })),
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Unable to prepare passkey registration.' });
+  }
+});
+
+/**
+ * POST /api/hq/auth/passkeys/register/verify
+ * Verifies WebAuthn registration response and saves the hardware passkey for future HQ sign-ins.
+ */
+router.post('/auth/passkeys/register/verify', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const owner = req.hqOwner!;
+    const challengeToken = String(req.body?.registrationChallengeToken || '').trim();
+    const deviceLabel = String(req.body?.deviceLabel || '').trim().slice(0, 80) || 'Founder Device';
+    const credential = req.body?.credential || {};
+    const response = credential?.response || {};
+
+    if (!challengeToken || !response?.clientDataJSON) {
+      return res.status(400).json({
+        error: 'Incomplete passkey registration payload.',
+        code: 'HQ_PASSKEY_REGISTER_INVALID',
+      });
+    }
+
+    const challengeDoc = await consumeWebAuthnChallenge(challengeToken, 'register');
+    if (!challengeDoc || String(challengeDoc.ownerUserId) !== String(owner.userId)) {
+      return res.status(401).json({
+        error: 'Passkey registration challenge expired or invalid. Try again.',
+        code: 'HQ_PASSKEY_CHALLENGE_EXPIRED',
+      });
+    }
+
+    const allowedOrigins = getAllowedHqWebAuthnOrigins(req, challengeDoc.rpId);
+    let verified: ReturnType<typeof verifyPasskeyRegistration>;
+    try {
+      verified = verifyPasskeyRegistration({
+        input: {
+          credentialId: String(credential?.id || ''),
+          rawId: String(credential?.rawId || ''),
+          clientDataJSON: String(response.clientDataJSON),
+          attestationObject: response.attestationObject ? String(response.attestationObject) : undefined,
+          publicKeySpkiBase64Url: response.publicKey ? String(response.publicKey) : undefined,
+          publicKeyAlgorithm:
+            typeof response.publicKeyAlgorithm === 'number' ? response.publicKeyAlgorithm : undefined,
+          authenticatorData: response.authenticatorData ? String(response.authenticatorData) : undefined,
+          transports: Array.isArray(response.transports) ? response.transports : undefined,
+        },
+        expectedChallenge: challengeDoc.challenge,
+        expectedRpId: challengeDoc.rpId,
+        allowedOrigins,
+      });
+    } catch (verifyErr: any) {
+      return res.status(400).json({
+        error: verifyErr?.message || 'Passkey registration verification failed.',
+        code: 'HQ_PASSKEY_REGISTER_FAILED',
+      });
+    }
+
+    const duplicate = await HqPasskey.findOne({ credentialId: verified.credentialId }).select('_id').lean();
+    if (duplicate) {
+      return res.status(409).json({
+        error: 'This device passkey is already registered.',
+        code: 'HQ_PASSKEY_DUPLICATE',
+      });
+    }
+
+    const created = await HqPasskey.create({
+      ownerUserId: new mongoose.Types.ObjectId(owner.userId),
+      ownerEmail: owner.email,
+      credentialId: verified.credentialId,
+      publicKeySpkiBase64: verified.publicKeySpkiBase64,
+      algorithm: verified.algorithm,
+      counter: verified.counter,
+      transports: verified.transports,
+      deviceLabel,
+      aaguid: verified.aaguid,
+    });
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'HQ_PASSKEY_REGISTERED',
+      summary: `Founder "${owner.email}" registered HQ passkey "${deviceLabel}".`,
+      req,
+      details: { passkeyId: String(created._id), deviceLabel },
+    });
+
+    return res.status(201).json({
+      success: true,
+      passkey: {
+        _id: String(created._id),
+        deviceLabel: created.deviceLabel,
+        transports: created.transports,
+        algorithm: created.algorithm,
+        createdAt: created.createdAt,
+        lastUsedAt: created.lastUsedAt,
+      },
+    });
+  } catch (err: any) {
+    console.error('[HQ Passkey Register Error]', err?.message || err);
+    return res.status(500).json({ error: 'Unable to register passkey.' });
+  }
+});
+
+/**
+ * DELETE /api/hq/auth/passkeys/:id
+ * Revokes a registered hardware passkey for the authenticated Platform Owner.
+ */
+router.delete('/auth/passkeys/:id', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid passkey ID.' });
+    }
+    const owner = req.hqOwner!;
+    const revoked = await HqPasskey.findOneAndUpdate(
+      { _id: req.params.id, ownerUserId: owner.userId, revokedAt: null },
+      { $set: { revokedAt: new Date() } },
+      { new: true }
+    );
+    if (!revoked) {
+      return res.status(404).json({ error: 'Passkey not found.' });
+    }
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'HQ_PASSKEY_REVOKED',
+      summary: `Founder "${owner.email}" revoked HQ passkey "${revoked.deviceLabel}".`,
+      req,
+      details: { passkeyId: String(revoked._id), deviceLabel: revoked.deviceLabel },
+    });
+
+    return res.status(200).json({ success: true, revokedId: String(revoked._id) });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to revoke passkey.' });
   }
 });
 
@@ -2611,6 +3012,749 @@ router.post('/ops/run-job', requireHqAuth, async (req: Request, res: Response) =
     return res.status(500).json({ error: err?.message || `Failed to run "${job}".` });
   } finally {
     await releaseLock(lockKey, lockToken).catch(() => {});
+  }
+});
+
+/**
+ * Helper: strictly masks any personal identifier before storing/returning in HQ compliance logs
+ * so HQ operators see verifiable audit trails without raw customer PII exposure.
+ */
+function maskComplianceIdentifier(
+  type: 'email' | 'phone' | 'meta_user_id' | 'tenant_slug',
+  raw: string,
+  hashHex: string
+): string {
+  const clean = raw.trim();
+  if (type === 'email') {
+    const [local = '', domain = ''] = clean.split('@');
+    if (local && domain) {
+      const prefix = local.slice(0, Math.min(2, local.length));
+      return `${prefix}***@${domain}`;
+    }
+  }
+  if (type === 'phone') {
+    const digits = clean.replace(/\D/g, '');
+    if (digits.length >= 4) {
+      return `***${digits.slice(-4)}`;
+    }
+  }
+  if (type === 'tenant_slug') {
+    return `Workspace: ${clean.toLowerCase()}`;
+  }
+  return `Meta ID sha256:${hashHex.slice(0, 6)}…${hashHex.slice(-4)}`;
+}
+
+function formatMaskedDeletionRow(doc: any) {
+  const hubBase = (process.env.PUBLIC_HUB_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://tharo.tech')
+    .trim()
+    .replace(/\/+$/, '');
+  const hashStr = String(doc.metaUserIdHash || '');
+  const maskedHash =
+    hashStr.length >= 10
+      ? `sha256:${hashStr.slice(0, 6)}…${hashStr.slice(-4)}`
+      : hashStr
+      ? `sha256:${hashStr}`
+      : '—';
+
+  return {
+    _id: String(doc._id),
+    confirmationCode: String(doc.confirmationCode || ''),
+    source: doc.source || 'meta_callback',
+    maskedSubject: doc.maskedSubject || maskedHash,
+    maskedHash,
+    appId: doc.appId || null,
+    status: doc.status || 'completed',
+    customerRecordsRedacted: Number(doc.summary?.customerRecordsRedacted || 0),
+    note: doc.note || '',
+    processedBy: doc.processedBy || null,
+    requestedAt: doc.requestedAt || doc.createdAt,
+    completedAt: doc.completedAt || null,
+    statusPortalUrl: `${hubBase}/data-deletion?code=${encodeURIComponent(String(doc.confirmationCode || ''))}`,
+  };
+}
+
+/**
+ * GET /api/hq/data-deletion-requests
+ * Lists anonymized / masked Meta Callback & Manual DPDP Data Deletion audit requests.
+ */
+router.get('/data-deletion-requests', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const statusFilter = String(req.query.status || 'all').trim().toLowerCase();
+    const search = String(req.query.search || '').trim();
+    const query: Record<string, any> = {};
+
+    if (['pending', 'completed', 'failed'].includes(statusFilter)) {
+      query.status = statusFilter;
+    }
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.$or = [
+        { confirmationCode: { $regex: escaped, $options: 'i' } },
+        { maskedSubject: { $regex: escaped, $options: 'i' } },
+        { source: { $regex: escaped, $options: 'i' } },
+        { note: { $regex: escaped, $options: 'i' } },
+      ];
+    }
+
+    const [rows, allForStats] = await Promise.all([
+      MetaDataDeletionRequest.find(query)
+        .sort({ requestedAt: -1, createdAt: -1 })
+        .limit(100)
+        .lean(),
+      MetaDataDeletionRequest.find({})
+        .select('status summary.customerRecordsRedacted')
+        .lean(),
+    ]);
+
+    let completed = 0;
+    let pending = 0;
+    let failed = 0;
+    let totalRecordsRedacted = 0;
+    for (const r of allForStats as any[]) {
+      if (r.status === 'completed') completed += 1;
+      else if (r.status === 'pending') pending += 1;
+      else if (r.status === 'failed') failed += 1;
+      totalRecordsRedacted += Number(r.summary?.customerRecordsRedacted || 0);
+    }
+
+    return res.status(200).json({
+      requests: rows.map(formatMaskedDeletionRow),
+      summary: {
+        total: allForStats.length,
+        completed,
+        pending,
+        failed,
+        totalRecordsRedacted,
+      },
+      metaCallbackConfigured: Boolean((process.env.META_APP_SECRET || '').trim()),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load data deletion requests.' });
+  }
+});
+
+const HqManualDeletionSchema = z.object({
+  identifierType: z.enum(['email', 'phone', 'meta_user_id', 'tenant_slug']),
+  identifier: z.string().trim().min(3).max(160),
+  note: z.string().trim().max(300).optional(),
+  executeNow: z.boolean().default(true),
+  deactivateUserAccount: z.boolean().default(false),
+});
+
+/**
+ * POST /api/hq/data-deletion-requests
+ * Executes or logs a verified DPDP / Meta user data deletion request directly from HQ,
+ * redacting matching Customer PII (strictly masked in audit logs) and issuing a public
+ * `tharo_del_...` confirmation link verifiable on `https://tharo.tech/data-deletion`.
+ */
+router.post('/data-deletion-requests', requireHqAuth, async (req: Request, res: Response) => {
+  const parsed = HqManualDeletionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Valid identifierType and identifier (min 3 chars) are required.' });
+  }
+
+  const { identifierType, identifier, note, executeNow, deactivateUserAccount } = parsed.data;
+  const normalizedRaw =
+    identifierType === 'email' || identifierType === 'tenant_slug'
+      ? identifier.toLowerCase()
+      : identifier;
+  const hashHex = crypto.createHash('sha256').update(`${identifierType}:${normalizedRaw}`).digest('hex');
+  const maskedSubject = maskComplianceIdentifier(identifierType, normalizedRaw, hashHex);
+  const confirmationCode = `tharo_del_${crypto.randomBytes(8).toString('hex')}`;
+
+  try {
+    let redactedCount = 0;
+
+    if (executeNow) {
+      let customerFilter: Record<string, any> | null = null;
+      if (identifierType === 'email') {
+        customerFilter = { email: { $regex: `^${normalizedRaw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } };
+      } else if (identifierType === 'phone') {
+        const digits = normalizedRaw.replace(/\D/g, '');
+        const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+        if (last10.length >= 7) {
+          customerFilter = { phone: { $regex: `${last10.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$` } };
+        }
+      } else if (identifierType === 'meta_user_id') {
+        customerFilter = { $or: [{ instagramScopedId: normalizedRaw }, { bsuid: normalizedRaw }] };
+      } else if (identifierType === 'tenant_slug') {
+        const targetTenant = await Tenant.findOne({ slug: normalizedRaw }).select('_id').lean();
+        if (!targetTenant) {
+          return res.status(404).json({ error: `Workspace "${normalizedRaw}" not found.` });
+        }
+        customerFilter = { tenantId: targetTenant._id };
+      }
+
+      if (customerFilter) {
+        const redactionRes = await Customer.updateMany(
+          customerFilter,
+          {
+            $set: {
+              name: 'Deleted User',
+              whatsappName: 'Deleted User',
+              isDeleted: true,
+            },
+            $unset: {
+              instagramScopedId: 1,
+              bsuid: 1,
+              email: 1,
+              notes: 1,
+            },
+          },
+          { controlPlaneBypass: true } as any
+        );
+        redactedCount = redactionRes.modifiedCount || 0;
+      }
+
+      if (deactivateUserAccount && identifierType === 'email') {
+        const targetUser = await User.findOne({ email: normalizedRaw }).select('_id role').lean();
+        if (targetUser && targetUser.role !== 'SUPER_ADMIN') {
+          await Promise.all([
+            User.updateOne(
+              { _id: targetUser._id },
+              {
+                $set: {
+                  isActive: false,
+                  name: 'Deleted Account',
+                  primaryMobile: '',
+                },
+              }
+            ),
+            UserSession.updateMany(
+              { userId: targetUser._id, revokedAt: { $exists: false } },
+              { $set: { revokedAt: new Date(), revokedReason: 'hq_data_deletion' } }
+            ),
+          ]);
+          invalidateAuthStatusCache({ userId: String(targetUser._id) });
+        }
+      }
+    }
+
+    const now = new Date();
+    const doc = await MetaDataDeletionRequest.create({
+      confirmationCode,
+      metaUserIdHash: hashHex,
+      source: 'manual_hq',
+      maskedSubject,
+      note: note || undefined,
+      processedBy: req.hqOwner?.email || 'hq-owner',
+      appId: process.env.META_APP_ID || undefined,
+      status: executeNow ? 'completed' : 'pending',
+      summary: {
+        customerRecordsRedacted: redactedCount,
+      },
+      requestedAt: now,
+      ...(executeNow ? { completedAt: now } : {}),
+    });
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'HQ_DATA_DELETION_PROCESSED',
+      summary: `HQ ${executeNow ? 'executed' : 'logged'} data deletion request ${confirmationCode} (${maskedSubject}, redacted=${redactedCount}).`,
+      req,
+      details: {
+        confirmationCode,
+        source: 'manual_hq',
+        maskedSubject,
+        redactedCount,
+        executeNow,
+      },
+    });
+
+    return res.status(201).json({
+      success: true,
+      request: formatMaskedDeletionRow(doc),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to process data deletion request.' });
+  }
+});
+
+/**
+ * PATCH /api/hq/data-deletion-requests/:id
+ * Updates status or audit note on a compliance deletion request.
+ */
+router.patch('/data-deletion-requests/:id', requireHqAuth, async (req: Request, res: Response) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid deletion request ID.' });
+  }
+  const status = req.body?.status;
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : undefined;
+  const patch: Record<string, any> = {
+    processedBy: req.hqOwner?.email || 'hq-owner',
+  };
+  if (typeof status === 'string' && ['pending', 'completed', 'failed'].includes(status)) {
+    patch.status = status;
+    if (status === 'completed') patch.completedAt = new Date();
+  }
+  if (note !== undefined) patch.note = note;
+
+  try {
+    const updated = await MetaDataDeletionRequest.findByIdAndUpdate(
+      req.params.id,
+      { $set: patch },
+      { new: true }
+    ).lean();
+    if (!updated) return res.status(404).json({ error: 'Deletion request not found.' });
+    return res.status(200).json({
+      success: true,
+      request: formatMaskedDeletionRow(updated),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update deletion request.' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HQ LIVE BILLING, CASHFREE PAYMENTS & WALLET LEDGER (Phase 3)
+// Financial oversight strictly without customer operational PII / chat content.
+// ─────────────────────────────────────────────────────────────────────────────
+
+function maskEmailForHq(email?: string | null): string {
+  const clean = String(email || '').trim().toLowerCase();
+  const [local, domain] = clean.split('@');
+  if (!local || !domain) return '';
+  if (local.length <= 2) return `${local[0] || '*'}*@${domain}`;
+  return `${local.slice(0, 2)}***@${domain}`;
+}
+
+/**
+ * GET /api/hq/billing/overview
+ * Executive Cashfree collections, subscription vs top-up split, Pipo credit liability,
+ * Gemini 3.1 Flash-Lite + STT cost (30d), and live Cashfree environment badge.
+ */
+router.get('/billing/overview', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const now = new Date();
+    const days = Math.min(365, Math.max(1, Number(req.query.days || 30) || 30));
+    const windowStart = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+
+    const cashfreeAppId = Boolean(String(process.env.CASHFREE_APP_ID || '').trim());
+    const cashfreeSecret = Boolean(String(process.env.CASHFREE_SECRET_KEY || '').trim());
+    const cashfreeEnv = process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox';
+
+    const [
+      orderTotalsAll,
+      orderTotalsWindow,
+      pendingFailedCounts,
+      walletStats,
+      aiCostAgg,
+      tenants,
+    ] = await Promise.all([
+      SaasCheckoutOrder.aggregate([
+        { $match: { status: 'paid' } },
+        {
+          $group: {
+            _id: '$orderType',
+            totalInr: { $sum: { $ifNull: ['$amountInr', 0] } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      SaasCheckoutOrder.aggregate([
+        { $match: { status: 'paid', paidAt: { $gte: windowStart } } },
+        {
+          $group: {
+            _id: '$orderType',
+            totalInr: { $sum: { $ifNull: ['$amountInr', 0] } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      SaasCheckoutOrder.aggregate([
+        { $match: { status: { $in: ['pending', 'failed'] } } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+      WalletTransaction.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: windowStart },
+            type: 'credit',
+            category: {
+              $in: ['pipo_credit_pack', 'calling_credit_pack', 'calling_did_rental', 'manual_recharge', 'auto_recharge'],
+            },
+          },
+        },
+        {
+          $group: {
+            _id: '$category',
+            totalInr: {
+              $sum: {
+                $cond: [
+                  { $in: ['$category', ['pipo_credit_pack', 'calling_credit_pack', 'calling_did_rental']] },
+                  { $ifNull: ['$packPriceInr', 0] },
+                  { $ifNull: ['$amount', 0] },
+                ],
+              },
+            },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      AiUsageLog.aggregate([
+        { $match: { createdAt: { $gte: windowStart } } },
+        {
+          $group: {
+            _id: null,
+            costInr: { $sum: { $ifNull: ['$estimatedCostInr', 0] } },
+            requests: { $sum: 1 },
+            tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+          },
+        },
+      ]),
+      Tenant.find({})
+        .select('name slug vertical planTier billingStatus active wallet pipoCredits callingCredits')
+        .lean(),
+    ]);
+
+    const sumOrders = (rows: any[], types?: string[]) =>
+      rows.reduce((sum, r) => {
+        if (types && !types.includes(String(r._id))) return sum;
+        return sum + Number(r.totalInr || 0);
+      }, 0);
+
+    const subTypes = ['new_workspace', 'plan_upgrade'];
+    const addonTypes = ['pipo_credit_pack', 'calling_credit_pack', 'india_did_activation', 'meta_wallet_recharge'];
+
+    const statusCountMap: Record<string, number> = { pending: 0, failed: 0 };
+    for (const r of pendingFailedCounts as any[]) {
+      statusCountMap[String(r._id)] = Number(r.count || 0);
+    }
+
+    let totalPipoUnallocatedCredits = 0;
+    let totalPipoBranchCredits = 0;
+    let totalCallingCredits = 0;
+    let totalInrWalletLiability = 0;
+
+    const workspaceBalances = (tenants as any[]).map((t) => {
+      const unalloc =
+        Math.max(0, Number(t.pipoCredits?.monthlyRemaining || 0)) +
+        Math.max(0, Number(t.pipoCredits?.topUpBalance || 0));
+      const branchSum = Array.isArray(t.pipoCredits?.branchAllocations)
+        ? t.pipoCredits.branchAllocations.reduce(
+            (s: number, b: any) => s + Math.max(0, Number(b?.balance || 0)),
+            0
+          )
+        : 0;
+      const callBal =
+        Math.max(0, Number(t.callingCredits?.monthlyRemaining || 0)) +
+        Math.max(0, Number(t.callingCredits?.topUpBalance || 0));
+      const inrBal = Number(t.wallet?.balance || 0);
+
+      totalPipoUnallocatedCredits += unalloc;
+      totalPipoBranchCredits += branchSum;
+      totalCallingCredits += callBal;
+      totalInrWalletLiability += inrBal;
+
+      return {
+        tenantId: String(t._id),
+        name: t.name,
+        slug: t.slug,
+        vertical: t.vertical || 'general',
+        planTier: t.planTier || 'basic',
+        billingStatus: t.billingStatus || 'active',
+        active: t.active !== false,
+        inrWalletBalance: Number(inrBal.toFixed(2)),
+        pipoUnallocatedCredits: unalloc,
+        pipoBranchAllocatedCredits: branchSum,
+        pipoTotalCredits: unalloc + branchSum,
+        pipoUsedThisCycle: Number(t.pipoCredits?.usedThisCycle || 0),
+        callingCredits: callBal,
+        didActive: Boolean(t.callingCredits?.didActive),
+      };
+    });
+
+    const aiSummary = (aiCostAgg as any[])[0] || { costInr: 0, requests: 0, tokens: 0 };
+    const walletPackTopupInr = (walletStats as any[]).reduce(
+      (sum, r) => sum + Number(r.totalInr || 0),
+      0
+    );
+
+    return res.status(200).json({
+      success: true,
+      daysWindow: days,
+      cashfree: {
+        environment: cashfreeEnv,
+        configured: cashfreeAppId && cashfreeSecret,
+      },
+      gemini: {
+        model: process.env.WEDDING_PIPO_MODEL || 'gemini-3.1-flash-lite',
+        configured: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
+        costInrWindow: Number((aiSummary.costInr || 0).toFixed(2)),
+        requestsWindow: Number(aiSummary.requests || 0),
+        tokensWindow: Number(aiSummary.tokens || 0),
+      },
+      revenue: {
+        allTimeTotalInr: Number(sumOrders(orderTotalsAll as any[]).toFixed(2)),
+        windowTotalInr: Number(sumOrders(orderTotalsWindow as any[]).toFixed(2)),
+        windowSubscriptionsInr: Number(sumOrders(orderTotalsWindow as any[], subTypes).toFixed(2)),
+        windowAddonsInr: Number(sumOrders(orderTotalsWindow as any[], addonTypes).toFixed(2)),
+        windowWalletCreditsInr: Number(walletPackTopupInr.toFixed(2)),
+        pendingOrdersCount: statusCountMap.pending || 0,
+        failedOrdersCount: statusCountMap.failed || 0,
+      },
+      liabilities: {
+        totalPipoUnallocatedCredits,
+        totalPipoBranchCredits,
+        totalPipoCredits: totalPipoUnallocatedCredits + totalPipoBranchCredits,
+        totalCallingCredits,
+        totalInrWalletLiability: Number(totalInrWalletLiability.toFixed(2)),
+      },
+      workspaceBalances: workspaceBalances.sort(
+        (a, b) => b.pipoTotalCredits + b.inrWalletBalance - (a.pipoTotalCredits + a.inrWalletBalance)
+      ),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load billing overview.' });
+  }
+});
+
+/**
+ * GET /api/hq/billing/orders
+ * Paginated Cashfree checkout orders across all workspaces (`SaasCheckoutOrder`).
+ */
+router.get('/billing/orders', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const limit = Math.min(100, Math.max(10, Number(req.query.limit || 40) || 40));
+    const status = String(req.query.status || '').trim();
+    const orderType = String(req.query.orderType || '').trim();
+    const tenantId = String(req.query.tenantId || '').trim();
+    const search = String(req.query.search || '').trim();
+
+    const filter: Record<string, any> = {};
+    if (['pending', 'paid', 'failed'].includes(status)) filter.status = status;
+    if (
+      [
+        'new_workspace',
+        'plan_upgrade',
+        'pipo_credit_pack',
+        'calling_credit_pack',
+        'india_did_activation',
+        'meta_wallet_recharge',
+      ].includes(orderType)
+    ) {
+      filter.orderType = orderType;
+    }
+    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+      const oid = new mongoose.Types.ObjectId(tenantId);
+      filter.$or = [{ tenantId: oid }, { targetTenantId: oid }];
+    }
+    if (search) {
+      const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$and = [
+        ...(filter.$and || []),
+        { $or: [{ orderId: rx }, { cfPaymentId: rx }, { workspaceName: rx }, { packId: rx }] },
+      ];
+    }
+
+    const [orders, total] = await Promise.all([
+      SaasCheckoutOrder.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate('userId', 'name email')
+        .populate('tenantId', 'name slug vertical')
+        .populate('targetTenantId', 'name slug vertical')
+        .lean(),
+      SaasCheckoutOrder.countDocuments(filter),
+    ]);
+
+    const rows = (orders as any[]).map((o) => {
+      const ws = o.targetTenantId || o.tenantId;
+      return {
+        _id: String(o._id),
+        orderId: o.orderId,
+        orderType: o.orderType || 'new_workspace',
+        workspaceName: ws?.name || o.workspaceName || 'New Workspace',
+        workspaceSlug: ws?.slug || null,
+        tenantId: ws?._id ? String(ws._id) : null,
+        vertical: ws?.vertical || o.vertical,
+        planTier: o.planTier,
+        packId: o.packId || null,
+        credits: o.credits || null,
+        amountInr: Number(o.amountInr || 0),
+        currency: o.currency || 'INR',
+        status: o.status,
+        paymentStatus: o.paymentStatus || null,
+        cfOrderId: o.cfOrderId || null,
+        cfPaymentId: o.cfPaymentId || null,
+        ownerName: o.userId?.name || 'Customer',
+        ownerEmailMasked: maskEmailForHq(o.userId?.email),
+        paidAt: o.paidAt || null,
+        fulfilledAt: o.fulfilledAt || null,
+        fulfillmentError: o.fulfillmentError || null,
+        createdAt: o.createdAt,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      page,
+      limit,
+      total,
+      orders: rows,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load billing orders.' });
+  }
+});
+
+/**
+ * GET /api/hq/billing/transactions
+ * Paginated immutable `WalletTransaction` credit/debit ledger across all workspaces.
+ */
+router.get('/billing/transactions', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const limit = Math.min(100, Math.max(10, Number(req.query.limit || 50) || 50));
+    const walletScope = String(req.query.walletScope || '').trim();
+    const type = String(req.query.type || '').trim();
+    const tenantId = String(req.query.tenantId || '').trim();
+    const category = String(req.query.category || '').trim();
+
+    const filter: Record<string, any> = {};
+    if (['inr', 'pipo_credits', 'calling_credits'].includes(walletScope)) {
+      filter.walletScope = walletScope;
+    }
+    if (['credit', 'debit'].includes(type)) filter.type = type;
+    if (category && category !== 'all') filter.category = category;
+    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+      filter.tenantId = new mongoose.Types.ObjectId(tenantId);
+    }
+
+    const [txs, total] = await Promise.all([
+      WalletTransaction.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate('tenantId', 'name slug vertical')
+        .populate('performedBy', 'name email')
+        .lean(),
+      WalletTransaction.countDocuments(filter),
+    ]);
+
+    const rows = (txs as any[]).map((tx) => ({
+      _id: String(tx._id),
+      tenantId: tx.tenantId?._id ? String(tx.tenantId._id) : String(tx.tenantId),
+      workspaceName: tx.tenantId?.name || 'Workspace',
+      workspaceSlug: tx.tenantId?.slug || null,
+      vertical: tx.tenantId?.vertical || 'general',
+      walletScope: tx.walletScope || 'inr',
+      type: tx.type,
+      amount: Number(tx.amount || 0),
+      creditsDelta: tx.creditsDelta ?? null,
+      packPriceInr: tx.packPriceInr ?? null,
+      balanceBefore: Number(tx.balanceBefore || 0),
+      balanceAfter: Number(tx.balanceAfter || 0),
+      category: tx.category,
+      description: tx.description,
+      reference: tx.reference || null,
+      branchId: tx.branchId || null,
+      performedBy: tx.performedBy?.name || (tx.performedBy?.email ? maskEmailForHq(tx.performedBy.email) : 'System'),
+      createdAt: tx.createdAt,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      page,
+      limit,
+      total,
+      transactions: rows,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load wallet transactions.' });
+  }
+});
+
+/**
+ * GET /api/hq/workspaces/:tenantId/wallet-ledger
+ * Complete single-workspace financial drill-down for HQ owners (zero client chat/CRM PII).
+ */
+router.get('/workspaces/:tenantId/wallet-ledger', requireHqAuth, async (req: Request, res: Response) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.tenantId)) {
+    return res.status(400).json({ error: 'Invalid tenant ID.' });
+  }
+  try {
+    const oid = new mongoose.Types.ObjectId(req.params.tenantId);
+    const [tenant, orders, transactions, ai30d] = await Promise.all([
+      Tenant.findById(oid)
+        .select('name slug vertical planTier billingStatus subscriptionStatus wallet pipoCredits callingCredits metaBilling')
+        .lean(),
+      SaasCheckoutOrder.find({ $or: [{ tenantId: oid }, { targetTenantId: oid }] })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
+      WalletTransaction.find({ tenantId: oid })
+        .sort({ createdAt: -1 })
+        .limit(80)
+        .lean(),
+      AiUsageLog.aggregate([
+        {
+          $match: {
+            tenantId: oid,
+            createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            costInr: { $sum: { $ifNull: ['$estimatedCostInr', 0] } },
+            requests: { $sum: 1 },
+            tokens: { $sum: { $ifNull: ['$totalTokens', 0] } },
+          },
+        },
+      ]),
+    ]);
+
+    if (!tenant) return res.status(404).json({ error: 'Workspace not found.' });
+    const t: any = tenant;
+    const unalloc =
+      Math.max(0, Number(t.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(t.pipoCredits?.topUpBalance || 0));
+    const branchAllocations = Array.isArray(t.pipoCredits?.branchAllocations)
+      ? t.pipoCredits.branchAllocations
+      : [];
+    const branchSum = branchAllocations.reduce(
+      (s: number, b: any) => s + Math.max(0, Number(b?.balance || 0)),
+      0
+    );
+
+    return res.status(200).json({
+      success: true,
+      workspace: {
+        tenantId: String(t._id),
+        name: t.name,
+        slug: t.slug,
+        vertical: t.vertical,
+        planTier: t.planTier,
+        billingStatus: t.billingStatus,
+        subscriptionStatus: t.subscriptionStatus,
+        inrWalletBalance: Number(t.wallet?.balance || 0),
+        pipoCredits: {
+          planTierKey: t.pipoCredits?.planTierKey || null,
+          monthlyQuota: Number(t.pipoCredits?.monthlyQuota || 0),
+          monthlyRemaining: Number(t.pipoCredits?.monthlyRemaining || 0),
+          topUpBalance: Number(t.pipoCredits?.topUpBalance || 0),
+          unallocatedPool: unalloc,
+          branchAllocatedTotal: branchSum,
+          totalAvailable: unalloc + branchSum,
+          usedThisCycle: Number(t.pipoCredits?.usedThisCycle || 0),
+          branchAllocations,
+        },
+        callingCredits: {
+          didActive: Boolean(t.callingCredits?.didActive),
+          monthlyRemaining: Number(t.callingCredits?.monthlyRemaining || 0),
+          topUpBalance: Number(t.callingCredits?.topUpBalance || 0),
+        },
+        aiCost30d: (ai30d as any[])[0] || { costInr: 0, requests: 0, tokens: 0 },
+      },
+      orders,
+      transactions,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load workspace wallet ledger.' });
   }
 });
 

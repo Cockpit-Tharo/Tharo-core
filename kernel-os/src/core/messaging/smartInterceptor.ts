@@ -32,8 +32,8 @@ import { leakyBucketPacer } from '../resilience/rateLimiter';
 import { systemLogService } from '../logging';
 import { evaluateCxSurveillance } from '../ai/aiCopilotService';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 const FREE_SERVICE_MONTHLY_LIMIT = 1000;
 const UTILITY_RATE_INR = 0.115;
 
@@ -941,7 +941,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
           contentType: baseMime
         });
         const uploadRes = await executeWithMetaBackoff(() =>
-          axios.post(`${GRAPH_URL}/${channel.phoneNumberId}/media`, formData, {
+          axios.post(buildMetaGraphUrl(`/${channel.phoneNumberId}/media`), formData, {
             headers: {
               Authorization: `Bearer ${decryptedChToken}`,
               ...formData.getHeaders()
@@ -987,7 +987,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
         contentType: baseMime,
       });
       const uploadRes = await executeWithMetaBackoff(() =>
-        axios.post(`${GRAPH_URL}/${channel.phoneNumberId}/media`, formData, {
+        axios.post(buildMetaGraphUrl(`/${channel.phoneNumberId}/media`), formData, {
           headers: {
             Authorization: `Bearer ${decryptedChToken}`,
             ...formData.getHeaders(),
@@ -1177,8 +1177,8 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
         templateDoc?.category === 'MARKETING' &&
         Boolean((channel as any).marketingMessagesApiEnabled);
       const url = useMarketingMessagesApi
-        ? `${GRAPH_URL}/${channel.phoneNumberId}/marketing_messages`
-        : `${GRAPH_URL}/${channel.phoneNumberId}/messages`;
+        ? buildMetaGraphUrl(`/${channel.phoneNumberId}/marketing_messages`)
+        : buildMetaGraphUrl(`/${channel.phoneNumberId}/messages`);
       const response = await executeWithMetaBackoff(() =>
         axios.post(url, payload, {
           headers: {
@@ -1239,6 +1239,14 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       if (errorCode === 131063) {
         throw new Error(
           `Marketing Messages API requires WABA opt-in/eligibility in Meta Business Manager (Meta Error 131063): ${errData?.message || 'Account not eligible'}`
+        );
+      }
+
+      // Meta error code 131049 / 131066: Per-recipient marketing frequency / quality / max-price suppression.
+      // Never trip channel circuit breaker or flag customer as invalid/opted-out.
+      if (errorCode === 131049 || errorCode === 131066) {
+        throw new Error(
+          `Marketing template delivery suppressed by Meta recipient quality/frequency limits (Meta Error ${errorCode}): ${errData?.message || 'Recipient cap reached'}. Do not auto-retry.`
         );
       }
 
@@ -1528,7 +1536,7 @@ export async function sendTypingIndicator(params: {
   }
 
   await axios.post(
-    `${GRAPH_URL}/${channel.phoneNumberId}/messages`,
+    buildMetaGraphUrl(`/${channel.phoneNumberId}/messages`),
     {
       messaging_product: 'whatsapp',
       status: 'read',
@@ -1554,7 +1562,7 @@ export async function sendTypingIndicator(params: {
 
 /**
  * Upload raw media buffer directly to Meta WhatsApp Cloud API Media endpoint
- * POST https://graph.facebook.com/v22.0/{phoneNumberId}/media
+ * POST https://graph.facebook.com/v27.0/{phoneNumberId}/media
  */
 export async function uploadMediaToMeta(params: {
   tenantId: string;
@@ -1604,7 +1612,7 @@ export async function uploadMediaToMeta(params: {
   });
 
   const uploadRes = await executeWithMetaBackoff(() =>
-    axios.post(`${GRAPH_URL}/${channel!.phoneNumberId}/media`, formData, {
+    axios.post(buildMetaGraphUrl(`/${channel!.phoneNumberId}/media`), formData, {
       headers: {
         Authorization: `Bearer ${uploadToken}`,
         ...formData.getHeaders(),

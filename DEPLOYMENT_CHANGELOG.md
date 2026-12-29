@@ -15,6 +15,274 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.28-dev (29 December 2026)
+
+### Platform-Wide Meta Graph API `v24.0` to `v27.0` Upgrade, Dynamic Resolver & `v27.0` Hardening (`kernel-os` + `web` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 29 December 2026
+* **Feature / Modification (`kernel-os`, `web`, `uncomplic8`)**:
+  - **Centralized Dynamic Meta Graph Config (`kernel-os/src/core/meta/metaGraphConfig.ts`):**
+    - Added single runtime resolver exporting `DEFAULT_META_GRAPH_VERSION = 'v27.0'`, `getMetaGraphVersion()`, `getMetaGraphBaseUrl()`, and `buildMetaGraphUrl(path)` so future Meta version bumps update in one place and runtime env overrides always apply without import-time staleness.
+  - **Core Backend Migration (18 files + `kernel-os/.env.example`):**
+    - Upgraded `kernel-os/.env.example` (`META_GRAPH_API_VERSION=v27.0`) and converted all 18 core Meta Graph callers (`server.ts`, `whatsAppCallingService.ts`, `capiConnector.ts`, `leadAdsIngestor.ts`, `omnichannelRouter.ts`, `whatsappOtpService.ts`, `templateSyncService.ts`, `developerApiRouter.ts`, `channelRouter.ts`, `coexOnboardingHelper.ts`, `customerRouter.ts`, `flowRouter.ts`, `groupRouter.ts`, `metaBillingService.ts`, `numberVerifier.ts`, `smartInterceptor.ts`, `whatsappCallingRouter.ts`, `r2StorageService.ts`) to dynamic `buildMetaGraphUrl()` / `getMetaGraphVersion()` calls.
+    - Cleaned stale `v22.0` comments in `templateSyncService.ts`, `smartInterceptor.ts`, and `numberVerifier.ts`.
+  - **Meta `v25.0` to `v27.0` Compliance Hardening:**
+    - `webhookRouter.ts`: Added explicit handling for `account_update` `CALLING_VOICEMAIL_AUTO_ENABLED` and `change.field === 'account_settings_update'` with safe multi-key lookup (`metadata.phone_number_id` -> `display_phone_number` -> `entry.id` WABA fallback -> safe log + `200 OK`), broadcasting non-breaking `channel:settings_updated` without disconnecting channels or tripping circuit breakers.
+    - `smartInterceptor.ts` & `webhookRouter.ts`: Explicitly treated Meta marketing recipient-quality/frequency/max-price suppression codes `131049` and `131066` as non-retryable per-message failures without tripping channel circuit breakers, setting `customer.optOut`, or marking phones invalid.
+    - `errorTaxonomy.ts`: Added calm customer-facing resolution playbooks for `131049`, `131066`, and `131063` (using valid `OPEN_TEMPLATES` / `NAVIGATE` CTA action types).
+    - `testMeta2026AndCoexParity.ts`: Updated assertions to `v27.0` and added Fix 7 verifying `131049`/`131066` non-retryable non-opt-out guards plus `account_settings_update` and `CALLING_VOICEMAIL_AUTO_ENABLED` webhooks.
+  - **Wedding Zone Migration (`UNLOCK_ZONES=wedding`, strictly 2 files):**
+    - `MetaWhatsAppWeddingAdapter.ts`: Bumped `getWeddingMetaGraphVersion()` default from `'v24.0'` to `'v27.0'` and added isolated `NON_RETRYABLE_MARKETING_CAP_CODES` (`131049`, `131066`) so retries stop cleanly for that single `MessageJob` without affecting guest opt-out or phone validity.
+    - `testPhase81MetaSenderAndFlows.ts`: Updated version compliance assertions to `'v27.0'` (`!/v2[0-6]\.0/`).
+  - **Frontend FB JS SDK & Env Templates (`tharo-core/web` + `uncomplic8`):**
+    - Updated `web/.env.example`, `ConnectorsView.tsx`, `SimulatorView.tsx`, `web/src/lib/metaEmbeddedSignup.ts`, `uncomplic8/.env.example`, and `uncomplic8/src/lib/metaEmbeddedSignup.ts` to default `'v27.0'` while preserving `extras: { version: 'v5', setup: {} }`.
+* **Meta `v25.0` to `v27.0` Audit Outcome**:
+  - Zero occurrences of deprecated/removed legacy Graph params (`date_format`, `pretty=1`, `debug=all`, root `GET /?ids=`, `If-None-Match`, `metadata=1`, Commerce Order Management endpoints, `/{catalog-id}/batch`, `is_phone_sms_verify_enabled`, `total_video_consumption_rate`).
+  - Both frontends already run Embedded Signup `version: 'v5'`; mTLS stays OFF with HMAC-SHA256 (`X-Hub-Signature-256`) primary.
+  - Zero edits to frozen/protected zones (`salon`, `salon_shell`, `clinic`, `real_estate`, `frozen_rules`).
+* **Verification**:
+  - **Stale Version Scan (`v20.0` to `v26.0`)**: `0` active stale Meta Graph API refs remaining.
+  - **Zone Guard (`UNLOCK_ZONES=wedding ACTIVE_OS=salon npm run verify:zone`)**: PASS (`checked=75 files, activeOs=salon`).
+  - **Builds**: `kernel-os` `npm run type-check && npm run build` PASS; `web` `npx tsc --noEmit && npm run build` PASS (19 routes); `uncomplic8` `npx tsc --noEmit && npx eslint && npm run build` PASS (37/37 static pages).
+  - **Automated Suites**: `testMeta2026AndCoexParity.ts` PASS (incl. Fix 7), `testPlatformWhatsappOtpAuth.ts` PASS, `testP02CoexWebhooksAndSignup.ts` PASS, `testBsuidWebhooksAndDispatch.ts` PASS, `testP3ARedisSseAndCircuitBreaker.ts` PASS, `testSystemLogging.ts` PASS (`19 passed, 0 failed`). `testPhase81MetaSenderAndFlows.ts`: L65-71 `v27.0` assertions PASS; L82 exited `1` on pre-existing `403 PLANNER_NOT_FOUND` (commit `8185321` closed planner OTP auto-signup; outside scope).
+* **Why Added / Business Necessity**: Aligns all Meta Graph API, WhatsApp Cloud API, Marketing Messages API, Ads/CAPI, Calling, Flows, and Embedded Signup SDK calls with Meta's current `v27.0` platform release while preventing false circuit-breaker trips and unhandled `v27.0` webhook events.
+* **Decision Rationale & Architecture**: Centralizing core URL resolution in `metaGraphConfig.ts` eliminates 18 duplicated import-time constants without coupling Wedding OS across zone boundaries, and isolating `131049`/`131066` in dedicated non-retryable checks guarantees single-message throttles never poison contact opt-out state or channel health.
+
+---
+
+## Release: v3.14.27-dev (29 December 2026)
+
+### Plan Recommender Range-Parser Bug Fix, Honest Salon/Clinic Tiers & Real Estate Commercial Bands (`kernel-os` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 29 December 2026
+* **Feature / Modification (`kernel-os`, `uncomplic8`)**:
+  - **Fixed `parseUpperBoundCount('1-5') -> 15` Upsell Bug (`kernel-os/src/core/billing/planCatalog.ts`):**
+    - Replaced naive digit concatenation (`s.replace(/[^0-9]/g, '')`) with explicit regex range parsing (`(\d+) - (\d+)`, `(\d+)+`, single integer) so `'1-5'` parses as `5` instead of `15` (which previously forced every smallest-team user into Pro `₹4,999`).
+    - Decoupled Basic features (`POS billing`, `WhatsApp broadcasts`, up to 4 workflows, 1,000 AI credits) from Pro-only triggers so eligible single-location salons reliably receive `basic` (`₹2,499/mo`), including when `automationLevel` is `unsure`.
+  - **Vertical Pricing Alignment (`planCatalog.ts`, `uncomplic8/src/data/pricing.ts`, `tharoCoreClient.ts`, `PlanRecommenderQuiz.tsx`):**
+    - Added transparent rupee tiers (`₹2,499` / `₹4,999` / `₹9,999` / Custom) to **Dental & Clinic OS** while keeping `launchStatus: 'coming_soon'` until live launch.
+    - Kept **Wedding & Events OS**, **Real Estate Broker OS**, and **Real Estate Developer OS** on Talk to Sales (`priceInr: null`) with honest commercial band guidance inside the recommender:
+      - `broker_os`: added dedicated Q2 WA line options (`1 / 2-3 / 4-8 / 9+`); small 2 to 3 person CP -> `brokerage_suite` (`~₹4,999/mo` baseline), multi-pod / mandate firm -> `brokerage_scale` (`~₹9,999/mo` band), `9+` WhatsApp lines / bespoke CRM -> `custom`.
+      - `developer_os`: single active project -> `developer_suite` (`~₹9,999/mo` band), multi-project / ERP -> `custom`.
+    - Updated `PlanRecommenderQuiz.tsx` result heading to display indicative rupee prices for `coming_soon` Clinic suggestions while preserving the onboarding callback form.
+  - **Expanded Automated Tests (`kernel-os/src/scripts/testSharedWebsiteLeadsAndDynamicPricing.ts`):** Added assertions covering Salon Basic (`1-5` logins & `unsure`), Pro, Ultra, Custom, Dental Basic (`₹2,499`, `coming_soon`), Broker small CP vs `9+` WA Custom, and Developer single project.
+* **Verification**:
+  - **Zone Guard (`npm run verify:zone`)**: PASS (`0` edits to protected zones).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS; `testSharedWebsiteLeadsAndDynamicPricing.ts` PASS.
+  - **Website (`uncomplic8`)**: `npx tsc --noEmit` PASS, `npx eslint` PASS.
+* **Why Added / Business Necessity**: Eliminates unintended upsell of eligible `₹2,499` solo salons and clinics to `₹4,999`, keeps public pricing strictly on Salon and Clinic for now, and sets realistic commercial expectations for channel partner, mandate, developer, and event inquiries.
+* **Decision Rationale & Architecture**: Centralizes range parsing and vertical tier rules inside `planCatalog.ts` with mirrored static fallback definitions in `uncomplic8` so both online and fallback quiz paths stay honest and consistent without exposing unlaunched self-serve checkouts.
+
+---
+
+## Release: v3.14.26-dev (29 December 2026)
+
+### HQ Hardware Passkeys (WebAuthn), Standalone Scroll & Onboarding Redesign, Role Isolation & 6-Question Plan Recommender (`kernel-os` + `web` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 29 December 2026
+* **Feature / Modification (`kernel-os`, `web`, `uncomplic8`)**:
+  - **HQ Hardware Passkey Auth (Touch ID / Face ID / Windows Hello) + TOTP Recovery Backup + 12h Multi-Device Sessions:**
+    - Added `kernel-os/src/core/hq/HqPasskey.ts` (`HqPasskey` + TTL `HqWebAuthnChallenge` models) and `kernel-os/src/core/hq/webauthnService.ts` (zero-dependency Node `crypto` WebAuthn ES256/RS256 verifier with CBOR/COSE decoding, `rpIdHash`, `origin`, `UP`/`UV` biometric checks, monotonic `signCount`, and atomic single-use challenge consumption).
+    - Extended `kernel-os/src/core/hq/hqAuthMiddleware.ts`, `HqSession.ts`, `hqRouter.ts`, and `.env.example` with configurable `HQ_SESSION_HOURS` (default `12`, clamped `1..24`), `HQ_RP_ID`, two-step Password -> Passkey login (`POST /api/hq/auth/passkey/verify`) with TOTP fallback, and authenticated passkey CRUD (`GET /api/hq/auth/passkeys`, `POST /api/hq/auth/passkeys/register/options`, `POST /api/hq/auth/passkeys/register/verify`, `DELETE /api/hq/auth/passkeys/:id`). Supports unlimited concurrent partner devices and independent 12h sessions.
+    - Added `web/src/lib/hqPasskeyClient.ts`, `web/src/components/hq/HqPasskeysModal.tsx`, updated `web/src/app/hq/login/page.tsx` (Password -> Biometric Passkey with TOTP recovery toggle), and added the Passkeys device manager modal in `web/src/app/hq/page.tsx`.
+    - Added automated test suite `kernel-os/src/scripts/testHqPasskeyAuth.ts`.
+  - **Super Admin / Demo Salon Role Isolation (`kernel-os/src/scripts/`):**
+    - Fixed `seedLaunchSalons.ts` so seeded launch demo owners (`Himank L` and `Ronak R`) are provisioned as tenant-isolated `TENANT_ADMIN` (`owner` membership) instead of global `SUPER_ADMIN`, with a safety guard excluding `HQ_OWNER_EMAILS` / `SUPER_ADMIN_EMAIL`. Updated `testLaunchSalonsVaultAndSupport.ts` assertions to match.
+    - Enhanced `seedSuperAdmin.ts` with email normalization and `--reset-password` (syncs password hash, activates owner account, and revokes stale `HqSession` documents).
+  - **Standalone Scroll-Lock Fixes & UI Redesign (`tharo-core/web`):**
+    - Fixed scroll clipping caused by protected `globals.css` (`html, body { overflow: hidden; height: 100dvh; }`) by wrapping standalone pages (`web/src/app/onboarding/page.tsx`, `web/src/components/auth/ZeroAccessHoldingView.tsx`, `web/src/app/login/page.tsx`, `web/src/app/hq/login/page.tsx`, `web/src/app/hq/page.tsx`) in `fixed inset-0 h-[100dvh] w-full overflow-y-auto`.
+    - Redesigned `salon.tharo.tech/onboarding` into a minimal Salon-first 2-column checkout experience and redesigned `ZeroAccessHoldingView.tsx` with Title Case greeting, Plan Finder link, Copy Email, and live invite refresh.
+    - Fixed ESLint `react-hooks/refs` in `GoogleSignInButton.tsx` across `tharo-core/web` and `uncomplic8`.
+  - **Product-Wise 6-Question Plan Recommender (`kernel-os` + `uncomplic8`):**
+    - Upgraded `recommendPlanFromQuiz()` and `RecommendPlanSchema` in `planCatalog.ts` and `saasCheckoutRouter.ts` to evaluate 6 inputs (`teamSize`, `whatsappNumbers`, `branchCount`, `priority`, `automationLevel`, `integrations`) and return `needsSalesConsultation`, `confidence`, and `matchedSignals`.
+    - Rebuilt `uncomplic8/src/components/pricing/PlanRecommenderQuiz.tsx` with universal Q1/Q2 + domain-specific Q3 to Q6, removed upfront "Talk to Sales" badges on industry tiles, and fixed top onboarding stepper overlap in `AuthFlow.module.css`.
+* **Verification**:
+  - **Zone Guard (`npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS; `testHqPasskeyAuth.ts` PASS; `testP5AHqIsolatedAuth.ts` PASS; `testSharedWebsiteLeadsAndDynamicPricing.ts` PASS; `testLaunchSalonsVaultAndSupport.ts` PASS.
+  - **Frontend (`tharo-core/web`)**: `npx tsc --noEmit` PASS.
+  - **Website (`uncomplic8`)**: `npx tsc --noEmit` PASS, `npx eslint` PASS.
+* **Why Added / Business Necessity**: Secures Owner HQ (`hq.tharo.tech`) with phishing-resistant hardware Passkeys usable simultaneously across all three partners' laptops without daily 2FA code fatigue, eliminates Super Admin role overlap with demo salon accounts, fixes stuck scroll on standalone onboarding/holding/HQ pages, and turns the plan finder into an accurate consultative recommendation engine.
+* **Decision Rationale & Architecture**: Implemented WebAuthn verification natively with Node `crypto` (zero added npm supply-chain dependencies) backed by single-use MongoDB TTL challenges so verification remains multi-instance safe, and isolated standalone route scroll containers via `fixed inset-0 h-[100dvh] overflow-y-auto` to preserve `globals.css` inside the protected `salon` zone.
+
+---
+
+## Release: v3.14.25-dev (28 December 2026)
+
+### Phase 5: Google Identity Services Sign-In Across `tharo.tech` & `salon.tharo.tech` (`kernel-os` + `web` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os`, `web`, `uncomplic8`)**:
+  - **Backend Verification & Endpoints (`kernel-os/src/core/auth/authRouter.ts`):**
+    - Added `GET /api/auth/google/config` (returns `{ enabled, clientId }` so frontends automatically render the Google button once `GOOGLE_CLIENT_ID` is set on Render without requiring a rebuild).
+    - Added `POST /api/auth/google` (rate-limited via `googleAuthLimiter`, verifies Google Identity Services ID tokens server-side against `https://oauth2.googleapis.com/tokeninfo` with strict `aud === GOOGLE_CLIENT_ID`, `iss`, `exp`, and `email_verified` checks via exported `validateGoogleTokenInfoClaims()`).
+    - Finds or creates the `User` by verified email (assigning an unusable random bcrypt hash for new Google-only users), enforces TOTP 2FA challenge if enabled on existing accounts (`requires2FA`, `TOTP_REQUIRED` / `INVALID_TOTP`), and issues the standard JWT + `.tharo.tech` HttpOnly refresh cookie + `activeWorkspaces`/`pendingInvites`.
+  - **Frontend Components & Pages (`web` + `uncomplic8`):**
+    - Added `web/src/components/auth/GoogleSignInButton.tsx` and mounted it on `web/src/app/login/page.tsx` with full dark-mode sync and TOTP 2FA step support (`pendingGoogleCredential`).
+    - Added `googleSignIn()` to `uncomplic8/src/lib/tharoCoreClient.ts`, added `uncomplic8/src/components/auth/GoogleSignInButton.tsx`, and mounted it on both `/login` (`signin_with`) and `/signup` (`signup_with`) inside `uncomplic8/src/components/auth/AuthEntryCard.tsx` wired into `finishAuthenticatedSession()` and dedicated 2FA handling.
+    - Documented `GOOGLE_CLIENT_ID` / `NEXT_PUBLIC_GOOGLE_CLIENT_ID` across `kernel-os/.env.example`, `web/.env.example`, and `uncomplic8/.env.example`.
+  - **Automated Verification (`kernel-os/src/scripts/testGoogleAuth.ts`):** Unit tests for claim validation (`aud`, `iss`, `exp`, `email_verified`) + HTTP checks for `/api/auth/google/config` and `/api/auth/google`.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Backend (`kernel-os`)**: `npx ts-node src/scripts/testGoogleAuth.ts` PASS, `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`tharo-core/web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+  - **Website (`uncomplic8`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Enables 1-click Google Sign-In/Sign-Up on both `tharo.tech` and `salon.tharo.tech` while keeping Email+Password and WhatsApp OTP intact for Meta App Reviewers and Branch Managers, cleanly decoupled from Meta Embedded Signup.
+* **Decision Rationale & Architecture**: Verifies GIS ID tokens directly via Google's `tokeninfo` endpoint (zero extra npm dependency, no client secret required), safely hides the button when `GOOGLE_CLIENT_ID` is unconfigured, and falls back to `/api/auth/google/config` at runtime so setting Render env vars activates Google Sign-In immediately.
+
+---
+
+## Release: v3.14.24-dev (28 December 2026)
+
+### Branch Manager CoEx Self-Connect Parity (`kernel-os/src/core/messaging/channelRouter.ts`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os`)**:
+  - Updated `GET /api/channels` `canSelfConnectChannel` evaluation to include `MANAGER` alongside `AGENT` when `allowMemberSelfConnectWhatsapp` is enabled, matching `POST /api/channels/embedded-signup` so Branch Managers see the `"Connect My WhatsApp"` CoEx Embedded Signup button in Settings.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS.
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Ensures branch managers provisioned via direct credentials or invites can connect their own branch WhatsApp Business App (CoEx) number without needing the Chain Owner's Facebook account.
+* **Decision Rationale & Architecture**: Reuses existing `allowMemberSelfConnectWhatsapp` workspace setting and `maxWhatsAppNumbers` plan quota check.
+
+---
+
+## Release: v3.14.23-dev (28 December 2026)
+
+### Phase 4: Unified Auth SSO (`tharo.tech` ↔ `salon.tharo.tech`) & Salon-Locked Signup Flow (`web` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`tharo-core/web` & `uncomplic8`)**:
+  - **Login-Only Subdomain Gate (`web/src/app/login/page.tsx`):** Removed the stray inline `Create account` (`register`) tab that previously created unpaid orphan users (`tenantId: null`) bypassing checkout & setup. Replaced with a clean `"Create your Salon OS account"` link routing directly to `https://tharo.tech/signup?vertical=salon&locked=1`. Preserved TOTP 2FA challenge and dev-only account switcher.
+  - **Returning-User SSO Auto-Launch (`uncomplic8/src/components/auth/AuthEntryCard.tsx`):** When a returning user with `1` active paid workspace and `0` pending invites signs in on `tharo.tech/login` (or already carries a valid `.tharo.tech` refresh cookie), switches to that workspace and redirects straight into their live vertical subdomain (`https://salon.tharo.tech/`) — identical experience to logging in directly on `salon.tharo.tech/login`. Preserves workspace launcher for `2+` workspaces or `?manage=1`.
+  - **Salon-Locked Signup & Onboarding (`uncomplic8/src/components/auth/AuthEntryCard.tsx`, `uncomplic8/src/app/onboarding/page.tsx`):** Preserves `?vertical=salon&locked=1` across `/signup`, `/login`, and `/onboarding`. When locked, skips the multi-industry picker completely, displays a crisp `"Salon & Spa OS"` badge (with an optional `"Switch"` toggle), and guides straight into Salon plan selection → Cashfree checkout → `/connect-whatsapp` Embedded Signup → live `salon.tharo.tech/`.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Frontend (`tharo-core/web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+  - **Website (`uncomplic8`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Eliminates duplicate signup confusion and orphan unpaid accounts while giving returning customers a single seamless login experience across `tharo.tech` and `salon.tharo.tech`.
+* **Decision Rationale & Architecture**: Reuses existing `.tharo.tech` HttpOnly refresh cookies and `switchWorkspace()` handoff so zero extra auth tokens or redirect hacks are needed, while keeping Google Sign-In cleanly scoped for Phase 5 once `GOOGLE_CLIENT_ID` is provisioned.
+
+---
+
+## Release: v3.14.22-dev (28 December 2026)
+
+### Phase 3: HQ Live Billing, Cashfree Payments & Wallet Ledger + COGS Revenue Bug Fix (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **COGS Revenue Bug Fix (`kernel-os/src/core/hq/cogsRollupService.ts`):**
+    - Fixed `WalletTransaction` aggregation that previously summed credit units (`$amount`, e.g., `2000 Cr`) as INR instead of `$packPriceInr` (`₹499`) for `pipo_credit_pack`, and added `calling_credit_pack` & `calling_did_rental`.
+    - Integrated real settled Cashfree subscription & plan upgrade cashflow (`SaasCheckoutOrder`, `status: 'paid'`) into `revenueSubscriptionInr` without double-counting add-on packs.
+  - **4 New HQ Billing & Wallet Endpoints (`kernel-os/src/core/hq/hqRouter.ts`, `requireHqAuth`):**
+    - `GET /api/hq/billing/overview` — Live Cashfree mode (`SANDBOX` vs `PRODUCTION`), Gemini 3.1 Flash-Lite cost/requests/tokens, 30d & all-time collections split (subscriptions vs add-ons), pending/failed order counts, active Pipo/Calling/INR liability, and workspace balance directory.
+    - `GET /api/hq/billing/orders` — Paginated/filterable `SaasCheckoutOrder` ledger (masked owner emails, Cashfree payment IDs).
+    - `GET /api/hq/billing/transactions` — Paginated/filterable immutable `WalletTransaction` ledger across all workspaces.
+    - `GET /api/hq/workspaces/:tenantId/wallet-ledger` — Single-workspace financial drill-down (zero client chat or CRM PII).
+  - **New HQ Frontend Tab (`web/src/components/hq/HqBillingAndWalletsPanel.tsx`, `web/src/app/hq/page.tsx`):**
+    - Added **`Billing & Wallets`** tab in `/hq` with Cashfree Environment badge, Gemini cost strip, 4 financial KPI cards, 3 sub-tabs (**Cashfree Orders** | **Wallet Ledger** | **Workspace Balances**), filters, CSV export (formula-injection safe), and workspace wallet drill-down modal.
+  - **Automated Verification (`kernel-os/src/scripts/testHqBillingAndCogs.ts`):** Verifies COGS rollup counts `₹4,999 + ₹499 + ₹1,000 = ₹6,498` (not inflated `₹7,999`), all 4 HQ endpoints return `401` when unauthenticated, and accurate live JSON when HQ-authenticated.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Automated Suite**: `npx ts-node src/scripts/testHqBillingAndCogs.ts` PASS.
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Gives HQ founders complete real-time financial visibility across every customer's Cashfree payments, wallet credits/debits, and AI token costs without exposing private client chats or CRM data.
+* **Decision Rationale & Architecture**: Aggregates directly from immutable `SaasCheckoutOrder` and `WalletTransaction` ledgers with strict `requireHqAuth` isolation and `packPriceInr` vs `amount` separation so unit-economics margins remain trustworthy as payments move from sandbox to production.
+
+---
+
+## Release: v3.14.21-dev (28 December 2026)
+
+### Phase 2: Salon-Only Staff WhatsApp Self-Service Bot & Cohesive `Staff WhatsApp Bot` Settings Section (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **90-Day Staff Query Audit Model (`kernel-os/src/models/salon/SalonStaffBotLog.ts`):** Tenant-scoped (`tenantQueryPlugin`) TTL-expiring (90d) log recording staff name, branch, last-4 phone, raw command, trigger key, parsed args, reply status, and preview so Super Admins can always see who checked what.
+  - **Policy Block (`kernel-os/src/core/salon/salonPolicy.ts`, `web/src/types/salon.ts`):** Added `staffWhatsAppBot` config block (`enabled`, `suppressClientSlaAndAi`, locked `hideClientPhoneNumbers: true`, and 15 per-trigger ON/OFF flags) across defaults, sanitizer, and hierarchy merge.
+  - **Deterministic Bot Engine (`kernel-os/src/core/salon/salonStaffWhatsAppBot.ts`):**
+    - Strict exact-word parser (case-insensitive, trims spaces/outer punctuation, never misfires on full chat sentences) + smart month tokenizer (`commission`, `commission mar`, `commission jan, feb, mar`, `attendance feb`) + optional category arg (`rates hair`).
+    - **15 real-model commands** (₹0 Meta 24h Customer Service Window, 0 Pipo AI credits, zero client phone leaks, strict branch isolation): `menu` (native WhatsApp Interactive List), `today`/`schedule`, `next`, `tomorrow`/`kal`, `week`, `floor`/`salon`, `free`/`slots`, `waitlist`, `commission`/`earnings`, `attendance`/`shift`, `leave`, `rates`/`prices`, `stock`/`lowstock`, plus manager-only `eod`/`summary` & `dues`/`pending`.
+  - **Webhook & Audit API (`webhookRouter.ts`, `salonRouter.ts`):**
+    - Added Salon-only hook before Step `6A` — keeps threads **visible & open** for owner oversight, tags `staff_self_service`, clears `needsReply`/`slaBreached`, and skips client AI/workflows.
+    - Added `GET /api/salon/staff-bot/logs` (`requireSalonManager`, branch-scoped for `MANAGER` and chain-wide for `TENANT_ADMIN`/`SUPER_ADMIN`).
+  - **New Cohesive Settings Section (`web/src/config/settingsCatalog.ts`, `web/src/components/profile/salon/SalonStaffWhatsAppBotPanel.tsx`, `web/src/components/profile/UserProfileModal.tsx`):**
+    - Added Salon-only **`Staff WhatsApp Bot`** section under `AI & Messaging` with deep search anchors.
+    - Built Tahoe Liquid Glass panel reusing exact `salonSettingsShared.tsx` tokens, `SalonSegmentedControl` (`Triggers` | `Query Audit Log`), `TahoeSwitch`, locked keyword pills, WhatsApp bubble previews, 1-click Copy Staff Guide, desktop table + mobile `<1024px` stacked cards, and live 90-day query log filterable by branch & command.
+  - **Automated Verification (`kernel-os/src/scripts/testSalonStaffWhatsAppBot.ts`):** Covers parser rules, multi-month `commission`/`attendance`, zero client phone leaks, strict branch isolation, manager-only gating, inactive staff rejection, non-Salon tenant bypass, and audit log persistence.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon UNLOCK_ZONES=salon,salon_shell npm run verify:zone`)**: PASS (`0` edits to `wedding`, `clinic`, `real_estate`, `frozen_rules`, or `globals.css`).
+  - **Automated Suite**: `npx ts-node src/scripts/testSalonStaffWhatsAppBot.ts` PASS (12 audit logs verified).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Gives roster stylists instant, zero-cost WhatsApp self-service without handing out portal logins or exposing client phone numbers, while giving Salon owners complete query oversight and per-trigger toggles.
+* **Decision Rationale & Architecture**: Runs strictly when `tenant.vertical === 'salon'` with locked predictable keywords, deterministic DB reads (0 LLM cost), and a modular panel under `web/src/components/profile/salon/` so zero logic bleeds into other OS verticals.
+
+---
+
+## Release: v3.14.20-dev (28 December 2026)
+
+### Phase 1: Salon-Only RBAC Direct System Credentials & Tiered Per-Branch Login Caps (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **Tiered Per-Branch Login Caps (`kernel-os/src/core/billing/planCatalog.ts`):** Added `maxBranchLoginsPerBranch` to `PLAN_CATALOG` and `resolveEffectiveTenantCapabilities` — `2` optional non-owner logins per branch on **Basic (₹2,499)** and **Pro (₹4,999)**, and **`3` optional non-owner logins per branch** on **Ultra (₹9,999 / 10k tier)** and **Custom (₹19,999+)** (in addition to 1 Chain Super Admin).
+  - **Direct Credentials Provisioning & Per-Branch Quota API (`kernel-os/src/core/auth/invitesRouter.ts`):**
+    - Added `assertSalonPerBranchLoginQuota()` enforced strictly for `vertical === 'salon'` on both `POST /api/team/invites` and `POST /api/team/credentials` (requires a concrete `branchId` for non-owners; returns `403 BRANCH_LOGIN_LIMIT_REACHED` when full).
+    - Added `GET /api/team/branch-login-quota` returning live per-branch active + pending counts vs plan cap.
+    - Added `POST /api/team/credentials` (`requireRole('TENANT_ADMIN', 'SUPER_ADMIN')` + `enforceTenantScope`) allowing owners to directly provision ready-to-use login credentials (bcrypt password hash + active `Membership` + linked `SalonStaff.userId` for immediate branch locking). Protects existing multi-workspace users by never overwriting an existing user's password (`existingAccountLinked: true`).
+  - **Roles & Permissions UI (`web/src/context/BranchContext.tsx`, `web/src/components/profile/RolesPermissionsSection.tsx`):**
+    - Added `createStaffCredentials()` in `BranchContext`.
+    - Upgraded Add/Invite Staff modal with a 2-mode segmented toggle (`Create Credentials` | `Send Invite Link`), strong temporary password generator, password visibility toggle, live per-branch seat counter pills (`used/limit`), and a one-time copyable + WhatsApp-shareable credentials card.
+  - **Automated Verification (`kernel-os/src/scripts/testSalonDirectCredentials.ts`):** End-to-end memory-DB test covering Pro `2/branch` cap, Ultra `3/branch` cap, immediate `POST /api/auth/login` with created credentials, `SalonStaff.userId` linking, branch requirement for non-owners, and multi-workspace password safety.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` protected zones touched — zero edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Automated Suite**: `npx ts-node src/scripts/testSalonDirectCredentials.ts` PASS.
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+  - **Phase 0 Live Verification (`https://api.tharo.tech`)**: Synced `meta-reviewer@tharo.tech` (`Tharo Review Salon`) on MongoDB Atlas and verified live `GET /api/pipo/quota` returns `canViewOrgQuota: true`, `scope: "org"`, `totalAvailable: 2500`, `chainTotalAvailable: 2500` (zero double-counting).
+* **Why Added / Business Necessity**: Salon chain owners need a zero-friction way to hand ready login credentials to branch managers and front-desk leads without giving logins to roster stylists or exceeding plan seat economics.
+* **Decision Rationale & Architecture**: Keeps per-branch enforcement strictly runtime-scoped to `vertical === 'salon'` inside shared `core/auth` so other verticals remain untouched while reusing the same `POST /api/team/credentials` endpoint for future Channel Partner executives.
+
+---
+
+## Release: v3.14.19-dev (28 December 2026)
+
+### Workspace-Owner (`TENANT_ADMIN`) Pipo Credit Pool Parity & Branch Manager (`MANAGER`) RBAC Unification (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **Production Pipo Quota & Org-Pool Fix (`kernel-os/src/core/pipo/pipoRouter.ts`):** Fixed `resolveIsSuperAdminForQuota` in production (`NODE_ENV === 'production'`) to authorize both `SUPER_ADMIN` and `TENANT_ADMIN` (matching dev mode and the documented contract). Real salon chain/workspace owners (`TENANT_ADMIN`) now see their full organisation Pipo AI Credit Pool, recharge packs, India Calling (+91) balance, Meta Direct Billing analytics, and branch allocation/reclaim endpoints strictly within their own `tenantId` — while `MANAGER`, `AGENT`, and `VIEWER` remain branch-scoped with zero cross-tenant exposure.
+  - **SaaS Checkout Owner Role Check (`kernel-os/src/core/billing/saasCheckoutRouter.ts`):** Added `'super_admin'` alongside `'owner'` and `'admin'` in the active `Membership` role fallback for plan upgrades and add-on checkout.
+  - **Branch Manager (`MANAGER`) Operational RBAC Parity (`kernel-os` + `web`):** Added `MANAGER` to `customerRouter.ts` (17 WhatsApp inbox action routes), `campaignRouter.ts` (create/update broadcasts), `whatsappCallingRouter.ts` (5 WhatsApp calling endpoints), `leadRoutingService.ts` (round-robin/handoff pools), `authRouter.ts` & `adminRouter.ts` (role enums & fallback mapping), plus `RoleGuard.tsx`, `ContactsView.tsx`, `ContactsModals.tsx`, and `BroadcastView.tsx` so single-branch managers never receive `403` on actions permitted to junior agents.
+  - **Meta Reviewer Seeder Alignment (`kernel-os/src/scripts/seedMetaReviewerWorkspace.ts`):** Reset `Tharo Review Salon` (Pro plan, single branch) to standard org-pool credits (`branchAllocationEnabled: false`, `branchAllocations: []`, `2,500 Cr` monthly pool) to avoid double-counting once `TENANT_ADMIN` reads org-pool quotas in production.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`0` edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, `frozen_rules`).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS, `npm run build` PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS, `npm run build` PASS.
+* **Why Added / Business Necessity**: Every real salon owner / chain owner receives `TENANT_ADMIN` (tenant-isolated), while `SUPER_ADMIN` is reserved for Tharo HQ platform founders. Because `resolveIsSuperAdminForQuota` only checked `SUPER_ADMIN` in production, paying salon owners and the Meta App Reviewer were locked out of viewing/recharging their own Pipo credit pool and Meta billing metrics, while branch managers (`MANAGER`) were blocked from standard WhatsApp inbox & broadcast actions.
+* **Decision Rationale & Architecture**: Preserves strict 3-tier zero-trust isolation (`SUPER_ADMIN` = Platform Founder / HQ, `TENANT_ADMIN` = Tenant-Isolated Salon Chain Owner, `MANAGER` = Branch Admin/Manager) without ever weakening `enforceTenantScope` or granting global `SUPER_ADMIN` to customers.
+
+---
+
+## Release: v3.14.18-dev (28 December 2026)
+
+### Shared Platform WhatsApp OTP Authentication (`kernel-os/src/core/auth`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os`)**:
+  - **OTP Challenge Storage (`OtpChallenge.ts`):** Added TTL-expiring (10 min) MongoDB model storing phone, purpose (`signup` or `login`), HMAC-SHA256 `codeHash`, pending hashed password until verification, `attempts` (max 5), `resendCount` (max 3), `lastSentAt`, and `consumedAt`.
+  - **Platform WhatsApp OTP Sender (`whatsappOtpService.ts`):** Reuses Tharo's own company WhatsApp Cloud API number (`THARO_PLATFORM_WA_PHONE_NUMBER_ID` / `THARO_PLATFORM_WA_ACCESS_TOKEN`, template `tharo_auth_otp_v1` with plain-text fallback for open 24h windows). Fails closed in production with `503 OTP_PROVIDER_UNCONFIGURED` when credentials are missing, and logs `devPreviewCode` locally in non-production environments.
+  - **User Phone Verification Fields (`User.ts`):** Added `phoneVerified`, `phoneVerifiedAt`, and a non-unique `primaryMobile` index.
+  - **Public OTP Auth Routes (`authRouter.ts`):** Added `GET /api/auth/otp/config`, `POST /api/auth/otp/request-signup`, `POST /api/auth/otp/request-login`, `POST /api/auth/otp/resend`, and `POST /api/auth/otp/verify` with rate limits, 60s cooldown, constant-time HMAC verification, atomic replay consumption, and optional TOTP 2FA enforcement on login. Existing `/api/auth/register` and `/api/auth/login` endpoints remain unchanged.
+  - **Env Template & Automated Test (`.env.example`, `testPlatformWhatsappOtpAuth.ts`):** Documented platform OTP env variables and added full end-to-end memory-DB test coverage.
+* **Verification**:
+  - **Zone Guard (`npm run verify:zone`)**: PASS (0 edits to `globals.css`, `salon_shell`, `web/src/components/salon/**`, `wedding`, `clinic`, `real_estate`).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS and `npx ts-node src/scripts/testPlatformWhatsappOtpAuth.ts` PASS.
+* **Why Added / Business Necessity**: Enables verified WhatsApp-number signups and passwordless WhatsApp OTP logins across `tharo.tech` using Tharo's official company WhatsApp number.
+* **Decision Rationale & Architecture**: Reuses the existing Meta Cloud API OTP template pattern inside shared `core/auth` so accounts remain unified across all vertical subdomains while preventing unverified signup spam and race-condition code replays.
+
+---
+
 ## Release: v3.14.17-dev (28 December 2026)
 
 ### Wedding OS Complete Auth Isolation from Salon OS, Zero-Friction Local Dev Planner Bypass & OTP Hardening
@@ -40,6 +308,28 @@ All team members contributing to Tharo Core must append their entries adhering t
   - **Frontend (`web`)**: `npx next typegen && npx tsc --noEmit && npm run build` — **PASS (`exit 0`, 19/19 static pages)**.
 * **Why Added / Business Necessity**: Previously, localhost developers signed into Salon OS hit `core-sso` `401` traps, infinite `/login` ↔ `/?vertical=wedding_os` redirect loops, or broken OTP fallbacks that bypassed via `dev-bootstrap` on refresh and accepted arbitrary uninvited planner emails.
 * **Decision Rationale & Architecture**: Enforced strict auth-boundary isolation matching our OS zone model: Salon's `/login` and Core cookies never gate or leak into Wedding OS, while a production-impossible local dev planner bypass (`NODE_ENV !== 'production'`) lets developers build Event Planner OS uninterrupted unless explicitly toggled off via `WEDDING_DEV_AUTH_BYPASS=false`.
+
+---
+
+## Release: v3.14.17-dev (28 December 2026)
+
+### HQ Masked Data Deletion Compliance Ledger & Clean Meta App Review Workspace Seeder
+* **Author / Contributor**: Himank Lalani
+* **Date**: 28 December 2026
+* **Feature / Modification (`kernel-os` & `web`)**:
+  - **HQ Masked Data Deletion & Compliance Ledger (`MetaDataDeletionRequest.ts`, `metaLegalRouter.ts`, `hqRouter.ts`, `HqDataDeletionPanel.tsx`, `web/src/app/hq/page.tsx`):**
+    - Added optional `source` (`meta_callback | manual_hq | website_request`), `maskedSubject`, `note`, and `processedBy` fields to `MetaDataDeletionRequest` and stamped `meta_callback` requests with masked SHA-256 hashes (`Meta User sha256:xxxx…yyyy`) so raw PII is never exposed in HQ.
+    - Added `GET /api/hq/data-deletion-requests`, `POST /api/hq/data-deletion-requests` (executes PII redaction on email/phone/Meta ID/workspace slug, optional non-`SUPER_ADMIN` user deactivation + session revocation, and generates a live `tharo_del_...` confirmation link verifiable on `https://tharo.tech/data-deletion?code=...`), and `PATCH /api/hq/data-deletion-requests/:id` behind `requireHqAuth`.
+    - Built the new **`Data Deletion`** tab in HQ (`HqDataDeletionPanel.tsx`) with live Meta Callback health badge (`META_APP_SECRET` status), 4 KPI cards, masked audit table, 1-click Proof URL copy, and inline manual deletion execution form.
+  - **Clean Meta App Review Workspace Seeder (`kernel-os/src/scripts/seedMetaReviewerWorkspace.ts`, `kernel-os/package.json`):**
+    - Added idempotent `npm run seed:meta-reviewer` script provisioning an isolated, zero-demo-data Salon OS workspace (`Tharo Review Salon` / `meta-reviewer@tharo.tech`, `role: 'TENANT_ADMIN'`, Membership `role: 'owner'`, `twoFactorEnabled: false`, `demoSeedState.salon: 'no_data'`, `maxWhatsAppNumbers: 3`, `channels: []`, and `2,500 Cr` allocated directly to `branchAllocations` for `Main Salon`) strictly locked inside its own tenant scope by `enforceTenantScope`.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (0 edits to `salon`, `salon_shell`, `wedding`, `clinic`, `real_estate`, or `.agents/rules/**`).
+  - **Backend (`kernel-os`)**: `npm run type-check && npm run build` — PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit && npm run build` — PASS.
+  - **Live Atlas & API Verification**: Seeded `meta-reviewer@tharo.tech` into Atlas `whatsapp_kernel`; confirmed `POST https://api.tharo.tech/api/auth/login` (`200`, `2FA=false`), `0` demo clients/appointments/channels, `canSelfConnectChannel=true`, and HQ blocked (`401`).
+* **Why Added / Business Necessity**: Required for Meta Tech Provider App Review compliance visibility in HQ (strictly masked audit trail for both Meta signed callbacks and manual `cockpit@tharo.tech` deletion requests) and to provide Meta reviewers a clean, zero-demo-data isolated workspace.
+* **Decision Rationale & Architecture**: Reused the shared `MetaDataDeletionRequest` collection and `https://tharo.tech/data-deletion?code=...` public verification portal across both automated Meta callbacks and manual HQ deletions so one unified compliance ledger serves both `tharo.tech` and `tharo-core`.
 
 ---
 

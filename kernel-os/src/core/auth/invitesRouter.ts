@@ -30,6 +30,9 @@ import Invite, {
   normalizeInviteEmail,
 } from './Invite';
 import Tenant, { invalidateTenantCache, isCoexConnectionMode } from '../tenant/Tenant';
+import { resolveEffectiveTenantCapabilities } from '../billing/planCatalog';
+import { normalizeSalonBranchId } from '../salon/salonHelpers';
+import SalonStaff from '../../models/salon/SalonStaff';
 import { resolveVerticalAppUrl } from '../tenant/verticalConfig';
 import { terminateUserTenantStreams } from '../events/realtimeEventHub';
 import { systemLogService } from '../logging';
@@ -75,6 +78,88 @@ async function assertSeatQuotaAvailable(tenant: any, emailToInvite?: string): Pr
     err.code = 'SEAT_QUOTA_EXCEEDED';
     throw err;
   }
+}
+
+/**
+ * Salon-OS-only tiered per-branch portal login cap:
+ * - Basic (₹2,499) & Pro (₹4,999): up to 2 optional non-owner logins per branch
+ * - Ultra (₹9,999 / 10k+) & Custom: up to 3 optional non-owner logins per branch
+ * Chain Owners (`owner` / `super_admin`) are not counted against a single branch cap.
+ */
+async function assertSalonPerBranchLoginQuota(
+  tenant: any,
+  rawBranchId: string | undefined | null,
+  targetRole: MembershipRole,
+  emailToInvite?: string
+): Promise<{ normalizedBranchId?: string; limit?: number; used?: number }> {
+  const vertical = String(tenant?.vertical || '').trim().toLowerCase();
+  if (vertical !== 'salon') {
+    return { normalizedBranchId: rawBranchId ? String(rawBranchId).trim() : undefined };
+  }
+  if (targetRole === 'owner' || targetRole === 'super_admin') {
+    return {
+      normalizedBranchId:
+        rawBranchId && String(rawBranchId).trim() !== 'all'
+          ? normalizeSalonBranchId(String(rawBranchId))
+          : undefined,
+    };
+  }
+
+  const trimmedBranch = String(rawBranchId || '').trim();
+  if (!trimmedBranch || trimmedBranch.toLowerCase() === 'all') {
+    const err = new Error(
+      'Please assign a specific salon branch for Manager or Front Desk login credentials.'
+    ) as Error & { status?: number; code?: string };
+    err.status = 400;
+    err.code = 'BRANCH_REQUIRED';
+    throw err;
+  }
+
+  const normBranch = normalizeSalonBranchId(trimmedBranch);
+  const caps = resolveEffectiveTenantCapabilities(tenant);
+  const perBranchLimit = Math.max(1, Number(caps.maxBranchLoginsPerBranch || 2));
+  const cleanTargetEmail = emailToInvite ? normalizeInviteEmail(emailToInvite) : '';
+
+  const [activeMemberships, pendingInvites] = await Promise.all([
+    Membership.find({
+      tenantId: tenant._id,
+      status: 'active',
+      role: { $nin: ['owner', 'super_admin'] },
+    })
+      .select('branchId')
+      .lean(),
+    Invite.find({
+      tenantId: tenant._id,
+      status: 'pending',
+      expiresAt: { $gt: new Date() },
+      role: { $nin: ['owner', 'super_admin'] },
+    })
+      .select('email branchId')
+      .lean(),
+  ]);
+
+  const activeBranchCount = (activeMemberships as any[]).filter(
+    (m) => m.branchId && normalizeSalonBranchId(String(m.branchId)) === normBranch
+  ).length;
+  const pendingBranchCount = (pendingInvites as any[]).filter(
+    (i) =>
+      i.branchId &&
+      normalizeSalonBranchId(String(i.branchId)) === normBranch &&
+      (!cleanTargetEmail || i.email !== cleanTargetEmail)
+  ).length;
+
+  const used = activeBranchCount + pendingBranchCount;
+  if (used >= perBranchLimit) {
+    const err = new Error(
+      `Your ${caps.label} plan allows up to ${perBranchLimit} optional login credentials per salon branch (${used}/${perBranchLimit} used on this branch). Stylists can use WhatsApp Self-Service without needing a portal login.`
+    ) as Error & { status?: number; code?: string; meta?: Record<string, unknown> };
+    err.status = 403;
+    err.code = 'BRANCH_LOGIN_LIMIT_REACHED';
+    err.meta = { used, limit: perBranchLimit, branchId: normBranch, planTier: caps.id };
+    throw err;
+  }
+
+  return { normalizedBranchId: normBranch, limit: perBranchLimit, used };
 }
 
 async function issueWorkspaceAuthResponse(params: {
@@ -516,14 +601,23 @@ teamRouter.post('/invites', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (r
       }
     }
 
+    const effectiveRole: MembershipRole = ALLOWED_INVITE_ROLES.includes(parse.data.role)
+      ? parse.data.role
+      : 'agent';
     await assertSeatQuotaAvailable(tenant, cleanEmail);
+    const branchQuotaCheck = await assertSalonPerBranchLoginQuota(
+      tenant,
+      parse.data.branchId,
+      effectiveRole,
+      cleanEmail
+    );
 
     const { invite, rawToken, replacedCount } = await createOrReplacePendingInvite({
       tenantId: tenant._id,
       email: cleanEmail,
       name: parse.data.name,
-      role: ALLOWED_INVITE_ROLES.includes(parse.data.role) ? parse.data.role : 'agent',
-      branchId: parse.data.branchId,
+      role: effectiveRole,
+      branchId: branchQuotaCheck.normalizedBranchId ?? parse.data.branchId,
       subEntityId: parse.data.subEntityId,
       invitedBy: req.user!.userId,
       expiresInHours: parse.data.expiresInHours,
@@ -542,7 +636,266 @@ teamRouter.post('/invites', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (r
       smartMatchedExistingUser: Boolean(existingMemberUser),
     });
   } catch (err: any) {
-    return res.status(err.status || 500).json({ error: err.message, code: err.code });
+    return res.status(err.status || 500).json({ error: err.message, code: err.code, ...(err.meta ? { meta: err.meta } : {}) });
+  }
+});
+
+const CreateTeamCredentialsSchema = z.object({
+  name: z.string().trim().min(2, 'Full name must be at least 2 characters').max(100),
+  email: z.string().trim().email('Valid email required'),
+  phone: z.string().trim().max(30).optional(),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  role: z.enum(['owner', 'super_admin', 'manager', 'sales_rep', 'event_host', 'agent', 'viewer']).default('manager'),
+  roleId: z.string().trim().optional(),
+  roleName: z.string().trim().optional(),
+  branchId: z.string().trim().optional(),
+  subEntityId: z.string().trim().optional(),
+});
+
+/**
+ * GET /api/team/branch-login-quota
+ * Returns plan tier per-branch optional login limit and live usage per branch (Salon OS).
+ */
+teamRouter.get('/branch-login-quota', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = resolveScopedTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+
+    const tenant: any = await Tenant.findById(tenantId).lean();
+    if (!tenant || tenant.active === false) {
+      return res.status(404).json({ error: 'Workspace not found.' });
+    }
+
+    const caps = resolveEffectiveTenantCapabilities(tenant);
+    const perBranchLimit = Math.max(1, Number(caps.maxBranchLoginsPerBranch || 2));
+    const [activeMemberships, pendingInvites] = await Promise.all([
+      Membership.find({
+        tenantId: tenant._id,
+        status: 'active',
+        role: { $nin: ['owner', 'super_admin'] },
+      })
+        .select('branchId')
+        .lean(),
+      Invite.find({
+        tenantId: tenant._id,
+        status: 'pending',
+        expiresAt: { $gt: new Date() },
+        role: { $nin: ['owner', 'super_admin'] },
+      })
+        .select('branchId')
+        .lean(),
+    ]);
+
+    const byBranch: Record<string, { active: number; pending: number; used: number; limit: number }> = {};
+    const touch = (rawId?: string | null) => {
+      const key = rawId ? normalizeSalonBranchId(String(rawId)) : 'main';
+      if (!byBranch[key]) byBranch[key] = { active: 0, pending: 0, used: 0, limit: perBranchLimit };
+      return byBranch[key];
+    };
+    for (const m of activeMemberships as any[]) {
+      if (!m.branchId) continue;
+      const entry = touch(m.branchId);
+      entry.active += 1;
+      entry.used += 1;
+    }
+    for (const i of pendingInvites as any[]) {
+      if (!i.branchId) continue;
+      const entry = touch(i.branchId);
+      entry.pending += 1;
+      entry.used += 1;
+    }
+
+    return res.status(200).json({
+      success: true,
+      vertical: tenant.vertical || 'general',
+      planTier: caps.id,
+      planLabel: caps.label,
+      maxBranchLoginsPerBranch: perBranchLimit,
+      maxAgentSeats: caps.maxAgentSeats,
+      byBranch,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/team/credentials
+ * Directly provisions ready-to-use login credentials for a workspace member (e.g. Salon Branch Manager).
+ * - Enforces tenant seat limit AND Salon tiered per-branch login cap (2/branch on Basic/Pro, 3/branch on Ultra/Custom).
+ * - Multi-workspace safe: if email already belongs to an existing Tharo User, attaches Membership without overwriting their password.
+ */
+teamRouter.post('/credentials', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  const parse = CreateTeamCredentialsSchema.safeParse(req.body);
+  if (!parse.success) {
+    const fieldErrors = parse.error.flatten().fieldErrors;
+    const firstMsg = Object.values(fieldErrors).flat()[0] || 'Invalid credentials payload.';
+    return res.status(400).json({ error: firstMsg, fieldErrors });
+  }
+
+  try {
+    const tenantId = resolveScopedTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+
+    const tenant: any = await Tenant.findById(tenantId);
+    if (!tenant || tenant.active === false) {
+      return res.status(404).json({ error: 'Workspace not found.' });
+    }
+
+    const cleanEmail = normalizeInviteEmail(parse.data.email);
+    const effectiveRole: MembershipRole = ALLOWED_INVITE_ROLES.includes(parse.data.role)
+      ? parse.data.role
+      : 'manager';
+
+    let user = await User.findOne({ email: cleanEmail });
+    if (user) {
+      const existingActiveMembership = await Membership.findOne({
+        userId: user._id,
+        tenantId: tenant._id,
+        status: 'active',
+      }).lean();
+      if (existingActiveMembership) {
+        return res.status(409).json({
+          error: 'This user is already an active member of this workspace.',
+          code: 'ALREADY_WORKSPACE_MEMBER',
+        });
+      }
+    }
+
+    await assertSeatQuotaAvailable(tenant, cleanEmail);
+    const branchQuotaCheck = await assertSalonPerBranchLoginQuota(
+      tenant,
+      parse.data.branchId,
+      effectiveRole,
+      cleanEmail
+    );
+    const resolvedBranchId = branchQuotaCheck.normalizedBranchId ?? parse.data.branchId ?? undefined;
+
+    let existingAccountLinked = false;
+    const legacyRole = mapMembershipRoleToLegacyRole(effectiveRole);
+    const cleanPhone = parse.data.phone ? parse.data.phone.trim() : '';
+
+    if (user) {
+      // Multi-workspace safety: NEVER overwrite an existing Tharo user's password!
+      existingAccountLinked = true;
+      if (user.isActive === false) {
+        user.isActive = true;
+        await user.save();
+      }
+    } else {
+      const passwordHash = await hashPassword(parse.data.password);
+      user = await User.create({
+        name: parse.data.name,
+        email: cleanEmail,
+        passwordHash,
+        ...(cleanPhone ? { primaryMobile: cleanPhone } : {}),
+        tenantId: tenant._id,
+        role: legacyRole,
+        isActive: true,
+        twoFactorEnabled: false,
+      });
+    }
+
+    const membership = await upsertMembershipWithSafeUserSync({
+      userId: user._id,
+      tenantId: tenant._id,
+      role: effectiveRole,
+      branchId: resolvedBranchId,
+      subEntityId: parse.data.subEntityId,
+      syncUserPointerMode: 'only_if_empty',
+    });
+
+    // Clear any stale pending invites for this email on this tenant
+    await Invite.updateMany(
+      { tenantId: tenant._id, email: cleanEmail, status: 'pending' },
+      { $set: { status: 'accepted', acceptedAt: new Date(), acceptedBy: user._id } }
+    ).catch(() => {});
+
+    // On Salon OS, link or create a SalonStaff record so branch binding & RBAC persona apply immediately on first login
+    if (String(tenant.vertical || '').toLowerCase() === 'salon') {
+      try {
+        const tenantIdStr = String(tenant._id);
+        const existingStaff = await SalonStaff.findOne({
+          tenantId: { $in: [tenantIdStr, tenant.slug].filter(Boolean) },
+          email: cleanEmail,
+        });
+        if (existingStaff) {
+          existingStaff.userId = String(user._id);
+          if (resolvedBranchId) existingStaff.branchId = resolvedBranchId;
+          if (parse.data.roleId) existingStaff.roleId = parse.data.roleId;
+          if (parse.data.roleName) existingStaff.role = parse.data.roleName;
+          existingStaff.isActive = true;
+          await existingStaff.save();
+        } else {
+          await SalonStaff.create({
+            tenantId: tenantIdStr,
+            branchId: resolvedBranchId || 'main',
+            userId: String(user._id),
+            name: parse.data.name,
+            email: cleanEmail,
+            phone: cleanPhone || '0000000000',
+            role: parse.data.roleName || (effectiveRole === 'manager' ? 'Branch Manager' : effectiveRole === 'super_admin' || effectiveRole === 'owner' ? 'Super Admin' : 'Front Desk'),
+            ...(parse.data.roleId ? { roleId: parse.data.roleId } : {}),
+            chairNumber: 'Desk',
+            specialties: [],
+            salaryBase: 0,
+            status: 'available',
+            isActive: true,
+          });
+        }
+      } catch (staffLinkErr: any) {
+        console.warn('[TeamCredentials] Non-fatal SalonStaff link warning:', staffLinkErr?.message);
+      }
+    }
+
+    invalidateAuthStatusCache({ userId: String(user._id), tenantId: String(tenant._id) });
+
+    systemLogService.logInfo(
+      'AUTH',
+      'TEAM_CREDENTIALS_CREATED',
+      `${req.user?.email || 'Admin'} provisioned login credentials for ${cleanEmail} (${effectiveRole}${resolvedBranchId ? ` · branch:${resolvedBranchId}` : ''})`,
+      {
+        tenantId: tenant._id,
+        tenantSlug: tenant.slug,
+        actor: {
+          userId: req.user?.userId,
+          email: req.user?.email,
+          role: req.user?.role,
+          ipAddress: extractIp(req),
+        },
+        target: { type: 'user', id: String(user._id), name: user.name },
+        details: {
+          role: effectiveRole,
+          legacyRole,
+          branchId: resolvedBranchId || null,
+          existingAccountLinked,
+        },
+      }
+    );
+
+    const loginUrl = resolveVerticalAppUrl(tenant.vertical, '/login');
+
+    return res.status(201).json({
+      success: true,
+      existingAccountLinked,
+      loginUrl,
+      membershipId: String(membership._id),
+      user: {
+        id: String(user._id),
+        name: user.name,
+        email: user.email,
+        phone: cleanPhone || user.primaryMobile || '',
+        role: effectiveRole,
+        legacyRole,
+        branchId: resolvedBranchId || null,
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 500).json({
+      error: err.message,
+      code: err.code,
+      ...(err.meta ? { meta: err.meta } : {}),
+    });
   }
 });
 

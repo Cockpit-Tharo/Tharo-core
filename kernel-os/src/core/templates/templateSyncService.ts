@@ -20,8 +20,8 @@ import { acquireLock, releaseLock, cacheGet, cacheSet } from '../resilience/redi
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { systemLogService } from '../logging';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
+import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
 
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 const META_LIBRARY_MEMORY_CACHE = new Map<string, { expiresAt: number; data: any[] }>();
 let metaTemplateWabaMigrationCompleted = false;
 
@@ -343,7 +343,7 @@ export async function syncTenantTemplates(
       console.log(`[Template Sync] Fetching templates for WABA ${wabaId} (Tenant: ${tenant.slug})`);
 
       const response = await executeWithMetaBackoff(() =>
-        axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
+        axios.get(buildMetaGraphUrl(`/${wabaId}/message_templates`), {
           headers: { Authorization: `Bearer ${accessToken}` },
           params: {
             fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
@@ -374,7 +374,7 @@ export async function syncTenantTemplates(
         seenCursors.add(nextCursor);
         pageCount += 1;
         const nextPage = await executeWithMetaBackoff(() =>
-          axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
+          axios.get(buildMetaGraphUrl(`/${wabaId}/message_templates`), {
             headers: { Authorization: `Bearer ${accessToken}` },
             params: {
               fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
@@ -916,7 +916,7 @@ export async function submitTemplateToMeta(
     };
   }
 
-  const endpoint = `${GRAPH_URL}/${liveChannel.wabaId}/message_templates`;
+  const endpoint = buildMetaGraphUrl(`/${liveChannel.wabaId}/message_templates`);
   const headers = {
     Authorization: `Bearer ${resolveChannelAccessToken(liveChannel)}`,
     'Content-Type': 'application/json',
@@ -1240,7 +1240,7 @@ export async function fetchMetaTemplateLibrary(
       metaLibraryTemplates = memCached.data;
     } else {
       try {
-        const res = await axios.get(`${GRAPH_URL}/message_template_library`, {
+        const res = await axios.get(buildMetaGraphUrl('/message_template_library'), {
           headers: { Authorization: `Bearer ${resolveChannelAccessToken(liveChannel)}` },
           params: {
             topic: 'APPOINTMENT_UPDATE,ACCOUNT_UPDATE,PAYMENT_UPDATE',
@@ -1488,7 +1488,7 @@ export async function getTenantTemplatesList(
 
 /**
  * Edits an existing Meta template's components and/or category on Meta Graph API
- * (`POST https://graph.facebook.com/v22.0/{metaTemplateId}`) when a live Meta template ID exists,
+ * (`POST https://graph.facebook.com/v27.0/{metaTemplateId}`) when a live Meta template ID exists,
  * falling back gracefully to a local DB update in sandbox/mock mode.
  */
 export async function editTemplateOnMeta(params: {
@@ -1542,7 +1542,7 @@ export async function editTemplateOnMeta(params: {
     try {
       const response = await executeWithMetaBackoff(() =>
         axios.post(
-          `${GRAPH_URL}/${encodeURIComponent(template.metaTemplateId)}`,
+          buildMetaGraphUrl(`/${encodeURIComponent(template.metaTemplateId)}`),
           {
             ...(category ? { category: nextCategory } : {}),
             components: derived.components,
@@ -1632,7 +1632,7 @@ export async function uploadMetaTemplateMediaHandle(params: {
   }
 
   const sessionRes = await axios.post(
-    `${GRAPH_URL}/${appId}/uploads`,
+    buildMetaGraphUrl(`/${appId}/uploads`),
     null,
     {
       params: {
@@ -1649,7 +1649,7 @@ export async function uploadMetaTemplateMediaHandle(params: {
     throw new Error('Meta Resumable Upload session did not return an upload id.');
   }
 
-  const uploadRes = await axios.post(`${GRAPH_URL}/${uploadSessionId}`, fileBuffer, {
+  const uploadRes = await axios.post(buildMetaGraphUrl(`/${uploadSessionId}`), fileBuffer, {
     headers: {
       Authorization: `OAuth ${token}`,
       file_offset: '0',
@@ -1740,7 +1740,7 @@ export async function migrateTemplatesBetweenWabas(params: {
       if (isTargetLive) {
         try {
           const subRes = await axios.post(
-            `${GRAPH_URL}/${tWabaId}/message_templates`,
+            buildMetaGraphUrl(`/${tWabaId}/message_templates`),
             {
               name: tpl.name,
               category: tpl.category,

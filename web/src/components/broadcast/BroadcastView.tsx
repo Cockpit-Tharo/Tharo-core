@@ -4411,7 +4411,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           {/* Trailing Header Controls */}
           <div className="contents sm:flex sm:items-center sm:flex-wrap sm:gap-2 max-w-full shrink-0">
             <div className="order-3 sm:order-none w-full sm:w-auto flex items-center flex-wrap gap-2 max-w-full">
-            <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+            <RoleGuard allowed={['AGENT', 'MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
               <button
                 type="button"
                 onClick={() => openGroupsModal()}
@@ -4454,7 +4454,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               </div>
             </RoleGuard>
 
-            <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+            <RoleGuard allowed={['AGENT', 'MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
               <SalonSegmentedControl<'pipeline' | 'composer'>
                 layoutId="broadcast-header-mode"
                 ariaLabel="Broadcast workspace mode"
@@ -5042,7 +5042,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       }}
                     />
 
-                    <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+                    <RoleGuard allowed={['AGENT', 'MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
                       <SalonToolbarPrimaryButton
                         icon={<Plus className="w-3.5 h-3.5" />}
                         label="New Broadcast"
@@ -5094,7 +5094,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                             Reset Filters
                           </button>
                         ) : (
-                          <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+                          <RoleGuard allowed={['AGENT', 'MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
                             <button
                               type="button"
                               onClick={openFreshComposer}
@@ -5330,7 +5330,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                         </button>
                                       )}
                                     </RoleGuard>
-                                    <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                    <RoleGuard allowed={['AGENT', 'MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
                                       <button
                                         type="button"
                                         disabled={busyActionId === camp._id}
@@ -5684,7 +5684,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                           </button>
                                         )}
                                       </RoleGuard>
-                                      <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                      <RoleGuard allowed={['AGENT', 'MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
                                         <button
                                           type="button"
                                           disabled={busyActionId === camp._id}
@@ -5778,7 +5778,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                     onClick={() => handleToggleInspectCampaign(camp)}
                                     label={`Inspect ${camp.name}`}
                                   />
-                                  <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                  <RoleGuard allowed={['AGENT', 'MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
                                     <button
                                       type="button"
                                       disabled={busyActionId === camp._id}

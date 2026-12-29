@@ -1,6 +1,5 @@
 import { safeAxiosRequest } from '../../core/security/safeHttpClient';
-
-const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
+import { buildMetaGraphUrl } from '../../core/meta/metaGraphConfig';
 
 export interface IWhatsAppCallEvent {
   id: string; // Meta call ID
@@ -50,7 +49,7 @@ export function parseWhatsAppCallWebhook(entry: any): IWhatsAppCallEvent | null 
 export async function fetchMetaCallTranscript(mediaId: string, accessToken: string): Promise<string> {
   try {
     // 1. Retrieve Media URL
-    const mediaMetaRes = await safeAxiosRequest(`${GRAPH_URL}/${encodeURIComponent(mediaId)}`, {
+    const mediaMetaRes = await safeAxiosRequest(buildMetaGraphUrl(`/${encodeURIComponent(mediaId)}`), {
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}` },
       timeout: 10000,

@@ -26,7 +26,7 @@ const HqSessionSchema = new Schema<IHqSession>(
     expiresAt: {
       type: Date,
       required: true,
-      default: () => new Date(Date.now() + 2 * 60 * 60 * 1000),
+      default: () => new Date(Date.now() + 12 * 60 * 60 * 1000),
     },
     revokedAt: { type: Date, default: null },
   },

@@ -11,7 +11,7 @@ import { parseMetaWebhookEventsZeroAudioDownload } from './MockMessagingAdapter'
 import { decryptSecret } from '../../../core/security/secretCrypto';
 
 export function getWeddingMetaGraphVersion(): string {
-  return (process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
+  return (process.env.META_GRAPH_API_VERSION || 'v27.0').trim() || 'v27.0';
 }
 
 export function getWeddingMetaGraphBaseUrl(): string {
@@ -29,6 +29,13 @@ const PERMANENT_META_ERROR_CODES = new Set<number>([
   132001, // Template does not exist
   132012, // Template paused/disabled
   133010, // Account not registered
+]);
+
+// Per-recipient ecosystem/quality/max-price marketing caps:
+// Non-retryable for this single dispatch only; NEVER marks guest opted_out or invalid_phone.
+const NON_RETRYABLE_MARKETING_CAP_CODES = new Set<number>([
+  131049,
+  131066,
 ]);
 
 const TRANSIENT_META_ERROR_CODES = new Set<number>([
@@ -61,7 +68,11 @@ function classifyMetaAxiosError(err: any, fallbackMessage: string): MessagingSen
   }
 
   let retryable = true;
-  if (metaErrorCode !== undefined && PERMANENT_META_ERROR_CODES.has(metaErrorCode)) {
+  if (
+    metaErrorCode !== undefined &&
+    (PERMANENT_META_ERROR_CODES.has(metaErrorCode) ||
+      NON_RETRYABLE_MARKETING_CAP_CODES.has(metaErrorCode))
+  ) {
     retryable = false;
   } else if (
     httpStatus !== undefined &&

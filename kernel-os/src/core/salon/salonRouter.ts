@@ -4,6 +4,7 @@ import path from 'node:path';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import SalonSettings from '../../models/salon/SalonSettings';
+import SalonStaffBotLog from '../../models/salon/SalonStaffBotLog';
 import { requireAuth, requireRole, enforceTenantScope, requireTenantEntitlement } from '../auth/authMiddleware';
 import { appendPublicLinkToken, enforcePublicLinkAccess, extractPublicLinkToken, signPublicLinkToken, verifyPublicLinkToken } from '../security/publicLinkToken';
 import { safeAxiosRequest, safeFollowGet, SsrfBlockedError } from '../security/safeHttpClient';
@@ -12800,8 +12801,6 @@ router.get('/waitlist', async (req: Request, res: Response) => {
 
 /**
  * POST /api/salon/waitlist
- * Add a new client request to the Smart Waitlist queue.
- */
 router.post('/waitlist', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
@@ -16509,6 +16508,44 @@ router.patch(
     }
     await card.save();
     return res.status(200).json({ success: true, giftCard: card });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/staff-bot/logs
+ * Owner / Branch Manager 90-day audit trail of Staff WhatsApp Self-Service Bot queries.
+ */
+router.get('/staff-bot/logs', requireSalonManager, async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const roleUpper = String((req as any).user?.role || '').toUpperCase();
+    const requestedBranch = String(req.query.branchId || '').trim();
+    const triggerKey = String(req.query.triggerKey || '').trim().toLowerCase();
+    const limit = Math.min(200, Math.max(10, Number(req.query.limit || 60) || 60));
+
+    const filter: Record<string, any> = { tenantId: tenantScope };
+    if (roleUpper === 'MANAGER') {
+      filter.branchId = normalizeSalonBranchId(extractBranchId(req));
+    } else if (requestedBranch && requestedBranch !== 'all') {
+      filter.branchId = normalizeSalonBranchId(requestedBranch);
+    }
+    if (triggerKey && triggerKey !== 'all') {
+      filter.triggerKey = triggerKey;
+    }
+
+    const logs = await SalonStaffBotLog.find(filter)
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      count: logs.length,
+      logs,
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }

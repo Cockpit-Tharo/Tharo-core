@@ -2,11 +2,11 @@
  * Launch Salon Workspaces & Founder Super-Admin Seeder
  *
  * Idempotently provisions two live Salon OS workspaces for launch testing:
- *   1. Central Salon Thane (Enterprise, 3 branches: Maitri Garden (Flagship), Hansnagar Branch, Charai Branch)
- *      - Super Admin (`role: 'SUPER_ADMIN'`, Membership `'owner'`): Himank L (`himanklalani@gmail.com`, +919167672850)
+ *   1. Central Salon Thane (Ultra, 3 branches: Maitri Garden (Flagship), Hansnagar Branch, Charai Branch)
+ *      - Salon Chain Owner (`role: 'TENANT_ADMIN'`, Membership `'owner'`): Himank L (`himanklalani@gmail.com`, +919167672850)
  *      - Seeded dataset: `large` across all Salon pages/sections & all 3 branches
- *   2. Santosh Salon (Standard Pro, 1 branch: Naupada Branch)
- *      - Super Admin (`role: 'SUPER_ADMIN'`, Membership `'owner'`): Ronak R (`rathodronak006@gmail.com`, +918291345513)
+ *   2. Santosh Salon (Basic, 1 branch: Naupada Branch)
+ *      - Salon Owner (`role: 'TENANT_ADMIN'`, Membership `'owner'`): Ronak R (`rathodronak006@gmail.com`, +918291345513)
  *      - Seeded dataset: `medium` (small-to-medium dataset across all Salon pages/sections)
  *
  * Also cleans up legacy `tharo-demo` and old test credentials (`himankl@tharo.tech`, `ronakr@tharo.tech`)
@@ -170,7 +170,7 @@ async function seedSecondaryThaneBranch(
       ...s,
       tenantId,
       branchId,
-      description: `${s.name} at Central Salon Thane — ${br.branchName}.`,
+      description: `${s.name} at Central Salon Thane (${br.branchName}).`,
       bufferTimeMinutes: 5,
       gstRate: 18,
       taxInclusive: false,
@@ -1042,7 +1042,18 @@ export async function seedLaunchSalonWorkspaces(options: {
       );
     }
 
-    // Ensure Super Admin User & Owner Membership
+    // Ensure tenant-isolated Salon Chain Owner (`TENANT_ADMIN`, Membership `'owner'`)
+    // Platform `SUPER_ADMIN` is reserved strictly for HQ founders (e.g. `cockpit@tharo.tech`).
+    const platformOwnerEmails = new Set(
+      [
+        process.env.SUPER_ADMIN_EMAIL || '',
+        ...(process.env.HQ_OWNER_EMAILS || '').split(','),
+        'cockpit@tharo.tech',
+      ]
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const isPlatformFounderEmail = platformOwnerEmails.has(bp.owner.email.trim().toLowerCase());
     let user = await User.findOne({ email: bp.owner.email });
     const passwordHash = await hashPassword(bp.owner.password);
 
@@ -1052,7 +1063,7 @@ export async function seedLaunchSalonWorkspaces(options: {
         email: bp.owner.email,
         passwordHash,
         tenantId: tenant._id,
-        role: 'SUPER_ADMIN',
+        role: isPlatformFounderEmail ? 'SUPER_ADMIN' : 'TENANT_ADMIN',
         primaryMobile: bp.owner.phone,
         maskPhoneNumbers: false,
         canExportCsv: true,
@@ -1063,7 +1074,7 @@ export async function seedLaunchSalonWorkspaces(options: {
       const updatePatch: Record<string, any> = {
         name: bp.owner.name,
         tenantId: tenant._id,
-        role: 'SUPER_ADMIN',
+        role: isPlatformFounderEmail ? 'SUPER_ADMIN' : 'TENANT_ADMIN',
         primaryMobile: bp.owner.phone,
         maskPhoneNumbers: false,
         canExportCsv: true,
@@ -1179,12 +1190,12 @@ export async function seedLaunchSalonWorkspaces(options: {
   }
 
   if (!options.silent) {
-    console.log('\n✅ Launch Salon workspaces & Super Admin accounts ready:');
+    console.log('\nLaunch Salon workspaces and Tenant Admin owner accounts ready:');
     for (const r of results) {
-      console.log(`  • ${r.tenantName} [${r.slug}] (${r.datasetSize}) -> ${r.email}`);
+      console.log(`  - ${r.tenantName} [${r.slug}] (${r.datasetSize}) -> ${r.email}`);
       console.log(`    Branches (${r.branches.length}): ${r.branches.join(', ')}`);
     }
-    console.log(`\n🔐 Password used (unless user already existed): ${defaultPassword}\n`);
+    console.log(`\nPassword used (unless user already existed): ${defaultPassword}\n`);
   }
 
   return results;
@@ -1214,7 +1225,7 @@ if (require.main === module) {
       await mongoose.disconnect();
     })
     .catch(async (err) => {
-      console.error('❌ Launch Salon seed failed:', err);
+      console.error('Launch Salon seed failed:', err);
       await mongoose.disconnect().catch(() => {});
       process.exit(1);
     });

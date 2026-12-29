@@ -10,7 +10,7 @@ process.env.JWT_REFRESH_SECRET = 'meta2026-parity-refresh-secret-32!';
 process.env.PUBLIC_LINK_SECRET = 'meta2026-parity-public-link-32!';
 process.env.CONNECTOR_ENCRYPTION_KEY = 'meta2026-parity-connector-key-32!';
 process.env.BULLMQ_ENABLED = 'false';
-process.env.META_GRAPH_API_VERSION = 'v24.0';
+process.env.META_GRAPH_API_VERSION = 'v27.0';
 
 import { app } from '../server';
 import Tenant from '../core/tenant/Tenant';
@@ -22,7 +22,7 @@ import ScheduledMessage from '../core/queue/ScheduledMessage';
 import { signAccessToken } from '../core/auth/authService';
 import { encryptSecret } from '../core/security/secretCrypto';
 import { processWebhookPayload } from '../core/webhook/webhookRouter';
-import { checkChannelCircuitBreaker } from '../core/resilience/circuitBreaker';
+import { checkChannelCircuitBreaker, isRetryableMetaError } from '../core/resilience/circuitBreaker';
 import { executeClaimedScheduledJob } from '../core/queue/dispatchEngine';
 import { sendWhatsAppSmartMessage } from '../core/messaging/smartInterceptor';
 import { handleAIAutoReply } from '../core/ai/aiReplyEngine';
@@ -308,7 +308,7 @@ async function runTests() {
     const capturedRequests: Array<{ method: string; url: string; body?: any }> = [];
     (axios as any).get = async (url: string, config?: any) => {
       capturedRequests.push({ method: 'GET', url: `${url}${config?.params ? `?${new URLSearchParams(config.params).toString()}` : ''}` });
-      if (url.includes('graph.facebook.com/v24.0/PNID_SALON_CLOUD_1')) {
+      if (url.includes('graph.facebook.com/v27.0/PNID_SALON_CLOUD_1')) {
         return {
           data: {
             whatsapp_business_manager_messaging_limit: 'TIER_2K',
@@ -332,10 +332,10 @@ async function runTests() {
       capturedRequests.some(
         (r) =>
           r.method === 'GET' &&
-          r.url.includes('graph.facebook.com/v24.0/PNID_SALON_CLOUD_1') &&
+          r.url.includes('graph.facebook.com/v27.0/PNID_SALON_CLOUD_1') &&
           r.url.includes('whatsapp_business_manager_messaging_limit')
       ),
-      'Portfolio limit check must query Graph v24.0 whatsapp_business_manager_messaging_limit'
+      'Portfolio limit check must query Graph v27.0 whatsapp_business_manager_messaging_limit'
     );
 
     // capability webhook updates portfolio tier -> TIER_100K
@@ -503,7 +503,7 @@ async function runTests() {
       capturedRequests.some(
         (r) =>
           r.method === 'POST' &&
-          r.url.includes('graph.facebook.com/v24.0/PNID_SALON_CLOUD_1/marketing_messages')
+          r.url.includes('graph.facebook.com/v27.0/PNID_SALON_CLOUD_1/marketing_messages')
       ),
       'Opted-in channel must send MARKETING templates via /marketing_messages'
     );
@@ -775,6 +775,92 @@ async function runTests() {
     assert.equal(resumeRes.status, 200);
     assert.equal(resumeRes.data?.customer?.botMode, 'pipo');
     console.log('   ✅ Fix 6: Inline Pipo 24x7 <-> Human toggle & mute=0 indefinite pause verified');
+
+    // ── FIX 7: Meta v27.0 Webhook Settings, Auto Voicemail & 131049/131066 Non-Opt-Out Guard ──
+    assert.equal(
+      isRetryableMetaError({ response: { status: 400, data: { error: { code: 131049 } } } }),
+      false,
+      '131049 must be non-retryable'
+    );
+    assert.equal(
+      isRetryableMetaError({ response: { status: 400, data: { error: { code: 131066 } } } }),
+      false,
+      '131066 must be non-retryable'
+    );
+
+    const prevPostFn = (axios as any).post;
+    (axios as any).post = async function (url: string, ...args: any[]) {
+      if (String(url).includes('/PNID_SALON_CLOUD_1/marketing_messages')) {
+        throw {
+          response: {
+            status: 400,
+            data: { error: { code: 131066, message: 'Message suppressed by Meta quality/frequency cap' } },
+          },
+        };
+      }
+      return prevPostFn.call(axios, url, ...args);
+    };
+
+    try {
+      await assert.rejects(
+        () =>
+          sendWhatsAppSmartMessage({
+            tenantId: tenant._id.toString(),
+            customerId: oldCust._id.toString(),
+            channelId: 'salon_cloud_main',
+            templateName: 'festive_offer',
+            forceTemplate: true,
+          }),
+        /131066/
+      );
+    } finally {
+      (axios as any).post = prevPostFn;
+    }
+
+    const after131066Tenant = await Tenant.findById(tenant._id).lean();
+    const after131066Channel = after131066Tenant?.channels.find((c) => c.phoneNumberId === 'PNID_SALON_CLOUD_1');
+    const after131066Cust = await Customer.findOne({ _id: oldCust._id, tenantId: tenant._id }).lean();
+    assert.equal(after131066Channel?.circuitBreakerOpen, false, '131066 must NEVER trip channel circuit breaker');
+    assert.equal(Boolean(after131066Cust?.optOut), false, '131066 must NEVER set customer optOut');
+
+    // account_settings_update (WABA fallback via entry.id) & CALLING_VOICEMAIL_AUTO_ENABLED
+    await processWebhookPayload({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: 'WABA_SALON_CLOUD',
+          changes: [
+            {
+              field: 'account_settings_update',
+              value: {
+                calling: { status: 'ENABLED', call_icon_visibility: 'DEFAULT' },
+              },
+            },
+            {
+              field: 'account_update',
+              value: {
+                phone_number: '919820010101',
+                event: 'CALLING_VOICEMAIL_AUTO_ENABLED',
+              },
+            },
+          ],
+        },
+        {
+          id: 'WABA_UNKNOWN_999',
+          changes: [
+            {
+              field: 'account_settings_update',
+              value: { encryption_enabled: true },
+            },
+          ],
+        },
+      ],
+    });
+    const afterSettingsTenant = await Tenant.findById(tenant._id).lean();
+    const afterSettingsChannel = afterSettingsTenant?.channels.find((c) => c.phoneNumberId === 'PNID_SALON_CLOUD_1');
+    assert.equal(afterSettingsChannel?.circuitBreakerOpen, false, 'v27 settings/voicemail webhooks must not trip breaker');
+    assert.equal(afterSettingsChannel?.healthStatus, 'active', 'CALLING_VOICEMAIL_AUTO_ENABLED keeps channel active');
+    console.log('   ✅ Fix 7: Meta v27.0 account_settings_update, voicemail webhook & 131066 guard verified');
 
     console.log('\n🎉 ALL Meta 2026 & CoEx Parity tests PASSED cleanly!');
   } finally {

@@ -1126,6 +1126,32 @@ export interface SalonPolicy {
   brandAccentHex: string;
   sharedDeskIdleLockHours: number;
   cashRegisterIpAllowlist: string[];
+
+  // 8. Staff WhatsApp Self-Service Bot (Salon OS Only)
+  staffWhatsAppBot: SalonStaffWhatsAppBotConfig;
+}
+
+export interface SalonStaffWhatsAppBotConfig {
+  enabled: boolean;
+  suppressClientSlaAndAi: boolean;
+  hideClientPhoneNumbers: boolean;
+  triggers: {
+    menu: boolean;
+    today: boolean;
+    next: boolean;
+    tomorrow: boolean;
+    week: boolean;
+    floor: boolean;
+    free: boolean;
+    waitlist: boolean;
+    commission: boolean;
+    attendance: boolean;
+    leave: boolean;
+    rates: boolean;
+    stock: boolean;
+    eod: boolean;
+    dues: boolean;
+  };
 }
 
 export const DEFAULT_SALON_POLICY: SalonPolicy = {
@@ -1202,6 +1228,28 @@ export const DEFAULT_SALON_POLICY: SalonPolicy = {
   brandAccentHex: '#25D366',
   sharedDeskIdleLockHours: 8,
   cashRegisterIpAllowlist: [],
+  staffWhatsAppBot: {
+    enabled: true,
+    suppressClientSlaAndAi: true,
+    hideClientPhoneNumbers: true,
+    triggers: {
+      menu: true,
+      today: true,
+      next: true,
+      tomorrow: true,
+      week: true,
+      floor: true,
+      free: true,
+      waitlist: true,
+      commission: true,
+      attendance: true,
+      leave: true,
+      rates: true,
+      stock: true,
+      eod: true,
+      dues: true,
+    },
+  },
 };
 
 export interface SalonCouponStats {
