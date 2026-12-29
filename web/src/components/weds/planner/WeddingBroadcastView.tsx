@@ -265,6 +265,21 @@ export function WeddingBroadcastView({
     }
   }, [initialTemplateBody]);
 
+  // Honor Dashboard "Nudge X Pending Families" preset cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const preset = window.sessionStorage.getItem('tharo_wedding_broadcast_preset');
+      if (preset === 'pending_non_opted_out') {
+        window.sessionStorage.removeItem('tharo_wedding_broadcast_preset');
+        setFilterRsvp('pending');
+        setAudienceMode('household');
+        setViewMode('composer');
+        setCampaignTitle('Gentle RSVP Reminder');
+      }
+    } catch {}
+  }, [initialTemplateBody]);
+
   useEffect(() => {
     setPage(1);
   }, [pipelineTab, audienceFilter, sortBy, search]);
@@ -988,7 +1003,7 @@ export function WeddingBroadcastView({
               <div
                 ref={listContainerRef}
                 data-salon-scroll-canvas="true"
-                className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+                className={`flex-1 min-w-0 lg:min-h-0 pb-2 lg:pb-2 @container ${
                   pipelineRows.length > 0 && pipelineLayout === 'table'
                     ? 'lg:flex lg:flex-col lg:overflow-hidden'
                     : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
@@ -1393,7 +1408,7 @@ export function WeddingBroadcastView({
         </>
       ) : (
         /* ── STUDIO COMPOSER VIEW (Mobile + Tablet + Desktop Responsive Dual Pane) ── */
-        <div className={`flex-1 min-h-0 flex flex-col overflow-y-auto scrollbar-none ${!embedded ? 'pb-24 lg:pb-4' : 'pb-2'}`}>
+        <div className={`flex-1 min-h-0 flex flex-col lg:overflow-y-auto scrollbar-none ${!embedded ? 'pb-2 lg:pb-4' : 'pb-2'}`}>
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-3 items-start">
             <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">

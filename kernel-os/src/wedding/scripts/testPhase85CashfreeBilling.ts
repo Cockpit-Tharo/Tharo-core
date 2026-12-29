@@ -81,6 +81,34 @@ async function main() {
   await ensureSystemPresetsSeeded();
 
   try {
+    const [seedAgencyA, seedAgencyB] = await Promise.all([
+      getWeddingAgencyModel().create({
+        name: 'Mumbai Royal Events',
+        slug: `mumbai-royal-events-${Date.now()}`,
+      }),
+      getWeddingAgencyModel().create({
+        name: 'Delhi Heritage Weddings',
+        slug: `delhi-heritage-weddings-${Date.now()}`,
+      }),
+    ]);
+    await Promise.all([
+      getWeddingUserModel().create({
+        agencyId: seedAgencyA._id,
+        role: 'planner',
+        agencyRole: 'super_admin',
+        name: 'Asha Mumbai Planner',
+        phoneE164: '+919820850001',
+        isActive: true,
+      }),
+      getWeddingUserModel().create({
+        agencyId: seedAgencyB._id,
+        role: 'planner',
+        agencyRole: 'super_admin',
+        name: 'Rohan Delhi Planner',
+        phoneE164: '+919820850002',
+        isActive: true,
+      }),
+    ]);
     const [otpA, otpB] = await Promise.all([
       requestWeddingOtp({ purpose: 'planner_auth', identifier: '9820850001', identifierType: 'phone' }),
       requestWeddingOtp({ purpose: 'planner_auth', identifier: '9820850002', identifierType: 'phone' }),
@@ -237,7 +265,7 @@ async function main() {
       assert.equal(checkoutTamperedA.data.totalPaise, 1179882);
       assert.equal(checkoutTamperedA.data.amountInr, 11798.82);
 
-      // Tiered custom_credits pricing for Delhi Agency B (IGST 18%): 5 credits @ ₹7,999 = ₹39,995
+      // Tiered custom_credits pricing for Delhi Agency B (IGST 18%): 5 credits @ ₹8,000 = ₹40,000 (Phase 1 pricing inversion fix)
       const checkoutTieredB = await httpJson(
         baseUrl,
         'POST',
@@ -246,16 +274,16 @@ async function main() {
         { skuCode: 'custom_credits', quantity: 5 }
       );
       assert.equal(checkoutTieredB.status, 201);
-      assert.equal(checkoutTieredB.data.subtotalPaise, 3999500);
+      assert.equal(checkoutTieredB.data.subtotalPaise, 4000000);
       assert.equal(checkoutTieredB.data.cgstPaise, 0);
       assert.equal(checkoutTieredB.data.sgstPaise, 0);
-      assert.equal(checkoutTieredB.data.igstPaise, Math.round((3999500 * 18) / 100));
+      assert.equal(checkoutTieredB.data.igstPaise, Math.round((4000000 * 18) / 100));
       assert.equal(
         checkoutTieredB.data.totalPaise,
-        3999500 + Math.round((3999500 * 18) / 100)
+        4000000 + Math.round((4000000 * 18) / 100)
       );
 
-      // 15+ custom credits @ ₹6,666/credit
+      // 15+ custom credits @ ₹6,667/credit (Phase 1 pricing inversion fix)
       const checkoutTier15 = await httpJson(
         baseUrl,
         'POST',
@@ -264,7 +292,7 @@ async function main() {
         { skuCode: 'custom_credits', quantity: 15 }
       );
       assert.equal(checkoutTier15.status, 201);
-      assert.equal(checkoutTier15.data.subtotalPaise, 666600 * 15);
+      assert.equal(checkoutTier15.data.subtotalPaise, 666700 * 15);
 
       // Non-super-admin blocked from initiating checkout
       const adminUser = await WeddingUser.create({

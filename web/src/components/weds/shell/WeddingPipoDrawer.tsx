@@ -333,10 +333,12 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
         return { ...t, messages: updatedMsgs };
       });
       persistThreads(nextThreads);
-      if (typeof window !== 'undefined') {
+      // Parent onActionComplete dispatches tharo:wedding-session-updated once
+      if (onActionComplete) {
+        onActionComplete();
+      } else if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('tharo:wedding-session-updated'));
       }
-      onActionComplete?.();
     } catch (err: any) {
       const nextThreads = threads.map((t) =>
         t.id !== activeThread.id

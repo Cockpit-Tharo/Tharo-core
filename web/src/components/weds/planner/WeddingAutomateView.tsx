@@ -567,7 +567,7 @@ export function WeddingAutomateView({
             </SalonToolbarBar>
 
             {/* Opaque Rule Cards Workspace */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/85 dark:bg-[#14151a] p-3 sm:p-4">
+            <div className="flex-1 min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/85 dark:bg-[#14151a] p-3 sm:p-4">
               {!weddingId ? (
                   <SalonEmptyState
                     icon={<Workflow className="w-5 h-5" />}

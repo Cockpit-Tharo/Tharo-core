@@ -318,7 +318,17 @@ export async function createManualTravelBatch(input: {
   ].includes(String(input.vehicleType || ''))
     ? (input.vehicleType as TravelVehicleType)
     : 'suv';
-  const start = input.windowStart ? new Date(input.windowStart) : new Date();
+  let defaultStart = new Date();
+  if (!input.windowStart) {
+    const wed = await getWeddingModelDef()
+      .findById(input.weddingId)
+      .select('startDate')
+      .lean();
+    if (wed?.startDate && !Number.isNaN(new Date(wed.startDate).getTime())) {
+      defaultStart = new Date(wed.startDate);
+    }
+  }
+  const start = input.windowStart ? new Date(input.windowStart) : defaultStart;
   const end = input.windowEnd ? new Date(input.windowEnd) : new Date(start.getTime() + 45 * 60 * 1000);
   const driverPhoneClean = input.driverPhoneE164
     ? normalizeToE164(String(input.driverPhoneE164), 'IN') || String(input.driverPhoneE164).trim()

@@ -74,7 +74,8 @@ export async function buildWatermarkedIdAsset(
   rawBuffer: Buffer,
   mimeTypeOrExt: string,
   watermarkText: string,
-  purposeSubtitle = 'HOTEL CHECK-IN VERIFICATION ONLY'
+  purposeSubtitle = 'HOTEL CHECK-IN VERIFICATION ONLY',
+  opts?: { forbidUnrasterizedPdf?: boolean }
 ): Promise<{ buffer: Buffer; contentType: 'image/png' | 'application/pdf' }> {
   if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) {
     const err: any = new Error('Empty document buffer cannot be watermarked.');
@@ -109,6 +110,14 @@ export async function buildWatermarkedIdAsset(
     rawBuffer.subarray(0, 5).toString('ascii') === '%PDF-';
 
   if (looksLikePdf) {
+    if (opts?.forbidUnrasterizedPdf) {
+      const err: any = new Error(
+        'Unrasterized PDF ID documents cannot be served safely in masked mode. Please upload a JPG/PNG photo.'
+      );
+      err.status = 400;
+      err.code = 'ID_PDF_REQUIRES_RASTERIZED_IMAGE';
+      throw err;
+    }
     const pdfDoc = await PDFDocument.load(rawBuffer, { ignoreEncryption: true });
     const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const pages = pdfDoc.getPages();
@@ -471,5 +480,41 @@ export class PrivateR2WeddingAdapter implements IWeddingStorageAdapter {
     }
     const filePath = getSafeLocalPath(key);
     await fs.rm(filePath, { force: true });
+  }
+
+  async headObject(
+    key: string
+  ): Promise<{ exists: boolean; contentType?: string; contentLength?: number }> {
+    assertValidWeddingStorageKey(key);
+    const cfg = getWeddingR2Config();
+    if (cfg.isConfigured) {
+      try {
+        const res = await this.getClient().send(
+          new HeadObjectCommand({ Bucket: cfg.bucketName, Key: key })
+        );
+        return {
+          exists: true,
+          contentType: res.ContentType ? String(res.ContentType) : undefined,
+          contentLength:
+            typeof res.ContentLength === 'number' ? res.ContentLength : undefined,
+        };
+      } catch (headErr: any) {
+        const status = headErr?.$metadata?.httpStatusCode;
+        if (status === 404 || headErr?.name === 'NotFound' || headErr?.Code === 'NotFound') {
+          return { exists: false };
+        }
+        throw headErr;
+      }
+    }
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Private R2 storage credentials must be configured in production.');
+    }
+    const filePath = getSafeLocalPath(key);
+    try {
+      const stat = await fs.stat(filePath);
+      return { exists: true, contentLength: stat.size };
+    } catch {
+      return { exists: false };
+    }
   }
 }

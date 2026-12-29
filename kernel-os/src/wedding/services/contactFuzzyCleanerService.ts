@@ -7,6 +7,7 @@ import {
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { cacheGet, cacheSet } from '../../core/resilience/redisClient';
 import { WeddingContactSide } from '../models/WeddingContact';
+import { recordWeddingAiUsage } from '../models/WeddingAiUsageLedger';
 
 export interface CleanerContactRowInput {
   rowIndex: number;
@@ -284,6 +285,7 @@ async function refineGroupingLabelsWithGeminiIfEnabled(
       config: {
         temperature: 0.1,
         maxOutputTokens: 350,
+        thinkingConfig: { thinkingBudget: 0 },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -302,6 +304,11 @@ async function refineGroupingLabelsWithGeminiIfEnabled(
           },
         } as any,
       },
+    });
+    void recordWeddingAiUsage({
+      feature: 'contact_cleaner',
+      model,
+      usageMetadata: (res as any)?.usageMetadata,
     });
     const parsed = JSON.parse(String(res.text || '{}'));
     const labelMap = new Map<string, string>();

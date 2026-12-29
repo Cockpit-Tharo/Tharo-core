@@ -28,6 +28,7 @@ import getMessageJobModel from '../models/MessageJob';
 import getRoomModel from '../models/Room';
 import getGuestSessionModel from '../models/GuestSession';
 import getWeddingAgencyModel from '../models/Agency';
+import getWeddingUserModel from '../models/WeddingUser';
 
 function parseZipEntries(zipBuf: Buffer): Map<string, Buffer> {
   const entries = new Map<string, Buffer>();
@@ -144,6 +145,18 @@ async function main() {
   await ensureSystemPresetsSeeded();
 
   try {
+    const seedAgency = await getWeddingAgencyModel().create({
+      name: 'Phase 8B Luxury Events',
+      slug: `phase-8b-luxury-events-${Date.now()}`,
+    });
+    await getWeddingUserModel().create({
+      agencyId: seedAgency._id,
+      role: 'planner',
+      agencyRole: 'super_admin',
+      name: 'Kabir Concierge',
+      phoneE164: '+919820880099',
+      isActive: true,
+    });
     const otp = await requestWeddingOtp({
       purpose: 'planner_auth',
       identifier: '9820880099',
@@ -478,7 +491,7 @@ async function main() {
       assert.ok(!storedIdBytes.toString('latin1').includes('2345 6789 4829'));
       assert.ok(!storedIdBytes.toString('latin1').includes('234567894829'));
 
-      // Also attach a masked ID PDF to Household B (for Hotel Scope / ZIP exclusion check)
+      // Phase 1 Option 2: unrasterized PDF ID on WhatsApp inbound must fail closed (discarded, never attached unmasked)
       const idPdfWamid = `wamid.8b.idb.${Date.now()}`;
       await processWeddingInboundWebhook(
         buildMetaWebhookPayload(
@@ -489,7 +502,7 @@ async function main() {
             timestamp: String(nowSec + 4),
             type: 'document',
             document: {
-              id: 'media_aadhaar_b',
+              id: 'media_aadhaar_b_pdf_rejected',
               mime_type: 'application/pdf',
               filename: 'Vikram_AADHAAR.pdf',
               caption: 'HOLDER:Vikram Kapoor AADHAAR 9876 5432 1199',
@@ -500,15 +513,45 @@ async function main() {
           'Vikram Kapoor'
         )
       );
+      const freshBAfterPdf = await Household.findById(hhB._id).lean();
+      const vikramAfterPdf = freshBAfterPdf!.members.find((m: any) => String(m._id) === vikramId)!;
+      assert.ok(!vikramAfterPdf.idDocKey, 'Option 2: unrasterized PDF ID must be discarded when maskSensitiveIds !== false');
+
+      // Now attach a flat-masked PNG ID to Household B (for Hotel Scope / ZIP exclusion check)
+      const vikramPngBuf = await sharp({
+        create: { width: 420, height: 260, channels: 3, background: { r: 245, g: 242, b: 235 } },
+      })
+        .png()
+        .toBuffer();
+      const idPngWamid = `wamid.8b.idb.png.${Date.now()}`;
+      await processWeddingInboundWebhook(
+        buildMetaWebhookPayload(
+          agencyPhoneNumberId,
+          {
+            id: idPngWamid,
+            from: '919820880002',
+            timestamp: String(nowSec + 5),
+            type: 'image',
+            image: {
+              id: 'media_aadhaar_b_png',
+              mime_type: 'image/png',
+              caption: 'HOLDER:Vikram Kapoor AADHAAR 9876 5432 1199',
+              _testBufferBase64: vikramPngBuf.toString('base64'),
+            },
+          },
+          '919820880002',
+          'Vikram Kapoor'
+        )
+      );
       const freshB = await Household.findById(hhB._id).lean();
       const vikramWithId = freshB!.members.find((m: any) => String(m._id) === vikramId)!;
       assert.equal(vikramWithId.idMaskedOnServer, true);
       assert.equal(vikramWithId.idMaskedLast4, '1199');
-      const storedPdfStream = await getStorageAdapter().getObjectStream(vikramWithId.idDocKey!);
-      const pdfChunks: Buffer[] = [];
-      for await (const c of storedPdfStream!) pdfChunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
-      const storedPdfText = Buffer.concat(pdfChunks).toString('latin1');
-      assert.ok(!storedPdfText.includes('2345 6789 4829'), 'PDF title metadata must be scrubbed');
+      const storedIdBStream = await getStorageAdapter().getObjectStream(vikramWithId.idDocKey!);
+      const idBChunks: Buffer[] = [];
+      for await (const c of storedIdBStream!) idBChunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      const storedIdBBytes = Buffer.concat(idBChunks);
+      assert.ok(storedIdBBytes.length > 0, 'Flat-masked PNG ID must be stored');
 
       // Portal Ticket OCR Preview ownership test (Household A allowed, Household B -> 403)
       const rawSessA = `sess_guest_a_${Date.now()}`;
@@ -971,27 +1014,27 @@ async function main() {
       );
       assert.equal(idBatchRes.status, 201);
       const idBatchJson = (await idBatchRes.json()) as any;
-      assert.equal(idBatchJson.summary.autoAppliedIds, 2, 'Both pages must be split, masked & attached');
-
+      // Phase 1 Option 2: unrasterized multi-page PDF IDs fail closed when maskSensitiveIds !== false
+      assert.equal(
+        idBatchJson.summary.autoAppliedIds,
+        0,
+        'Option 2: unrasterized multi-page PDF ID must NOT be pseudo-masked or auto-attached'
+      );
+      assert.ok(
+        (idBatchJson.results || []).some((r: any) =>
+          String(r?.message || r?.error || '').toLowerCase().includes('jpg') ||
+          String(r?.message || r?.error || '').toLowerCase().includes('png') ||
+          r?.code === 'ID_PDF_REQUIRES_RASTERIZED_IMAGE' ||
+          r?.status === 'failed' ||
+          r?.status === 'error' ||
+          r?.status === 'skipped'
+        ),
+        'Option 2: failed PDF ID batch result must be reported cleanly'
+      );
       freshMulti = await Household.findById(hhMulti._id).lean();
-      const vikIdMem = freshMulti!.members.find((m: any) => String(m._id) === vikrantId)!;
-      const tinaIdMem = freshMulti!.members.find((m: any) => String(m._id) === tinaId)!;
-      assert.equal(vikIdMem.idMaskedOnServer, true);
-      assert.equal(vikIdMem.idMaskedLast4, '5511');
-      assert.equal(tinaIdMem.idMaskedOnServer, true);
-      assert.equal(tinaIdMem.idMaskedLast4, '6622');
-      assert.notEqual(vikIdMem.idDocKey, tinaIdMem.idDocKey, 'Each member must get their own split masked PDF key');
-
-      for (const key of [vikIdMem.idDocKey!, tinaIdMem.idDocKey!]) {
-        const st = await getStorageAdapter().getObjectStream(key);
-        assert.ok(st);
-        const chunks: Buffer[] = [];
-        for await (const c of st!) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
-        const splitPdfBytes = Buffer.concat(chunks);
-        const loadedSplit = await PDFDocument.load(splitPdfBytes);
-        assert.equal(loadedSplit.getPageCount(), 1, 'Each split masked ID PDF must contain exactly 1 page');
-        assert.ok(!splitPdfBytes.toString('latin1').includes('1122 3344 5511'), 'Raw ID digits must be scrubbed');
-      }
+      assert.ok(!freshMulti!.members.find((m: any) => String(m._id) === vikrantId)!.idDocKey);
+      assert.ok(!freshMulti!.members.find((m: any) => String(m._id) === tinaId)!.idDocKey);
+      console.log('  8d. Option 2 verified: unrasterized multi-page PDF ID failed closed without attaching.');
 
       // 8e. Audio upload strictly blocked (Zero-Audio-Download law)
       const audioForm = new FormData();
@@ -1124,15 +1167,21 @@ async function main() {
       // ------------------------------------------------------------------
       // 9. ID Proof Name/DOB/Age/Gender/PAN Extraction + Configurable maskSensitiveIds Toggle
       // ------------------------------------------------------------------
-      // 9a. Default (maskSensitiveIds: true): extracts DOB/Age/Gender without persisting raw idNumber
-      const maskedRichIdPdf = await createMinimalPdfBuffer(
-        'AADHAAR HOLDER:Himank Lalani AADHAAR 8877 6655 4433 IDNUM:887766554433 DOB:12-03-1990 AGE:36 GENDER:Male'
-      );
+      // 9a. Default (maskSensitiveIds: true): flat-masked PNG extracts DOB/Age/Gender without persisting raw idNumber (Option 2)
+      const maskedRichPngBase = await sharp({
+        create: { width: 420, height: 260, channels: 3, background: { r: 248, g: 245, b: 238 } },
+      })
+        .png()
+        .toBuffer();
+      const maskedRichIdPng = Buffer.concat([
+        maskedRichPngBase,
+        Buffer.from('\nAADHAAR HOLDER:Himank Lalani AADHAAR 8877 6655 4433 IDNUM:887766554433 DOB:12-03-1990 AGE:36 GENDER:Male\n'),
+      ]);
       const maskedRichForm = new FormData();
       maskedRichForm.append(
         'files',
-        new Blob([new Uint8Array(maskedRichIdPdf)], { type: 'application/pdf' }),
-        'Himank_Rich_Masked.pdf'
+        new Blob([new Uint8Array(maskedRichIdPng)], { type: 'image/png' }),
+        'Himank_Rich_Masked.png'
       );
       const maskedRichRes = await fetch(
         `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhMulti._id)}/ocr-upload`,

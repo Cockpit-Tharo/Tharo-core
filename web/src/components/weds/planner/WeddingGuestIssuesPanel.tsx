@@ -1,0 +1,798 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Pencil,
+  PlayCircle,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import {
+  WEDDING_SLATE_INPUT_CLASS,
+  WEDDING_SLATE_TEXTAREA_CLASS,
+  WeddingReadOnlyGuard,
+} from './WeddingFormControls';
+import {
+  GUEST_ISSUE_CATEGORIES,
+  getIssueCategoryLabel,
+  getIssuePriorityTone,
+  getIssueStatusLabel,
+  getIssueStatusTone,
+  getWeddingStatusClass,
+  type GuestIssueCategoryValue,
+} from './WeddingStatusTheme';
+import { useActiveWeddingBundle } from './weddingTopBarShared';
+
+export interface WeddingGuestIssueItem {
+  _id: string;
+  weddingId: string;
+  householdId?: string | null;
+  roomId?: string | null;
+  pickupBatchId?: string | null;
+  category: GuestIssueCategoryValue;
+  priority: 'normal' | 'urgent';
+  title: string;
+  notes?: string;
+  status: 'open' | 'in_progress' | 'resolved';
+  loggedByRole?: 'planner' | 'host';
+  loggedByName?: string;
+  assignedToName?: string;
+  resolvedNote?: string;
+  resolvedAt?: string | null;
+  side: 'bride' | 'groom' | 'both';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface WeddingGuestIssuesPanelProps {
+  isOpen: boolean;
+  onClose: () => void;
+  weddingId: string;
+  households?: Array<{ _id: string; householdName?: string }>;
+  rooms?: Array<{ _id: string; roomNumber?: string; hotelName?: string }>;
+  initialHouseholdId?: string | null;
+  initialRoomId?: string | null;
+  initialPickupBatchId?: string | null;
+  isReadOnly?: boolean;
+  onCountChange?: (openCount: number) => void;
+}
+
+export function WeddingGuestIssuesPanel({
+  isOpen,
+  onClose,
+  weddingId,
+  households = [],
+  rooms = [],
+  initialHouseholdId = null,
+  initialRoomId = null,
+  initialPickupBatchId = null,
+  isReadOnly = false,
+  onCountChange,
+}: WeddingGuestIssuesPanelProps) {
+  const { subscribeToWeddingSse } = useActiveWeddingBundle({ skipCoreData: true });
+  const [issues, setIssues] = useState<WeddingGuestIssueItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Filters
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'in_progress' | 'resolved'>('all');
+  const [priorityFilter, setPriorityFilter] = useState<'all' | 'urgent' | 'normal'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | GuestIssueCategoryValue>('all');
+
+  // Form state
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formTitle, setFormTitle] = useState('');
+  const [formCategory, setFormCategory] = useState<GuestIssueCategoryValue>('room_housekeeping');
+  const [formPriority, setFormPriority] = useState<'normal' | 'urgent'>('normal');
+  const [formSide, setFormSide] = useState<'bride' | 'groom' | 'both'>('both');
+  const [formNotes, setFormNotes] = useState('');
+  const [formAssignedTo, setFormAssignedTo] = useState('');
+  const [formHouseholdId, setFormHouseholdId] = useState<string>(initialHouseholdId || '');
+  const [formRoomId, setFormRoomId] = useState<string>(initialRoomId || '');
+  const [formPickupBatchId, setFormPickupBatchId] = useState<string>(initialPickupBatchId || '');
+
+  // Resolve note inline prompt
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [resolvedNoteDraft, setResolvedNoteDraft] = useState('');
+
+  // Delete confirm
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    title: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+
+  const loadIssues = useCallback(async () => {
+    if (!weddingId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await weddingApiFetch<{ issues?: WeddingGuestIssueItem[] }>(
+        `/planner/weddings/${encodeURIComponent(weddingId)}/issues`
+      );
+      const list = Array.isArray(res?.issues) ? res.issues : [];
+      setIssues(list);
+      onCountChange?.(list.filter((i) => i.status !== 'resolved').length);
+    } catch (err: any) {
+      setError(err?.message || 'Could not load guest issues.');
+    } finally {
+      setLoading(false);
+    }
+  }, [weddingId, onCountChange]);
+
+  useEffect(() => {
+    if (!isOpen || !weddingId) return;
+    void loadIssues();
+  }, [isOpen, weddingId, loadIssues]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setFormHouseholdId(initialHouseholdId || '');
+    setFormRoomId(initialRoomId || '');
+    setFormPickupBatchId(initialPickupBatchId || '');
+  }, [isOpen, initialHouseholdId, initialRoomId, initialPickupBatchId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    return subscribeToWeddingSse((eventName) => {
+      if (eventName === 'issue.created' || eventName === 'issue.updated') {
+        void loadIssues();
+      }
+    });
+  }, [isOpen, subscribeToWeddingSse, loadIssues]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  const filteredIssues = useMemo(() => {
+    return issues.filter((item) => {
+      if (initialHouseholdId && String(item.householdId || '') !== String(initialHouseholdId)) return false;
+      if (initialRoomId && String(item.roomId || '') !== String(initialRoomId)) return false;
+      if (initialPickupBatchId && String(item.pickupBatchId || '') !== String(initialPickupBatchId)) return false;
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (priorityFilter !== 'all' && item.priority !== priorityFilter) return false;
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      return true;
+    });
+  }, [issues, statusFilter, priorityFilter, categoryFilter, initialHouseholdId, initialRoomId, initialPickupBatchId]);
+
+  const householdNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const h of households) {
+      if (h?._id) map.set(String(h._id), String(h.householdName || 'Family'));
+    }
+    return map;
+  }, [households]);
+
+  const roomLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of rooms) {
+      if (r?._id) {
+        map.set(
+          String(r._id),
+          [r.hotelName, r.roomNumber ? `Room ${r.roomNumber}` : ''].filter(Boolean).join(' · ')
+        );
+      }
+    }
+    return map;
+  }, [rooms]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setFormTitle('');
+    setFormCategory('room_housekeeping');
+    setFormPriority('normal');
+    setFormSide('both');
+    setFormNotes('');
+    setFormAssignedTo('');
+    setFormHouseholdId(initialHouseholdId || '');
+    setFormRoomId(initialRoomId || '');
+    setFormPickupBatchId(initialPickupBatchId || '');
+  };
+
+  const openEditForm = (item: WeddingGuestIssueItem) => {
+    setEditingId(String(item._id));
+    setFormTitle(item.title || '');
+    setFormCategory(item.category || 'other');
+    setFormPriority(item.priority || 'normal');
+    setFormSide(item.side || 'both');
+    setFormNotes(item.notes || '');
+    setFormAssignedTo(item.assignedToName || '');
+    setFormHouseholdId(item.householdId ? String(item.householdId) : '');
+    setFormRoomId(item.roomId ? String(item.roomId) : '');
+    setFormPickupBatchId(item.pickupBatchId ? String(item.pickupBatchId) : '');
+    setShowForm(true);
+  };
+
+  const handleSaveIssue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isReadOnly || !weddingId) return;
+    if (!formTitle.trim()) {
+      setError('Enter a short issue title before saving.');
+      return;
+    }
+    setBusyKey(editingId || 'create');
+    setError(null);
+    setNotice(null);
+    try {
+      if (editingId) {
+        await weddingApiFetch(
+          `/planner/weddings/${encodeURIComponent(weddingId)}/issues/${encodeURIComponent(editingId)}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              title: formTitle.trim(),
+              priority: formPriority,
+              notes: formNotes.trim(),
+              assignedToName: formAssignedTo.trim(),
+              side: formSide,
+            }),
+          }
+        );
+        setNotice('Issue updated.');
+      } else {
+        await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/issues`, {
+          method: 'POST',
+          body: JSON.stringify({
+            title: formTitle.trim(),
+            category: formCategory,
+            priority: formPriority,
+            side: formSide,
+            notes: formNotes.trim() || undefined,
+            assignedToName: formAssignedTo.trim() || undefined,
+            householdId: formHouseholdId || undefined,
+            roomId: formRoomId || undefined,
+            pickupBatchId: formPickupBatchId || undefined,
+          }),
+        });
+        setNotice('Issue logged.');
+      }
+      resetForm();
+      setShowForm(false);
+      await loadIssues();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to save issue.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleStatusChange = async (
+    issue: WeddingGuestIssueItem,
+    nextStatus: 'open' | 'in_progress' | 'resolved',
+    resolvedNote?: string
+  ) => {
+    if (isReadOnly || !weddingId) return;
+    setBusyKey(`status-${issue._id}`);
+    setError(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(weddingId)}/issues/${encodeURIComponent(issue._id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: nextStatus,
+            ...(nextStatus === 'resolved' && resolvedNote !== undefined
+              ? { resolvedNote: resolvedNote.trim() }
+              : {}),
+          }),
+        }
+      );
+      setResolvingId(null);
+      setResolvedNoteDraft('');
+      setNotice(`Marked as ${getIssueStatusLabel(nextStatus)}.`);
+      await loadIssues();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to update issue status.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (isReadOnly || !deleteTarget || !weddingId) return;
+    setBusyKey(`del-${deleteTarget.id}`);
+    setError(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(weddingId)}/issues/${encodeURIComponent(deleteTarget.id)}`,
+        { method: 'DELETE' }
+      );
+      setDeleteTarget(null);
+      setNotice('Issue deleted.');
+      await loadIssues();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to delete issue.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const openCount = issues.filter((i) => i.status !== 'resolved').length;
+  const scopedLabel = initialHouseholdId
+    ? householdNameMap.get(String(initialHouseholdId)) || 'Selected Family'
+    : initialRoomId
+    ? roomLabelMap.get(String(initialRoomId)) || 'Selected Room'
+    : null;
+
+  return (
+    <>
+      <div
+        onClick={onClose}
+        aria-hidden="true"
+        className="fixed inset-0 z-[119] bg-black/[0.28] dark:bg-black/[0.52]"
+      />
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="Guest Issues & Requests"
+        data-tharo-workspace="true"
+        data-salon-mint-selects="true"
+        className="fixed z-[120] top-3 bottom-3 right-3 w-[min(460px,calc(100vw-24px))] rounded-[24px] bg-white dark:bg-[#131316] border border-slate-200/85 dark:border-white/12 shadow-[0_24px_60px_rgba(0,0,0,0.34)] flex flex-col overflow-hidden"
+      >
+        {/* Header */}
+        <div className="px-4 py-3.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-slate-50 dark:bg-[#14151a]">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>Guest Issues</span>
+              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-500/14 text-amber-900 dark:text-amber-200 tabular-nums">
+                {openCount} Open
+              </span>
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+              {scopedLabel ? `Filtered to ${scopedLabel}` : 'Track room, travel, dietary, and medical requests live'}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadIssues()}
+              aria-label="Refresh issues"
+              className="tahoe-touch-target w-8 h-8 rounded-full hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Guest Issues"
+              className="tahoe-touch-target w-8 h-8 rounded-full hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Bar + Log CTA */}
+        <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 space-y-2.5 shrink-0 bg-white dark:bg-[#131316]">
+          <div className="grid grid-cols-3 gap-2">
+            <SalonSelect
+              aria-label="Filter issues by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as any)}
+              className="h-9 rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-[11px] text-slate-900 dark:text-white"
+            >
+              <option value="all">All Status</option>
+              <option value="open">Open</option>
+              <option value="in_progress">In Progress</option>
+              <option value="resolved">Resolved</option>
+            </SalonSelect>
+            <SalonSelect
+              aria-label="Filter issues by priority"
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value as any)}
+              className="h-9 rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-[11px] text-slate-900 dark:text-white"
+            >
+              <option value="all">All Priority</option>
+              <option value="urgent">Urgent</option>
+              <option value="normal">Normal</option>
+            </SalonSelect>
+            <SalonSelect
+              aria-label="Filter issues by category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value as any)}
+              className="h-9 rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-[11px] text-slate-900 dark:text-white"
+            >
+              <option value="all">All Categories</option>
+              {GUEST_ISSUE_CATEGORIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </SalonSelect>
+          </div>
+
+          <WeddingReadOnlyGuard isReadOnly={isReadOnly}>
+            <button
+              type="button"
+              disabled={isReadOnly}
+              onClick={() => {
+                if (showForm && !editingId) {
+                  setShowForm(false);
+                } else {
+                  resetForm();
+                  setShowForm(true);
+                }
+              }}
+              className="tahoe-touch-target w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{showForm && !editingId ? 'Close Form' : '+ Log Issue'}</span>
+            </button>
+          </WeddingReadOnlyGuard>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3 [scrollbar-width:thin]">
+          {error && (
+            <div className="rounded-xl px-3 py-2 text-xs bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+              <span>{error}</span>
+              <button type="button" onClick={() => setError(null)} className="cursor-pointer">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div className="rounded-xl px-3 py-2 text-xs bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-2">
+              <span>{notice}</span>
+              <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {showForm && !isReadOnly && (
+            <form
+              onSubmit={handleSaveIssue}
+              className="rounded-2xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 p-3.5 space-y-2.5 text-xs"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  {editingId ? 'Edit Issue' : 'Log Guest Issue'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetForm();
+                    setShowForm(false);
+                  }}
+                  className="text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Title</span>
+                <input
+                  required
+                  type="text"
+                  value={formTitle}
+                  onChange={(e) => setFormTitle(e.target.value)}
+                  placeholder="e.g. Extra pillow needed in Room 204"
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Category</span>
+                  <SalonSelect
+                    disabled={Boolean(editingId)}
+                    value={formCategory}
+                    onChange={(e) => setFormCategory(e.target.value as GuestIssueCategoryValue)}
+                    className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                  >
+                    {GUEST_ISSUE_CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Priority</span>
+                  <SalonSelect
+                    value={formPriority}
+                    onChange={(e) => setFormPriority(e.target.value as 'normal' | 'urgent')}
+                    className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                  >
+                    <option value="normal">Normal</option>
+                    <option value="urgent">Urgent</option>
+                  </SalonSelect>
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Side</span>
+                  <SalonSelect
+                    value={formSide}
+                    onChange={(e) => setFormSide(e.target.value as 'bride' | 'groom' | 'both')}
+                    className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                  >
+                    <option value="both">Both Sides</option>
+                    <option value="bride">Bride Side</option>
+                    <option value="groom">Groom Side</option>
+                  </SalonSelect>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Assigned Owner</span>
+                  <input
+                    type="text"
+                    value={formAssignedTo}
+                    onChange={(e) => setFormAssignedTo(e.target.value)}
+                    placeholder="e.g. Front Desk"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+              </div>
+              {!editingId && (households.length > 0 || rooms.length > 0) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {households.length > 0 && (
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Family (Optional)
+                      </span>
+                      <SalonSelect
+                        value={formHouseholdId}
+                        onChange={(e) => setFormHouseholdId(e.target.value)}
+                        className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="">None</option>
+                        {households.map((h) => (
+                          <option key={String(h._id)} value={String(h._id)}>
+                            {h.householdName || 'Family'}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </label>
+                  )}
+                  {rooms.length > 0 && (
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Room (Optional)
+                      </span>
+                      <SalonSelect
+                        value={formRoomId}
+                        onChange={(e) => setFormRoomId(e.target.value)}
+                        className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="">None</option>
+                        {rooms.map((r) => (
+                          <option key={String(r._id)} value={String(r._id)}>
+                            {[r.hotelName, r.roomNumber].filter(Boolean).join(' · ')}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </label>
+                  )}
+                </div>
+              )}
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Notes</span>
+                <textarea
+                  rows={2}
+                  value={formNotes}
+                  onChange={(e) => setFormNotes(e.target.value)}
+                  placeholder="Optional context for hospitality team"
+                  className={WEDDING_SLATE_TEXTAREA_CLASS}
+                />
+              </label>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={Boolean(busyKey)}
+                  className="tahoe-touch-target h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {busyKey === 'create' || busyKey === editingId ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : null}
+                  <span>{editingId ? 'Save Changes' : 'Log Issue'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {loading && issues.length === 0 ? (
+            <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+              <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
+              <span>Loading guest issues</span>
+            </div>
+          ) : filteredIssues.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-[#17181b] p-6 text-center space-y-1">
+              <p className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                No matching issues
+              </p>
+              <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
+                Everything looks clear here. Log a request anytime to track follow-up.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredIssues.map((issue) => {
+                const hhLabel = issue.householdId ? householdNameMap.get(String(issue.householdId)) : null;
+                const roomLabel = issue.roomId ? roomLabelMap.get(String(issue.roomId)) : null;
+                return (
+                  <div
+                    key={issue._id}
+                    className="rounded-2xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={getWeddingStatusClass(getIssueStatusTone(issue.status))}>
+                            {getIssueStatusLabel(issue.status)}
+                          </span>
+                          {issue.priority === 'urgent' && (
+                            <span className={getWeddingStatusClass(getIssuePriorityTone('urgent'))}>
+                              Urgent
+                            </span>
+                          )}
+                          <span className={getWeddingStatusClass('neutral')}>
+                            {getIssueCategoryLabel(issue.category)}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-900 dark:text-white leading-snug">
+                          {issue.title}
+                        </div>
+                      </div>
+
+                      {!isReadOnly && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(issue)}
+                            aria-label={`Edit ${issue.title}`}
+                            className="tahoe-touch-target w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              setDeleteTarget({
+                                id: String(issue._id),
+                                title: issue.title,
+                                anchorEl: e.currentTarget,
+                              })
+                            }
+                            aria-label={`Delete ${issue.title}`}
+                            className="tahoe-touch-target w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/35 flex items-center justify-center text-slate-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {issue.notes && (
+                      <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 leading-relaxed whitespace-normal break-words">
+                        {issue.notes}
+                      </p>
+                    )}
+
+                    {(hhLabel || roomLabel || issue.assignedToName) && (
+                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                        {hhLabel && <span>Family: {hhLabel}</span>}
+                        {roomLabel && <span>{roomLabel}</span>}
+                        {issue.assignedToName && <span>Owner: {issue.assignedToName}</span>}
+                      </div>
+                    )}
+
+                    {issue.resolvedNote && issue.status === 'resolved' && (
+                      <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 text-[11px] text-emerald-900 dark:text-emerald-200">
+                        Resolution: {issue.resolvedNote}
+                      </div>
+                    )}
+
+                    {!isReadOnly && (
+                      <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/10 space-y-2">
+                        {resolvingId === issue._id ? (
+                          <div className="space-y-1.5">
+                            <input
+                              type="text"
+                              value={resolvedNoteDraft}
+                              onChange={(e) => setResolvedNoteDraft(e.target.value)}
+                              placeholder="Optional resolution note"
+                              className={`${WEDDING_SLATE_INPUT_CLASS} h-8`}
+                            />
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResolvingId(null);
+                                  setResolvedNoteDraft('');
+                                }}
+                                className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyKey === `status-${issue._id}`}
+                                onClick={() => void handleStatusChange(issue, 'resolved', resolvedNoteDraft)}
+                                className="h-7 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                Confirm Resolved
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {issue.status === 'open' && (
+                              <button
+                                type="button"
+                                disabled={busyKey === `status-${issue._id}`}
+                                onClick={() => void handleStatusChange(issue, 'in_progress')}
+                                className="tahoe-touch-target h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-800 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <PlayCircle className="w-3 h-3" />
+                                <span>Start Progress</span>
+                              </button>
+                            )}
+                            {issue.status !== 'resolved' ? (
+                              <button
+                                type="button"
+                                disabled={busyKey === `status-${issue._id}`}
+                                onClick={() => {
+                                  setResolvingId(issue._id);
+                                  setResolvedNoteDraft('');
+                                }}
+                                className="tahoe-touch-target h-7 px-2.5 rounded-lg bg-emerald-600/14 hover:bg-emerald-600/22 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>Mark Resolved</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busyKey === `status-${issue._id}`}
+                                onClick={() => void handleStatusChange(issue, 'open')}
+                                className="tahoe-touch-target h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                              >
+                                Reopen
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <TahoeConfirmPopover
+        open={Boolean(deleteTarget)}
+        anchorEl={deleteTarget?.anchorEl || null}
+        title="Delete Issue?"
+        description={deleteTarget ? `Remove "${deleteTarget.title}" permanently.` : undefined}
+        confirmLabel="Delete"
+        tone="danger"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDelete()}
+      />
+    </>
+  );
+}

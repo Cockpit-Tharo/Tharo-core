@@ -33,6 +33,7 @@ import {
 import styles from '@/components/widgets/WidgetGlass.module.css';
 import {
   MAX_WEDDING_SMART_STACK_WIDGETS,
+  WEDDING_ADMIN_ONLY_WIDGET_KEYS,
   WEDDING_WIDGET_REGISTRY,
   useWeddingWidgets,
 } from './useWeddingWidgets';
@@ -1082,6 +1083,7 @@ interface WeddingWidgetGridProps {
   liveData?: Record<string, unknown>;
   handlers?: WidgetInteractionHandlers;
   isDarkMode?: boolean;
+  isSuperAdmin?: boolean;
 }
 
 export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
@@ -1091,6 +1093,7 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
   liveData,
   handlers,
   isDarkMode,
+  isSuperAdmin = true,
 }) => {
   const [observedDark, setObservedDark] = useState(false);
   const gridContainerRef = useRef<HTMLDivElement>(null);
@@ -1265,24 +1268,29 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
       ) : (
         <div className={`${styles.widgetBentoGrid} ${styles.salonBentoGrid}`}>
           {renderUnits.map((unit) => {
-            if (unit.type === 'stack') {
-              const stackSize = unit.size || WEDDING_WIDGET_REGISTRY[unit.items[0]?.id]?.defaultSize || 'sm';
-              const allSupportSm = unit.items.every((it) => WEDDING_WIDGET_REGISTRY[it.id]?.supportedSizes.includes('sm'));
-              const allSupportLg = unit.items.every((it) => WEDDING_WIDGET_REGISTRY[it.id]?.supportedSizes.includes('lg'));
+            const visibleItems = isSuperAdmin
+              ? unit.items
+              : unit.items.filter((it) => !WEDDING_ADMIN_ONLY_WIDGET_KEYS.has(it.id));
+            if (visibleItems.length === 0) return null;
+
+            if (unit.type === 'stack' && visibleItems.length > 1) {
+              const stackSize = unit.size || WEDDING_WIDGET_REGISTRY[visibleItems[0]?.id]?.defaultSize || 'sm';
+              const allSupportSm = visibleItems.every((it) => WEDDING_WIDGET_REGISTRY[it.id]?.supportedSizes.includes('sm'));
+              const allSupportLg = visibleItems.every((it) => WEDDING_WIDGET_REGISTRY[it.id]?.supportedSizes.includes('lg'));
               const phoneMode: 'compact' | 'full' =
                 allSupportSm && (stackSize === 'sm' || (stackSize === 'md' && allSupportLg)) ? 'compact' : 'full';
               const spanCls = getWidgetSpanClass(stackSize, phoneMode);
               return (
-                <div key={unit.id} data-stack-items={unit.items.map((i) => i.id).join(' ')} className={`${spanCls} relative`}>
+                <div key={unit.id} data-stack-items={visibleItems.map((i) => i.id).join(' ')} className={`${spanCls} relative`}>
                   <WeddingWidgetStackDeck
-                    items={unit.items}
+                    items={visibleItems}
                     telemetry={telemetry}
                     liveData={liveData}
                     handlers={handlers}
                     onSetSize={handleSetWidgetSizeWithScroll}
                     onRemove={removeWidget}
                     onAddToStack={
-                      unit.items.length < MAX_WEDDING_SMART_STACK_WIDGETS ? openStackPicker : undefined
+                      visibleItems.length < MAX_WEDDING_SMART_STACK_WIDGETS ? openStackPicker : undefined
                     }
                     onCloseSmartStack={handleCloseStackPicker}
                     activeStackWidgetId={stackPickerSourceId}
@@ -1296,7 +1304,7 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
               );
             }
 
-            const item = unit.items[0];
+            const item = visibleItems[0];
             const definition = WEDDING_WIDGET_REGISTRY[item.id];
             if (!definition) return null;
 

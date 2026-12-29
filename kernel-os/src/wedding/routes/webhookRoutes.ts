@@ -134,10 +134,15 @@ router.post('/cron/tick', async (req: Request, res: Response) => {
   if (req.headers.authorization !== `Bearer ${expectedCronSecret}`) {
     return res.status(401).json({ error: 'Unauthorized cron request.' });
   }
-  const [dispatchStats, retentionStats, hostDigestStats, automationStats, workflowStats, billingExpiryStats] = await Promise.all([
+  const { runWeddingEventCompletedAutoLockSweep } = await import('../services/ceremonyStateService');
+  const [dispatchStats, retentionStats, eventCompletedStats, automationStats, workflowStats, billingExpiryStats] = await Promise.all([
     dispatchDueWeddingMessageJobs(50),
     runWeddingRetentionSweep(),
-    runDailyHostDigestSweep().catch(() => ({ scannedWeddings: 0, digestsQueued: 0, skippedZeroDelta: 0 })),
+    runWeddingEventCompletedAutoLockSweep().catch(() => ({
+      scannedWeddings: 0,
+      completedCount: 0,
+      cancelledJobsCount: 0,
+    })),
     runWeddingAutomationSweep().catch(() => ({ scannedRules: 0, sentCount: 0, skippedCount: 0, failedCount: 0 })),
     runWeddingWorkflowScheduledSweep().catch(() => ({
       scannedWorkflows: 0,
@@ -155,7 +160,8 @@ router.post('/cron/tick', async (req: Request, res: Response) => {
   return res.json({
     dispatchStats,
     retentionStats,
-    hostDigestStats,
+    eventCompletedStats,
+    hostDigestStats: { disabled: true, scannedWeddings: 0, digestsQueued: 0, skippedZeroDelta: 0 },
     automationStats,
     workflowStats,
     billingExpiryStats,

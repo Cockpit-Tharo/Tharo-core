@@ -8,7 +8,6 @@ import authRoutes from './authRoutes';
 import plannerRoutes from './plannerRoutes';
 import hostRoutes from './hostRoutes';
 import guestPortalRoutes from './guestPortalRoutes';
-import crewOfflineRoutes from './crewOfflineRoutes';
 import webhookRoutes from './webhookRoutes';
 import adminThemeRoutes from './adminThemeRoutes';
 import { requireInternalHmacSignature } from '../middleware/hmacInternalAuth';
@@ -28,6 +27,7 @@ import {
 import {
   weddingOtpRequestLimiter,
   weddingOtpVerifyLimiter,
+  weddingPinVerifyLimiter,
   weddingSlotClaimLimiter,
 } from '../middleware/weddingRateLimits';
 import { authorizeWeddingPusherChannel } from '../adapters/events/WeddingEventBus';
@@ -53,12 +53,7 @@ import getHouseholdModel from '../models/Household';
 import getWeddingModelDef from '../models/Wedding';
 import { getWeddingDbHealthStatus } from '../db/weddingConnection';
 import { getStorageAdapter } from '../adapters';
-import {
-  assertTableQrRateLimit,
-  commitTableQrMediaPost,
-  createTableQrUploadUrl,
-  ensureWeddingTableQrToken,
-} from '../services/mediaAndArchiveService';
+import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { validateCrewPassAccess } from '../services/pickupClusterService';
 import getRoomModel from '../models/Room';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
@@ -91,7 +86,6 @@ weddingRouter.use('/auth', authRoutes);
 weddingRouter.use('/planner', plannerRoutes);
 weddingRouter.use('/host', hostRoutes);
 weddingRouter.use('/guest', guestPortalRoutes);
-weddingRouter.use('/crew', crewOfflineRoutes);
 weddingRouter.use('/admin/theme-presets', adminThemeRoutes);
 
 /**
@@ -709,120 +703,8 @@ weddingRouter.get('/:slug/calendar.ics', async (req: Request, res: Response) => 
 });
 
 /**
- * Dining Table QR Zero-OTP Status (`GET /api/wedding/:slug/table-qr/status?t=<token>`)
- * Returns minimal public ceremony titles & theme tokens ONLY when token matches and Table QR is enabled.
+ * Dining Table QR routes retired in Event Planner OS Phase 1 (backup: backup/moments-future-scope).
  */
-weddingRouter.get('/:slug/table-qr/status', async (req: Request, res: Response) => {
-  try {
-    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
-    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
-    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-    if (wedding.isDemo || wedding.status === 'draft') {
-      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
-      const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
-      if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
-    }
-
-    const token = typeof req.query.t === 'string' ? req.query.t.trim() : '';
-    const expectedToken = wedding.tableQrToken || (await ensureWeddingTableQrToken(String(wedding._id)));
-    if (!token || token !== expectedToken) {
-      return res.status(403).json({ error: 'Invalid or expired Table QR code.', code: 'TABLE_QR_INVALID_TOKEN' });
-    }
-
-    const ceremonies = await getCeremonyModel()
-      .find({ weddingId: wedding._id, isPrivate: { $ne: true } })
-      .sort({ sortOrder: 1 })
-      .select('_id title')
-      .lean();
-
-    return res.json({
-      enabled: wedding.tableQrEnabled !== false,
-      wedding: {
-        title: wedding.title,
-        coupleNames: wedding.coupleNames,
-        subdomainSlug: wedding.subdomainSlug,
-        themePresetKey: wedding.themePresetKey,
-        baseThemeTokens: wedding.baseThemeTokens,
-        customPaletteOverrides: wedding.customPaletteOverrides || null,
-      },
-      ceremonies: ceremonies.map((c: any) => ({ _id: String(c._id), title: c.title })),
-    });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
-
-/**
- * Dining Table QR Zero-OTP Signed Upload URL (`POST /api/wedding/:slug/table-qr/upload-url`)
- * Strictly token-validated, rate-capped per device/IP, and bounded by R2 byte caps.
- */
-weddingRouter.post('/:slug/table-qr/upload-url', async (req: Request, res: Response) => {
-  try {
-    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
-    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
-    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-    if (wedding.isDemo || wedding.status === 'draft') {
-      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
-      const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
-      if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
-    }
-
-    const clientFp = String(req.ip || req.socket.remoteAddress || 'anon').trim();
-
-    const upload = await createTableQrUploadUrl({
-      wedding,
-      token: String(req.body?.token || ''),
-      mimeType: String(req.body?.mimeType || 'image/jpeg'),
-      fileName: String(req.body?.fileName || 'table-moment.jpg'),
-      fileSizeBytes: req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
-      clientFingerprint: clientFp,
-    });
-    return res.json(upload);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
-
-/**
- * Dining Table QR Zero-OTP Media Commit (`POST /api/wedding/:slug/table-qr/media`)
- * Creates a MediaPost in `pending_review` moderation status by default.
- */
-weddingRouter.post('/:slug/table-qr/media', async (req: Request, res: Response) => {
-  try {
-    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
-    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
-    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-    if (wedding.isDemo || wedding.status === 'draft') {
-      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
-      const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
-      if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
-    }
-
-    const clientFp = String(req.ip || req.socket.remoteAddress || 'anon').trim();
-    assertTableQrRateLimit(`${String(wedding._id)}:commit`, clientFp, 15);
-
-    const post = await commitTableQrMediaPost({
-      wedding,
-      token: String(req.body?.token || ''),
-      guestName: String(req.body?.guestName || ''),
-      caption: typeof req.body?.caption === 'string' ? req.body.caption : undefined,
-      ceremonyId: typeof req.body?.ceremonyId === 'string' ? req.body.ceremonyId : undefined,
-      storageKey: String(req.body?.storageKey || ''),
-      mimeType: String(req.body?.mimeType || 'image/jpeg'),
-      fileSizeBytes: req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
-    });
-    return res.status(201).json({
-      post: {
-        _id: String(post._id),
-        authorName: post.authorName,
-        moderationStatus: post.moderationStatus,
-        createdAt: post.createdAt,
-      },
-    });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
 
 /**
  * Read-Only Live Caterer Link Endpoint (`GET /api/wedding/:slug/caterer?t=<token>`).
@@ -928,7 +810,7 @@ async function resolveScopedHotelDeskAccess(req: Request, res: Response) {
   return { wedding, link: matchedLink, pinRequired: false as const };
 }
 
-weddingRouter.get('/:slug/hotel-desk', async (req: Request, res: Response) => {
+weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Request, res: Response) => {
   try {
     const ctx = await resolveScopedHotelDeskAccess(req, res);
     if (!ctx) return;
@@ -974,6 +856,12 @@ weddingRouter.get('/:slug/hotel-desk', async (req: Request, res: Response) => {
         unitType: r.unitType || 'room',
         visibility: r.visibility,
         keyHandedOver: Boolean(r.keyHandedOver),
+        keyHandedOverAt: r.keyHandedOverAt || null,
+        hamperPlaced: Boolean(r.hamperPlaced),
+        hamperStatus: r.hamperStatus || (r.hamperPlaced ? 'placed_in_room' : 'pending'),
+        hamperTier: r.hamperTier || '',
+        hamperNotes: r.hamperNotes || '',
+        hamperUpdatedAt: r.hamperUpdatedAt || null,
         earlyArrivalReserved: Boolean(r.earlyArrivalReserved || hh?.earlyArrivalRequested),
         lateCheckoutReserved: Boolean(r.lateCheckoutReserved || hh?.lateCheckoutRequested),
         checkInDate: r.checkInDate || ctx.wedding.startDate,
@@ -1029,6 +917,69 @@ weddingRouter.get('/:slug/hotel-desk', async (req: Request, res: Response) => {
         verifiedIds,
       },
       rooms: rows,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+weddingRouter.patch('/:slug/hotel-desk/rooms/:roomId/hamper', weddingPinVerifyLimiter, async (req: Request, res: Response) => {
+  try {
+    const ctx = await resolveScopedHotelDeskAccess(req, res);
+    if (!ctx) return;
+    if (ctx.pinRequired) {
+      return res.status(403).json({ error: 'PIN required to update hamper status.', code: 'PIN_REQUIRED' });
+    }
+    const roomId = String(req.params.roomId || '');
+    if (!Types.ObjectId.isValid(roomId)) {
+      return res.status(400).json({ error: 'Invalid roomId.' });
+    }
+    const allowedStatuses = new Set(['not_needed', 'pending', 'packed', 'placed_in_room', 'handed_over']);
+    const nextStatus = String(req.body?.hamperStatus || '').trim();
+    if (!allowedStatuses.has(nextStatus)) {
+      return res.status(400).json({ error: 'Invalid hamperStatus.' });
+    }
+    const hotelRegex = new RegExp(
+      `^${String(ctx.link.hotelName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+      'i'
+    );
+    const updated = await getRoomModel().findOneAndUpdate(
+      { _id: roomId, weddingId: ctx.wedding._id, agencyId: ctx.wedding.agencyId, hotelName: hotelRegex },
+      {
+        $set: {
+          hamperStatus: nextStatus,
+          hamperPlaced: nextStatus === 'placed_in_room' || nextStatus === 'handed_over',
+          ...(req.body?.hamperTier !== undefined ? { hamperTier: String(req.body.hamperTier || '').trim().slice(0, 60) } : {}),
+          ...(req.body?.hamperNotes !== undefined ? { hamperNotes: String(req.body.hamperNotes || '').trim().slice(0, 400) } : {}),
+          hamperUpdatedBy: `hotel_desk:${ctx.link.hotelName}`,
+          hamperUpdatedAt: new Date(),
+        },
+      },
+      { new: true }
+    ).lean();
+    if (!updated) return res.status(404).json({ error: 'Room not found for this hotel desk link.' });
+
+    await emitWeddingDomainEvent({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      eventName: 'room.hamper_updated',
+      audience: 'all',
+      data: {
+        roomId: String(updated._id),
+        roomNumber: updated.roomNumber,
+        hamperStatus: updated.hamperStatus,
+        hamperPlaced: Boolean(updated.hamperPlaced),
+      },
+    }).catch(() => {});
+
+    return res.json({
+      ok: true,
+      roomId: String(updated._id),
+      hamperStatus: updated.hamperStatus,
+      hamperPlaced: Boolean(updated.hamperPlaced),
+      hamperTier: updated.hamperTier || '',
+      hamperNotes: updated.hamperNotes || '',
+      hamperUpdatedAt: updated.hamperUpdatedAt || null,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -1138,45 +1089,8 @@ weddingRouter.post('/:slug/host/magic-login', async (req: Request, res: Response
 });
 
 /**
- * Table QR Optional Post-Upload Gallery Notification Opt-In (`POST /api/wedding/:slug/table-qr/gallery-opt-in`)
+ * Table QR gallery opt-in retired in Event Planner OS Phase 1 (backup: backup/moments-future-scope).
  */
-weddingRouter.post('/:slug/table-qr/gallery-opt-in', async (req: Request, res: Response) => {
-  try {
-    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
-    const Wedding = getWeddingModelDef();
-    const wedding = await Wedding.findOne({ subdomainSlug: cleanSlug });
-    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-
-    const token = String(req.body?.token || '').trim();
-    const expectedToken = wedding.tableQrToken || (await ensureWeddingTableQrToken(String(wedding._id)));
-    if (!token || token !== expectedToken) {
-      return res.status(403).json({ error: 'Invalid or expired Table QR code.', code: 'TABLE_QR_INVALID_TOKEN' });
-    }
-
-    const clientFp = String(req.ip || req.socket.remoteAddress || 'anon').trim();
-    assertTableQrRateLimit(`${String(wedding._id)}:optin`, clientFp, 10);
-
-    const rawPhone = String(req.body?.phone || req.body?.phoneE164 || '').trim();
-    const phoneE164 = normalizeToE164(rawPhone, resolveCountryIso2(wedding.venueCountry));
-    if (!phoneE164) {
-      return res.status(400).json({ error: 'Enter a valid mobile number with country code.' });
-    }
-    const guestName = String(req.body?.guestName || '').trim().slice(0, 80) || undefined;
-
-    const existing = Array.isArray(wedding.galleryOptInPhones) ? wedding.galleryOptInPhones : [];
-    const already = existing.some((e) => e.phoneE164 === phoneE164);
-    if (!already && existing.length < 2000) {
-      existing.push({ phoneE164, ...(guestName ? { guestName } : {}), optedInAt: new Date() });
-      wedding.galleryOptInPhones = existing;
-      wedding.markModified('galleryOptInPhones');
-      await wedding.save();
-    }
-
-    return res.json({ optedIn: true, phoneE164 });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
 
 /**
  * Direct Alias matching prompt contract: `POST /api/wedding/portal/:slug/me/tickets/ocr-preview`

@@ -26,8 +26,10 @@ import {
   Plus,
   Sparkles,
   RotateCcw,
+  AlertCircle,
 } from 'lucide-react';
 import { WEDDING_API_BASE, weddingApiFetch } from '@/weds/lib/apiClient';
+import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
@@ -39,8 +41,10 @@ import {
   SalonAdaptiveFilterDrawer,
   SalonEmptyState,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
@@ -59,10 +63,7 @@ import {
   useSalonScrollSelectedIntoView,
 } from '@/components/salon/shared/SalonSemanticAtlas';
 import {
-  SALON_BENTO_STATUS_SURFACES,
-  SALON_STATUS_BADGE_BASE,
-} from '@/components/salon/shared/SalonStatusTheme';
-import {
+  getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
@@ -74,6 +75,7 @@ import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspect
 import { WeddingOcrReviewPanel } from './WeddingOcrReviewPanel';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
 import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+import { getRsvpStatusLabel, getRsvpStatusTone, getWeddingStatusClass } from './WeddingStatusTheme';
 
 type GuestOriginKey = 'local' | 'outstation' | 'nri';
 
@@ -130,9 +132,11 @@ interface PlannerHouseholdsTabProps {
   showKpiWidgets?: boolean;
   isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
+  onOpenIssues?: (householdId?: string) => void;
+  openIssuesCount?: number;
 }
 
-type DrawerPanel = 'inspector' | 'importer' | 'invite_host' | 'add_household' | 'host_requests' | 'ocr_review' | null;
+type DrawerPanel = 'inspector' | 'importer' | 'invite_host' | 'add_household' | 'walk_in' | 'host_requests' | 'ocr_review' | null;
 
 export function PlannerHouseholdsTab({
   wedding,
@@ -143,8 +147,11 @@ export function PlannerHouseholdsTab({
   showKpiWidgets = true,
   isReadOnly = false,
   onRefresh,
+  onOpenIssues,
+  openIssuesCount = 0,
 }: PlannerHouseholdsTabProps) {
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [rsvpFilter, setRsvpFilter] = useState<string>('all');
   const [sideFilter, setSideFilter] = useState<string>('all');
   const [originFilter, setOriginFilter] = useState<'all' | GuestOriginKey>('all');
@@ -152,6 +159,7 @@ export function PlannerHouseholdsTab({
   const [tierFilter, setTierFilter] = useState<string>('all');
   const [subTagFilter, setSubTagFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms'>('name');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [inspectorEditMode, setInspectorEditMode] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [highlightedHouseholdId, triggerHouseholdPulse] = useSalonAtlasReturnPulse();
@@ -160,18 +168,36 @@ export function PlannerHouseholdsTab({
     householdName: string;
     anchorEl: HTMLElement | null;
   } | null>(null);
+  const [resetRsvpTarget, setResetRsvpTarget] = useState<{
+    householdId: string;
+    householdName: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const ceremoniesTouchedRef = useRef(false);
+  const identityDirtyRef = useRef(false);
+  const lastSelectedIdRef = useRef<string | null>(null);
 
-  // Disclosure sections inside Left Filter Drawer (RSVP, Side & Sort open by default)
-  const [sideOpen, setSideOpen] = useState(true);
+  // Disclosure sections inside Left Filter Drawer (progressive disclosure: default closed)
+  const [sideOpen, setSideOpen] = useState(false);
   const [originOpen, setOriginOpen] = useState(false);
-  const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(true);
+  const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
   const [waveOpen, setWaveOpen] = useState(false);
   const [subTagOpen, setSubTagOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(true);
+  const [sortOpen, setSortOpen] = useState(false);
+
+  // Walk-in / +1 form state
+  const [walkInMode, setWalkInMode] = useState<'new_walk_in' | 'add_plus_one'>('new_walk_in');
+  const [walkInTargetHhId, setWalkInTargetHhId] = useState<string>('');
+  const [walkInName, setWalkInName] = useState('');
+  const [walkInPhone, setWalkInPhone] = useState('');
+  const [walkInSide, setWalkInSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('both');
+  const [walkInOrigin, setWalkInOrigin] = useState<GuestOriginKey>('local');
+  const [walkInAge, setWalkInAge] = useState('');
+  const [walkInDietary, setWalkInDietary] = useState<string>('Veg');
+  const [walkInCeremonyIds, setWalkInCeremonyIds] = useState<string[]>([]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeDrawer, setActiveDrawer] = useState<DrawerPanel>(null);
@@ -318,8 +344,13 @@ export function PlannerHouseholdsTab({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [households]);
 
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 180);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     const list = households.filter((h) => {
       if (
         rsvpFilter === 'pending_or_partial' &&
@@ -350,19 +381,20 @@ export function PlannerHouseholdsTab({
       );
       return inName || inPhone || inCode || inTags || inMembers;
     });
+    const mult = sortDir === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
       if (sortBy === 'newest') {
-        return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+        return (new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()) * mult;
       }
-      if (sortBy === 'members') return (b.members?.length || 0) - (a.members?.length || 0);
-      if (sortBy === 'rooms') return (b.roomIds?.length || 0) - (a.roomIds?.length || 0);
-      return String(a.householdName || '').localeCompare(String(b.householdName || ''));
+      if (sortBy === 'members') return ((a.members?.length || 0) - (b.members?.length || 0)) * mult;
+      if (sortBy === 'rooms') return ((a.roomIds?.length || 0) - (b.roomIds?.length || 0)) * mult;
+      return String(a.householdName || '').localeCompare(String(b.householdName || '')) * mult;
     });
-  }, [households, search, rsvpFilter, sideFilter, originFilter, waveFilter, tierFilter, subTagFilter, sortBy]);
+  }, [households, debouncedSearch, rsvpFilter, sideFilter, originFilter, waveFilter, tierFilter, subTagFilter, sortBy, sortDir]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, rsvpFilter, sideFilter, originFilter, waveFilter, tierFilter, subTagFilter, sortBy]);
+  }, [debouncedSearch, rsvpFilter, sideFilter, originFilter, waveFilter, tierFilter, subTagFilter, sortBy, sortDir]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
@@ -399,8 +431,13 @@ export function PlannerHouseholdsTab({
   );
 
   useEffect(() => {
-    setTicketMemberIds([]);
-    if (selectedHousehold) {
+    const nextId = selectedHousehold?._id ? String(selectedHousehold._id) : null;
+    if (lastSelectedIdRef.current !== nextId) {
+      lastSelectedIdRef.current = nextId;
+      identityDirtyRef.current = false;
+      setTicketMemberIds([]);
+    }
+    if (selectedHousehold && !identityDirtyRef.current) {
       setEditHhName(String(selectedHousehold.householdName || ''));
       setEditHhSalutation(String(selectedHousehold.salutation || ''));
       setEditHhPhone(String(selectedHousehold.primaryPhoneE164 || ''));
@@ -948,6 +985,7 @@ export function PlannerHouseholdsTab({
       } else {
         setStatusMsg(`Uploaded ticket "${file.name}"`);
       }
+      setTicketMemberIds([]);
       await onRefresh();
     } catch (err: any) {
       setStatusMsg(err?.message || 'Could not upload ticket');
@@ -959,22 +997,23 @@ export function PlannerHouseholdsTab({
   const handleUploadMemberIdProof = async (householdId: string, memberId: string, file: File) => {
     setUploadingAsset(true);
     try {
+      const flatFile = await ensureFlatIdImageFile(file);
       const signed = await weddingApiFetch<{ uploadUrl: string; storageKey: string; headers?: Record<string, string> }>(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/upload-url`,
         {
           method: 'POST',
           body: JSON.stringify({
             category: 'id_doc',
-            fileName: file.name,
-            mimeType: file.type || 'image/jpeg',
-            fileSizeBytes: file.size,
+            fileName: flatFile.name,
+            mimeType: flatFile.type || 'image/png',
+            fileSizeBytes: flatFile.size,
           }),
         }
       );
       const putRes = await fetch(signed.uploadUrl, {
         method: 'PUT',
-        headers: { 'Content-Type': file.type || 'image/jpeg', ...(signed.headers || {}) },
-        body: file,
+        headers: { 'Content-Type': flatFile.type || 'image/png', ...(signed.headers || {}) },
+        body: flatFile,
       });
       if (!putRes.ok) {
         throw new Error(`Guest ID Proof upload failed (${putRes.status}). Please retry.`);
@@ -1005,9 +1044,84 @@ export function PlannerHouseholdsTab({
     activeDrawer === 'importer' ||
     activeDrawer === 'invite_host' ||
     activeDrawer === 'add_household' ||
+    activeDrawer === 'walk_in' ||
     activeDrawer === 'host_requests' ||
     activeDrawer === 'ocr_review' ||
     (activeDrawer === 'inspector' && Boolean(selectedHousehold));
+
+  const toggleSort = (col: 'newest' | 'name' | 'members' | 'rooms') => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir(col === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  const handleCreateWalkIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!walkInName.trim()) {
+      setStatusMsg('Enter guest full name.');
+      return;
+    }
+    if (walkInMode === 'add_plus_one' && !walkInTargetHhId) {
+      setStatusMsg('Select a household to add this +1 guest to.');
+      return;
+    }
+    setActionBusy(true);
+    setStatusMsg(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/walk-in`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            mode: walkInMode,
+            ...(walkInMode === 'add_plus_one' ? { householdId: walkInTargetHhId } : {}),
+            fullName: walkInName.trim(),
+            ...(walkInPhone.trim() ? { phoneE164: walkInPhone.trim() } : {}),
+            side: walkInSide,
+            guestOrigin: walkInOrigin,
+            ...(walkInAge.trim() ? { age: Number(walkInAge) } : {}),
+            dietaryTags: walkInDietary ? [walkInDietary] : ['Veg'],
+            ceremonyIds: walkInCeremonyIds.length > 0 ? walkInCeremonyIds : ceremonies.map((c) => String(c._id)),
+          }),
+        }
+      );
+      setStatusMsg(`Added walk-in guest "${walkInName.trim()}".`);
+      setWalkInName('');
+      setWalkInPhone('');
+      setWalkInAge('');
+      setWalkInCeremonyIds([]);
+      setActiveDrawer(null);
+      await onRefresh();
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Unable to add walk-in guest.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleResetInitialRsvp = async () => {
+    if (!resetRsvpTarget) return;
+    setActionBusy(true);
+    setStatusMsg(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
+          resetRsvpTarget.householdId
+        )}/reset-initial-rsvp`,
+        { method: 'POST' }
+      );
+      setStatusMsg(`Reset initial one-shot RSVP link for "${resetRsvpTarget.householdName}".`);
+      setResetRsvpTarget(null);
+      await onRefresh();
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Unable to reset initial RSVP.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   const filterController = useSalonFilterController(
     'tharo_wedding_households_filters_open',
@@ -1029,6 +1143,8 @@ export function PlannerHouseholdsTab({
     viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: filterController.isRightDocked,
+    rightInspectorSize: 'wide',
+    deterministicTransition: true,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
     gridCardHeight: 204,
@@ -1062,24 +1178,16 @@ export function PlannerHouseholdsTab({
     () =>
       filtered.map((h, index) => {
         const st = String(h.rsvpStatus || 'pending');
-        const statusSurface =
-          st === 'confirmed'
-            ? SALON_BENTO_STATUS_SURFACES.teal
-            : st === 'declined'
-            ? SALON_BENTO_STATUS_SURFACES.cancelled
-            : st === 'maybe' || st === 'partial'
-            ? SALON_BENTO_STATUS_SURFACES.pastelYellow
-            : SALON_BENTO_STATUS_SURFACES.cerulean;
         return {
           id: String(h._id),
           index,
           title: `${h.salutation ? `${h.salutation} ` : ''}${h.householdName}`,
           subtitle: `${pluralize((h.members || []).length, 'member')} · ${formatGuestOriginLabel(h.guestOrigin)} · ${h.side}`,
           metric: h.familyInviteCode || undefined,
-          statusLabel: st.charAt(0).toUpperCase() + st.slice(1),
-          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          statusLabel: getRsvpStatusLabel(st),
+          statusBadgeClass: getWeddingStatusClass(getRsvpStatusTone(st)),
           secondaryBadge: String(h.vipTier || 'standard').toUpperCase(),
-          domainGroup: st.charAt(0).toUpperCase() + st.slice(1),
+          domainGroup: getRsvpStatusLabel(st),
           dateValue: h.createdAt,
           isSelected: activeDrawer === 'inspector' && String(h._id) === selectedId,
         };
@@ -1228,7 +1336,6 @@ export function PlannerHouseholdsTab({
           {
             id: 'hh-members-inline',
             pageGroup: 1,
-            strictPageBreak: true,
             content: (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -1365,7 +1472,6 @@ export function PlannerHouseholdsTab({
     {
       id: 'hh-tier-stay',
       pageGroup: newHhIsIndividual ? 1 : 2,
-      strictPageBreak: true,
       content: (
         <div className="space-y-2.5">
           {(wedding?.inviteTiers || []).length > 0 && (
@@ -1549,7 +1655,7 @@ export function PlannerHouseholdsTab({
               ? `${Math.round((metrics.confirmed / households.length) * 100)}% confirmed`
               : 'No families yet'
           }
-          tone="blue"
+          tone="teal"
           onClick={() => setRsvpFilter((r) => (r === 'confirmed' ? 'all' : 'confirmed'))}
           isActive={rsvpFilter === 'confirmed'}
           microVisual={
@@ -1580,8 +1686,8 @@ export function PlannerHouseholdsTab({
         <SalonKpiCard
           label="Invite Tiers Active"
           value={(wedding?.inviteTiers || []).length}
-          subtext={wedding?.rsvpConfig?.allowMomentsViewerSharing ? 'Moments Viewer On' : 'Managed in Setup → Details'}
-          tone="blue"
+          subtext={wedding?.rsvpConfig?.allowMomentsViewerSharing ? 'Remote Viewer On' : 'Managed in Setup → Configure'}
+          tone="mint"
         />
       </SalonKpiStrip>
 
@@ -1857,40 +1963,21 @@ export function PlannerHouseholdsTab({
                 </SalonFilterDisclosureSection>
               )}
 
-              <SalonFilterDisclosureSection
+              <SalonFilterSortSection
                 title="Sort By"
                 isOpen={sortOpen}
                 onToggle={() => setSortOpen((v) => !v)}
-                summary={
-                  sortBy === 'newest'
-                    ? 'Newest'
-                    : sortBy === 'name'
-                    ? 'Name A–Z'
-                    : sortBy === 'members'
-                    ? 'Members'
-                    : 'Rooms'
-                }
-              >
-                {[
-                  { value: 'newest', label: 'Newest Added' },
-                  { value: 'name', label: 'Family Name (A–Z)' },
-                  { value: 'members', label: 'Most Members' },
-                  { value: 'rooms', label: 'Most Rooms Assigned' },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setSortBy(opt.value as 'newest' | 'name' | 'members' | 'rooms')}
-                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      sortBy === opt.value
-                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                  </button>
-                ))}
-              </SalonFilterDisclosureSection>
+                activeValue={sortBy}
+                activeDirection={sortDir}
+                defaultValue="name"
+                options={[
+                  { value: 'newest', label: 'Newest Added', direction: sortBy === 'newest' ? sortDir : 'desc' },
+                  { value: 'name', label: 'Family Name (A–Z)', direction: sortBy === 'name' ? sortDir : 'asc' },
+                  { value: 'members', label: 'Most Members', direction: sortBy === 'members' ? sortDir : 'desc' },
+                  { value: 'rooms', label: 'Most Rooms Assigned', direction: sortBy === 'rooms' ? sortDir : 'desc' },
+                ]}
+                onSelect={(val) => toggleSort(val as 'newest' | 'name' | 'members' | 'rooms')}
+              />
             </div>
           </div>
         </SalonAdaptiveFilterDrawer>
@@ -1915,6 +2002,20 @@ export function PlannerHouseholdsTab({
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>Host Requests ({pendingHostRequests.length})</span>
+                </button>
+              )}
+              {onOpenIssues && (
+                <button
+                  type="button"
+                  onClick={() => onOpenIssues()}
+                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums ${
+                    openIssuesCount > 0
+                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-900 dark:text-amber-200'
+                      : 'border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200'
+                  }`}
+                >
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>Issues ({openIssuesCount})</span>
                 </button>
               )}
               {ocrNeedsReviewCount > 0 && activeDrawer !== 'ocr_review' && (
@@ -1958,6 +2059,33 @@ export function PlannerHouseholdsTab({
                 items={[
                   ...(!isReadOnly
                     ? [
+                        {
+                          id: 'walk-in-guest',
+                          label: 'Add Walk-In / +1',
+                          title: 'Register a Walk-In Guest or Family +1',
+                          icon: <Plus className="w-3.5 h-3.5 shrink-0" />,
+                          isActive: activeDrawer === 'walk_in',
+                          onClick: () => {
+                            setWalkInMode('new_walk_in');
+                            setWalkInTargetHhId('');
+                            setWalkInCeremonyIds(ceremonies.map((c) => String(c._id)));
+                            setActiveDrawer((prev) => (prev === 'walk_in' ? null : 'walk_in'));
+                          },
+                        },
+                        {
+                          id: 'sample-sheet',
+                          label: 'Download Sample Sheet',
+                          title: 'Download Starter Guest Sheet (.xlsx)',
+                          icon: <FileText className="w-3.5 h-3.5 shrink-0" />,
+                          onClick: () => {
+                            window.open(
+                              `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
+                                wedding._id
+                              )}/households/import/sample?format=xlsx`,
+                              '_blank'
+                            );
+                          },
+                        },
                         {
                           id: 'import-csv',
                           label: 'Import CSV/XLSX',
@@ -2085,19 +2213,34 @@ export function PlannerHouseholdsTab({
                         <thead className="sticky top-0 z-10">
                           <tr>
                             <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Household &amp; Members
+                              <SalonSortableHeader
+                                label="Household & Members"
+                                active={sortBy === 'name' || sortBy === 'newest'}
+                                direction={sortBy === 'name' || sortBy === 'newest' ? sortDir : null}
+                                onClick={() => toggleSort('name')}
+                              />
                             </th>
                             <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Side / Tier
                             </th>
                             <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              RSVP
+                              <SalonSortableHeader
+                                label="RSVP"
+                                active={sortBy === 'members'}
+                                direction={sortBy === 'members' ? sortDir : null}
+                                onClick={() => toggleSort('members')}
+                              />
                             </th>
                             <th className="hidden @[900px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Family Invite Code
                             </th>
                             <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Rooms
+                              <SalonSortableHeader
+                                label="Rooms"
+                                active={sortBy === 'rooms'}
+                                direction={sortBy === 'rooms' ? sortDir : null}
+                                onClick={() => toggleSort('rooms')}
+                              />
                             </th>
                             <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Action
@@ -2146,7 +2289,7 @@ export function PlannerHouseholdsTab({
                                     {(hh.customTags || []).slice(0, 2).map((tag: string) => (
                                       <span
                                         key={tag}
-                                        className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
+                                        className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-zinc-300"
                                       >
                                         {tag}
                                       </span>
@@ -2263,7 +2406,7 @@ export function PlannerHouseholdsTab({
                                 {(hh.customTags || []).slice(0, 3).map((tag: string) => (
                                   <span
                                     key={tag}
-                                    className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
+                                    className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-zinc-300"
                                   >
                                     {tag}
                                   </span>
@@ -2459,6 +2602,186 @@ export function PlannerHouseholdsTab({
                 </div>
               )}
             </div>
+          )}
+
+          {activeDrawer === 'walk_in' && (
+            <form onSubmit={handleCreateWalkIn} className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Add Walk-In Guest / +1
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Instantly mark a surprise arrival or family +1 as confirmed
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close drawer"
+                  onClick={closeDrawer}
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-2 space-y-3 text-xs">
+                <SalonSegmentedControl
+                  layoutId="wedding-walkin-mode"
+                  ariaLabel="Walk-in mode"
+                  value={walkInMode}
+                  onChange={(v) => setWalkInMode(v as 'new_walk_in' | 'add_plus_one')}
+                  options={[
+                    { value: 'new_walk_in', label: 'New Walk-In Guest' },
+                    { value: 'add_plus_one', label: 'Add +1 to Family' },
+                  ]}
+                />
+                {walkInMode === 'add_plus_one' && (
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Target Household</span>
+                    <SalonSelect
+                      value={walkInTargetHhId}
+                      onChange={(e) => setWalkInTargetHhId(e.target.value)}
+                      className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                    >
+                      <option value="">Select household...</option>
+                      {households.map((h) => (
+                        <option key={String(h._id)} value={String(h._id)}>
+                          {h.householdName} ({h.side})
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </label>
+                )}
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Full Name</span>
+                  <input
+                    type="text"
+                    required
+                    value={walkInName}
+                    onChange={(e) => setWalkInName(e.target.value)}
+                    placeholder="e.g. Rohan Deshmukh"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Phone (Optional)</span>
+                    <input
+                      type="tel"
+                      value={walkInPhone}
+                      onChange={(e) => setWalkInPhone(e.target.value)}
+                      placeholder="+919820000000"
+                      className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Age (Optional)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={walkInAge}
+                      onChange={(e) => setWalkInAge(e.target.value)}
+                      placeholder="32"
+                      className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Side</span>
+                    <SalonSelect
+                      value={walkInSide}
+                      onChange={(e) => setWalkInSide(e.target.value as any)}
+                      className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                    >
+                      <option value="bride">Bride Side</option>
+                      <option value="groom">Groom Side</option>
+                      <option value="both">Both / Common</option>
+                      <option value="vip">VIP</option>
+                    </SalonSelect>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Meal Preference</span>
+                    <SalonSelect
+                      value={walkInDietary}
+                      onChange={(e) => setWalkInDietary(e.target.value)}
+                      className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                    >
+                      {(Array.isArray(wedding?.rsvpConfig?.dietaryOptions) && wedding.rsvpConfig.dietaryOptions.length > 0
+                        ? wedding.rsvpConfig.dietaryOptions.map((o: any) =>
+                            typeof o === 'string' ? o : String(o?.label || o?.key || 'Veg')
+                          )
+                        : ['Pure Veg', 'Jain', 'No Onion/Garlic', 'Non-Veg']
+                      ).map((label: string) => (
+                        <option key={label} value={label}>
+                          {label}
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Origin</span>
+                  <SalonSelect
+                    value={walkInOrigin}
+                    onChange={(e) => setWalkInOrigin(e.target.value as GuestOriginKey)}
+                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                  >
+                    <option value="local">Local</option>
+                    <option value="outstation">Outstation</option>
+                    <option value="nri">NRI / International</option>
+                  </SalonSelect>
+                </label>
+                {ceremonies.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Attending Ceremonies ({walkInCeremonyIds.length}/{ceremonies.length})
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ceremonies.map((c) => {
+                        const cid = String(c._id);
+                        const checked = walkInCeremonyIds.includes(cid);
+                        return (
+                          <button
+                            key={cid}
+                            type="button"
+                            onClick={() =>
+                              setWalkInCeremonyIds((prev) =>
+                                checked ? prev.filter((x) => x !== cid) : [...prev, cid]
+                              )
+                            }
+                            className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                              checked
+                                ? 'bg-teal-600/15 border-teal-500/40 text-teal-800 dark:text-teal-200'
+                                : 'bg-white dark:bg-[#17181b] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {c.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="px-4 py-3 flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={closeDrawer}
+                  className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionBusy || !walkInName.trim() || (walkInMode === 'add_plus_one' && !walkInTargetHhId)}
+                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {actionBusy ? 'Adding...' : 'Add Guest'}
+                </button>
+              </div>
+            </form>
           )}
 
           {activeDrawer === 'add_household' && (
@@ -2730,6 +3053,40 @@ export function PlannerHouseholdsTab({
                               onSelect: () => void handleResetInviteCode(String(selectedHousehold._id)),
                             },
                             {
+                              id: 'reset-initial-rsvp',
+                              label: 'Reset Initial RSVP Link',
+                              icon: <RotateCcw className="w-3.5 h-3.5" />,
+                              disabled: actionBusy,
+                              onSelect: () =>
+                                setResetRsvpTarget({
+                                  householdId: String(selectedHousehold._id),
+                                  householdName: String(selectedHousehold.householdName || 'this household'),
+                                  anchorEl: actionsMenuWrapRef.current,
+                                }),
+                            },
+                            {
+                              id: 'add-plus-one',
+                              label: 'Add +1 Walk-In',
+                              icon: <Plus className="w-3.5 h-3.5" />,
+                              onSelect: () => {
+                                setWalkInMode('add_plus_one');
+                                setWalkInTargetHhId(String(selectedHousehold._id));
+                                setWalkInSide((selectedHousehold.side || 'both') as any);
+                                setWalkInCeremonyIds(ceremonies.map((c) => String(c._id)));
+                                setActiveDrawer('walk_in');
+                              },
+                            },
+                            ...(onOpenIssues
+                              ? [
+                                  {
+                                    id: 'log-issue',
+                                    label: 'View / Log Guest Issue',
+                                    icon: <AlertCircle className="w-3.5 h-3.5" />,
+                                    onSelect: () => onOpenIssues(String(selectedHousehold._id)),
+                                  },
+                                ]
+                              : []),
+                            {
                               id: 'lock-link',
                               label: selectedHousehold.familyLinkLocked
                                 ? 'Unlock Shared Link'
@@ -2897,7 +3254,7 @@ export function PlannerHouseholdsTab({
                       {(selectedHousehold.customTags || []).map((tag: string) => (
                         <span
                           key={tag}
-                          className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.08] text-[10.5px] font-medium text-slate-700 dark:text-zinc-200"
+                          className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-[10.5px] font-medium text-slate-700 dark:text-zinc-200"
                         >
                           {tag}
                         </span>
@@ -2925,7 +3282,10 @@ export function PlannerHouseholdsTab({
                           <input
                             type="text"
                             value={editHhSalutation}
-                            onChange={(e) => setEditHhSalutation(e.target.value)}
+                            onChange={(e) => {
+                              identityDirtyRef.current = true;
+                              setEditHhSalutation(e.target.value);
+                            }}
                             placeholder="Shri & Smt."
                             className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100"
                           />
@@ -2935,7 +3295,10 @@ export function PlannerHouseholdsTab({
                           <input
                             type="text"
                             value={editHhName}
-                            onChange={(e) => setEditHhName(e.target.value)}
+                            onChange={(e) => {
+                              identityDirtyRef.current = true;
+                              setEditHhName(e.target.value);
+                            }}
                             placeholder="Sharma Family"
                             className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100"
                           />
@@ -2947,7 +3310,10 @@ export function PlannerHouseholdsTab({
                           <input
                             type="tel"
                             value={editHhPhone}
-                            onChange={(e) => setEditHhPhone(e.target.value)}
+                            onChange={(e) => {
+                              identityDirtyRef.current = true;
+                              setEditHhPhone(e.target.value);
+                            }}
                             placeholder="+91 98201 11222"
                             className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums text-slate-900 dark:text-zinc-100"
                           />
@@ -2957,7 +3323,10 @@ export function PlannerHouseholdsTab({
                           <SalonSelect
                             aria-label="Edit Household Side"
                             value={editHhSide}
-                            onChange={(e) => setEditHhSide(e.target.value as any)}
+                            onChange={(e) => {
+                              identityDirtyRef.current = true;
+                              setEditHhSide(e.target.value as any);
+                            }}
                             className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                           >
                             <option value="bride">Bride Side</option>
@@ -2971,7 +3340,10 @@ export function PlannerHouseholdsTab({
                           <SalonSelect
                             aria-label="Edit Household VIP Tier"
                             value={editHhVipTier}
-                            onChange={(e) => setEditHhVipTier(e.target.value as any)}
+                            onChange={(e) => {
+                              identityDirtyRef.current = true;
+                              setEditHhVipTier(e.target.value as any);
+                            }}
                             className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                           >
                             <option value="standard">Standard</option>
@@ -2984,7 +3356,8 @@ export function PlannerHouseholdsTab({
                         <button
                           type="button"
                           disabled={actionBusy || !editHhName.trim()}
-                          onClick={() =>
+                          onClick={() => {
+                            identityDirtyRef.current = false;
                             void handlePatchHousehold(
                               String(selectedHousehold._id),
                               {
@@ -2995,8 +3368,8 @@ export function PlannerHouseholdsTab({
                                 vipTier: editHhVipTier,
                               },
                               'Updated household identity'
-                            )
-                          }
+                            );
+                          }}
                           className="h-7 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                         >
                           Save Identity
@@ -3077,7 +3450,7 @@ export function PlannerHouseholdsTab({
                     {(selectedHousehold.songRequest ||
                       selectedHousehold.sangeetPerformanceOptIn ||
                       selectedHousehold.declineBlessingNote) && (
-                      <div className="rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 p-2.5 space-y-1 text-[11px]">
+                      <div className="rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 p-2.5 space-y-1 text-[11px]">
                         {selectedHousehold.songRequest && (
                           <p className="text-slate-700 dark:text-zinc-200">
                             <span className="font-semibold">Sangeet Song Request:</span>{' '}
@@ -3297,7 +3670,7 @@ export function PlannerHouseholdsTab({
                       {(selectedHousehold.customTags || []).map((tag: string) => (
                         <span
                           key={tag}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.08] text-[11px] font-medium text-slate-700 dark:text-zinc-200"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 text-[11px] font-medium text-slate-700 dark:text-zinc-200"
                         >
                           <span>{tag}</span>
                           <button
@@ -3869,7 +4242,7 @@ export function PlannerHouseholdsTab({
                             : ''}
                         </p>
                         {m.rsvpAnswers && Object.keys(m.rsvpAnswers).length > 0 && (
-                          <div className="rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5 space-y-0.5 text-[11px]">
+                          <div className="rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5 space-y-0.5 text-[11px]">
                             <span className="font-semibold text-slate-700 dark:text-zinc-200 block">
                               RSVP Question Responses
                             </span>
@@ -4372,6 +4745,22 @@ export function PlannerHouseholdsTab({
         isBusy={actionBusy}
         onConfirm={handleConfirmUnlinkMember}
         onCancel={() => setUnlinkConfirmTarget(null)}
+      />
+
+      <TahoeConfirmPopover
+        open={Boolean(resetRsvpTarget)}
+        anchorEl={resetRsvpTarget?.anchorEl || null}
+        title="Reset Initial One-Shot RSVP?"
+        description={
+          resetRsvpTarget
+            ? `Re-open the initial RSVP link for "${resetRsvpTarget.householdName}"? All family members will be reset to Pending so they can submit again.`
+            : ''
+        }
+        confirmLabel="Reset RSVP Link"
+        tone="danger"
+        isBusy={actionBusy}
+        onConfirm={() => void handleResetInitialRsvp()}
+        onCancel={() => setResetRsvpTarget(null)}
       />
     </div>
   );

@@ -84,52 +84,52 @@ const WEDDING_SETTINGS_LINKS: Array<{
   },
   {
     id: 'team',
-    title: 'Team & Per-Wedding RBAC',
-    subtitle: 'Super Admin, Event Leads, per-wedding roles & granular module toggles',
-    tags: ['team', 'staff', 'roles', 'rbac', 'permissions', 'invite'],
+    title: 'Team & Wedding Access',
+    subtitle: 'Studio owner, event leads, per-wedding roles & access permissions',
+    tags: ['team', 'staff', 'roles', 'permissions', 'invite'],
     icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
   },
   {
-    id: 'governance',
-    title: 'Agency Governance Defaults',
-    subtitle: 'Default ID auto-purge days, gallery window, quiet hours & host guardrails',
-    tags: ['governance', 'retention', 'purge', 'quiet hours', 'host permissions'],
+    id: 'operations',
+    title: 'Operations & Timing Defaults',
+    subtitle: 'Quiet hours, new-wedding defaults & active wedding timings',
+    tags: ['operations', 'quiet hours', 'timing', 'defaults', 'reminders'],
     icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
   },
   {
-    id: 'waba',
-    title: 'WhatsApp & WABA Compliance',
-    subtitle: 'Shared-WABA collision policy, fallback language, retries & opt-out registry',
-    tags: ['whatsapp', 'waba', 'meta', 'collision', 'opt out'],
-    icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-  },
-  {
     id: 'catalogs',
-    title: 'Dietary, Beverage & Invite Catalogs',
-    subtitle: 'Reusable meal tags, bar options, default invite tiers & RSVP presets',
+    title: 'Meals, Drinks & Invite Catalogs',
+    subtitle: 'Reusable meal tags, bar options, invite tiers & RSVP presets',
     tags: ['dietary', 'jain', 'veg', 'beverage', 'bar', 'invite tier'],
     icon: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
   },
   {
+    id: 'waba',
+    title: 'WhatsApp & Sender Settings',
+    subtitle: 'Number pool, routing rules, retries, opt-outs & concierge',
+    tags: ['whatsapp', 'sender', 'meta', 'routing', 'opt out'],
+    icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+  },
+  {
+    id: 'privacy',
+    title: 'Privacy, ID Auto-Delete & Permits',
+    subtitle: 'Post-wedding ID proof auto-delete days & venue permits vault',
+    tags: ['privacy', 'retention', 'id proof', 'auto delete', 'permits'],
+    icon: <Clock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+  },
+  {
     id: 'billing',
     title: 'Billing, Event Credits & Meta Spend',
-    subtitle: 'Event credit packs, GST invoices, credit ledger & per-wedding Meta spend',
+    subtitle: 'Event credit packs, GST invoices, credit ledger & messaging spend',
     tags: ['billing', 'plan', 'event credits', 'ledger', 'cashfree', 'gst'],
     icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
   },
   {
-    id: 'security',
-    title: 'Security & Studio Session',
-    subtitle: 'Active wedding planner session status, logout & access controls',
-    tags: ['security', 'session', 'logout', 'access'],
+    id: 'account',
+    title: 'Account, Appearance & Session',
+    subtitle: 'Signed-in planner identity, theme preference & sign out',
+    tags: ['account', 'appearance', 'theme', 'session', 'logout'],
     icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
-  },
-  {
-    id: 'help_support',
-    title: 'Help & Contact Support',
-    subtitle: 'Reach Tharo wedding operations support or open setup docs',
-    tags: ['help', 'support', 'contact', 'ticket'],
-    icon: <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
   },
 ];
 
@@ -165,10 +165,17 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const datasetCacheRef = useRef<{
     weddingId: string;
+    fetchedAt: number;
     households: any[];
     ceremonies: any[];
     rooms: any[];
   } | null>(null);
+  const onTabChangeRef = useRef(onTabChange);
+  const onNavigateWeddingSubTabRef = useRef(onNavigateWeddingSubTab);
+  const onCloseRef = useRef(onClose);
+  onTabChangeRef.current = onTabChange;
+  onNavigateWeddingSubTabRef.current = onNavigateWeddingSubTab;
+  onCloseRef.current = onClose;
 
   const selectWeddingRecord = useCallback(
     (
@@ -180,11 +187,11 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
         window.sessionStorage.setItem('tharo_wedding_search_target', JSON.stringify(payload));
         window.dispatchEvent(new CustomEvent('tharo:wedding-search-select', { detail: payload }));
       } catch {}
-      onTabChange(targetTab);
-      if (subTab) onNavigateWeddingSubTab(subTab);
-      onClose();
+      onTabChangeRef.current(targetTab);
+      if (subTab) onNavigateWeddingSubTabRef.current(subTab);
+      onCloseRef.current();
     },
-    [onTabChange, onNavigateWeddingSubTab, onClose]
+    []
   );
 
   const loadWeddingRecords = useCallback(
@@ -290,6 +297,7 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
         (typeof window !== 'undefined' && window.localStorage.getItem('tharo_wedding_active_id')) || '';
       if (
         datasetCacheRef.current &&
+        Date.now() - datasetCacheRef.current.fetchedAt < 60_000 &&
         (!storedActiveId || datasetCacheRef.current.weddingId === storedActiveId)
       ) {
         applyFilter(datasetCacheRef.current);
@@ -326,6 +334,7 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
 
         const cachedDataset = {
           weddingId: resolvedId,
+          fetchedAt: Date.now(),
           households: hhJson.households || [],
           ceremonies: ovJson.ceremonies || [],
           rooms: rmJson.rooms || [],
@@ -359,7 +368,6 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
       };
     } else {
       lastFetchKeyRef.current = null;
-      datasetCacheRef.current = null;
     }
   }, [isOpen, hideInternalInput, externalQuery, loadWeddingRecords]);
 
@@ -426,15 +434,15 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
         action: () => navigateSub('weddings'),
       },
       {
-        id: 'wed-live-control',
+        id: 'wed-ceremonies',
         category: 'Navigation & Tools',
-        title: 'Live Control',
-        badge: 'Live Day',
-        subtitle: 'Cascade ceremony delays, switch contingency venues & alert guests',
+        title: 'Ceremonies',
+        badge: 'Schedule',
+        subtitle: 'Manage schedule, live delays, contingency venues & dress codes',
         icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
         iconContainerClass: 'bg-amber-500/10',
-        tags: ['live', 'control', 'delay', 'contingency', 'alerts'],
-        action: () => navigateSub('live_control'),
+        tags: ['ceremonies', 'schedule', 'delay', 'contingency', 'alerts'],
+        action: () => navigateSub('ceremonies'),
       },
       {
         id: 'wed-households',
@@ -474,32 +482,32 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
         category: 'Navigation & Tools',
         title: 'Pickups & Vehicles',
         badge: 'Logistics',
-        subtitle: 'Airport/rail pickup batches, drivers & offline Ground Crew passes',
+        subtitle: 'Airport/rail pickup batches, drivers & shuttle dispatch',
         icon: <Truck className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />,
         iconContainerClass: 'bg-cyan-500/10',
-        tags: ['pickups', 'crew', 'airport', 'flight', 'train', 'transfer'],
+        tags: ['pickups', 'airport', 'flight', 'train', 'transfer', 'vehicles'],
         action: () => navigateSub('pickups'),
       },
       {
         id: 'wed-details',
         category: 'Navigation & Tools',
-        title: 'Details & Privacy',
+        title: 'Configure',
         badge: 'Setup',
         subtitle: 'Parents, helpdesk contacts, dietary presets & Guest ID privacy',
         icon: <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
         iconContainerClass: 'bg-teal-500/10',
-        tags: ['details', 'privacy', 'rsvp config', 'dietary', 'timezone'],
+        tags: ['configure', 'details', 'privacy', 'rsvp config', 'dietary', 'timezone'],
         action: () => navigateSub('wedding_setup'),
       },
       {
         id: 'wed-team-hosts',
         category: 'Navigation & Tools',
-        title: 'Team & Hosts',
+        title: 'Host Portal',
         badge: 'Access',
-        subtitle: 'Assign planners, delegate lead control & invite family hosts',
+        subtitle: 'Assign planners, delegate lead control & configure family hosts',
         icon: <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
         iconContainerClass: 'bg-indigo-500/10',
-        tags: ['team', 'hosts', 'permissions', 'lead', 'delegation'],
+        tags: ['host portal', 'team', 'hosts', 'permissions', 'lead', 'delegation'],
         action: () => navigateSub('team_hosts'),
       },
       {
@@ -512,17 +520,6 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
         iconContainerClass: 'bg-rose-500/10',
         tags: ['theme', 'design', 'crest', 'stationery', 'invite'],
         action: () => navigateSub('theme_design'),
-      },
-      {
-        id: 'wed-retention',
-        category: 'Navigation & Tools',
-        title: 'Memories & Archive',
-        badge: 'Vault',
-        subtitle: 'ID purge policy, keepsake photo gallery & ceremony ZIP exports',
-        icon: <ShieldCheck className="w-4 h-4 text-slate-600 dark:text-zinc-300" />,
-        iconContainerClass: 'bg-slate-500/10',
-        tags: ['retention', 'archive', 'zip', 'memories', 'privacy'],
-        action: () => navigateSub('retention'),
       },
       {
         id: 'wed-chats',

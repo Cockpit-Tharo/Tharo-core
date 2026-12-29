@@ -755,7 +755,7 @@ export function WeddingAutomateCanvasView({
     <MotionConfig reducedMotion="user">
       <div
         data-tahoe-tooltip-scope="true"
-        className={`relative w-full h-full flex flex-col overflow-hidden ${styles.studioShell} ${
+        className={`relative w-full h-full flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0 ${styles.studioShell} ${
           isDarkMode ? styles.studioShellDark : ''
         }`}
       >
@@ -988,7 +988,7 @@ export function WeddingAutomateCanvasView({
         </header>
 
         {/* Main Workspace */}
-        <div className="relative flex-1 flex overflow-hidden">
+        <div className="relative flex-1 flex min-h-0 lg:overflow-hidden">
           {/* Palette Toggle Pill (Desktop/Tablet) */}
           {!paletteOpen && activeDraft && (
             <button
@@ -1090,7 +1090,7 @@ export function WeddingAutomateCanvasView({
           )}
 
           {/* Center Dot-Grid Canvas */}
-          <div className="relative flex-1 h-full overflow-hidden">
+          <div className="relative flex-1 min-h-0 lg:h-full lg:overflow-hidden">
             {loading ? (
               <div className="w-full h-full flex items-center justify-center text-xs text-slate-500 dark:text-zinc-400">
                 Loading Wedding Automate Canvas...

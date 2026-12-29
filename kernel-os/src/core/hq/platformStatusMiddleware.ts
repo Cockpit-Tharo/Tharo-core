@@ -263,8 +263,7 @@ function resolvePageKeyFromPath(path: string, method: string): string | null {
       path.includes('/memories') ||
       path.includes('/table-qr') ||
       path.includes('/blessings') ||
-      path.includes('/games') ||
-      path.startsWith('/api/wedding/guest')
+      path.includes('/games')
     ) {
       return 'retention';
     }
@@ -356,7 +355,7 @@ export async function enforcePlatformRuntimeStatus(
 ) {
   const path = req.originalUrl || req.url || '';
   if (!path.startsWith('/api/')) return next();
-  if (EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+  if (EXEMPT_PREFIXES.some((prefix) => path.toLowerCase().startsWith(prefix.toLowerCase()))) {
     return next();
   }
 

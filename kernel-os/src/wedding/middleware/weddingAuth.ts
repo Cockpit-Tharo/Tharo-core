@@ -551,7 +551,7 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
     ).trim();
     if (rawPreview) {
       return res.status(403).json({
-        code: 'PREVIEW_TOKEN_READ_ONLY',
+        code: 'PREVIEW_READ_ONLY',
         error: 'Preview links are strictly read-only.',
       });
     }

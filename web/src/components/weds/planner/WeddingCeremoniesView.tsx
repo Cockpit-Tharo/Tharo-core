@@ -1,7 +1,25 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, LayoutGrid, List, PanelLeftClose, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  LayoutGrid,
+  List,
+  MapPin,
+  PanelLeftClose,
+  Pencil,
+  PlayCircle,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Users,
+  UtensilsCrossed,
+  X,
+} from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
@@ -12,8 +30,10 @@ import {
   SalonAdaptiveFilterDrawer,
   SalonEmptyState,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
@@ -31,10 +51,6 @@ import {
   useSalonGridZoomGesture,
   useSalonScrollSelectedIntoView,
 } from '@/components/salon/shared/SalonSemanticAtlas';
-import {
-  SALON_BENTO_STATUS_SURFACES,
-  SALON_STATUS_BADGE_BASE,
-} from '@/components/salon/shared/SalonStatusTheme';
 import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
@@ -58,6 +74,11 @@ import {
   WeddingTahoeToggle,
   pluralize,
 } from './WeddingFormControls';
+import {
+  getCeremonyStatusLabel,
+  getCeremonyStatusTone,
+  getWeddingStatusClass,
+} from './WeddingStatusTheme';
 
 interface WeddingCeremoniesViewProps {
   wedding: any;
@@ -77,6 +98,21 @@ function toDatetimeLocalValue(raw?: string | Date): string {
   return new Date(d.getTime() - off * 60000).toISOString().slice(0, 16);
 }
 
+function formatInVenueTz(
+  raw: string | Date | undefined,
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions
+): string {
+  if (!raw) return '—';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '—';
+  try {
+    return new Intl.DateTimeFormat('en-IN', { ...options, timeZone }).format(d);
+  } catch {
+    return d.toLocaleString('en-IN', options);
+  }
+}
+
 export function WeddingCeremoniesView({
   wedding,
   ceremonies,
@@ -86,18 +122,42 @@ export function WeddingCeremoniesView({
   isReadOnly = false,
   onRefresh,
 }: WeddingCeremoniesViewProps) {
+  const venueTimezone = String(wedding?.venueTimezone || 'Asia/Kolkata');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [privacyFilter, setPrivacyFilter] = useState<'all' | 'public' | 'private'>('all');
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
   const [stateFilter, setStateFilter] = useState<'all' | 'scheduled' | 'live' | 'completed'>('all');
   const [sortBy, setSortBy] = useState<'chronological' | 'title' | 'attendance'>('chronological');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
-  const [privacyOpen, setPrivacyOpen] = useState(true);
-  const [phaseOpen, setPhaseOpen] = useState(true);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [phaseOpen, setPhaseOpen] = useState(false);
   const [stateOpen, setStateOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(true);
+  const [sortOpen, setSortOpen] = useState(false);
   const [highlightedCeremonyId, triggerCeremonyPulse] = useSalonAtlasReturnPulse();
+
+  // Inline live control states
+  const [delayPanelOpen, setDelayPanelOpen] = useState(false);
+  const [delayMinutesInput, setDelayMinutesInput] = useState('30');
+  const [delayShiftLater, setDelayShiftLater] = useState(false);
+  const [delayNotifyGuests, setDelayNotifyGuests] = useState(false);
+  const [delayNote, setDelayNote] = useState('');
+  const [liveConfirmTarget, setLiveConfirmTarget] = useState<{
+    ceremonyId: string;
+    title: string;
+    action: 'live' | 'completed' | 'delay' | 'rain_venue_swap' | 'restore_primary';
+    anchorEl: HTMLElement;
+    label: string;
+    description: string;
+    tone: 'danger' | 'primary';
+    delayMinutes?: number;
+    shiftLaterCeremonies?: boolean;
+    notifyAttendingGuests?: boolean;
+    customNote?: string;
+  } | null>(null);
+  const [catererBusy, setCatererBusy] = useState(false);
 
   const [drawerMode, setDrawerMode] = useState<'view' | 'create' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -194,8 +254,13 @@ export function WeddingCeremoniesView({
     }));
   }, [ceremonies]);
 
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 180);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     const list = ceremonies.filter((c) => {
       if (privacyFilter === 'private' && !c.isPrivate) return false;
       if (privacyFilter === 'public' && c.isPrivate) return false;
@@ -213,20 +278,106 @@ export function WeddingCeremoniesView({
         String(c.phaseKey || '').toLowerCase().includes(q)
       );
     });
+    const mult = sortDir === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
-      if (sortBy === 'title') return String(a.title || '').localeCompare(String(b.title || ''));
+      if (sortBy === 'title') return String(a.title || '').localeCompare(String(b.title || '')) * mult;
       if (sortBy === 'attendance') {
         const ha = cateringPerCeremonyById.get(String(a._id));
         const hb = cateringPerCeremonyById.get(String(b._id));
-        return (hb?.attendingCount ?? hb?.confirmedPax ?? 0) - (ha?.attendingCount ?? ha?.confirmedPax ?? 0);
+        return ((ha?.attendingCount ?? ha?.confirmedPax ?? 0) - (hb?.attendingCount ?? hb?.confirmedPax ?? 0)) * mult;
       }
-      return new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime();
+      return (new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime()) * mult;
     });
-  }, [ceremonies, search, privacyFilter, phaseFilter, stateFilter, sortBy, cateringPerCeremonyById]);
+  }, [ceremonies, debouncedSearch, privacyFilter, phaseFilter, stateFilter, sortBy, sortDir, cateringPerCeremonyById]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, privacyFilter, phaseFilter, stateFilter, sortBy]);
+  }, [debouncedSearch, privacyFilter, phaseFilter, stateFilter, sortBy, sortDir]);
+
+  const toggleSort = useCallback(
+    (col: 'chronological' | 'title' | 'attendance') => {
+      if (sortBy === col) {
+        setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+      } else {
+        setSortBy(col);
+        setSortDir(col === 'attendance' ? 'desc' : 'asc');
+      }
+    },
+    [sortBy]
+  );
+
+  const runLiveOverride = useCallback(
+    async (payload: {
+      ceremonyId: string;
+      action: 'live' | 'completed' | 'delay' | 'rain_venue_swap' | 'restore_primary';
+      delayMinutes?: number;
+      shiftLaterCeremonies?: boolean;
+      notifyAttendingGuests?: boolean;
+      customNote?: string;
+    }) => {
+      if (isReadOnly || !wedding?._id) return;
+      setBusy(true);
+      setNotice(null);
+      try {
+        await weddingApiFetch(
+          `/planner/weddings/${encodeURIComponent(wedding._id)}/ceremonies/override`,
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          }
+        );
+        const labelMap: Record<typeof payload.action, string> = {
+          live: 'Marked ceremony as Live Now.',
+          completed: 'Marked ceremony as Ended.',
+          delay: `Delayed ceremony by +${payload.delayMinutes || 30} min${
+            payload.notifyAttendingGuests ? ' and queued guest alerts.' : '.'
+          }`,
+          rain_venue_swap: 'Switched ceremony to Backup Venue.',
+          restore_primary: 'Restored Primary Venue.',
+        };
+        setNotice(labelMap[payload.action]);
+        setDelayPanelOpen(false);
+        setDelayNote('');
+        setLiveConfirmTarget(null);
+        await onRefresh();
+      } catch (err: any) {
+        setNotice(err?.message || 'Unable to update ceremony status.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [isReadOnly, onRefresh, wedding?._id]
+  );
+
+  const handleCopyCatererLink = useCallback(async () => {
+    if (!wedding?._id) return;
+    setCatererBusy(true);
+    setNotice(null);
+    try {
+      const res = await weddingApiFetch<{ sharePath?: string; enabled?: boolean }>(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/caterer-link`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ enabled: true }),
+        }
+      );
+      const url = res?.sharePath
+        ? `${window.location.origin}${res.sharePath}`
+        : '';
+      if (url && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setNotice('Caterer live meal-count link copied to clipboard.');
+      } else if (url) {
+        setNotice(`Caterer link ready: ${url}`);
+      } else {
+        setNotice('Caterer link enabled.');
+      }
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to generate caterer link.');
+    } finally {
+      setCatererBusy(false);
+    }
+  }, [wedding?._id]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
@@ -257,6 +408,7 @@ export function WeddingCeremoniesView({
 
   const openView = (ceremony: any) => {
     setEditingId(String(ceremony._id));
+    setDelayPanelOpen(false);
     setDrawerMode('view');
   };
 
@@ -397,8 +549,8 @@ export function WeddingCeremoniesView({
     if (startTimeInput && endTimeInput) {
       const sMs = new Date(startTimeInput).getTime();
       const eMs = new Date(endTimeInput).getTime();
-      if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs < sMs) {
-        setNotice('Ceremony end time cannot be earlier than start time.');
+      if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs <= sMs) {
+        setNotice('Ceremony end time must be later than start time.');
         return;
       }
     }
@@ -483,8 +635,27 @@ export function WeddingCeremoniesView({
     }
   };
 
-  const privateCount = ceremonies.filter((c) => c.isPrivate).length;
-  const solemnCount = ceremonies.filter((c) => c.isSolemnRitual).length;
+  const kpiStats = useMemo(() => {
+    let priv = 0;
+    let quiet = 0;
+    let live = 0;
+    let active = 0;
+    for (const c of ceremonies) {
+      if (c.isPrivate) priv += 1;
+      if (c.isSolemnRitual) quiet += 1;
+      if (c.state === 'live') live += 1;
+      if (c.state !== 'completed' && c.state !== 'ended') active += 1;
+    }
+    return { privateCount: priv, quietCount: quiet, liveCount: live, activeCount: active };
+  }, [ceremonies]);
+
+  const { privateCount, quietCount, liveCount, activeCount } = kpiStats;
+
+  const dietaryEntries = useMemo(
+    () =>
+      Object.entries(catering?.dietaryTotals || {}).filter(([, v]) => Number(v) > 0),
+    [catering]
+  );
 
   const filterController = useSalonFilterController(
     'tharo_wedding_ceremonies_filters_open',
@@ -506,6 +677,8 @@ export function WeddingCeremoniesView({
     viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: filterController.isRightDocked,
+    rightInspectorSize: 'standard',
+    deterministicTransition: true,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
     gridCardHeight: 215,
@@ -538,47 +711,63 @@ export function WeddingCeremoniesView({
   const atlasCeremonyItems = useMemo(
     () =>
       filtered.map((c, index) => {
-        const statusSurface =
-          c.state === 'live'
-            ? SALON_BENTO_STATUS_SURFACES.teal
-            : c.state === 'completed'
-            ? SALON_BENTO_STATUS_SURFACES.sage
-            : c.isPrivate
-            ? SALON_BENTO_STATUS_SURFACES.lavender
-            : SALON_BENTO_STATUS_SURFACES.pastelYellow;
+        const statusTone = getCeremonyStatusTone(c.state);
         return {
           id: String(c._id),
           index,
           title: c.title,
           subtitle: c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName,
-          metric: new Date(c.startTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
-          statusLabel: c.isPrivate ? 'Private' : 'Public',
-          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
-          secondaryBadge: String(c.phaseKey || 'custom').replace(/_/g, ' '),
+          metric: formatInVenueTz(c.startTime, venueTimezone, { day: 'numeric', month: 'short' }),
+          statusLabel: getCeremonyStatusLabel(c.state),
+          statusBadgeClass: getWeddingStatusClass(statusTone),
+          secondaryBadge: c.isPrivate ? 'Selected Families' : 'All Guests',
           domainGroup: String(c.phaseKey || 'custom').replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
           dateValue: c.startTime,
           isSelected: (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId,
         };
       }),
-    [filtered, drawerMode, editingId]
+    [filtered, drawerMode, editingId, venueTimezone]
   );
 
   const activeFiltersCount =
     (privacyFilter !== 'all' ? 1 : 0) +
     (phaseFilter !== 'all' ? 1 : 0) +
     (stateFilter !== 'all' ? 1 : 0) +
-    (sortBy !== 'chronological' ? 1 : 0);
+    (sortBy !== 'chronological' || sortDir !== 'asc' ? 1 : 0);
 
   const resetAllFilters = () => {
     setPrivacyFilter('all');
     setPhaseFilter('all');
     setStateFilter('all');
     setSortBy('chronological');
+    setSortDir('asc');
     setSearch('');
+    setDebouncedSearch('');
     setCurrentPage(1);
   };
 
-  const ceremonyFormBlocks: SalonPagedFormBlock[] = [
+  const viewCerMeta = useMemo(() => {
+    if (drawerMode !== 'view' || !editingId) return null;
+    const viewCer = ceremonies.find((x) => String(x._id) === editingId);
+    if (!viewCer) return null;
+    const cid = String(viewCer._id);
+    const headcount = cateringPerCeremonyById.get(cid);
+    const invitedFams = households.filter((h) =>
+      (h.members || []).some((m: any) =>
+        (m.invitedCeremonyIds || []).some((id: any) => String(id) === cid)
+      )
+    );
+    const invitedMembersCount = invitedFams.reduce(
+      (acc, h) => acc + (Array.isArray(h.members) ? h.members.length : 1),
+      0
+    );
+    const matchingTiers = (wedding?.inviteTiers || []).filter((t: any) =>
+      (t.ceremonyIds || []).some((id: any) => String(id) === cid)
+    );
+    return { viewCer, cid, headcount, invitedFams, invitedMembersCount, matchingTiers };
+  }, [drawerMode, editingId, ceremonies, cateringPerCeremonyById, households, wedding?.inviteTiers]);
+
+  const ceremonyFormBlocks: SalonPagedFormBlock[] = useMemo(() => [
     {
       id: 'ceremony-basics',
       pageGroup: 0,
@@ -638,10 +827,13 @@ export function WeddingCeremoniesView({
               <option value="silk_scroll">Royal Silk Scroll Banner</option>
             </SalonSelect>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 gap-2.5">
             <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Date &amp; Time</span>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Date &amp; Time</span>
+                <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">{venueTimezone}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 <SalonDatePicker
                   value={startTimeInput.slice(0, 10)}
                   onChange={(e) => {
@@ -663,7 +855,7 @@ export function WeddingCeremoniesView({
             </div>
             <div className="flex flex-col gap-1">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">End Date &amp; Time</span>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 <SalonDatePicker
                   value={endTimeInput.slice(0, 10)}
                   onChange={(e) => {
@@ -843,7 +1035,7 @@ export function WeddingCeremoniesView({
                           )
                         }
                         placeholder="Plan label (e.g. Rain Backup Ballroom)"
-                        className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-white"
+                        className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-white"
                       />
                       <button
                         type="button"
@@ -885,7 +1077,7 @@ export function WeddingCeremoniesView({
                           )
                         }
                         placeholder="Delay (mins)"
-                        className="h-8 rounded-lg bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
                       />
                     </div>
                     <input
@@ -896,8 +1088,8 @@ export function WeddingCeremoniesView({
                           prev.map((item, idx) => (idx === pIdx ? { ...item, venueName: e.target.value } : item))
                         )
                       }
-                      placeholder="Backup venue name (optional)"
-                      className="w-full h-8 rounded-lg bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                      placeholder="Override venue for this plan (optional)"
+                      className="w-full h-8 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
                     />
                   </div>
                 ))}
@@ -928,7 +1120,6 @@ export function WeddingCeremoniesView({
     {
       id: 'ceremony-attire-notes',
       pageGroup: 1,
-      strictPageBreak: true,
       content: (
         <div className="space-y-2.5">
           <label className="flex flex-col gap-1">
@@ -966,7 +1157,7 @@ export function WeddingCeremoniesView({
           </label>
 
           {/* Sub-Rituals Schedule (e.g. Varmala 4 PM, Pheras 6 PM) */}
-          <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2.5">
+          <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                 Sub-Ritual Timings ({subRituals.length}/8)
@@ -1038,7 +1229,7 @@ export function WeddingCeremoniesView({
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </div>
-          <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2.5">
+          <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                 Ceremony Photos ({mediaKeys.length}/3)
@@ -1114,7 +1305,6 @@ export function WeddingCeremoniesView({
     {
       id: 'ceremony-rules',
       pageGroup: 2,
-      strictPageBreak: true,
       content: (
         <div className="space-y-2">
           <WeddingTahoeToggle
@@ -1128,8 +1318,8 @@ export function WeddingCeremoniesView({
             compact
             checked={isSolemnRitual}
             onChange={setIsSolemnRitual}
-            label="Pause Games During Ceremony"
-            description="Auto-locks live guest games during sacred pheras or prayers"
+            label="Quiet Ceremony Mode"
+            description="Flags this ceremony as a quiet or sacred ritual window"
           />
           <WeddingTahoeToggle
             compact
@@ -1138,7 +1328,7 @@ export function WeddingCeremoniesView({
             label="Strict Start Time (Muhurat / Baraat)"
             description="Require guest arrival before start time in travel filters"
           />
-          <div className="rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="rounded-xl bg-white/80 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
               Custom Reminder Lead (mins)
             </span>
@@ -1149,7 +1339,7 @@ export function WeddingCeremoniesView({
               value={customPrepLeadMinutes}
               onChange={(e) => setCustomPrepLeadMinutes(e.target.value)}
               placeholder="Inherit"
-              className="w-24 h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white"
+              className="w-24 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
             />
           </div>
           <WeddingTahoeToggle
@@ -1181,7 +1371,6 @@ export function WeddingCeremoniesView({
           {
             id: 'ceremony-invited-households',
             pageGroup: 3,
-            strictPageBreak: true,
             content: (
               <div className="salon-tahoe-inset-well rounded-xl p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -1221,7 +1410,7 @@ export function WeddingCeremoniesView({
                         className={`w-full px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between gap-2 text-[11px] cursor-pointer transition ${
                           checked
                             ? 'bg-teal-50/85 dark:bg-teal-950/35 border-teal-500/40 text-slate-900 dark:text-white'
-                            : 'bg-white/80 dark:bg-white/[0.04] border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                            : 'bg-white/80 dark:bg-[#17181b] border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
                         }`}
                       >
                         <span className="inline-flex items-center gap-2 min-w-0">
@@ -1246,7 +1435,44 @@ export function WeddingCeremoniesView({
           },
         ]
       : []),
-  ];
+  ], [
+    title,
+    phaseKey,
+    poeticSubtitle,
+    layoutStyle,
+    venueTimezone,
+    startTimeInput,
+    endTimeInput,
+    venueMode,
+    venueName,
+    fullAddress,
+    wayfindingNote,
+    venueMapUrl,
+    showBackupVenue,
+    backupVenueName,
+    contingenciesOpen,
+    contingencies,
+    contingencySuggestions,
+    dressCode,
+    dressColorSwatches,
+    programNotes,
+    subRituals,
+    hostContactName,
+    hostContactPhone,
+    mediaKeys,
+    mediaUrls,
+    uploadingCerPhoto,
+    wedding._id,
+    isPrivate,
+    isSolemnRitual,
+    strictStartTime,
+    customPrepLeadMinutes,
+    pureVegOnly,
+    barDisabled,
+    skipRsvp,
+    households,
+    invitedHouseholdIds,
+  ]);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
@@ -1274,7 +1500,7 @@ export function WeddingCeremoniesView({
                   {
                     label: 'Private',
                     pct: Math.round((privateCount / ceremonies.length) * 100),
-                    tone: 'purple',
+                    tone: 'mint',
                   },
                 ]}
               />
@@ -1287,21 +1513,21 @@ export function WeddingCeremoniesView({
           label="Private Events"
           value={privateCount}
           subtext="Visible only to invited families"
-          tone="purple"
+          tone="mint"
           onClick={() => setPrivacyFilter((p) => (p === 'private' ? 'all' : 'private'))}
           isActive={privacyFilter === 'private'}
           microVisual={
             <MicroGradientRing
               pct={ceremonies.length > 0 ? Math.round((privateCount / ceremonies.length) * 100) : 0}
-              tone="purple"
+              tone="mint"
               sizePx={36}
             />
           }
         />
         <SalonKpiCard
           label="Live Now"
-          value={ceremonies.filter((c) => c.state === 'live').length}
-          subtext={`${solemnCount} quiet rituals · ${ceremonies.filter((c) => c.state !== 'completed' && c.state !== 'ended').length} active/upcoming`}
+          value={liveCount}
+          subtext={`${quietCount} quiet · ${activeCount} active/upcoming`}
           tone="amber"
           onClick={() => setStateFilter((s) => (s === 'live' ? 'all' : 'live'))}
           isActive={stateFilter === 'live'}
@@ -1317,19 +1543,18 @@ export function WeddingCeremoniesView({
                   .join(' · ')
               : 'Updated from guest RSVPs'
           }
-          tone="blue"
+          tone="teal"
           bottomVisual={(() => {
-            const entries = Object.entries(catering?.dietaryTotals || {}).filter(([, v]) => Number(v) > 0);
-            const sum = entries.reduce((acc, [, v]) => acc + Number(v), 0);
+            const sum = dietaryEntries.reduce((acc, [, v]) => acc + Number(v), 0);
             if (sum <= 0) {
               return <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />;
             }
             return (
               <MicroProportionalTrack
-                segments={entries.slice(0, 4).map(([k, v], i) => ({
+                segments={dietaryEntries.slice(0, 4).map(([k, v], i) => ({
                   label: k,
                   pct: Math.round((Number(v) / sum) * 100),
-                  tone: (['teal', 'amber', 'blue', 'purple'] as const)[i % 4],
+                  tone: (['teal', 'mint', 'amber', 'coral'] as const)[i % 4],
                 }))}
               />
             );
@@ -1492,37 +1717,20 @@ export function WeddingCeremoniesView({
                 ))}
               </SalonFilterDisclosureSection>
 
-              <SalonFilterDisclosureSection
+              <SalonFilterSortSection
                 title="Sort By"
                 isOpen={sortOpen}
                 onToggle={() => setSortOpen((v) => !v)}
-                summary={
-                  sortBy === 'chronological'
-                    ? 'Start Time'
-                    : sortBy === 'title'
-                    ? 'Ceremony Name'
-                    : 'Confirmed Headcount'
-                }
-              >
-                {[
-                  { value: 'chronological', label: 'Start Time' },
-                  { value: 'title', label: 'Ceremony Name' },
-                  { value: 'attendance', label: 'Confirmed Headcount' },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setSortBy(opt.value as 'chronological' | 'title' | 'attendance')}
-                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      sortBy === opt.value
-                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                  </button>
-                ))}
-              </SalonFilterDisclosureSection>
+                activeValue={sortBy}
+                activeDirection={sortDir}
+                defaultValue="chronological"
+                options={[
+                  { value: 'chronological', label: 'Start Time', direction: sortBy === 'chronological' ? sortDir : 'asc' },
+                  { value: 'title', label: 'Ceremony Name', direction: sortBy === 'title' ? sortDir : 'asc' },
+                  { value: 'attendance', label: 'Confirmed Headcount', direction: sortBy === 'attendance' ? sortDir : 'desc' },
+                ]}
+                onSelect={(val) => toggleSort(val as 'chronological' | 'title' | 'attendance')}
+              />
             </div>
           </div>
         </SalonAdaptiveFilterDrawer>
@@ -1578,7 +1786,17 @@ export function WeddingCeremoniesView({
                     { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                   ]),
                 }}
-                items={[]}
+                items={[
+                  {
+                    id: 'copy-caterer-link',
+                    label: catererBusy ? 'Generating Caterer Link...' : 'Copy Caterer Link',
+                    icon: <UtensilsCrossed className="w-3.5 h-3.5" />,
+                    disabled: catererBusy || isReadOnly,
+                    onClick: () => {
+                      void handleCopyCatererLink();
+                    },
+                  },
+                ]}
               />
               {!isReadOnly && drawerMode !== 'create' && (
                 <SalonToolbarPrimaryButton
@@ -1660,7 +1878,12 @@ export function WeddingCeremoniesView({
                         <thead className="sticky top-0 z-10">
                           <tr>
                             <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Ceremony &amp; Schedule
+                              <SalonSortableHeader
+                                label="Ceremony & Schedule"
+                                active={sortBy === 'chronological' || sortBy === 'title'}
+                                direction={sortBy === 'chronological' || sortBy === 'title' ? sortDir : null}
+                                onClick={() => toggleSort('chronological')}
+                              />
                             </th>
                             <th className="hidden @[740px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Venue &amp; Backup
@@ -1669,7 +1892,12 @@ export function WeddingCeremoniesView({
                               Attire &amp; Palette Swatches
                             </th>
                             <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Access / State
+                              <SalonSortableHeader
+                                label="Access / State"
+                                active={sortBy === 'attendance'}
+                                direction={sortBy === 'attendance' ? sortDir : null}
+                                onClick={() => toggleSort('attendance')}
+                              />
                             </th>
                             <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Actions
@@ -1694,13 +1922,14 @@ export function WeddingCeremoniesView({
                                     {c.title}
                                   </p>
                                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                    {new Date(c.startTime).toLocaleString('en-IN', {
+                                    {formatInVenueTz(c.startTime, venueTimezone, {
                                       day: 'numeric',
                                       month: 'short',
                                       hour: 'numeric',
                                       minute: '2-digit',
                                       hour12: true,
                                     })}
+                                    {Number(c.delayMinutes) > 0 ? ` (+${c.delayMinutes}m)` : ''}
                                     {headcount ? ` · ${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : ''}
                                   </p>
                                 </td>
@@ -1741,13 +1970,15 @@ export function WeddingCeremoniesView({
                                   )}
                                 </td>
                                 <td className="py-3 px-3 align-middle text-center">
-                                  <p className="font-semibold text-slate-800 dark:text-zinc-200">
-                                    {c.isPrivate ? 'Selected Families' : 'All Guests'}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
-                                    {c.state}
-                                    {c.isSolemnRitual ? ' · Games Paused' : ''}
-                                  </p>
+                                  <div className="inline-flex flex-col items-center gap-1">
+                                    <span className={getWeddingStatusClass(getCeremonyStatusTone(c.state))}>
+                                      {getCeremonyStatusLabel(c.state)}
+                                    </span>
+                                    <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                                      {c.isPrivate ? 'Selected Families' : 'All Guests'}
+                                      {c.isSolemnRitual ? ' · Quiet' : ''}
+                                    </span>
+                                  </div>
                                 </td>
                                 <td className="py-3 px-3 align-middle text-center">
                                   <div className="inline-flex items-center justify-center gap-1.5">
@@ -1803,17 +2034,18 @@ export function WeddingCeremoniesView({
                                   {c.title}
                                 </h3>
                                 <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                  {new Date(c.startTime).toLocaleString('en-IN', {
+                                  {formatInVenueTz(c.startTime, venueTimezone, {
                                     day: 'numeric',
                                     month: 'short',
                                     hour: 'numeric',
                                     minute: '2-digit',
                                     hour12: true,
                                   })}
+                                  {Number(c.delayMinutes) > 0 ? ` (+${c.delayMinutes}m)` : ''}
                                 </p>
                               </div>
-                              <span className="text-[11px] font-semibold capitalize text-teal-700 dark:text-teal-300 shrink-0">
-                                {c.state}
+                              <span className={`${getWeddingStatusClass(getCeremonyStatusTone(c.state))} shrink-0`}>
+                                {getCeremonyStatusLabel(c.state)}
                               </span>
                             </div>
                             <p className="text-xs text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
@@ -1887,35 +2119,31 @@ export function WeddingCeremoniesView({
           ariaLabel="Ceremony Inspector"
         >
           {drawerMode === 'view' ? (() => {
-            const viewCer = ceremonies.find((x) => String(x._id) === editingId);
-            if (!viewCer) return null;
-            const cid = String(viewCer._id);
-            const headcount = cateringPerCeremonyById.get(cid);
-            const invitedFams = households.filter((h) =>
-              (h.members || []).some((m: any) =>
-                (m.invitedCeremonyIds || []).some((id: any) => String(id) === cid)
-              )
-            );
-            const invitedMembersCount = invitedFams.reduce((acc, h) => acc + (h.members?.length || 1), 0);
-            const matchingTiers = (wedding?.inviteTiers || []).filter((t: any) =>
-              (t.ceremonyIds || []).some((id: any) => String(id) === cid)
-            );
+            if (!viewCerMeta) return null;
+            const { viewCer, headcount, invitedFams, invitedMembersCount, matchingTiers } = viewCerMeta;
             return (
               <div className="flex flex-col flex-1 min-h-0">
                 <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-slate-950 dark:text-white whitespace-normal break-words">
-                      {viewCer.title}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-sm font-semibold text-slate-950 dark:text-white whitespace-normal break-words">
+                        {viewCer.title}
+                      </h3>
+                      <span className={getWeddingStatusClass(getCeremonyStatusTone(viewCer.state))}>
+                        {getCeremonyStatusLabel(viewCer.state)}
+                      </span>
+                    </div>
                     <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                      {new Date(viewCer.startTime).toLocaleString('en-IN', {
+                      {formatInVenueTz(viewCer.startTime, venueTimezone, {
                         weekday: 'short',
                         day: 'numeric',
                         month: 'short',
                         hour: 'numeric',
                         minute: '2-digit',
                         hour12: true,
-                      })}
+                      })}{' '}
+                      · {venueTimezone}
+                      {Number(viewCer.delayMinutes) > 0 ? ` (+${viewCer.delayMinutes}m delay)` : ''}
                     </p>
                   </div>
                   <div ref={actionsMenuWrapRef} className="flex items-center gap-1 shrink-0">
@@ -1958,7 +2186,7 @@ export function WeddingCeremoniesView({
 
                 <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-3 space-y-3 text-xs">
                   <SalonInspectorOverviewCard title="Ceremony Overview" className="dark:!bg-[#17181b]">
-                    <SalonInspectorKvRow label="State" value={String(viewCer.state || 'scheduled')} emphasis />
+                    <SalonInspectorKvRow label="Status" value={getCeremonyStatusLabel(viewCer.state)} emphasis />
                     <SalonInspectorKvRow
                       label={viewCer.usingBackupVenue && viewCer.backupVenueName ? 'Active Venue' : 'Venue'}
                       value={viewCer.usingBackupVenue && viewCer.backupVenueName ? `${viewCer.backupVenueName} (Backup Active)` : viewCer.venueName}
@@ -1981,6 +2209,197 @@ export function WeddingCeremoniesView({
                       value={`${invitedFams.length} ${pluralize(invitedFams.length, 'family', 'families')} (${invitedMembersCount} ${pluralize(invitedMembersCount, 'guest')})`}
                     />
                   </SalonInspectorOverviewCard>
+
+                  {!isReadOnly && (
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                          Quick Live Actions
+                        </span>
+                        <button
+                          type="button"
+                          disabled={catererBusy}
+                          onClick={() => void handleCopyCatererLink()}
+                          className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-slate-50 dark:bg-[#14151a] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-teal-500/40 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <UtensilsCrossed className="w-3 h-3" />
+                          <span>{catererBusy ? 'Copying...' : 'Copy Caterer Link'}</span>
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {viewCer.state !== 'live' && viewCer.state !== 'completed' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void runLiveOverride({
+                                ceremonyId: String(viewCer._id),
+                                action: 'live',
+                              })
+                            }
+                            className="tahoe-touch-target relative h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <PlayCircle className="w-3.5 h-3.5" />
+                            <span>Start Live</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setDelayPanelOpen((v) => !v)}
+                          className="tahoe-touch-target relative h-8 px-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>{delayPanelOpen ? 'Cancel Delay' : 'Delay'}</span>
+                        </button>
+                        {viewCer.backupVenueName && !viewCer.usingBackupVenue && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={(e) =>
+                              setLiveConfirmTarget({
+                                ceremonyId: String(viewCer._id),
+                                title: viewCer.title,
+                                action: 'rain_venue_swap',
+                                anchorEl: e.currentTarget,
+                                label: 'Switch Venue',
+                                description: `Switch "${viewCer.title}" to backup venue "${viewCer.backupVenueName}"? Attending guests will see the updated venue immediately.`,
+                                tone: 'primary',
+                              })
+                            }
+                            className="tahoe-touch-target relative h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50 dark:bg-[#14151a] text-slate-800 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            <span>Use Backup Venue</span>
+                          </button>
+                        )}
+                        {viewCer.usingBackupVenue && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void runLiveOverride({
+                                ceremonyId: String(viewCer._id),
+                                action: 'restore_primary',
+                              })
+                            }
+                            className="tahoe-touch-target relative h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50 dark:bg-[#14151a] text-slate-800 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Restore Primary</span>
+                          </button>
+                        )}
+                        {viewCer.state !== 'completed' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={(e) =>
+                              setLiveConfirmTarget({
+                                ceremonyId: String(viewCer._id),
+                                title: viewCer.title,
+                                action: 'completed',
+                                anchorEl: e.currentTarget,
+                                label: 'Mark Ended',
+                                description: `Mark "${viewCer.title}" as ended across guest and host schedules?`,
+                                tone: 'primary',
+                              })
+                            }
+                            className="tahoe-touch-target relative h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50 dark:bg-[#14151a] text-slate-800 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Mark Ended</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {delayPanelOpen && (
+                        <div className="pt-2 border-t border-slate-200/60 dark:border-white/[0.08] space-y-2">
+                          <div className="flex items-center gap-1.5">
+                            {['15', '30', '45', '60'].map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setDelayMinutesInput(m)}
+                                className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold tabular-nums cursor-pointer border ${
+                                  delayMinutesInput === m
+                                    ? 'bg-amber-500/18 border-amber-500/40 text-amber-900 dark:text-amber-200'
+                                    : 'bg-slate-50 dark:bg-[#14151a] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                                }`}
+                              >
+                                +{m}m
+                              </button>
+                            ))}
+                            <input
+                              type="number"
+                              min={5}
+                              max={360}
+                              value={delayMinutesInput}
+                              onChange={(e) => setDelayMinutesInput(e.target.value)}
+                              aria-label="Custom delay minutes"
+                              className="w-16 h-7 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/12 px-2 text-xs tabular-nums text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <WeddingTahoeToggle
+                            compact
+                            checked={delayShiftLater}
+                            onChange={setDelayShiftLater}
+                            label="Shift later same-day ceremonies"
+                            description={`Only shifts events on the same day (${venueTimezone})`}
+                          />
+                          <WeddingTahoeToggle
+                            compact
+                            checked={delayNotifyGuests}
+                            onChange={setDelayNotifyGuests}
+                            label="Notify attending guests via WhatsApp"
+                            description="Queues an instant timing update alert"
+                          />
+                          <input
+                            type="text"
+                            value={delayNote}
+                            onChange={(e) => setDelayNote(e.target.value)}
+                            placeholder="Optional short reason (e.g. Rain pause)"
+                            className={WEDDING_SLATE_INPUT_CLASS}
+                          />
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={busy || !(Number(delayMinutesInput) > 0)}
+                              onClick={(e) => {
+                                const mins = Math.max(5, Math.min(360, Number(delayMinutesInput) || 30));
+                                if (delayNotifyGuests) {
+                                  setLiveConfirmTarget({
+                                    ceremonyId: String(viewCer._id),
+                                    title: viewCer.title,
+                                    action: 'delay',
+                                    anchorEl: e.currentTarget,
+                                    label: 'Delay & Notify',
+                                    description: `Delay "${viewCer.title}" by +${mins} min${delayShiftLater ? ' (shifting later same-day ceremonies)' : ''} and send WhatsApp alerts to attending guests?`,
+                                    tone: 'danger',
+                                    delayMinutes: mins,
+                                    shiftLaterCeremonies: delayShiftLater,
+                                    notifyAttendingGuests: true,
+                                    customNote: delayNote.trim() || undefined,
+                                  });
+                                } else {
+                                  void runLiveOverride({
+                                    ceremonyId: String(viewCer._id),
+                                    action: 'delay',
+                                    delayMinutes: mins,
+                                    shiftLaterCeremonies: delayShiftLater,
+                                    notifyAttendingGuests: false,
+                                    customNote: delayNote.trim() || undefined,
+                                  });
+                                }
+                              }}
+                              className="h-8 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Apply Delay
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {Array.isArray(viewCer.dressColorSwatches) && viewCer.dressColorSwatches.length > 0 && (
                     <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
@@ -2166,6 +2585,27 @@ export function WeddingCeremoniesView({
             }
           }}
           onCancel={() => setDeleteTarget(null)}
+        />
+        <TahoeConfirmPopover
+          open={Boolean(liveConfirmTarget)}
+          anchorEl={liveConfirmTarget?.anchorEl}
+          title={`${liveConfirmTarget?.label || 'Confirm'} — "${liveConfirmTarget?.title || 'Ceremony'}"?`}
+          description={liveConfirmTarget?.description || ''}
+          confirmLabel={liveConfirmTarget?.label || 'Confirm'}
+          tone={liveConfirmTarget?.tone || 'primary'}
+          isBusy={busy}
+          onConfirm={() => {
+            if (!liveConfirmTarget) return;
+            void runLiveOverride({
+              ceremonyId: liveConfirmTarget.ceremonyId,
+              action: liveConfirmTarget.action,
+              delayMinutes: liveConfirmTarget.delayMinutes,
+              shiftLaterCeremonies: liveConfirmTarget.shiftLaterCeremonies,
+              notifyAttendingGuests: liveConfirmTarget.notifyAttendingGuests,
+              customNote: liveConfirmTarget.customNote,
+            });
+          }}
+          onCancel={() => setLiveConfirmTarget(null)}
         />
       </div>
     </div>

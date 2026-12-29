@@ -11,6 +11,7 @@ import { requestWeddingOtp, verifyPlannerOrHostOtp } from '../services/authServi
 import { ensureSystemPresetsSeeded } from '../services/demoWeddingSeeder';
 import { signWeddingPreviewToken, signWeddingUserJwt } from '../middleware/weddingAuth';
 import { runWeddingRetentionSweep } from '../services/mediaAndArchiveService';
+import getWeddingAgencyModel from '../models/Agency';
 import getWeddingModelDef from '../models/Wedding';
 import getHouseholdModel from '../models/Household';
 import getWeddingUserModel from '../models/WeddingUser';
@@ -57,6 +58,18 @@ async function main() {
   await ensureSystemPresetsSeeded();
 
   try {
+    const seedAgency = await getWeddingAgencyModel().create({
+      name: 'Utsav Story Studio',
+      slug: `utsav-story-studio-${Date.now()}`,
+    });
+    await getWeddingUserModel().create({
+      agencyId: seedAgency._id,
+      role: 'planner',
+      agencyRole: 'super_admin',
+      name: 'Meera Lead Planner',
+      phoneE164: '+919820840001',
+      isActive: true,
+    });
     const otp = await requestWeddingOtp({
       purpose: 'planner_auth',
       identifier: '9820840001',
@@ -480,7 +493,7 @@ async function main() {
         { headline: 'Attempted preview-session edit' }
       );
       assert.equal(previewHostRes.status, 403);
-      assert.equal(previewHostRes.data.code, 'PREVIEW_TOKEN_READ_ONLY');
+      assert.equal(previewHostRes.data.code, 'PREVIEW_READ_ONLY');
 
       // Bride host cannot add/mutate Groom-side keyPeople when hostSideIsolation === true
       const hostCrossSideRes = await httpJson(
@@ -697,7 +710,10 @@ async function main() {
       assert.equal(promoteRes.data.createdHouseholds, 1, 'Shared-phone cleaned Sharma family groups into 1 Household');
       assert.equal(promoteRes.data.createdMembers, 2);
 
-      // ── TEST 7: Lifecycle Gallery Purge Clears Story R2 Keys ────────────────────────
+      // ── TEST 7: Phase 1 Preserves Couple Story Photos During Retention Sweep ───────
+      const originalMilestoneKey =
+        (await Wedding.findById(wedAId).lean())?.coupleStory?.milestones?.[0]?.photoStorageKey || '';
+      assert.ok(originalMilestoneKey.length > 0, 'Milestone photo key must exist before retention sweep');
       const pastEnd = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
       await Wedding.updateOne(
         { _id: wedAId },
@@ -711,7 +727,12 @@ async function main() {
       );
       await runWeddingRetentionSweep(new Date(), { force: true });
       const wedAfterPurge = await Wedding.findById(wedAId).lean();
-      assert.equal(wedAfterPurge?.coupleStory?.milestones?.[0]?.photoStorageKey || '', '');
+      assert.equal(
+        wedAfterPurge?.coupleStory?.milestones?.[0]?.photoStorageKey || '',
+        originalMilestoneKey,
+        'Phase 1 retired Step 2B Couple Story purge so milestone photos stay preserved'
+      );
+      console.log('[RETIRED-PHASE-1] Step 2B Couple Story purge disabled — verified photo remains preserved.');
 
       console.log('ALL SUITE 24v COUPLE STORY & AI CONTACT CLEANER TESTS PASSED!');
     } finally {

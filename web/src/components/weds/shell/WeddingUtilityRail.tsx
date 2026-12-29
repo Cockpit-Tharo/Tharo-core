@@ -9,11 +9,10 @@ import {
   Building2,
   Check,
   ChevronRight,
-  Headphones,
+  FileCheck2,
   Key,
   Layers,
   LayoutGrid,
-  Lock,
   LogOut,
   MessageSquare,
   Moon,
@@ -36,6 +35,7 @@ import {
   WEDDING_SETTINGS_GROUPS,
   type WeddingSettingsSectionId,
 } from './WeddingProfileSettingsModal';
+import { performWeddingSignOut } from './WeddingAuthGate';
 
 export type WeddingUtilityPanelType = 'profile' | 'settings' | null;
 type SettingsSubmenuId = 'modules' | 'os' | null;
@@ -65,12 +65,12 @@ const POPOVER_SPRING = { type: 'spring' as const, stiffness: 460, damping: 38, m
 const SECTION_ICONS: Record<WeddingSettingsSectionId, React.ReactNode> = {
   agency: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
   team: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
-  governance: <SlidersHorizontal className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-  waba: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+  operations: <SlidersHorizontal className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
   catalogs: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+  waba: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+  privacy: <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
   billing: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-  security: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
-  help_support: <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
+  account: <User className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
 };
 
 export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
@@ -351,18 +351,7 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                     type="button"
                     onClick={() => {
                       handleClose();
-                      void fetch('/api/wedding/auth/logout', { method: 'POST', credentials: 'include' })
-                        .catch(() => {})
-                        .finally(() => {
-                          try {
-                            Object.keys(window.localStorage).forEach((k) => {
-                              if (k.startsWith('tharo_wedding_') || k === 'wed_active_id') {
-                                window.localStorage.removeItem(k);
-                              }
-                            });
-                          } catch {}
-                          window.dispatchEvent(new Event('tharo:wedding-session-updated'));
-                        });
+                      void performWeddingSignOut();
                     }}
                     data-testid="sign-out-btn"
                     className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[12.5px] text-left transition-colors cursor-pointer text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/35"
@@ -464,13 +453,13 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                       type="button"
                       onClick={() => {
                         handleClose();
-                        onOpenSettings('help_support');
+                        onOpenSettings('account');
                       }}
                       className={rowClass(false)}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
-                        <span>Help &amp; Contact Support</span>
+                        <User className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+                        <span>Account &amp; Session</span>
                       </span>
                     </button>
                   </div>
@@ -537,26 +526,26 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                             {[
                               {
                                 id: 'connectors',
-                                title: 'WABA Sender & CoEx Security',
-                                subtitle: 'Our Number vs Own WABA · AES-256 Encrypted',
+                                title: 'WhatsApp Sender & Security',
+                                subtitle: 'Platform Number vs Own Number · Encrypted',
                                 tab: 'connectors',
                                 subTab: undefined as string | undefined,
                                 requiresWedding: false,
                               },
                               {
-                                id: 'live_control',
+                                id: 'ceremonies_ops',
                                 title: 'Ceremonies & Delay Rules',
-                                subtitle: 'Live timetable overrides, contingencies & Host link',
+                                subtitle: 'Timetable overrides, contingencies & Host link',
                                 tab: 'wedding_os',
-                                subTab: 'live_control',
+                                subTab: 'ceremonies',
                                 requiresWedding: true,
                               },
                               {
-                                id: 'retention',
-                                title: 'Guest ID Proof Vault & Archive',
-                                subtitle: '10d Guest ID Proof purge & 45d keepsake gallery lock',
+                                id: 'privacy_retention',
+                                title: 'Guest ID Proof Retention',
+                                subtitle: 'Configure automatic post-wedding ID proof purge',
                                 tab: 'wedding_os',
-                                subTab: 'retention',
+                                subTab: 'wedding_setup',
                                 requiresWedding: true,
                               },
                             ].map((item) => {

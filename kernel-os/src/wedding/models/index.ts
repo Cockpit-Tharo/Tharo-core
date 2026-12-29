@@ -33,3 +33,8 @@ export {
 export { default as getWeddingBillingLedgerModel } from './WeddingBillingLedger';
 export { default as getWeddingWorkflowModel } from './WeddingWorkflow';
 export { default as getWeddingWorkflowRunModel } from './WeddingWorkflowRun';
+export {
+  default as getWeddingAiUsageLedgerModel,
+  recordWeddingAiUsage,
+} from './WeddingAiUsageLedger';
+export { default as getWeddingGuestIssueModel } from './WeddingGuestIssue';

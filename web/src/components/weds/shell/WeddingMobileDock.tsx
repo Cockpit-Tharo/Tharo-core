@@ -2,29 +2,28 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
 import {
-  BedDouble,
   Building2,
-  Car,
   ChevronRight,
   Clock,
-  Headphones,
+  FileCheck2,
   Key,
   Layers,
-  Lock,
   LogOut,
   MapPin,
   MessageSquare,
   Moon,
-  Radio,
+  Plug,
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   Sun,
   User,
-  Users,
   Utensils,
   Wallet,
+  Workflow,
   X,
 } from 'lucide-react';
 import { TabType } from '@/types';
@@ -38,56 +37,68 @@ import {
   WEDDING_SETTINGS_MODULES,
   type WeddingSettingsSectionId,
 } from './WeddingProfileSettingsModal';
+import { performWeddingSignOut } from './WeddingAuthGate';
 
-const WEDDING_DOCK_SLOTS = [
-  { id: 'live_control', label: 'Live', Icon: Radio },
-  { id: 'households', label: 'Guests', Icon: Users },
-  { id: 'rooms', label: 'Rooms', Icon: BedDouble },
-  { id: 'pickups', label: 'Pickups', Icon: Car },
-] as const;
+const SALON_PARITY_DOCK_SLOTS: ReadonlyArray<{
+  id: TabType;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  requiresWedding?: boolean;
+}> = [
+  { id: 'automation', label: 'Automate', Icon: Workflow, requiresWedding: true },
+  { id: 'connectors', label: 'Connect', Icon: Plug },
+  { id: 'suggestions', label: 'Suggestions', Icon: Sparkles },
+];
 
 export const WeddingMobileDock: React.FC<{
   activeTab: TabType;
-  weddingSubTab: string;
-  onNavigateWeddingSubTab: (subTab: string) => void;
-  onNavigateProfile: () => void;
+  onNavigateTab: (tab: TabType) => void;
+  weddingHasActiveSlug: boolean;
   initials: string;
-}> = ({ activeTab, weddingSubTab, onNavigateWeddingSubTab, onNavigateProfile, initials }) => {
-  const activeWedIdx =
+}> = ({ activeTab, onNavigateTab, weddingHasActiveSlug, initials }) => {
+  const activeDockIdx =
     activeTab === 'profile'
-      ? 4
-      : activeTab === 'wedding_os'
-      ? WEDDING_DOCK_SLOTS.findIndex((s) => s.id === weddingSubTab)
-      : -1;
+      ? 3
+      : SALON_PARITY_DOCK_SLOTS.findIndex((s) => s.id === activeTab);
 
   return (
     <nav
-      aria-label="Wedding Mobile Navigation"
-      className="fixed lg:hidden left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[460px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] h-[62px] p-[5px] rounded-full tahoe-golden-gate-dock salon-mobile-dock-shell z-30 select-none"
+      aria-label="Mobile Navigation"
+      className="fixed lg:hidden left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[420px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] h-[62px] p-[5px] rounded-full tahoe-golden-gate-dock salon-mobile-dock-shell z-30 select-none"
     >
-      <div className="relative grid grid-cols-5 w-full h-full">
-        {activeWedIdx !== -1 && (
-          <div
+      <div className="relative grid grid-cols-4 w-full h-full">
+        {activeDockIdx !== -1 && (
+          <motion.span
+            layoutId="wedding-mobile-dock-active-pill"
             aria-hidden="true"
+            transition={{ type: 'spring', stiffness: 460, damping: 36, mass: 0.72 }}
             style={{
-              width: '20%',
-              transform: `translate3d(${activeWedIdx * 100}%, 0, 0)`,
+              width: '25%',
+              transform: `translate3d(${activeDockIdx * 100}%, 0, 0)`,
             }}
-            className="pointer-events-none absolute top-0 bottom-0 left-0 z-0 h-full rounded-full bg-slate-900 dark:bg-white shadow-[0_4px_14px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.35)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
+            className="pointer-events-none absolute top-0 bottom-0 left-0 z-0 h-full rounded-full bg-slate-900 dark:bg-white shadow-[0_4px_14px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.35)] will-change-transform"
           />
         )}
-        {WEDDING_DOCK_SLOTS.map(({ id, label, Icon }) => {
-          const isSlotActive = activeTab === 'wedding_os' && weddingSubTab === id;
+        {SALON_PARITY_DOCK_SLOTS.map(({ id, label, Icon, requiresWedding }) => {
+          const isSlotActive = activeTab === id;
+          const isLocked = Boolean(requiresWedding && !weddingHasActiveSlug);
           return (
             <button
               key={id}
               type="button"
-              onClick={() => onNavigateWeddingSubTab(id)}
+              disabled={isLocked}
+              aria-disabled={isLocked || undefined}
+              title={isLocked ? 'Select a wedding from All Weddings to unlock' : label}
+              onClick={() => {
+                if (!isLocked) onNavigateTab(id);
+              }}
               data-testid={`wedding-mobile-dock-${id}`}
-              className={`relative z-10 h-full min-h-[44px] min-w-0 px-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 cursor-pointer ${
-                isSlotActive
-                  ? 'text-white dark:text-slate-900 font-semibold'
-                  : 'text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white font-medium'
+              className={`relative z-10 h-full min-h-[44px] min-w-0 px-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 ${
+                isLocked
+                  ? 'opacity-40 cursor-not-allowed text-slate-500 dark:text-zinc-500'
+                  : isSlotActive
+                  ? 'cursor-pointer text-white dark:text-slate-900 font-semibold'
+                  : 'cursor-pointer text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white font-medium'
               }`}
             >
               <Icon className="w-[18px] h-[18px] shrink-0" />
@@ -97,7 +108,7 @@ export const WeddingMobileDock: React.FC<{
         })}
         <button
           type="button"
-          onClick={onNavigateProfile}
+          onClick={() => onNavigateTab('profile')}
           aria-current={activeTab === 'profile' ? 'page' : undefined}
           aria-label="Profile, Event Credits & Settings"
           data-testid="wedding-mobile-dock-profile"
@@ -141,6 +152,27 @@ export const WeddingMobileProfileView: React.FC<{
 }) => {
   const router = useRouter();
   const [settingsQuery, setSettingsQuery] = useState('');
+  const [themePref, setThemePref] = useState<'light' | 'dark' | 'system'>(() => {
+    if (typeof window === 'undefined') return isDarkMode ? 'dark' : 'light';
+    try {
+      const saved = window.localStorage.getItem('tharo_wedding_theme_pref');
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+    } catch {}
+    return isDarkMode ? 'dark' : 'light';
+  });
+  const handleThemePref = (next: 'light' | 'dark' | 'system') => {
+    setThemePref(next);
+    try {
+      window.localStorage.setItem('tharo_wedding_theme_pref', next);
+    } catch {}
+    const wantsDark =
+      next === 'dark'
+        ? true
+        : next === 'light'
+        ? false
+        : typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+    if (wantsDark !== isDarkMode) onToggleDarkMode();
+  };
   const [creditsLoading, setCreditsLoading] = useState(false);
   const [creditsData, setCreditsData] = useState<{
     eventCreditsRemaining: number;
@@ -215,36 +247,36 @@ export const WeddingMobileProfileView: React.FC<{
       icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
       bg: 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-200/80 dark:border-indigo-800/60',
     },
-    governance: {
+    operations: {
       icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
       bg: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60',
-    },
-    waba: {
-      icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
     },
     catalogs: {
       icon: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
       bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
     },
+    waba: {
+      icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
+    },
+    privacy: {
+      icon: <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      bg: 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-800/60',
+    },
     billing: {
       icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
       bg: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60',
     },
-    security: {
-      icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+    account: {
+      icon: <User className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
       bg: 'bg-rose-50 dark:bg-rose-950/50 border-rose-200/80 dark:border-rose-800/60',
-    },
-    help_support: {
-      icon: <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
-      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60',
     },
   };
 
   return (
     <div
       data-testid="mobile-profile-page"
-      className="h-full w-full overflow-y-auto px-3 sm:px-6 pt-3 pb-28 lg:pb-8 [scrollbar-width:thin]"
+      className="h-full w-full overflow-y-auto px-3 sm:px-6 pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8 [scrollbar-width:thin]"
     >
       <div className="max-w-2xl mx-auto space-y-4">
         <section className="p-4 rounded-2xl bg-white/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs space-y-3.5">
@@ -257,7 +289,7 @@ export const WeddingMobileProfileView: React.FC<{
                 {displayName}
               </h1>
               <div className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mt-0.5 capitalize">
-                {(plannerIdentity?.role || 'super_admin').replace(/_/g, ' ')}
+                {plannerIdentity?.role ? plannerIdentity.role.replace(/_/g, ' ') : 'Planner'}
               </div>
               <div className="flex items-center gap-1 text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                 <MapPin className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
@@ -270,7 +302,7 @@ export const WeddingMobileProfileView: React.FC<{
             <button
               type="button"
               onClick={onOpenEditProfile}
-              className="min-h-[44px] px-3 rounded-xl bg-slate-900/6 hover:bg-slate-900/10 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-900 dark:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+              className="min-h-[44px] px-3 rounded-xl bg-slate-900/6 hover:bg-slate-900/10 dark:bg-[#1e2028] dark:hover:bg-[#272a33] text-slate-900 dark:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
             >
               <User className="w-3.5 h-3.5" />
               <span>Planner Profile</span>
@@ -307,7 +339,7 @@ export const WeddingMobileProfileView: React.FC<{
             <button
               type="button"
               onClick={() => onOpenSettings('billing', { anchorId: 'wedding-billing-credits' })}
-              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.08] text-left cursor-pointer"
+              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-left cursor-pointer"
             >
               <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Event Credits</div>
               <div className="text-sm font-bold text-slate-900 dark:text-white mt-1">
@@ -318,7 +350,7 @@ export const WeddingMobileProfileView: React.FC<{
             <button
               type="button"
               onClick={() => onOpenSettings('billing', { anchorId: 'wedding-billing-credits' })}
-              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.08] text-left cursor-pointer"
+              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-left cursor-pointer"
             >
               <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Weddings</div>
               <div className="text-sm font-bold text-slate-900 dark:text-white mt-1">
@@ -329,7 +361,7 @@ export const WeddingMobileProfileView: React.FC<{
             <button
               type="button"
               onClick={() => onOpenSettings('billing', { anchorId: 'wedding-meta-spend' })}
-              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.08] text-left cursor-pointer"
+              className="p-2.5 rounded-xl bg-[#eef1f6]/80 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-left cursor-pointer"
             >
               <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Meta Spend</div>
               <div className="text-sm font-bold text-slate-900 dark:text-white mt-1 truncate">
@@ -339,26 +371,42 @@ export const WeddingMobileProfileView: React.FC<{
           </div>
         </section>
 
-        <section className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={onToggleDarkMode}
-            className="min-h-[54px] p-3 rounded-2xl bg-white/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] text-left flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div className="min-w-0">
+        <section className="space-y-2.5">
+          <div className="rounded-2xl bg-white/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] p-3 space-y-2">
+            <div className="flex items-center justify-between">
               <div className="text-xs font-semibold text-slate-900 dark:text-white">Appearance</div>
-              <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                {isDarkMode ? 'Dark Mode' : 'Light Mode'}
-              </div>
+              {isDarkMode ? (
+                <Moon className="w-4 h-4 text-blue-400 shrink-0" />
+              ) : (
+                <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+              )}
             </div>
-            {isDarkMode ? <Moon className="w-4 h-4 text-blue-400 shrink-0" /> : <Sun className="w-4 h-4 text-amber-500 shrink-0" />}
-          </button>
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.07]">
+              {(['light', 'dark', 'system'] as const).map((pref) => {
+                const isSelected = themePref === pref;
+                return (
+                  <button
+                    key={pref}
+                    type="button"
+                    onClick={() => handleThemePref(pref)}
+                    className={`min-h-[36px] rounded-lg text-[11px] font-semibold capitalize transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-white dark:bg-[#252730] text-slate-900 dark:text-white shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    {pref}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {canSwitchOsMode && (
             <button
               type="button"
               onClick={handleCycleAppMode}
-              className="min-h-[54px] p-3 rounded-2xl bg-white/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] text-left flex items-center justify-between gap-2 cursor-pointer"
+              className="w-full min-h-[54px] p-3 rounded-2xl bg-white/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] text-left flex items-center justify-between gap-2 cursor-pointer"
             >
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-900 dark:text-white">App Mode</div>
@@ -380,7 +428,7 @@ export const WeddingMobileProfileView: React.FC<{
               type="text"
               value={settingsQuery}
               onChange={(e) => setSettingsQuery(e.target.value)}
-              placeholder="Search settings (Agency, RBAC, WhatsApp, Credits)"
+              placeholder="Search settings (Agency, Team, WhatsApp, Credits)"
               aria-label="Search settings"
               className={`w-full h-full bg-transparent pl-8 ${
                 settingsQuery ? 'pr-8' : 'pr-3'
@@ -437,31 +485,37 @@ export const WeddingMobileProfileView: React.FC<{
             );
           })}
 
-          <button
-            type="button"
-            onClick={() => {
-              void fetch('/api/wedding/auth/logout', { method: 'POST', credentials: 'include' })
-                .catch(() => {})
-                .finally(() => {
-                  try {
-                    Object.keys(window.localStorage).forEach((k) => {
-                      if (k.startsWith('tharo_wedding_') || k === 'wed_active_id') {
-                        window.localStorage.removeItem(k);
-                      }
-                    });
-                  } catch {}
-                  window.dispatchEvent(new Event('tharo:wedding-session-updated'));
-                });
-            }}
-            data-testid="mobile-sign-out-btn"
-            className="w-full min-h-[48px] px-3.5 rounded-2xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-3 hover:bg-rose-100/70 dark:hover:bg-rose-950/50 cursor-pointer"
-          >
-            <span className="flex items-center gap-3 text-[13px] font-semibold text-rose-700 dark:text-rose-300">
-              <LogOut className="w-4 h-4 shrink-0" />
-              <span>Sign Out of Wedding Studio</span>
-            </span>
-            <ChevronRight className="w-4 h-4 text-rose-400" />
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                void performWeddingSignOut();
+              }}
+              data-testid="mobile-switch-account-btn"
+              className="w-full min-h-[48px] px-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] bg-white/95 dark:bg-[#14161c]/95 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/[0.04] cursor-pointer"
+            >
+              <span className="flex items-center gap-3 text-[13px] font-semibold text-slate-800 dark:text-zinc-100">
+                <Key className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+                <span>Switch Account</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-400" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void performWeddingSignOut();
+              }}
+              data-testid="mobile-sign-out-btn"
+              className="w-full min-h-[48px] px-3.5 rounded-2xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-3 hover:bg-rose-100/70 dark:hover:bg-rose-950/50 cursor-pointer"
+            >
+              <span className="flex items-center gap-3 text-[13px] font-semibold text-rose-700 dark:text-rose-300">
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>Sign Out</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-rose-400" />
+            </button>
+          </div>
         </section>
       </div>
     </div>

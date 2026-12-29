@@ -14,6 +14,7 @@ import {
   runWeddingAutomationSweep,
 } from '../services/weddingAutomationService';
 import getWeddingAgencyModel from '../models/Agency';
+import getWeddingUserModel from '../models/WeddingUser';
 import getWeddingModelDef from '../models/Wedding';
 import getCeremonyModel from '../models/Ceremony';
 import getHouseholdModel from '../models/Household';
@@ -82,6 +83,18 @@ async function main() {
   await ensureSystemPresetsSeeded();
 
   try {
+    const seedAgency = await getWeddingAgencyModel().create({
+      name: 'Utsav Automate Studio',
+      slug: `utsav-automate-studio-${Date.now()}`,
+    });
+    await getWeddingUserModel().create({
+      agencyId: seedAgency._id,
+      role: 'planner',
+      agencyRole: 'super_admin',
+      name: 'Kavya Lead Planner',
+      phoneE164: '+919820820001',
+      isActive: true,
+    });
     const otp = await requestWeddingOtp({
       purpose: 'planner_auth',
       identifier: '9820820001',

@@ -122,8 +122,8 @@ export const WEDDING_BILLING_CATALOG: Record<
     maxQty: 100,
     features: [
       '1–4 credits @ ₹9,999/credit',
-      '5–14 credits @ ₹7,999/credit',
-      '15–100 credits @ ₹6,666/credit',
+      '5–14 credits @ ₹8,000/credit',
+      '15–100 credits @ ₹6,667/credit',
     ],
   },
   addon_dedicated_waba: {
@@ -177,8 +177,8 @@ export interface ComputedSkuPricing {
 }
 
 export function resolveCustomCreditUnitPricePaise(quantity: number): number {
-  if (quantity >= 15) return 666600; // ₹6,666 / credit
-  if (quantity >= 5) return 799900; // ₹7,999 / credit
+  if (quantity >= 15) return 666700; // ₹6,667 / credit (15 = ₹100,005 > agency_pro_15 ₹99,999)
+  if (quantity >= 5) return 800000; // ₹8,000 / credit (5 = ₹40,000 > season_5_pack ₹39,999)
   return 999900; // ₹9,999 / credit
 }
 

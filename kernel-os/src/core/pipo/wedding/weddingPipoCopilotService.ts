@@ -13,6 +13,7 @@ import {
   WeddingPipoActorScope,
   WeddingPipoDraftActionType,
 } from './weddingPipoTools';
+import { recordWeddingAiUsage } from '../../../wedding/models/WeddingAiUsageLedger';
 
 export interface WeddingPipoSuggestedAction {
   label: string;
@@ -510,6 +511,12 @@ export class GeminiWeddingPipoProvider {
   ): Promise<WeddingPipoChatResponse> {
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
     if (!apiKey) {
+      if (process.env.NODE_ENV === 'production' && process.env.WEDDING_FORCE_MOCK_PIPO !== 'true') {
+        const err: any = new Error('GEMINI_API_KEY is not configured for Wedding Pipo AI.');
+        err.status = 503;
+        err.code = 'GEMINI_API_KEY_MISSING';
+        throw err;
+      }
       return this.fallback.chat(scope, message);
     }
 
@@ -554,8 +561,16 @@ export class GeminiWeddingPipoProvider {
             systemInstruction,
             temperature: 0.2,
             maxOutputTokens: 900,
+            thinkingConfig: { thinkingBudget: 0 },
             tools: [{ functionDeclarations: declarations }],
           },
+        });
+        void recordWeddingAiUsage({
+          agencyId: scope.agencyId || null,
+          weddingId: scope.weddingId || null,
+          feature: 'pipo_copilot',
+          model,
+          usageMetadata: (resp as any)?.usageMetadata,
         });
 
         const calls = (resp as any)?.functionCalls;

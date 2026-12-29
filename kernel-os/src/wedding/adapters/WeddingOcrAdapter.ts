@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { z } from 'zod';
+import { recordWeddingAiUsage } from '../models/WeddingAiUsageLedger';
 
 export const WEDDING_OCR_MAX_BYTES = 10 * 1024 * 1024; // 10 MB hard ceiling
 
@@ -697,10 +698,16 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
             config: {
               temperature: attempt === 0 ? 0 : 0.2,
               maxOutputTokens: attempt === 0 ? 4096 : 6144,
-              thinkingConfig: { thinkingBudget: 512 },
+              thinkingConfig: { thinkingBudget: 0 },
               responseMimeType: 'application/json',
               responseSchema: GEMINI_OCR_RESPONSE_SCHEMA as any,
             },
+          });
+
+          void recordWeddingAiUsage({
+            feature: 'ocr',
+            model,
+            usageMetadata: (response as any)?.usageMetadata,
           });
 
           const finishReason = (response as any)?.candidates?.[0]?.finishReason;

@@ -518,6 +518,11 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
       cfg.allowPlusOneRequests !== undefined
         ? Boolean(cfg.allowPlusOneRequests)
         : true,
+    requireIdProofForOutstation:
+      cfg.requireIdProofForOutstation !== undefined
+        ? Boolean(cfg.requireIdProofForOutstation)
+        : Boolean(fallback.requireIdProofForOutstation),
+    hidePrivateVenuesUntilRsvp: Boolean(cfg.hidePrivateVenuesUntilRsvp),
     autoRsvpNudgeEnabled:
       cfg.autoRsvpNudgeEnabled !== undefined
         ? Boolean(cfg.autoRsvpNudgeEnabled)
@@ -558,6 +563,11 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
       typeof cfg.hotelCheckoutNote === 'string' && cfg.hotelCheckoutNote.trim()
         ? cfg.hotelCheckoutNote.trim().slice(0, 240)
         : undefined,
+    giftPolicy: cfg.giftPolicy || fallback.giftPolicy || 'none',
+    giftPolicyNote:
+      typeof cfg.giftPolicyNote === 'string'
+        ? cfg.giftPolicyNote.trim().slice(0, 300)
+        : fallback.giftPolicyNote || '',
   };
 }
 

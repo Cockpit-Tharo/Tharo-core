@@ -108,7 +108,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
   );
 
   useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || !isVisible) return;
     let debounceTimer: number | null = null;
     let rafId = 0;
 
@@ -138,22 +138,19 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
         debounceTimer = null;
         if (rafId) window.cancelAnimationFrame(rafId);
         rafId = window.requestAnimationFrame(measureRightDrawers);
-      }, 120);
+      }, 250);
     };
 
     measureRightDrawers();
-    const observer = new MutationObserver(scheduleSync);
-    observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('resize', scheduleSync);
     window.addEventListener('tharo:right-drawer-state', scheduleSync);
     return () => {
-      observer.disconnect();
       window.removeEventListener('resize', scheduleSync);
       window.removeEventListener('tharo:right-drawer-state', scheduleSync);
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [activeTab]);
+  }, [activeTab, isVisible]);
 
   const topId = suggestions[0]?.id;
   const [cursorState, setCursorState] = useState<{ topId: string | undefined; index: number }>({

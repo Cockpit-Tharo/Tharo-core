@@ -127,7 +127,8 @@ import {
   handOffHouseholdToHuman,
   WeddingCulturalTone,
 } from '../../core/pipo/wedding/weddingGuestConciergeService';
-import liveControlRouter from './liveControlRoutes';
+import getWeddingGuestIssueModel from '../models/WeddingGuestIssue';
+import { resolveInviteHeroForHousehold } from '../services/heroResolverService';
 import {
   assignOrUnassignRoom,
   autoSuggestRoomAllotment,
@@ -168,7 +169,6 @@ import {
   queueWeddingInviteCampaign,
   resolveEffectiveWabaForWedding,
   resolveGroupHouseholds,
-  runDailyHostDigestSweep,
   sendWeddingChatReaction,
   sendWeddingDirectChatMessage,
   syncWeddingAutomatedReminders,
@@ -183,13 +183,9 @@ import {
   getPlannerReplyTriage,
 } from '../services/inboundReplyService';
 import {
-  buildCeremonyZipArchive,
-  buildOrGetMasterKeepsakeArchive,
   computeRetentionSchedule,
-  getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
   markPendingUploadsAttached,
-  publishPostWeddingMemories,
   purgeMemberIdDocument,
   streamHotelReadyIdZip,
   streamPlannerHotelCheckInPackZip,
@@ -553,8 +549,8 @@ router.use('/weddings/:weddingId', async (req: Request, res: Response, next) => 
   }
 });
 
-// Mounted isolated Live Event Control sub-router (Chained Send, Response Overview, Walk-In/+1, Caterer Link)
-router.use('/weddings/:weddingId/live', liveControlRouter);
+// Live Event Control sub-router retired in Phase 1 (backup: backup/moments-future-scope).
+// Walk-in & Caterer Link moved directly into plannerRoutes below; ceremony override stays at /ceremonies/override.
 
 router.get('/agency', async (req: Request, res: Response) => {
   try {
@@ -1015,7 +1011,14 @@ router.get('/agency/billing-ledger', async (req: Request, res: Response) => {
         const stage = String(row?._id?.autoStage || '');
         if (cat === 'service_24h') {
           bucket.serviceSent += count;
-        } else if (stage === 'invite' || stage === 'custom_group') {
+          const freeLimit = 1000;
+          const billableService = Math.max(0, bucket.serviceSent - freeLimit);
+          const prevBillable = Math.max(0, bucket.serviceSent - count - freeLimit);
+          bucket.estimatedMetaInr += Math.max(0, billableService - prevBillable) * 0.12;
+        } else if (cat === 'auth_template' || cat === 'authentication') {
+          bucket.authSent += count;
+          bucket.estimatedMetaInr += count * 0.12;
+        } else if (cat === 'marketing_template' || cat === 'marketing' || stage === 'invite' || stage === 'custom_group') {
           bucket.marketingSent += count;
           bucket.estimatedMetaInr += count * 0.88;
         } else {
@@ -1766,6 +1769,12 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       themeConfirmedByHost,
       hostPermissions,
       hostSideIsolation,
+      hostSideIsolationEnabled,
+      hostPortalEnabled,
+      hostOtpRequired,
+      hidePendingGuestNames,
+      hostSupportDirectory,
+      idRetentionDays,
       tableQrEnabled,
     } = req.body || {};
 
@@ -1828,32 +1837,16 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       wedding.themeConfirmedAt = wedding.themeConfirmedByHost ? new Date() : undefined;
     }
     if (hostPermissions && typeof hostPermissions === 'object') {
-      const currentPerms = {
+      const currentPerms: Record<string, any> = {
         ...DEFAULT_HOST_PERMISSIONS,
         ...(wedding.hostPermissions || {}),
       };
-      wedding.hostPermissions = {
-        canOverrideCeremonies:
-          hostPermissions.canOverrideCeremonies !== undefined
-            ? Boolean(hostPermissions.canOverrideCeremonies)
-            : currentPerms.canOverrideCeremonies,
-        canSendBroadcasts:
-          hostPermissions.canSendBroadcasts !== undefined
-            ? Boolean(hostPermissions.canSendBroadcasts)
-            : currentPerms.canSendBroadcasts,
-        canApproveThemes:
-          hostPermissions.canApproveThemes !== undefined
-            ? Boolean(hostPermissions.canApproveThemes)
-            : currentPerms.canApproveThemes,
-        canModerateMoments:
-          hostPermissions.canModerateMoments !== undefined
-            ? Boolean(hostPermissions.canModerateMoments)
-            : currentPerms.canModerateMoments,
-        canManageGuestRequests:
-          hostPermissions.canManageGuestRequests !== undefined
-            ? Boolean(hostPermissions.canManageGuestRequests)
-            : currentPerms.canManageGuestRequests,
-      };
+      for (const key of Object.keys(DEFAULT_HOST_PERMISSIONS)) {
+        if (hostPermissions[key] !== undefined) {
+          currentPerms[key] = Boolean(hostPermissions[key]);
+        }
+      }
+      wedding.hostPermissions = currentPerms as any;
     }
     if (startDate) {
       const d = new Date(startDate);
@@ -1883,8 +1876,39 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     if (setupChecklistDismissed !== undefined) {
       wedding.setupChecklistDismissed = Boolean(setupChecklistDismissed);
     }
-    if (hostSideIsolation !== undefined) {
-      wedding.hostSideIsolation = Boolean(hostSideIsolation);
+    if (hostSideIsolation !== undefined || hostSideIsolationEnabled !== undefined) {
+      const nextIso = Boolean(
+        hostSideIsolationEnabled !== undefined ? hostSideIsolationEnabled : hostSideIsolation
+      );
+      wedding.hostSideIsolation = nextIso;
+      wedding.hostSideIsolationEnabled = nextIso;
+    }
+    if (hostPortalEnabled !== undefined) {
+      wedding.hostPortalEnabled = Boolean(hostPortalEnabled);
+    }
+    if (hostOtpRequired !== undefined) {
+      wedding.hostOtpRequired = Boolean(hostOtpRequired);
+    }
+    if (hidePendingGuestNames !== undefined) {
+      wedding.hidePendingGuestNames = Boolean(hidePendingGuestNames);
+    }
+    if (Array.isArray(hostSupportDirectory)) {
+      wedding.hostSupportDirectory = hostSupportDirectory
+        .slice(0, 20)
+        .map((entry: any, idx: number) => ({
+          id: String(entry?.id || `dir-${idx + 1}`).trim().slice(0, 64),
+          name: String(entry?.name || '').trim().slice(0, 80),
+          responsibilityTag: String(entry?.responsibilityTag || 'Support').trim().slice(0, 80),
+          ...(entry?.propertyScope
+            ? { propertyScope: String(entry.propertyScope).trim().slice(0, 80) }
+            : {}),
+          phoneE164: String(entry?.phoneE164 || '').trim().slice(0, 24),
+        }))
+        .filter((e: any) => Boolean(e.name));
+      wedding.markModified('hostSupportDirectory');
+    }
+    if (idRetentionDays !== undefined && Number.isFinite(Number(idRetentionDays))) {
+      wedding.idRetentionDays = Math.max(1, Math.min(90, Math.round(Number(idRetentionDays))));
     }
     if (tableQrEnabled !== undefined) {
       wedding.tableQrEnabled = Boolean(tableQrEnabled);
@@ -3911,14 +3935,29 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
         };
       }
     }
+    if (req.body?.themeTokens && typeof req.body.themeTokens === 'object') {
+      const t = req.body.themeTokens as Record<string, any>;
+      const existing = (ceremony.themeTokens || wedding.baseThemeTokens || {}) as Record<string, any>;
+      ceremony.themeTokens = {
+        background: typeof t.background === 'string' && t.background.trim() ? t.background.trim() : existing.background,
+        surface: typeof t.surface === 'string' && t.surface.trim() ? t.surface.trim() : existing.surface,
+        primary: typeof t.primary === 'string' && t.primary.trim() ? t.primary.trim() : existing.primary,
+        accent: typeof t.accent === 'string' && t.accent.trim() ? t.accent.trim() : existing.accent,
+        ink: typeof t.ink === 'string' && t.ink.trim() ? t.ink.trim() : existing.ink,
+        mutedInk: typeof t.mutedInk === 'string' && t.mutedInk.trim() ? t.mutedInk.trim() : existing.mutedInk,
+        motifAsset: typeof t.motifAsset === 'string' && t.motifAsset.trim() ? t.motifAsset.trim() : existing.motifAsset,
+        ...(typeof t.headerBanner === 'string' ? { headerBanner: t.headerBanner.trim() || undefined } : existing.headerBanner ? { headerBanner: existing.headerBanner } : {}),
+      };
+      ceremony.markModified('themeTokens');
+    }
     if (req.body?.startTime || req.body?.endTime) {
       const nextStart = req.body?.startTime ? new Date(req.body.startTime) : new Date(ceremony.startTime);
       const nextEnd = req.body?.endTime ? new Date(req.body.endTime) : new Date(ceremony.endTime);
       if (Number.isNaN(nextStart.getTime()) || Number.isNaN(nextEnd.getTime())) {
         return res.status(400).json({ error: 'Valid ceremony start and end times are required.' });
       }
-      if (nextEnd.getTime() < nextStart.getTime()) {
-        return res.status(400).json({ error: 'Ceremony end time cannot be earlier than start time.' });
+      if (nextEnd.getTime() <= nextStart.getTime()) {
+        return res.status(400).json({ error: 'Ceremony end time must be after start time.' });
       }
       ceremony.startTime = nextStart;
       ceremony.endTime = nextEnd;
@@ -4477,6 +4516,10 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
           nextCfg.hotelCheckoutNote !== undefined
             ? String(nextCfg.hotelCheckoutNote || '').trim().slice(0, 240) || undefined
             : current.hotelCheckoutNote,
+        hidePrivateVenuesUntilRsvp:
+          nextCfg.hidePrivateVenuesUntilRsvp !== undefined
+            ? Boolean(nextCfg.hidePrivateVenuesUntilRsvp)
+            : Boolean(current.hidePrivateVenuesUntilRsvp),
       };
       wedding.markModified('rsvpConfig');
     }
@@ -4825,6 +4868,9 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       songRequest,
       earlyArrivalRequested,
       lateCheckoutRequested,
+      hamperStatus,
+      hamperTier,
+      hamperNotes,
       customTags,
       notifyAllMemberPhones,
       isIndividualGuest,
@@ -4969,6 +5015,22 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       }
     }
 
+    const validHamperStatuses = new Set(['not_needed', 'pending', 'packed', 'placed_in_room', 'handed_over']);
+    if (hamperStatus !== undefined && validHamperStatuses.has(String(hamperStatus))) {
+      hh.hamperStatus = String(hamperStatus) as any;
+      hh.hamperUpdatedBy = req.weddingUser?.name || 'Planner';
+      hh.hamperUpdatedAt = new Date();
+    }
+    if (hamperTier !== undefined) {
+      hh.hamperTier = String(hamperTier || '').trim().slice(0, 60);
+      hh.hamperUpdatedBy = req.weddingUser?.name || 'Planner';
+      hh.hamperUpdatedAt = new Date();
+    }
+    if (hamperNotes !== undefined) {
+      hh.hamperNotes = String(hamperNotes || '').trim().slice(0, 400);
+      hh.hamperUpdatedBy = req.weddingUser?.name || 'Planner';
+      hh.hamperUpdatedAt = new Date();
+    }
     await hh.save();
     await syncHouseholdRecipientsToContacts(
       {
@@ -5570,7 +5632,10 @@ router.post('/weddings/:weddingId/households/:householdId/members/:memberId/id-p
       },
     });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({
+      error: err.message,
+      ...(err.code ? { code: err.code } : {}),
+    });
   }
 });
 
@@ -5817,6 +5882,9 @@ router.patch('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Res
       expectedVersion: body.expectedVersion !== undefined ? Number(body.expectedVersion) : undefined,
       keyHandedOver: body.keyHandedOver !== undefined ? Boolean(body.keyHandedOver) : undefined,
       hamperPlaced: body.hamperPlaced !== undefined ? Boolean(body.hamperPlaced) : undefined,
+      hamperStatus: body.hamperStatus,
+      hamperTier: body.hamperTier,
+      hamperNotes: body.hamperNotes,
       hotelName: body.hotelName,
       wing: body.wing,
       floor: body.floor !== undefined ? String(body.floor) : undefined,
@@ -5832,6 +5900,19 @@ router.patch('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Res
       hostPreferenceNote: body.hostPreferenceNote,
       actorName: req.weddingUser!.name || 'Planner',
     });
+    if (body.hamperStatus !== undefined || body.hamperPlaced !== undefined || body.hamperTier !== undefined || body.hamperNotes !== undefined) {
+      await emitWeddingDomainEvent({
+        agencyId: req.weddingUser!.agencyId,
+        weddingId: String(req.params.weddingId),
+        eventName: 'room.hamper_updated',
+        audience: 'all',
+        data: {
+          roomId: String(req.params.roomId),
+          hamperStatus: (out as any)?.room?.hamperStatus,
+          hamperPlaced: Boolean((out as any)?.room?.hamperPlaced),
+        },
+      }).catch(() => {});
+    }
     return res.json(out);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
@@ -6882,87 +6963,7 @@ router.post('/weddings/:weddingId/replies/:replyId/apply', async (req: Request, 
   }
 });
 
-router.post('/weddings/:weddingId/memories/zip/:ceremonyId', async (req: Request, res: Response) => {
-  try {
-    await loadPlannerScopedWedding(req);
-    const out = await buildCeremonyZipArchive({
-      agencyId: req.weddingUser!.agencyId,
-      weddingId: String(req.params.weddingId),
-      ceremonyId: String(req.params.ceremonyId),
-      forceRebuild: req.body?.rebuild === true || req.query.rebuild === '1',
-      statusOnly: req.body?.statusOnly === true || req.query.statusOnly === '1',
-    });
-    return res.status(out.status === 'building' ? 202 : 200).json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
-
-router.get('/weddings/:weddingId/memories/zip/:ceremonyId', async (req: Request, res: Response) => {
-  try {
-    await loadPlannerScopedWedding(req);
-    const out = await buildCeremonyZipArchive({
-      agencyId: req.weddingUser!.agencyId,
-      weddingId: String(req.params.weddingId),
-      ceremonyId: String(req.params.ceremonyId),
-      statusOnly: req.query.statusOnly === '1',
-      forceRebuild: req.query.rebuild === '1',
-    });
-    return res.status(out.status === 'building' ? 202 : 200).json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
-
-router.post('/weddings/:weddingId/archive/build', async (req: Request, res: Response) => {
-  try {
-    await loadPlannerScopedWedding(req);
-    const out = await buildOrGetMasterKeepsakeArchive({
-      agencyId: req.weddingUser!.agencyId,
-      weddingId: String(req.params.weddingId),
-      forceRebuild: Boolean(req.body?.rebuild),
-      consentAccepted: req.body?.consentAccepted === true,
-      actorUserId: req.weddingUser!.userId,
-    });
-    return res.status(out.status === 'building' ? 202 : 200).json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
-
-router.get('/weddings/:weddingId/archive/download', async (req: Request, res: Response) => {
-  try {
-    await loadPlannerScopedWedding(req);
-    const out = await buildOrGetMasterKeepsakeArchive({
-      agencyId: req.weddingUser!.agencyId,
-      weddingId: String(req.params.weddingId),
-      forceRebuild: req.query.rebuild === '1',
-      statusOnly: req.query.statusOnly === '1',
-      consentAccepted: req.query.consentAccepted === '1',
-      actorUserId: req.weddingUser!.userId,
-    });
-    return res.status(out.status === 'building' ? 202 : 200).json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
-
-router.post('/weddings/:weddingId/memories/publish', async (req: Request, res: Response) => {
-  try {
-    await loadPlannerScopedWedding(req);
-    const out = await publishPostWeddingMemories({
-      agencyId: req.weddingUser!.agencyId,
-      weddingId: String(req.params.weddingId),
-      openHighlightsToAll: Boolean(req.body.openHighlightsToAll),
-      sendWhatsAppBroadcast: Boolean(req.body.sendWhatsAppBroadcast),
-      actorUserId: req.weddingUser!.userId,
-      actorName: req.weddingUser!.name,
-    });
-    return res.json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
+// Retired in Phase 1 (backup: backup/moments-future-scope): memories/zip, archive/*, memories/publish, media moderation, games*.
 
 router.post('/weddings/:weddingId/upload-url', async (req: Request, res: Response) => {
   try {
@@ -6982,88 +6983,768 @@ router.post('/weddings/:weddingId/upload-url', async (req: Request, res: Respons
   }
 });
 
-router.patch('/weddings/:weddingId/media/:postId/moderation', async (req: Request, res: Response) => {
-  try {
-    await loadPlannerScopedWedding(req);
-    const post = await getMediaPostModel().findOneAndUpdate(
-      { _id: req.params.postId, weddingId: req.params.weddingId },
-      { $set: { moderationStatus: req.body.moderationStatus } },
-      { new: true }
-    );
-    return res.json({ post });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
+// ---------------------------------------------------------------------------
+// Phase 1 Streamlined Core Routes: Walk-In, Caterer Link, Slice H1 3-Mode Hero, Permits, Guest Issues
+// ---------------------------------------------------------------------------
 
-router.get('/weddings/:weddingId/games', async (req: Request, res: Response) => {
+async function handlePlannerWalkIn(req: Request, res: Response) {
   try {
     const wedding = await loadPlannerScopedWedding(req);
-    const [games, leaderboard] = await Promise.all([
-      getWeddingGameModel().find({ weddingId: wedding._id }).lean(),
-      getUnifiedGamesAndActivityLeaderboard(String(wedding._id)),
-    ]);
-    return res.json({ games, leaderboard });
+    const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean();
+    const Household = getHouseholdModel();
+    const mode = req.body?.mode === 'add_plus_one' ? 'add_plus_one' : 'new_walk_in';
+    const fullName = String(req.body?.fullName || req.body?.householdName || '').trim();
+    if (!fullName) {
+      return res.status(400).json({ error: 'Guest name is required for Quick Walk-In.' });
+    }
+
+    const countryIso = resolveCountryIso2(wedding.venueCountry);
+    const rawPhone = String(req.body?.phoneE164 || '').trim();
+    let phoneE164 = '';
+    if (rawPhone) {
+      const normalized = normalizeToE164(rawPhone, countryIso);
+      if (!normalized) {
+        return res.status(400).json({ error: 'Invalid WhatsApp phone number.' });
+      }
+      phoneE164 = normalized;
+    }
+
+    const validCeremonySet = new Set(ceremonies.map((c: any) => String(c._id)));
+    const reqCeremonyIds: Types.ObjectId[] = Array.isArray(req.body?.ceremonyIds)
+      ? req.body.ceremonyIds
+          .map((id: any) => String(id))
+          .filter((id: string) => validCeremonySet.has(id))
+          .map((id: string) => new Types.ObjectId(id))
+      : [];
+    const targetCeremonyIds =
+      reqCeremonyIds.length > 0
+        ? reqCeremonyIds
+        : wedding.activeCeremonyId && validCeremonySet.has(String(wedding.activeCeremonyId))
+        ? [new Types.ObjectId(String(wedding.activeCeremonyId))]
+        : ceremonies.map((c: any) => c._id);
+
+    const dietaryTags = Array.isArray(req.body?.dietaryTags)
+      ? req.body.dietaryTags.map((d: any) => String(d).trim()).filter(Boolean)
+      : ['Vegetarian'];
+    const relationLabel = String(req.body?.relationLabel || 'Walk-In +1').trim().slice(0, 60);
+    const parsedAge =
+      req.body?.age !== undefined && req.body?.age !== '' && Number.isFinite(Number(req.body.age))
+        ? Math.max(0, Math.min(120, Math.round(Number(req.body.age))))
+        : undefined;
+    const ageGroup: 'adult' | 'child' | 'elder' =
+      ['adult', 'child', 'elder'].includes(String(req.body?.ageGroup || ''))
+        ? req.body.ageGroup
+        : parsedAge !== undefined && parsedAge <= 12
+        ? 'child'
+        : parsedAge !== undefined && parsedAge >= 60
+        ? 'elder'
+        : 'adult';
+
+    let savedHh: any;
+
+    if (mode === 'add_plus_one') {
+      const householdId = String(req.body?.householdId || '').trim();
+      if (!Types.ObjectId.isValid(householdId)) {
+        return res.status(400).json({ error: 'Valid householdId is required to add on-spot +1.' });
+      }
+      const hh = await Household.findOne({ _id: householdId, weddingId: wedding._id });
+      if (!hh) return res.status(404).json({ error: 'Household not found.' });
+      if (hh.members.length >= 30) {
+        return res.status(400).json({ error: 'Maximum 30 members per household reached.' });
+      }
+      const baseInvites =
+        hh.members[0]?.invitedCeremonyIds?.length ? hh.members[0].invitedCeremonyIds : targetCeremonyIds;
+      const targetSet = new Set(targetCeremonyIds.map((id) => String(id)));
+      const mergedInvites = Array.from(
+        new Map<string, Types.ObjectId>(
+          [...baseInvites, ...targetCeremonyIds].map((id) => [String(id), id])
+        ).values()
+      );
+      hh.members.push({
+        _id: new Types.ObjectId(),
+        fullName,
+        salutation: String(req.body?.salutation || 'Ji').trim() || 'Ji',
+        relationLabel,
+        age: parsedAge,
+        ageGroup,
+        ...(phoneE164 ? { phoneE164 } : {}),
+        whatsappRecipient: Boolean(phoneE164),
+        isPrimary: false,
+        isPlusOne: true,
+        invitedCeremonyIds: mergedInvites,
+        ceremonyRsvps: mergedInvites.map((cid) => ({
+          ceremonyId: cid,
+          status: targetSet.has(String(cid)) ? 'attending' : 'pending',
+        })),
+        dietaryTags,
+        accessibilityNeeds: [],
+        travelLegs: [],
+      } as any);
+      if (hh.members.length > (hh.invitedSeatCap || 1)) {
+        hh.invitedSeatCap = Math.min(30, hh.members.length);
+        hh.maxMembersCap = hh.invitedSeatCap;
+      }
+      hh.elderlyFlag = hh.members.some((m: any) => m.ageGroup === 'elder');
+      recomputeHouseholdRsvpStatusFromMembers(hh);
+      await hh.save();
+      savedHh = hh;
+    } else {
+      if (phoneE164) {
+        const dup = await Household.findOne({ weddingId: wedding._id, primaryPhoneE164: phoneE164 })
+          .select('_id householdName')
+          .lean();
+        if (dup) {
+          return res.status(409).json({
+            error: `A household (${dup.householdName}) already uses this phone. Use "+1 to Existing Family" mode instead.`,
+          });
+        }
+      }
+      const cleanHouseholdName = String(req.body?.householdName || fullName).trim();
+      const customTags = Array.from(
+        new Set([
+          'walk_in',
+          ...(Array.isArray(req.body?.customTags)
+            ? req.body.customTags.map((t: any) => String(t).trim()).filter(Boolean)
+            : []),
+        ])
+      ).slice(0, 12);
+      let familyInviteCode = generateFamilyInviteCode(cleanHouseholdName);
+      for (let i = 0; i < 6; i++) {
+        const exists = await Household.findOne({ weddingId: wedding._id, familyInviteCode })
+          .select('_id')
+          .lean();
+        if (!exists) break;
+        familyInviteCode = generateFamilyInviteCode(cleanHouseholdName);
+      }
+      const tokenBase = cleanHouseholdName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10) || 'walkin';
+      savedHh = await Household.create({
+        agencyId: wedding.agencyId,
+        weddingId: wedding._id,
+        householdName: cleanHouseholdName,
+        isIndividualGuest: true,
+        salutation: String(req.body?.salutation || 'Ji').trim() || 'Ji',
+        accessToken: `${tokenBase}-${generateUrlToken(8).toLowerCase()}`,
+        familyInviteCode,
+        momentsViewerCode: generateMomentsViewerCode(cleanHouseholdName),
+        inviteScope: 'individual',
+        invitedSeatCap: 1,
+        maxMembersCap: 1,
+        customTags,
+        side: ['bride', 'groom', 'both', 'vip'].includes(String(req.body?.side || ''))
+          ? req.body.side
+          : 'both',
+        vipTier: 'standard',
+        guestOrigin: ['local', 'outstation', 'nri'].includes(String(req.body?.guestOrigin || ''))
+          ? req.body.guestOrigin
+          : 'local',
+        primaryPhoneE164: phoneE164,
+        rsvpStatus: 'confirmed',
+        inviteStatus: 'opened',
+        members: [
+          {
+            fullName,
+            salutation: String(req.body?.salutation || 'Ji').trim() || 'Ji',
+            relationLabel: 'Walk-In Guest',
+            age: parsedAge,
+            ageGroup,
+            ...(phoneE164 ? { phoneE164 } : {}),
+            whatsappRecipient: Boolean(phoneE164),
+            isPrimary: true,
+            isPlusOne: false,
+            invitedCeremonyIds: targetCeremonyIds,
+            ceremonyRsvps: targetCeremonyIds.map((cid) => ({
+              ceremonyId: cid,
+              status: 'attending',
+            })),
+            dietaryTags,
+            accessibilityNeeds: [],
+            travelLegs: [],
+          },
+        ],
+        elderlyFlag: ageGroup === 'elder',
+      });
+    }
+
+    await syncHouseholdRecipientsToContacts(
+      {
+        _id: wedding._id,
+        agencyId: wedding.agencyId,
+        title: wedding.title,
+        isDemo: wedding.isDemo,
+        venueCountry: wedding.venueCountry,
+      },
+      savedHh.toObject()
+    ).catch(() => null);
+
+    const catering = await computeWeddingCateringSummary(String(wedding._id));
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'household.updated',
+      audience: 'all',
+      householdId: String(savedHh._id),
+      data: { householdId: String(savedHh._id), action: `walk_in_${mode}` },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name,
+        summary: `Added walk-in guest "${fullName}" to "${savedHh.householdName}"`,
+        entityType: 'household',
+        entityId: String(savedHh._id),
+        hostVisible: true,
+      },
+    }).catch(() => null);
+
+    return res.status(201).json({ household: savedHh, catering });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+}
+
+router.post('/weddings/:weddingId/households/walk-in', handlePlannerWalkIn);
+router.post('/weddings/:weddingId/walk-in', handlePlannerWalkIn);
+
+router.post('/weddings/:weddingId/caterer-link', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    if (typeof req.body?.enabled === 'boolean') {
+      wedding.catererLinkEnabled = req.body.enabled;
+    } else if (!wedding.catererLinkEnabled) {
+      wedding.catererLinkEnabled = true;
+    }
+    if (req.body?.rotateToken === true || !wedding.catererLinkToken) {
+      wedding.catererLinkToken = generateUrlToken(24);
+    }
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
+    return res.json({
+      enabled: Boolean(wedding.catererLinkEnabled),
+      token: wedding.catererLinkToken,
+      sharePath: `/weds/${wedding.subdomainSlug}/caterer?t=${encodeURIComponent(
+        wedding.catererLinkToken || ''
+      )}`,
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
-router.post('/weddings/:weddingId/games', async (req: Request, res: Response) => {
+router.post('/weddings/:weddingId/households/:householdId/reset-initial-rsvp', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const hh = await getHouseholdModel().findOne({
+      _id: req.params.householdId,
+      weddingId: wedding._id,
+    });
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+    hh.rsvpStatus = 'pending';
+    hh.initialRsvpSubmittedAt = null;
+    for (const m of hh.members || []) {
+      const invited = Array.isArray(m.invitedCeremonyIds) ? m.invitedCeremonyIds : [];
+      m.ceremonyRsvps = invited.map((cid) => ({ ceremonyId: cid, status: 'pending' as const }));
+    }
+    await hh.save();
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'household.updated',
+      audience: 'all',
+      householdId: String(hh._id),
+      data: { householdId: String(hh._id), action: 'reset_initial_rsvp' },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name,
+        summary: `Reset initial one-shot RSVP link for "${hh.householdName}"`,
+        entityType: 'household',
+        entityId: String(hh._id),
+        hostVisible: false,
+      },
+    }).catch(() => {});
+    return res.json({ ok: true, household: hh });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+function collectHeroKeys(weddingLike: any): Set<string> {
+  const keys = new Set<string>();
+  const add = (k?: string | null) => {
+    const clean = String(k || '').trim();
+    if (clean) keys.add(clean);
+  };
+  add(weddingLike?.inviteHeroVideo?.storageKey);
+  add(weddingLike?.inviteHeroVideo?.posterStorageKey);
+  for (const s of weddingLike?.inviteHeroSlides || []) add(s?.storageKey);
+  for (const ov of weddingLike?.inviteHeroOverrides || []) {
+    add(ov?.video?.storageKey);
+    add(ov?.video?.posterStorageKey);
+    for (const s of ov?.slides || []) add(s?.storageKey);
+  }
+  add(weddingLike?.inviteHeroHostDraft?.video?.storageKey);
+  add(weddingLike?.inviteHeroHostDraft?.video?.posterStorageKey);
+  for (const s of weddingLike?.inviteHeroHostDraft?.slides || []) add(s?.storageKey);
+  add(weddingLike?.customInviteMedia?.storageKey);
+  return keys;
+}
+
+router.post('/weddings/:weddingId/invite-hero/upload-url', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
-    const game = await getWeddingGameModel().create({
+    const kind = String(req.body?.kind || req.body?.category || '').trim();
+    if (
+      kind !== 'invite_hero_video' &&
+      kind !== 'invite_hero_poster' &&
+      kind !== 'invite_hero_slide'
+    ) {
+      return res.status(400).json({
+        error: 'Invalid kind. Must be invite_hero_video, invite_hero_poster, or invite_hero_slide.',
+      });
+    }
+    const out = await issuePresignedUploadUrl({
       agencyId: req.weddingUser!.agencyId,
-      weddingId: req.params.weddingId,
-      ceremonyId: req.body.ceremonyId || null,
-      type: req.body.type,
-      title: req.body.title,
-      questions: req.body.questions || [],
-      bingoTiles: req.body.bingoTiles || [],
-      isEnabled: req.body.isEnabled ?? true,
-      isPausedByHost: Boolean(req.body.isPausedByHost),
-      lockedDuringSolemnRitual: req.body.lockedDuringSolemnRitual ?? true,
+      weddingId: String(req.params.weddingId),
+      category: kind,
+      fileName: String(req.body?.fileName || (kind === 'invite_hero_video' ? 'hero.mp4' : 'hero.webp')),
+      mimeType: String(req.body?.mimeType || (kind === 'invite_hero_video' ? 'video/mp4' : 'image/webp')),
+      fileSizeBytes:
+        req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
     });
-    return res.status(201).json({ game });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.patch('/weddings/:weddingId/invite-hero', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const storage = getStorageAdapter();
+    const oldKeys = collectHeroKeys(wedding);
+    const scope = { agencyId: String(wedding.agencyId), weddingId: String(wedding._id) };
+
+    const validateHeroAsset = async (
+      storageKey: string,
+      maxBytes: number,
+      kind: 'video' | 'image'
+    ) => {
+      assertValidWeddingStorageKey(storageKey, scope);
+      const head = await storage.headObject(storageKey);
+      if (!head.exists) {
+        const err: any = new Error(`Uploaded hero asset not found in storage: ${storageKey}`);
+        err.status = 400;
+        err.code = 'HERO_ASSET_NOT_FOUND';
+        throw err;
+      }
+      if (head.contentLength && head.contentLength > maxBytes) {
+        const err: any = new Error(`Hero asset exceeds max allowed size (${Math.round(maxBytes / (1024 * 1024))} MB).`);
+        err.status = 400;
+        err.code = 'HERO_ASSET_TOO_LARGE';
+        throw err;
+      }
+      if (head.contentType) {
+        const ct = head.contentType.toLowerCase();
+        if (kind === 'video' && !ct.startsWith('video/mp4')) {
+          const err: any = new Error('Hero video must be video/mp4.');
+          err.status = 400;
+          err.code = 'INVALID_HERO_MIME';
+          throw err;
+        }
+        if (kind === 'image' && !ct.startsWith('image/')) {
+          const err: any = new Error('Hero poster/slide must be an image (WebP/PNG/JPEG).');
+          err.status = 400;
+          err.code = 'INVALID_HERO_MIME';
+          throw err;
+        }
+      }
+      return head;
+    };
+
+    const { inviteHeroMode, inviteHeroVideo, inviteHeroSlides, inviteHeroOverrides } = req.body || {};
+
+    if (inviteHeroMode !== undefined) {
+      if (!['video', 'image_carousel', 'web_theme'].includes(String(inviteHeroMode))) {
+        return res.status(400).json({ error: 'Invalid inviteHeroMode.' });
+      }
+      wedding.inviteHeroMode = inviteHeroMode;
+    }
+
+    if (inviteHeroVideo !== undefined) {
+      if (inviteHeroVideo === null) {
+        wedding.inviteHeroVideo = null;
+      } else {
+        await validateHeroAsset(String(inviteHeroVideo.storageKey || ''), 20 * 1024 * 1024, 'video');
+        if (inviteHeroVideo.posterStorageKey) {
+          await validateHeroAsset(String(inviteHeroVideo.posterStorageKey), 1 * 1024 * 1024, 'image');
+        }
+        wedding.inviteHeroVideo = {
+          storageKey: String(inviteHeroVideo.storageKey),
+          posterStorageKey: String(inviteHeroVideo.posterStorageKey || ''),
+          mimeType: 'video/mp4',
+          sizeBytes: Number(inviteHeroVideo.sizeBytes || 0),
+          ...(inviteHeroVideo.durationSec !== undefined ? { durationSec: Number(inviteHeroVideo.durationSec) } : {}),
+          ...(inviteHeroVideo.width !== undefined ? { width: Number(inviteHeroVideo.width) } : {}),
+          ...(inviteHeroVideo.height !== undefined ? { height: Number(inviteHeroVideo.height) } : {}),
+          aspectRatio: ['9:16', '4:5', '16:9'].includes(String(inviteHeroVideo.aspectRatio))
+            ? inviteHeroVideo.aspectRatio
+            : '9:16',
+          hasAudio: Boolean(inviteHeroVideo.hasAudio),
+          deliveryMode: inviteHeroVideo.deliveryMode === 'hls_r2' ? 'hls_r2' : 'progressive_mp4',
+          ...(inviteHeroVideo.hlsManifestKey ? { hlsManifestKey: String(inviteHeroVideo.hlsManifestKey) } : {}),
+        };
+      }
+    }
+
+    if (Array.isArray(inviteHeroSlides)) {
+      const nextSlides: any[] = [];
+      for (let i = 0; i < Math.min(inviteHeroSlides.length, 20); i++) {
+        const s = inviteHeroSlides[i];
+        await validateHeroAsset(String(s?.storageKey || ''), 2 * 1024 * 1024, 'image');
+        nextSlides.push({
+          id: String(s?.id || `slide-${i + 1}`).trim().slice(0, 64),
+          order: Number.isFinite(Number(s?.order)) ? Number(s.order) : i,
+          storageKey: String(s.storageKey),
+          mimeType: String(s?.mimeType || 'image/webp'),
+          ...(s?.width !== undefined ? { width: Number(s.width) } : {}),
+          ...(s?.height !== undefined ? { height: Number(s.height) } : {}),
+          ...(s?.sizeBytes !== undefined ? { sizeBytes: Number(s.sizeBytes) } : {}),
+          scope: ['all', 'cover', 'ceremony', 'closing'].includes(String(s?.scope))
+            ? s.scope
+            : 'all',
+          ceremonyId:
+            s?.scope === 'ceremony' && s?.ceremonyId && Types.ObjectId.isValid(String(s.ceremonyId))
+              ? new Types.ObjectId(String(s.ceremonyId))
+              : null,
+          ...(s?.altText ? { altText: String(s.altText).trim().slice(0, 140) } : {}),
+        });
+      }
+      wedding.inviteHeroSlides = nextSlides;
+      wedding.markModified('inviteHeroSlides');
+    }
+
+    if (Array.isArray(inviteHeroOverrides)) {
+      const nextOverrides: any[] = [];
+      for (let i = 0; i < Math.min(inviteHeroOverrides.length, 30); i++) {
+        const ov = inviteHeroOverrides[i];
+        if (!ov || !['guest_group', 'invite_tier'].includes(String(ov.targetType)) || !ov.targetId) continue;
+        if (!['video', 'image_carousel'].includes(String(ov.heroMode))) continue;
+        let ovVideo: any = null;
+        if (ov.heroMode === 'video' && ov.video?.storageKey) {
+          await validateHeroAsset(String(ov.video.storageKey), 20 * 1024 * 1024, 'video');
+          if (ov.video.posterStorageKey) {
+            await validateHeroAsset(String(ov.video.posterStorageKey), 1 * 1024 * 1024, 'image');
+          }
+          ovVideo = {
+            storageKey: String(ov.video.storageKey),
+            posterStorageKey: String(ov.video.posterStorageKey || ''),
+            mimeType: 'video/mp4',
+            sizeBytes: Number(ov.video.sizeBytes || 0),
+            aspectRatio: ['9:16', '4:5', '16:9'].includes(String(ov.video.aspectRatio))
+              ? ov.video.aspectRatio
+              : '9:16',
+            hasAudio: Boolean(ov.video.hasAudio),
+            deliveryMode: ov.video.deliveryMode === 'hls_r2' ? 'hls_r2' : 'progressive_mp4',
+          };
+        }
+        const ovSlides: any[] = [];
+        if (ov.heroMode === 'image_carousel' && Array.isArray(ov.slides)) {
+          for (let j = 0; j < Math.min(ov.slides.length, 20); j++) {
+            const s = ov.slides[j];
+            await validateHeroAsset(String(s?.storageKey || ''), 2 * 1024 * 1024, 'image');
+            ovSlides.push({
+              id: String(s?.id || `ov-${i}-slide-${j + 1}`).trim().slice(0, 64),
+              order: Number.isFinite(Number(s?.order)) ? Number(s.order) : j,
+              storageKey: String(s.storageKey),
+              mimeType: String(s?.mimeType || 'image/webp'),
+              scope: ['all', 'cover', 'ceremony', 'closing'].includes(String(s?.scope))
+                ? s.scope
+                : 'all',
+              ceremonyId:
+                s?.scope === 'ceremony' && s?.ceremonyId && Types.ObjectId.isValid(String(s.ceremonyId))
+                  ? new Types.ObjectId(String(s.ceremonyId))
+                  : null,
+              ...(s?.altText ? { altText: String(s.altText).trim().slice(0, 140) } : {}),
+            });
+          }
+        }
+        nextOverrides.push({
+          id: String(ov.id || `ov-${i + 1}`).trim().slice(0, 64),
+          targetType: ov.targetType,
+          targetId: String(ov.targetId).trim().slice(0, 80),
+          priority: Number.isFinite(Number(ov.priority)) ? Number(ov.priority) : 999,
+          heroMode: ov.heroMode,
+          video: ovVideo,
+          slides: ovSlides,
+          updatedAt: new Date(),
+        });
+      }
+      wedding.inviteHeroOverrides = nextOverrides;
+      wedding.markModified('inviteHeroOverrides');
+    }
+
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
+
+    // Safe orphan cleanup ONLY AFTER save succeeds and key is unreferenced anywhere
+    const newKeys = collectHeroKeys(wedding);
+    for (const oldKey of oldKeys) {
+      if (!newKeys.has(oldKey)) {
+        await storage.deleteObject(oldKey).catch(() => {});
+      }
+    }
+
+    return res.json({
+      ok: true,
+      inviteHeroMode: wedding.inviteHeroMode,
+      inviteHeroVideo: wedding.inviteHeroVideo,
+      inviteHeroSlides: wedding.inviteHeroSlides,
+      inviteHeroOverrides: wedding.inviteHeroOverrides,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/invite-hero/preview-resolve', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean();
+    const householdId = String(req.body?.householdId || '').trim();
+    const household =
+      householdId && Types.ObjectId.isValid(householdId)
+        ? await getHouseholdModel().findOne({ _id: householdId, weddingId: wedding._id }).lean()
+        : null;
+    const tierId = req.body?.tierId ? String(req.body.tierId).trim() : null;
+    const groupId = req.body?.groupId ? String(req.body.groupId).trim() : null;
+    const hero = await resolveInviteHeroForHousehold({
+      wedding,
+      ceremonies: ceremonies as any[],
+      household,
+      previewTierId: tierId,
+      previewGroupIds: groupId ? [groupId] : [],
+      allowAllCeremonies: !household,
+    });
+    return res.json({ hero });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
-router.patch('/weddings/:weddingId/games/:gameId/control', async (req: Request, res: Response) => {
+// Permits CRUD
+router.get('/weddings/:weddingId/permits', async (req: Request, res: Response) => {
   try {
-    await loadPlannerScopedWedding(req);
-    const game = await getWeddingGameModel().findOne({
-      _id: req.params.gameId,
-      weddingId: req.params.weddingId,
-    });
-    if (!game) return res.status(404).json({ error: 'Game not found.' });
-    if (req.body?.isPausedByHost !== undefined) game.isPausedByHost = Boolean(req.body.isPausedByHost);
-    if (req.body?.isEnabled !== undefined) game.isEnabled = Boolean(req.body.isEnabled);
-    if (req.body?.title !== undefined) game.title = String(req.body.title).trim().slice(0, 120);
-    if (req.body?.description !== undefined) {
-      game.description = String(req.body.description || '').trim().slice(0, 240);
-    }
-    if (Array.isArray(req.body?.questions)) {
-      game.questions = req.body.questions;
-    }
-    if (req.body?.resetScores === true) game.responses = [];
-    await game.save();
-    return res.json({ game });
+    const wedding = await loadPlannerScopedWedding(req);
+    return res.json({ permits: wedding.permits || [] });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
-router.delete('/weddings/:weddingId/games/:gameId', async (req: Request, res: Response) => {
+router.post('/weddings/:weddingId/permits', async (req: Request, res: Response) => {
   try {
-    await loadPlannerScopedWedding(req);
-    const deleted = await getWeddingGameModel().findOneAndDelete({
-      _id: req.params.gameId,
-      weddingId: req.params.weddingId,
+    const wedding = await loadPlannerScopedWedding(req);
+    const permitType = String(req.body?.permitType || '').trim().slice(0, 100);
+    if (!permitType) return res.status(400).json({ error: 'permitType is required.' });
+    const permits = Array.isArray(wedding.permits) ? [...wedding.permits] : [];
+    const entry = {
+      id: `permit-${generateUrlToken(8).toLowerCase()}`,
+      permitType,
+      referenceNo: req.body?.referenceNo ? String(req.body.referenceNo).trim().slice(0, 80) : '',
+      validUntil: req.body?.validUntil ? new Date(req.body.validUntil) : null,
+      cutoffTime: req.body?.cutoffTime ? String(req.body.cutoffTime).trim().slice(0, 20) : '',
+      fileStorageKey: req.body?.fileStorageKey ? String(req.body.fileStorageKey).trim().slice(0, 300) : '',
+      notes: req.body?.notes ? String(req.body.notes).trim().slice(0, 500) : '',
+    };
+    permits.push(entry);
+    wedding.permits = permits as any;
+    wedding.markModified('permits');
+    await wedding.save();
+    return res.status(201).json({ permit: entry, permits: wedding.permits });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/permits/:permitId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const permits = Array.isArray(wedding.permits) ? [...wedding.permits] : [];
+    const idx = permits.findIndex((p: any) => String(p.id) === String(req.params.permitId));
+    if (idx === -1) return res.status(404).json({ error: 'Permit not found.' });
+    const cur = { ...(permits[idx] as any) };
+    if (req.body?.permitType !== undefined) cur.permitType = String(req.body.permitType).trim().slice(0, 100);
+    if (req.body?.referenceNo !== undefined) cur.referenceNo = String(req.body.referenceNo).trim().slice(0, 80);
+    if (req.body?.validUntil !== undefined) cur.validUntil = req.body.validUntil ? new Date(req.body.validUntil) : null;
+    if (req.body?.cutoffTime !== undefined) cur.cutoffTime = String(req.body.cutoffTime).trim().slice(0, 20);
+    if (req.body?.fileStorageKey !== undefined) cur.fileStorageKey = String(req.body.fileStorageKey).trim().slice(0, 300);
+    if (req.body?.notes !== undefined) cur.notes = String(req.body.notes).trim().slice(0, 500);
+    permits[idx] = cur;
+    wedding.permits = permits as any;
+    wedding.markModified('permits');
+    await wedding.save();
+    return res.json({ permit: cur, permits: wedding.permits });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/weddings/:weddingId/permits/:permitId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const permits = Array.isArray(wedding.permits) ? wedding.permits : [];
+    const next = permits.filter((p: any) => String(p.id) !== String(req.params.permitId));
+    if (next.length === permits.length) return res.status(404).json({ error: 'Permit not found.' });
+    wedding.permits = next as any;
+    wedding.markModified('permits');
+    await wedding.save();
+    return res.json({ ok: true, permits: wedding.permits });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// WeddingGuestIssue CRUD
+router.get('/weddings/:weddingId/issues', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const statusFilter = String(req.query.status || '').trim();
+    const query: Record<string, any> = { weddingId: wedding._id };
+    if (['open', 'in_progress', 'resolved'].includes(statusFilter)) {
+      query.status = statusFilter;
+    }
+    const issues = await getWeddingGuestIssueModel()
+      .find(query)
+      .sort({ priority: -1, createdAt: -1 })
+      .limit(300)
+      .lean();
+    return res.json({ issues });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/issues', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const title = String(req.body?.title || '').trim().slice(0, 180);
+    if (!title) return res.status(400).json({ error: 'Issue title is required.' });
+    const allowedCats = new Set([
+      'room_housekeeping',
+      'airport_delay',
+      'dietary_meal',
+      'elder_medical',
+      'rsvp_pass',
+      'other',
+    ]);
+    const side: 'bride' | 'groom' | 'both' = ['bride', 'groom', 'both'].includes(String(req.body?.side || ''))
+      ? req.body.side
+      : 'both';
+    const issue = await getWeddingGuestIssueModel().create({
+      agencyId: wedding.agencyId,
+      weddingId: wedding._id,
+      householdId:
+        req.body?.householdId && Types.ObjectId.isValid(String(req.body.householdId))
+          ? new Types.ObjectId(String(req.body.householdId))
+          : null,
+      roomId:
+        req.body?.roomId && Types.ObjectId.isValid(String(req.body.roomId))
+          ? new Types.ObjectId(String(req.body.roomId))
+          : null,
+      pickupBatchId:
+        req.body?.pickupBatchId && Types.ObjectId.isValid(String(req.body.pickupBatchId))
+          ? new Types.ObjectId(String(req.body.pickupBatchId))
+          : null,
+      category: allowedCats.has(String(req.body?.category || '')) ? String(req.body.category) : 'other',
+      priority: req.body?.priority === 'urgent' ? 'urgent' : 'normal',
+      title,
+      notes: req.body?.notes ? String(req.body.notes).trim().slice(0, 1000) : undefined,
+      status: ['open', 'in_progress', 'resolved'].includes(String(req.body?.status || ''))
+        ? req.body.status
+        : 'open',
+      loggedByRole: 'planner',
+      loggedByName: req.weddingUser?.name || 'Planner',
+      assignedToName: req.body?.assignedToName ? String(req.body.assignedToName).trim().slice(0, 120) : undefined,
+      side,
     });
-    if (!deleted) return res.status(404).json({ error: 'Game not found.' });
-    return res.json({ success: true, gameId: String(req.params.gameId) });
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'issue.updated',
+      audience: 'all',
+      side,
+      data: { issueId: String(issue._id), status: issue.status, priority: issue.priority },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name || 'Planner',
+        summary: `Logged guest issue: ${title}`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    }).catch(() => {});
+    return res.status(201).json({ issue });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/issues/:issueId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const issue = await getWeddingGuestIssueModel().findOne({
+      _id: req.params.issueId,
+      weddingId: wedding._id,
+    });
+    if (!issue) return res.status(404).json({ error: 'Issue not found.' });
+    if (req.body?.title !== undefined) issue.title = String(req.body.title).trim().slice(0, 180);
+    if (req.body?.notes !== undefined) issue.notes = String(req.body.notes || '').trim().slice(0, 1000);
+    if (req.body?.priority === 'normal' || req.body?.priority === 'urgent') issue.priority = req.body.priority;
+    if (['open', 'in_progress', 'resolved'].includes(String(req.body?.status || ''))) {
+      issue.status = req.body.status;
+      issue.resolvedAt = req.body.status === 'resolved' ? new Date() : null;
+    }
+    if (req.body?.assignedToName !== undefined) {
+      issue.assignedToName = String(req.body.assignedToName || '').trim().slice(0, 120);
+    }
+    if (req.body?.resolvedNote !== undefined) {
+      issue.resolvedNote = String(req.body.resolvedNote || '').trim().slice(0, 600);
+    }
+    if (['bride', 'groom', 'both'].includes(String(req.body?.side || ''))) {
+      issue.side = req.body.side;
+    }
+    await issue.save();
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'issue.updated',
+      audience: 'all',
+      side: issue.side,
+      data: { issueId: String(issue._id), status: issue.status, priority: issue.priority },
+    }).catch(() => {});
+    return res.json({ issue });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/weddings/:weddingId/issues/:issueId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const deleted = await getWeddingGuestIssueModel().findOneAndDelete({
+      _id: req.params.issueId,
+      weddingId: wedding._id,
+    });
+    if (!deleted) return res.status(404).json({ error: 'Issue not found.' });
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'issue.updated',
+      audience: 'all',
+      side: deleted.side,
+      data: { issueId: String(deleted._id), deleted: true },
+    }).catch(() => {});
+    return res.json({ ok: true, issueId: String(deleted._id) });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -8879,28 +9560,7 @@ router.post('/weddings/:weddingId/contacts/promote', async (req: Request, res: R
   }
 });
 
-/**
- * Planner Pause / Resume / Rotate Dining Table QR (`PATCH /weddings/:weddingId/table-qr`)
- */
-router.patch('/weddings/:weddingId/table-qr', async (req: Request, res: Response) => {
-  try {
-    const wedding = await loadPlannerScopedWedding(req);
-    if (typeof req.body?.enabled === 'boolean') {
-      wedding.tableQrEnabled = req.body.enabled;
-    }
-    if (req.body?.rotateToken === true || !wedding.tableQrToken) {
-      const { generateTableQrToken } = await import('../services/mediaAndArchiveService');
-      wedding.tableQrToken = generateTableQrToken();
-    }
-    await wedding.save();
-    return res.json({
-      tableQrEnabled: wedding.tableQrEnabled !== false,
-      tableQrToken: wedding.tableQrToken,
-    });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
+// Table QR route retired in Phase 1 (backup: backup/moments-future-scope).
 
 // ---------------------------------------------------------------------------
 // Phase 8B: Hotel-Ready Auto-Renamed ID ZIP, Hotel Desk Links & OCR Review Queue
@@ -9243,43 +9903,7 @@ router.delete('/weddings/:weddingId/hosts/:hostUserId/magic-link', async (req: R
   }
 });
 
-router.patch('/weddings/:weddingId/host-digest', async (req: Request, res: Response) => {
-  try {
-    const wedding = await loadPlannerScopedWedding(req);
-    if (req.body?.dailyHostDigestEnabled !== undefined) {
-      wedding.dailyHostDigestEnabled = Boolean(req.body.dailyHostDigestEnabled);
-    }
-    if (req.body?.dailyHostDigestTime !== undefined) {
-      const t = String(req.body.dailyHostDigestTime || '').trim();
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) {
-        return res.status(400).json({ error: 'Time must be HH:mm (24-hour format).' });
-      }
-      wedding.dailyHostDigestTime = t;
-    }
-    await wedding.save();
-    await syncWeddingConfigToAutomationRules(wedding).catch(() => null);
-    return res.json({
-      dailyHostDigestEnabled: Boolean(wedding.dailyHostDigestEnabled),
-      dailyHostDigestTime: wedding.dailyHostDigestTime || '20:00',
-    });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
-
-router.post('/weddings/:weddingId/host-digest/send-now', async (req: Request, res: Response) => {
-  try {
-    const wedding = await loadPlannerScopedWedding(req);
-    const stats = await runDailyHostDigestSweep(new Date(), {
-      weddingId: String(wedding._id),
-      force: req.body?.force !== false,
-    });
-    await dispatchDueWeddingMessageJobs(20, String(wedding._id)).catch(() => null);
-    return res.json(stats);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
+// Daily 8 PM Host Digest routes retired in Phase 1 (backup: backup/moments-future-scope).
 
 router.patch('/weddings/:weddingId/vendor-snapshots/config', async (req: Request, res: Response) => {
   try {
