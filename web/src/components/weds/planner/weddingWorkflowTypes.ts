@@ -151,7 +151,6 @@ export const WEDDING_VARIABLE_TOKENS: ReadonlyArray<{ token: string; label: stri
   { token: '{{ceremonyName}}', label: 'Ceremony' },
   { token: '{{venuePin}}', label: 'Venue' },
   { token: '{{portalLink}}', label: 'Invite Link' },
-  { token: '{{albumUrl}}', label: 'Album Link' },
 ];
 
 export const WEDDING_PALETTE_NODES: WeddingNodePaletteDef[] = [
@@ -206,15 +205,15 @@ export const WEDDING_PALETTE_NODES: WeddingNodePaletteDef[] = [
   {
     type: 'trigger_daily_or_vendor_schedule',
     category: 'trigger',
-    label: 'Daily / Vendor Schedule',
-    subtitle: '8 PM Host Digest or T-24h Caterer & Desk snapshots',
+    label: 'Vendor Snapshot Schedule',
+    subtitle: 'T-24h / T-6h Caterer & Hotel Desk snapshots',
     accentBg: 'bg-amber-700',
-    defaultData: { scheduleKind: 'host_daily_digest', scheduleTimeLocal: '20:00' },
+    defaultData: { scheduleKind: 'vendor_snapshots', scheduleTimeLocal: '09:00' },
   },
   {
     type: 'trigger_post_wedding',
     category: 'trigger',
-    label: 'Post-Wedding Follow-Up',
+    label: 'Post-Wedding Thank-You',
     subtitle: 'Hours after Reception ends in venue time',
     accentBg: 'bg-rose-600',
     defaultData: { offsetHours: 18, scheduleTimeLocal: '11:00' },
@@ -292,8 +291,8 @@ export const WEDDING_PALETTE_NODES: WeddingNodePaletteDef[] = [
   {
     type: 'action_notify_planner_or_crew',
     category: 'action',
-    label: 'Notify Planner / Crew',
-    subtitle: 'Emit live Planner/Host alert or Crew briefing ping',
+    label: 'Notify Planner Team',
+    subtitle: 'Emit live Planner Cockpit or Host Lounge alert',
     accentBg: 'bg-slate-700',
     defaultData: {
       audience: 'planner',
@@ -377,7 +376,7 @@ export function getWeddingNodeSummaryText(node: WeddingWorkflowNodeData): string
     case 'trigger_inbound_whatsapp':
       return d.keywords ? `Matches: ${String(d.keywords)}` : 'Incoming guest WhatsApp text';
     case 'trigger_daily_or_vendor_schedule':
-      return `${d.scheduleKind === 'vendor_snapshots' ? 'Caterer & Hotel Desk' : 'Daily Host Digest'} · ${String(d.scheduleTimeLocal || '20:00')}`;
+      return `${d.scheduleKind === 'vendor_snapshots' ? 'Caterer & Hotel Desk' : 'Planner Schedule'} · ${String(d.scheduleTimeLocal || '09:00')}`;
     case 'trigger_post_wedding':
       return `${Number(d.offsetHours ?? 18)}h after Reception`;
     case 'logic_if_branch':
@@ -516,14 +515,72 @@ export function validateWeddingWorkflowClient(
   }
 
   nodes.forEach((n) => {
+    const d = n.data || {};
+    if (n.type === 'logic_if_branch' && String(d.conditionRule || '') === 'invited_to_ceremony' && !String(d.ceremonyId || '').trim()) {
+      errors.push({
+        level: 'error',
+        code: 'CEREMONY_REQUIRED',
+        nodeId: n.id,
+        message: `"${n.label}" requires selecting a target ceremony.`,
+      });
+    }
+    if (
+      n.type === 'action_send_whatsapp_template' &&
+      !String(d.templateName || '').trim() &&
+      !String(d.messageBody || '').trim()
+    ) {
+      errors.push({
+        level: 'error',
+        code: 'TEMPLATE_OR_MESSAGE_REQUIRED',
+        nodeId: n.id,
+        message: `"${n.label}" needs a WhatsApp template or message copy.`,
+      });
+    }
+    if (n.type === 'action_update_household_tag' && d.operation !== 'add_note' && !String(d.tag || '').trim()) {
+      errors.push({
+        level: 'error',
+        code: 'TAG_VALUE_REQUIRED',
+        nodeId: n.id,
+        message: `"${n.label}" requires a household tag label.`,
+      });
+    }
+    if (n.type === 'action_notify_planner_or_crew' && !String(d.message || '').trim()) {
+      errors.push({
+        level: 'error',
+        code: 'NOTIFICATION_MESSAGE_REQUIRED',
+        nodeId: n.id,
+        message: `"${n.label}" requires an alert message.`,
+      });
+    }
     if (n.type === 'action_http_webhook') {
-      const url = String(n.data?.url || '').trim();
-      if (!url || !/^https:\/\//i.test(url)) {
+      const rawUrl = String(d.url || '').trim();
+      let safeHttps = false;
+      if (rawUrl) {
+        try {
+          const parsed = new URL(rawUrl);
+          const host = parsed.hostname.toLowerCase();
+          const isPrivate =
+            host === 'localhost' ||
+            host === '0.0.0.0' ||
+            host.endsWith('.local') ||
+            host.endsWith('.internal') ||
+            /^127\./.test(host) ||
+            /^10\./.test(host) ||
+            /^192\.168\./.test(host) ||
+            /^169\.254\./.test(host) ||
+            /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+            host === '::1';
+          safeHttps = parsed.protocol === 'https:' && !isPrivate;
+        } catch {
+          safeHttps = false;
+        }
+      }
+      if (!safeHttps) {
         errors.push({
           level: 'error',
           code: 'UNSAFE_WEBHOOK_URL',
           nodeId: n.id,
-          message: 'Outbound Webhook requires a valid public HTTPS URL.',
+          message: 'Outbound Webhook requires a valid public HTTPS URL (localhost & private IPs are blocked).',
         });
       }
     }
@@ -555,42 +612,59 @@ export function computeWeddingAutoLayout(
     inDeg.set(n.id, 0);
   });
   edges.forEach((e) => {
+    if (e.source === e.target) return;
     if (adj.has(e.source) && inDeg.has(e.target)) {
       adj.get(e.source)!.push(e.target);
       inDeg.set(e.target, (inDeg.get(e.target) || 0) + 1);
     }
   });
 
-  const depth = new Map<string, number>();
-  const q: string[] = [];
+  // Cycle-safe Kahn topological layering: each node enters the queue once in-degree reaches 0
+  const layer = new Map<string, number>();
+  const remainingIn = new Map(inDeg);
+  const queue: string[] = [];
   nodes.forEach((n) => {
-    if (n.category === 'trigger' || (inDeg.get(n.id) || 0) === 0) {
-      depth.set(n.id, 0);
-      q.push(n.id);
+    if ((remainingIn.get(n.id) || 0) === 0) {
+      layer.set(n.id, n.category === 'trigger' ? 0 : 0);
+      queue.push(n.id);
     }
   });
-  if (q.length === 0 && nodes[0]) {
-    depth.set(nodes[0].id, 0);
-    q.push(nodes[0].id);
-  }
-  while (q.length > 0) {
-    const cur = q.shift()!;
-    const d = depth.get(cur) || 0;
+
+  const processed = new Set<string>();
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (processed.has(cur)) continue;
+    processed.add(cur);
+    const curLayer = layer.get(cur) || 0;
     for (const nxt of adj.get(cur) || []) {
-      const nextDepth = Math.max(depth.get(nxt) ?? 0, d + 1);
-      if (!depth.has(nxt) || nextDepth > (depth.get(nxt) || 0)) {
-        depth.set(nxt, nextDepth);
-        q.push(nxt);
+      const nextLayer = curLayer + 1;
+      if ((layer.get(nxt) ?? -1) < nextLayer) {
+        layer.set(nxt, nextLayer);
+      }
+      const nextIn = (remainingIn.get(nxt) || 0) - 1;
+      remainingIn.set(nxt, nextIn);
+      if (nextIn <= 0 && !processed.has(nxt)) {
+        queue.push(nxt);
       }
     }
   }
+
+  // Fallback for any cycle members so layout never hangs or overlaps at layer 0 silently
+  let maxProcessedLayer = 0;
+  layer.forEach((v) => {
+    if (v > maxProcessedLayer) maxProcessedLayer = v;
+  });
+  let extraOffset = 0;
   nodes.forEach((n) => {
-    if (!depth.has(n.id)) depth.set(n.id, 0);
+    if (!processed.has(n.id)) {
+      layer.set(n.id, maxProcessedLayer + 1 + extraOffset);
+      extraOffset += 1;
+    }
   });
 
   const cols = new Map<number, WeddingWorkflowNodeData[]>();
   nodes.forEach((n) => {
-    const d = depth.get(n.id) || 0;
+    const d = layer.get(n.id) || 0;
     const arr = cols.get(d) || [];
     arr.push(n);
     cols.set(d, arr);

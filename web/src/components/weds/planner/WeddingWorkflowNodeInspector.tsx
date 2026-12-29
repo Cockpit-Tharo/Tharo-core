@@ -20,6 +20,7 @@ interface WeddingWorkflowNodeInspectorProps {
   templates: any[];
   venueTimezone: string;
   diagnostic?: WeddingWorkflowDiagnosticIssue;
+  isReadOnly?: boolean;
   onChangeNode: (updated: WeddingWorkflowNodeData) => void;
   onDuplicateNode: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -38,6 +39,7 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
   templates,
   venueTimezone,
   diagnostic,
+  isReadOnly = false,
   onChangeNode,
   onDuplicateNode,
   onDeleteNode,
@@ -267,12 +269,12 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
             <label className="flex flex-col gap-1">
               <span className="font-semibold text-slate-700 dark:text-zinc-300">Schedule Preset</span>
               <SalonSelect
-                value={String(localData.scheduleKind || 'host_daily_digest')}
+                value={String(localData.scheduleKind || 'vendor_snapshots')}
                 onChange={(e) => patchData({ scheduleKind: e.target.value })}
                 className={SELECT_CLS}
               >
-                <option value="host_daily_digest">Daily Host Celebration Digest (20:00)</option>
                 <option value="vendor_snapshots">Caterer &amp; Hotel Desk Snapshots (T-24h / T-6h)</option>
+                <option value="planner_daily">Planner Morning Operations Check</option>
               </SalonSelect>
             </label>
             <label className="flex flex-col gap-1">
@@ -321,7 +323,7 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
                 <option value="missing_id_proof">Missing Guest ID Proof</option>
                 <option value="has_room_assigned">Has Visible Room Assigned</option>
                 <option value="pipo_mode_is">Pipo Reply Mode is (pipo / human)</option>
-                <option value="album_url_present">Official Google Photos Album URL Set</option>
+                <option value="outstation_pickup_needed">Needs Airport / Station Pickup</option>
               </SalonSelect>
             </label>
 
@@ -629,7 +631,7 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
               >
                 <option value="planner">Planner Cockpit Alert</option>
                 <option value="host">Host Lounge Alert</option>
-                <option value="crew">Ground Crew Briefing Ping</option>
+                <option value="crew">Planner Desk Briefing Ping</option>
               </SalonSelect>
             </label>
             <label className="flex flex-col gap-1">
@@ -674,23 +676,29 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
 
       {/* Sticky Footer */}
       <div className="px-4 py-3 border-t border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0 bg-white dark:bg-[#14151a]">
-        <button
-          type="button"
-          onClick={() => onDuplicateNode(node.id)}
-          className="min-h-[44px] md:min-h-[34px] px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <Copy className="w-3.5 h-3.5" />
-          <span>Duplicate</span>
-        </button>
-        <div className="flex items-center gap-2">
+        {!isReadOnly ? (
           <button
             type="button"
-            onClick={() => onDeleteNode(node.id)}
-            className="min-h-[44px] md:min-h-[34px] px-3 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+            onClick={() => onDuplicateNode(node.id)}
+            className="min-h-[44px] md:min-h-[34px] px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Delete</span>
+            <Copy className="w-3.5 h-3.5" />
+            <span>Duplicate</span>
           </button>
+        ) : (
+          <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">Read-only view</span>
+        )}
+        <div className="flex items-center gap-2">
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={() => onDeleteNode(node.id)}
+              className="min-h-[44px] md:min-h-[34px] px-3 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

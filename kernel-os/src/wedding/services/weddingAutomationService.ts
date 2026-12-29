@@ -141,23 +141,6 @@ const WEDDING_AUTOMATION_BLUEPRINTS: WeddingAutomationBlueprint[] = [
     resolveInitialEnabled: (wedding) => wedding?.rsvpConfig?.autoRoomRevealGuardEnabled !== false,
   },
   {
-    ruleKey: 'daily_host_digest',
-    category: 'vendors_hosts',
-    name: 'Daily 8 PM Host Celebration Digest',
-    description:
-      'Sends a nightly RSVP, pending request, and photo moderation summary to Bride & Groom parents (side-isolated, skips quiet days).',
-    triggerType: 'host_daily_digest',
-    offsetHours: 0,
-    scheduleTimeLocal: '20:00',
-    audienceFilter: { rsvpStatus: 'all', side: 'all' },
-    templateName: 'tharo_wedding_utility_v1',
-    messageBodyOverride:
-      'Daily Host Digest ({{wedding_title}}): Confirmed families, pending hospitality requests & photos ready for review in your Host Lounge.',
-    quietHours: { enabled: false, startLocal: '22:00', endLocal: '07:00' },
-    targetSubTab: 'wedding_setup',
-    resolveInitialEnabled: (wedding) => Boolean(wedding?.dailyHostDigestEnabled),
-  },
-  {
     ruleKey: 'vendor_manifest_snapshots',
     category: 'vendors_hosts',
     name: 'Caterer Plate-Count & Hotel Desk Snapshots',
@@ -171,7 +154,7 @@ const WEDDING_AUTOMATION_BLUEPRINTS: WeddingAutomationBlueprint[] = [
     messageBodyOverride:
       'Vendor Snapshot ({{wedding_title}}): Aggregate dietary headcounts and room check-in summary via read-only vendor link.',
     quietHours: { enabled: true, startLocal: '22:00', endLocal: '07:00' },
-    targetSubTab: 'live_control',
+    targetSubTab: 'ceremonies',
     resolveInitialEnabled: (wedding) =>
       Boolean(
         wedding?.vendorSnapshots?.catererT24Enabled ||
@@ -179,24 +162,9 @@ const WEDDING_AUTOMATION_BLUEPRINTS: WeddingAutomationBlueprint[] = [
           wedding?.vendorSnapshots?.hotelDeskSnapshotsEnabled
       ),
   },
-  {
-    ruleKey: 'post_wedding_album_blast',
-    category: 'post_wedding',
-    name: 'Post-Wedding Thank-You & Album Blast',
-    description:
-      'Sends gratitude note with your external shared photo album link after celebrations wrap (skipped if album URL is blank) plus ID wipe reassurance.',
-    triggerType: 'post_wedding_album',
-    offsetHours: 12,
-    scheduleTimeLocal: '11:00',
-    audienceFilter: { rsvpStatus: 'confirmed', side: 'all' },
-    templateName: 'tharo_wedding_utility_v1',
-    messageBodyOverride:
-      'Thank you {{salutation}} {{household_name}} for blessing {{couple_names}}! Relive the celebration photos here: {{album_url}} (Guest ID Proofs auto-purge on schedule).',
-    quietHours: { enabled: true, startLocal: '22:00', endLocal: '07:00' },
-    targetSubTab: 'retention',
-    resolveInitialEnabled: () => false,
-  },
 ];
+
+const RETIRED_AUTOMATION_RULE_KEYS = new Set(['daily_host_digest', 'post_wedding_album_blast']);
 
 function parseClockMinutes(hhmm?: string): number | null {
   const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})$/);
@@ -429,7 +397,11 @@ export async function ensureWeddingAutomationRulesSeeded(agencyId: string, weddi
     );
   }
 
-  const rules = await Rule.find({ agencyId: wedding.agencyId, weddingId: wedding._id }).sort({
+  const rules = await Rule.find({
+    agencyId: wedding.agencyId,
+    weddingId: wedding._id,
+    ruleKey: { $nin: Array.from(RETIRED_AUTOMATION_RULE_KEYS) },
+  }).sort({
     isSystemBlueprint: -1,
     createdAt: 1,
   });
@@ -1310,6 +1282,7 @@ export async function runWeddingAutomationSweep(
 
     const query: Record<string, any> = {
       enabled: true,
+      ruleKey: { $nin: Array.from(RETIRED_AUTOMATION_RULE_KEYS) },
       ...(opts?.weddingId && Types.ObjectId.isValid(opts.weddingId)
         ? { weddingId: new Types.ObjectId(opts.weddingId) }
         : {}),

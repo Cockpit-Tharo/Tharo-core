@@ -368,6 +368,9 @@ async function serializeAgencyForClient(agency: any) {
         connectionStatus: obj.wabaConfig.connectionStatus || 'connected',
         offboardedAt: obj.wabaConfig.offboardedAt || null,
         lastCoexActivityAt: obj.wabaConfig.lastCoexActivityAt || null,
+        ...(obj.wabaConfig.coExEnabled !== false
+          ? computeCoexHeartbeat(obj.wabaConfig.lastCoexActivityAt, obj.updatedAt)
+          : { coexDaysSinceActivity: null, coexHeartbeatLevel: 'ok' as const }),
         monthlyServiceReplyMonth: currentMonth,
         monthlyServiceReplyCount: resolveMonthly(
           obj.wabaConfig.monthlyServiceReplyMonth,
@@ -385,7 +388,7 @@ async function serializeAgencyForClient(agency: any) {
         phoneNumberId: p.phoneNumberId,
         displayPhoneNumber: p.displayPhoneNumber,
         coExEnabled: p.coExEnabled,
-        senderMode: p.senderMode || (p.coExEnabled === false ? 'dedicated_cloud_api' : 'agency_default'),
+        senderMode: p.senderMode || (p.coExEnabled === false ? 'dedicated_cloud_api' : 'host_coex'),
         portfolioMessagingLimit: p.portfolioMessagingLimit || 'TIER_250',
         verifiedName: p.verifiedName || null,
         pendingDisplayName: p.pendingDisplayName || null,
@@ -394,6 +397,9 @@ async function serializeAgencyForClient(agency: any) {
         connectionStatus: p.connectionStatus || 'connected',
         offboardedAt: p.offboardedAt || null,
         lastCoexActivityAt: p.lastCoexActivityAt || null,
+        ...(p.coExEnabled !== false
+          ? computeCoexHeartbeat(p.lastCoexActivityAt, p.connectedAt)
+          : { coexDaysSinceActivity: null, coexHeartbeatLevel: 'ok' as const }),
         monthlyServiceReplyMonth: currentMonth,
         monthlyServiceReplyCount: resolveMonthly(p.monthlyServiceReplyMonth, p.monthlyServiceReplyCount),
         monthlyFreeServiceLimit: 1000,
@@ -3696,7 +3702,7 @@ router.post('/weddings/:weddingId/ceremonies/override', async (req: Request, res
     });
     return res.json(result);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -6350,26 +6356,28 @@ router.patch('/waba-config', requireWeddingSuperAdmin, async (req: Request, res:
       typeof agency.wabaConfig?.accessToken === 'string' && agency.wabaConfig.accessToken.trim()
         ? encryptSecret(decryptSecret(agency.wabaConfig.accessToken)) || agency.wabaConfig.accessToken
         : undefined;
+    const existingWaba = agency.wabaConfig || ({} as any);
     agency.wabaConfig = {
+      ...existingWaba,
       mode,
       brandName:
         req.body?.brandName !== undefined
           ? String(req.body.brandName).trim()
-          : agency.wabaConfig?.brandName || agency.name,
+          : existingWaba.brandName || agency.name,
       displayPhoneNumber:
         req.body?.displayPhoneNumber !== undefined
           ? String(req.body.displayPhoneNumber).trim()
-          : agency.wabaConfig?.displayPhoneNumber,
+          : existingWaba.displayPhoneNumber,
       phoneNumberId: nextPhoneNumberId,
       wabaId:
         req.body?.wabaId !== undefined
           ? String(req.body.wabaId).trim()
-          : agency.wabaConfig?.wabaId,
+          : existingWaba.wabaId,
       accessToken: nextTokenInput ? encryptSecret(nextTokenInput) : existingToken,
       coExEnabled:
         req.body?.coExEnabled !== undefined
           ? Boolean(req.body.coExEnabled)
-          : agency.wabaConfig?.coExEnabled !== false,
+          : existingWaba.coExEnabled !== false,
     };
     agency.markModified('wabaConfig');
     await agency.save();
@@ -6590,7 +6598,9 @@ router.post('/weddings/:weddingId/replies/unlinked-action', async (req: Request,
       ? { $or: [{ fromPhoneE164: normalizedPhone }, { fromPhoneE164: { $regex: `${last10}$` } }] }
       : { fromPhoneE164: normalizedPhone };
     const updateSet: Record<string, any> =
-      action === 'resolve'
+      action === 'reopen'
+        ? { reviewStatus: 'new', isUnlinkedNumber: true }
+        : action === 'resolve'
         ? { reviewStatus: 'dismissed', isUnlinkedNumber: false }
         : { reviewStatus: 'dismissed' };
     const result = await getInboundReplyModel().updateMany(
@@ -6668,6 +6678,36 @@ router.post('/weddings/:weddingId/replies/assign-wedding', async (req: Request, 
       .select('_id')
       .lean();
 
+    const existingOldReplies = await getInboundReplyModel()
+      .find({
+        agencyId: wedding.agencyId,
+        $and: [
+          phoneMatch,
+          {
+            $or: [
+              { weddingId: wedding._id },
+              { weddingId: null },
+              { weddingId: { $exists: false } },
+              { needsWeddingTag: true },
+            ],
+          },
+        ],
+      })
+      .select('householdId')
+      .lean();
+    const oldHhIds = Array.from(
+      new Set(existingOldReplies.map((r: any) => (r.householdId ? String(r.householdId) : '')).filter(Boolean))
+    );
+
+    const updateDoc: Record<string, any> = {
+      $set: {
+        weddingId: targetWedding._id,
+        needsWeddingTag: false,
+        ...(matchedHh ? { householdId: matchedHh._id, isUnlinkedNumber: false } : { isUnlinkedNumber: true }),
+      },
+      ...(!matchedHh ? { $unset: { householdId: '' } } : {}),
+    };
+
     const result = await getInboundReplyModel().updateMany(
       {
         agencyId: wedding.agencyId,
@@ -6683,14 +6723,38 @@ router.post('/weddings/:weddingId/replies/assign-wedding', async (req: Request, 
           },
         ],
       },
-      {
-        $set: {
-          weddingId: targetWedding._id,
-          needsWeddingTag: false,
-          ...(matchedHh ? { householdId: matchedHh._id, isUnlinkedNumber: false } : {}),
-        },
-      }
+      updateDoc
     );
+
+    if (oldHhIds.length > 0 && String(targetWedding._id) !== String(wedding._id)) {
+      for (const oldHhId of oldHhIds) {
+        const remainingForOldHh = await getInboundReplyModel().exists({
+          agencyId: wedding.agencyId,
+          weddingId: wedding._id,
+          householdId: oldHhId,
+          reviewStatus: { $in: ['new', 'needs_follow_up'] },
+        });
+        if (!remainingForOldHh) {
+          await getHouseholdModel()
+            .updateOne({ _id: oldHhId, weddingId: wedding._id }, { $set: { hasUnreviewedReply: false } })
+            .catch(() => null);
+        }
+      }
+    }
+    if (matchedHh) {
+      const hasNewOnTarget = await getInboundReplyModel().exists({
+        agencyId: wedding.agencyId,
+        weddingId: targetWedding._id,
+        householdId: matchedHh._id,
+        reviewStatus: { $in: ['new', 'needs_follow_up'] },
+      });
+      await getHouseholdModel()
+        .updateOne(
+          { _id: matchedHh._id, weddingId: targetWedding._id },
+          { $set: { hasUnreviewedReply: Boolean(hasNewOnTarget) } }
+        )
+        .catch(() => null);
+    }
 
     await emitWeddingDomainEvent({
       agencyId: String(wedding.agencyId),
@@ -6947,12 +7011,16 @@ router.get('/weddings/:weddingId/replies/triage', async (req: Request, res: Resp
 router.post('/weddings/:weddingId/replies/:replyId/apply', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
+    const rawRsvpMode = String(req.body?.mode || 'attending').trim().toLowerCase();
+    const safeRsvpMode = (
+      rawRsvpMode === 'maybe' || rawRsvpMode === 'declined' ? rawRsvpMode : 'attending'
+    ) as 'attending' | 'maybe' | 'declined';
     const out = await applyInboundReplyToOfficialRsvp({
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
       replyId: String(req.params.replyId),
       householdId: String(req.body.householdId),
-      mode: req.body.mode || 'attending',
+      mode: safeRsvpMode,
       plannerUserId: req.weddingUser!.userId,
       memberUpdates: req.body.memberUpdates,
       notes: req.body.notes,
@@ -7525,6 +7593,74 @@ router.post('/weddings/:weddingId/invite-hero/preview-resolve', async (req: Requ
       allowAllCeremonies: !household,
     });
     return res.json({ hero });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/weddings/:weddingId/invite-cover-asset', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const slides = Array.isArray((wedding as any).inviteHeroSlides) ? (wedding as any).inviteHeroSlides : [];
+    const customMedia = (wedding as any).customInviteMedia;
+    let storageKey = '';
+    let sourceType: 'video_poster' | 'carousel_slide_1' | 'theme_cover' | null = null;
+    let sourceLabel = '';
+    let directUrl = '';
+
+    if (
+      (wedding as any).inviteHeroMode === 'video' &&
+      String((wedding as any).inviteHeroVideo?.posterStorageKey || '').trim()
+    ) {
+      storageKey = String((wedding as any).inviteHeroVideo.posterStorageKey).trim();
+      sourceType = 'video_poster';
+      sourceLabel = 'Invite Video Poster';
+    } else if (
+      (wedding as any).inviteHeroMode === 'image_carousel' &&
+      String(slides[0]?.storageKey || '').trim()
+    ) {
+      storageKey = String(slides[0].storageKey).trim();
+      sourceType = 'carousel_slide_1';
+      sourceLabel = 'Invite Card Slide 1';
+    } else if (
+      customMedia?.mediaType === 'image' &&
+      (String(customMedia?.storageKey || '').trim() || String(customMedia?.url || '').trim())
+    ) {
+      storageKey = String(customMedia.storageKey || '').trim();
+      directUrl = String(customMedia.url || '').trim();
+      sourceType = 'theme_cover';
+      sourceLabel = 'Wedding Invite Cover';
+    } else if (String((wedding as any).backdropWebpKey || '').trim()) {
+      storageKey = String((wedding as any).backdropWebpKey).trim();
+      sourceType = 'theme_cover';
+      sourceLabel = 'Theme Cover Artwork';
+    } else if (String((wedding as any).customCoverBannerUrl || '').trim()) {
+      directUrl = String((wedding as any).customCoverBannerUrl).trim();
+      sourceType = 'theme_cover';
+      sourceLabel = 'Wedding Invite Cover';
+    }
+
+    if (!storageKey && !directUrl) {
+      return res.json({ available: false, reason: 'NO_COVER_ARTWORK' });
+    }
+
+    const signedUrl = storageKey
+      ? await getStorageAdapter()
+          .createPresignedDownloadUrl(storageKey, 1800)
+          .catch(() => directUrl)
+      : directUrl;
+
+    if (!signedUrl && !storageKey) {
+      return res.json({ available: false, reason: 'NO_COVER_ARTWORK' });
+    }
+
+    return res.json({
+      available: true,
+      sourceType,
+      sourceLabel,
+      storageKey: storageKey || undefined,
+      signedUrl,
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -9484,8 +9620,10 @@ router.patch('/contacts/:contactId', async (req: Request, res: Response) => {
     if (req.body?.fullName !== undefined && String(req.body.fullName).trim()) {
       contact.fullName = String(req.body.fullName).trim();
     }
-    if (req.body?.phoneE164 !== undefined) {
-      const normPhone = normalizeToE164(String(req.body.phoneE164), 'IN');
+    const rawPhoneInput =
+      req.body?.phoneE164 !== undefined ? req.body.phoneE164 : req.body?.phone;
+    if (rawPhoneInput !== undefined) {
+      const normPhone = normalizeToE164(String(rawPhoneInput), 'IN');
       if (!normPhone) {
         return res.status(400).json({ error: 'Valid phone number is required.' });
       }
@@ -10038,14 +10176,17 @@ const VALID_AUTOMATION_TRIGGERS = new Set<WeddingAutomationTriggerType>([
   'custom_schedule',
 ]);
 
+const RETIRED_AUTOMATION_RULE_KEYS = new Set(['daily_host_digest', 'post_wedding_album_blast']);
+
 router.get('/weddings/:weddingId/automations', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
-    const [rules, agency, ceremonies] = await Promise.all([
+    const [allRules, agency, ceremonies] = await Promise.all([
       ensureWeddingAutomationRulesSeeded(String(wedding.agencyId), String(wedding._id)),
       getAgencyModel().findById(wedding.agencyId).lean(),
       getCeremonyModel().find({ weddingId: wedding._id, agencyId: wedding.agencyId }).lean(),
     ]);
+    const rules = allRules.filter((r) => !RETIRED_AUTOMATION_RULE_KEYS.has(String(r.ruleKey || '')));
 
     const activeRules = rules.filter((r) => r.enabled).length;
     const scheduledRuns = rules.filter((r) => r.enabled && Boolean(r.nextRunAt)).length;
@@ -10598,7 +10739,7 @@ router.post('/weddings/:weddingId/pipo/chat', async (req: Request, res: Response
     );
     return res.json(result);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

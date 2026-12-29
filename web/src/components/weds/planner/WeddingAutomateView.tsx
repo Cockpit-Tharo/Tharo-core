@@ -38,7 +38,7 @@ import {
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import { useActiveWeddingBundle } from './weddingTopBarShared';
-import { WeddingTahoeToggle } from './WeddingFormControls';
+import { WeddingReadOnlyGuard, WeddingTahoeToggle } from './WeddingFormControls';
 import {
   WeddingAutomateRuleInspector,
   type WeddingAutomationCategory,
@@ -47,6 +47,7 @@ import {
 
 interface WeddingAutomateViewProps {
   isDarkMode?: boolean;
+  isReadOnly?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
 }
 
@@ -103,9 +104,13 @@ function formatRuleTimingBadge(rule: WeddingAutomationRuleRecord, tz: string): s
 }
 
 export function WeddingAutomateView({
+  isReadOnly = false,
   onNavigateWeddingSubTab,
 }: WeddingAutomateViewProps) {
-  const { wedding, ceremonies, templates, silentReload } = useActiveWeddingBundle();
+  const { wedding, ceremonies, templates, canEditActiveWedding } = useActiveWeddingBundle();
+  const effectiveReadOnly = Boolean(
+    isReadOnly || canEditActiveWedding === false || wedding?.myAccess === 'view'
+  );
   const weddingId = wedding?._id ? String(wedding._id) : null;
 
   const [loading, setLoading] = useState(true);
@@ -192,8 +197,13 @@ export function WeddingAutomateView({
     'wedding-os-workspace'
   );
 
+  const activeRulesCount = useMemo(
+    () => (rules.length > 0 ? rules.filter((r) => r.enabled).length : kpis.activeRules),
+    [rules, kpis.activeRules]
+  );
+
   const handleToggleRule = async (rule: WeddingAutomationRuleRecord, nextEnabled: boolean) => {
-    if (!weddingId) return;
+    if (effectiveReadOnly || !weddingId) return;
     setTogglingRuleId(rule._id);
     try {
       const res = await weddingApiFetch<{ rule: WeddingAutomationRuleRecord }>(
@@ -203,11 +213,11 @@ export function WeddingAutomateView({
           body: JSON.stringify({ enabled: nextEnabled }),
         }
       );
-      setRules((prev) =>
-        prev.map((item) => (item._id === rule._id ? res.rule : item))
-      );
-      await loadAutomations();
-      await silentReload();
+      if (res?.rule) {
+        setRules((prev) =>
+          prev.map((item) => (item._id === rule._id ? res.rule : item))
+        );
+      }
       pushNotice(
         nextEnabled ? `Enabled "${rule.name}"` : `Paused "${rule.name}"`,
         'success'
@@ -281,7 +291,7 @@ export function WeddingAutomateView({
             Wedding Automate
           </h1>
           <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words">
-            Guest RSVP nudges, ceremony briefings, host digests &amp; vendor snapshots · Clock:{' '}
+            Guest RSVP nudges, ceremony briefings &amp; vendor snapshots · Clock:{' '}
             <span className="font-semibold text-slate-700 dark:text-zinc-200">{venueTimezone}</span>
           </p>
         </div>
@@ -297,7 +307,7 @@ export function WeddingAutomateView({
           </button>
           <button
             type="button"
-            disabled={syncing || !weddingId}
+            disabled={effectiveReadOnly || syncing || !weddingId}
             onClick={() => void handleSyncOrDispatch(false)}
             className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
@@ -306,39 +316,42 @@ export function WeddingAutomateView({
           </button>
           <button
             type="button"
-            disabled={syncing || !weddingId}
+            disabled={effectiveReadOnly || syncing || !weddingId}
             onClick={() => void handleSyncOrDispatch(true)}
             className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
             <span>{wedding?.isDemo ? 'Test Dispatch (Demo)' : 'Dispatch Due Now'}</span>
           </button>
-          <SalonToolbarPrimaryButton
-            icon={<Plus className="w-3.5 h-3.5" />}
-            label="New Rule"
-            mobileLabel="New"
-            disabled={!weddingId}
-            onClick={() => {
-              setSelectedRuleId(null);
-              setInspectorInitialTab('config');
-              setInspectorMode('create');
-            }}
-          />
+          {!effectiveReadOnly && (
+            <SalonToolbarPrimaryButton
+              icon={<Plus className="w-3.5 h-3.5" />}
+              label="New Rule"
+              mobileLabel="New"
+              disabled={!weddingId}
+              onClick={() => {
+                setSelectedRuleId(null);
+                setInspectorInitialTab('config');
+                setInspectorMode('create');
+              }}
+            />
+          )}
         </div>
       </header>
 
       <div
-        id="wedding-os-workspace"
+        id="wedding-automate-workspace"
         data-wedding-surface="true"
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
         className="@container flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4"
       >
+        <WeddingReadOnlyGuard isReadOnly={effectiveReadOnly}>
         {/* 4-Card Bento KPI Strip */}
         <SalonKpiStrip visible columns={4}>
           <SalonKpiCard
             label="Active Rules"
-            value={kpis.activeRules}
+            value={activeRulesCount}
             subtext={`${rules.length} total playbooks`}
             tone="teal"
             isActive={stateFilter === 'enabled'}
@@ -643,7 +656,7 @@ export function WeddingAutomateView({
                                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
                                     {rule.name}
                                   </h3>
-                                  <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.08] text-[10px] font-semibold text-slate-600 dark:text-zinc-300">
+                                  <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 text-[10px] font-semibold text-slate-600 dark:text-zinc-300">
                                     {rule.isSystemBlueprint ? 'Blueprint' : 'Custom'}
                                   </span>
                                 </div>
@@ -661,7 +674,7 @@ export function WeddingAutomateView({
                                 <WeddingTahoeToggle
                                   compact
                                   checked={rule.enabled}
-                                  disabled={togglingRuleId === rule._id}
+                                  disabled={effectiveReadOnly || togglingRuleId === rule._id}
                                   onChange={(next) => void handleToggleRule(rule, next)}
                                   label={rule.enabled ? 'On' : 'Paused'}
                                 />
@@ -760,7 +773,6 @@ export function WeddingAutomateView({
             }}
             onSaved={async (savedRule, msg) => {
               await loadAutomations();
-              await silentReload();
               setSelectedRuleId(savedRule._id);
               setInspectorMode('edit');
               setInspectorInitialTab('config');
@@ -776,6 +788,7 @@ export function WeddingAutomateView({
             onError={(msg) => pushNotice(msg, 'error')}
           />
         </div>
+        </WeddingReadOnlyGuard>
       </div>
 
       <SalonNoticeToast notice={notice} onDismiss={() => setNotice(null)} />

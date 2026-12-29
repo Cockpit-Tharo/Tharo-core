@@ -59,6 +59,39 @@ async function main() {
   await ensureSystemPresetsSeeded();
 
   try {
+    const [getWeddingAgencyModel, getWeddingUserModel] = await Promise.all([
+      import('../models/Agency').then((m) => m.default),
+      import('../models/WeddingUser').then((m) => m.default),
+    ]);
+    const [seedAgencyA, seedAgencyB] = await Promise.all([
+      getWeddingAgencyModel().create({
+        name: 'Utsav Canvas Studio A',
+        slug: `utsav-canvas-a-${Date.now()}`,
+      }),
+      getWeddingAgencyModel().create({
+        name: 'Cross Agency B',
+        slug: `cross-agency-b-${Date.now()}`,
+      }),
+    ]);
+    await Promise.all([
+      getWeddingUserModel().create({
+        agencyId: seedAgencyA._id,
+        role: 'planner',
+        agencyRole: 'super_admin',
+        name: 'Meera Lead Planner',
+        phoneE164: '+919820826001',
+        isActive: true,
+      }),
+      getWeddingUserModel().create({
+        agencyId: seedAgencyB._id,
+        role: 'planner',
+        agencyRole: 'super_admin',
+        name: 'Vikram Rival Planner',
+        phoneE164: '+919820826999',
+        isActive: true,
+      }),
+    ]);
+
     const otpA = await requestWeddingOtp({
       purpose: 'planner_auth',
       identifier: '9820826001',
@@ -357,7 +390,7 @@ async function main() {
         { Cookie: plannerCookieA }
       );
       assert.equal(listInitial.status, 200);
-      assert.equal(listInitial.data.starterFlows.length, 8, 'Must expose all 8 Wedding starter flows');
+      assert.equal(listInitial.data.starterFlows.length, 7, 'Must expose all 7 active Wedding starter flows');
       assert.equal(listInitial.data.nodeCatalog.length, 16, 'Must expose all 16 Wedding workflow nodes');
 
       const clonedByKey = new Map<string, any>();
@@ -859,38 +892,24 @@ async function main() {
         'Private ceremony message must mask exact venue location'
       );
 
-      // 4e. Host Digest (`hostSideIsolation` + `zero_delta` on repeat)
+      // [RETIRED-PHASE-5] starter_daily_host_digest removed from starter flows; verify post-wedding thank-you starter
       const Wedding = getWeddingModelDef();
       await Wedding.updateOne({ _id: wedAId }, { $set: { hostSideIsolation: true } });
-      const digestWf = clonedByKey.get('starter_daily_host_digest');
-      const digestRun1 = await httpJson(
+      const thankYouWf = clonedByKey.get('starter_post_wedding_thank_you');
+      const thankYouRun = await httpJson(
         baseUrl,
         'POST',
-        `/planner/weddings/${wedAId}/workflows/${digestWf._id}/test-run`,
+        `/planner/weddings/${wedAId}/workflows/${thankYouWf._id}/test-run`,
         { Cookie: plannerCookieA },
         {
-          mode: 'live',
+          mode: 'dry_run',
+          householdId: String(hhConfirmedInvited._id),
           nowIso: DAYTIME_IST_ISO,
-          runWindowKey: 'digest_w1',
+          runWindowKey: 'thanks_w1',
         }
       );
-      assert.equal(digestRun1.status, 200);
-      assert.equal(digestRun1.data.sentCount, 1, 'Side-isolated host digest sends once on new activity');
-
-      const digestRun2 = await httpJson(
-        baseUrl,
-        'POST',
-        `/planner/weddings/${wedAId}/workflows/${digestWf._id}/test-run`,
-        { Cookie: plannerCookieA },
-        {
-          mode: 'live',
-          nowIso: DAYTIME_IST_ISO,
-          runWindowKey: 'digest_w2',
-        }
-      );
-      assert.equal(digestRun2.status, 200);
-      assert.equal(digestRun2.data.sentCount, 0);
-      assert.ok(digestRun2.data.nodeTraces.some((t: any) => t.skipReason === 'zero_delta'));
+      assert.equal(thankYouRun.status, 200);
+      assert.ok(thankYouRun.data.nodeTraces.length >= 2);
 
       // 4f. Sender offboarded guard
       await Wedding.updateOne(
@@ -1032,7 +1051,7 @@ async function main() {
         ),
       ]);
       assert.equal(allEventsRes.status, 200);
-      assert.ok(allEventsRes.data.totalCount >= 8);
+      assert.ok(allEventsRes.data.totalCount >= 7);
       assert.equal(allEventsRes.data.runs.length, 4);
       assert.equal(wfEventsRes.status, 200);
       assert.equal(wfEventsRes.data.totalCount, 3);

@@ -1263,7 +1263,7 @@ export async function applyInboundReplyToOfficialRsvp(input: {
   weddingId: string;
   replyId: string;
   householdId: string;
-  mode: 'attending' | 'declined';
+  mode: 'attending' | 'maybe' | 'declined';
   plannerUserId: string;
   memberUpdates?: any[];
   notes?: string;

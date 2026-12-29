@@ -62,6 +62,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 
 interface WeddingContactsViewProps {
@@ -133,6 +134,13 @@ export function WeddingContactsView({
   const [aiSelectedIds, setAiSelectedIds] = useState<string[]>([]);
   const [aiCleanWeddingId, setAiCleanWeddingId] = useState<string>('');
   const [aiCleanBusy, setAiCleanBusy] = useState(false);
+  const [aiCleanError, setAiCleanError] = useState<string | null>(null);
+  const [confirmApplyAiAnchor, setConfirmApplyAiAnchor] = useState<HTMLElement | null>(null);
+  const editDirtyRef = useRef(false);
+  const [confirmDiscardEdit, setConfirmDiscardEdit] = useState<{
+    anchorEl: HTMLElement | null;
+    onContinue: () => void;
+  } | null>(null);
 
   // Promote drawer state
   const [promoteTierId, setPromoteTierId] = useState('');
@@ -332,12 +340,24 @@ export function WeddingContactsView({
     [contacts, isAlreadyInActiveWedding, drawerMode, inspectingContact]
   );
 
+  const requestDiscardIfEditingDirty = (onContinue: () => void, anchorEl: HTMLElement | null = null) => {
+    if (drawerMode === 'edit' && editDirtyRef.current) {
+      setConfirmDiscardEdit({ anchorEl, onContinue });
+      return;
+    }
+    editDirtyRef.current = false;
+    onContinue();
+  };
+
   const openViewContact = (contact: any) => {
-    setInspectingContact(contact);
-    setDrawerMode('view');
+    requestDiscardIfEditingDirty(() => {
+      setInspectingContact(contact);
+      setDrawerMode('view');
+    });
   };
 
   const openEditContact = (contact: any) => {
+    editDirtyRef.current = false;
     setInspectingContact(contact);
     setEditName(contact.fullName || '');
     setEditPhone(contact.phoneE164 || '');
@@ -416,8 +436,9 @@ export function WeddingContactsView({
   };
 
   const handleRunAiCleanPreview = async () => {
-    if (!stagedImport?.rows || stagedImport.rows.length === 0) return;
+    if (isReadOnly || !stagedImport?.rows || stagedImport.rows.length === 0) return;
     setAiCleanBusy(true);
+    setAiCleanError(null);
     setNotice(null);
     try {
       let targetWid = activeWeddingId;
@@ -426,7 +447,9 @@ export function WeddingContactsView({
         targetWid = String(wedsRes?.weddings?.[0]?._id || '');
       }
       if (!targetWid) {
-        setNotice('Create or select a wedding first before running AI Contact Cleaner.');
+        const msg = 'Create or select a wedding first before running AI Contact Cleaner.';
+        setAiCleanError(msg);
+        setNotice(msg);
         return;
       }
       const preview = await weddingApiFetch(
@@ -445,15 +468,21 @@ export function WeddingContactsView({
       );
       setAiCleanModalOpen(true);
     } catch (err: any) {
-      setNotice(err?.message || 'Unable to analyze contacts right now.');
+      const msg =
+        err?.status === 503 || err?.code === 'GEMINI_API_KEY_MISSING'
+          ? 'AI Contact Cleaner is not configured on this server (missing Gemini API key). You can still save contacts directly without AI cleanup.'
+          : err?.message || 'Unable to analyze contacts right now.';
+      setAiCleanError(msg);
+      setNotice(msg);
     } finally {
       setAiCleanBusy(false);
     }
   };
 
   const handleApplyAiClean = async () => {
-    if (!aiCleanPreview?.previewSessionId || !aiCleanWeddingId || !stagedImport?.rows) return;
+    if (isReadOnly || !aiCleanPreview?.previewSessionId || !aiCleanWeddingId || !stagedImport?.rows) return;
     if (aiSelectedIds.length === 0) {
+      setConfirmApplyAiAnchor(null);
       setAiCleanModalOpen(false);
       return;
     }
@@ -479,6 +508,7 @@ export function WeddingContactsView({
             }
           : prev
       );
+      setConfirmApplyAiAnchor(null);
       setAiCleanModalOpen(false);
       setAiCleanPreview(null);
       setNotice(
@@ -607,6 +637,7 @@ export function WeddingContactsView({
         }
       );
       if (res?.contact) setInspectingContact(res.contact);
+      editDirtyRef.current = false;
       setDrawerMode('view');
       setNotice(`Updated "${editName.trim()}".`);
       await loadContacts();
@@ -650,7 +681,10 @@ export function WeddingContactsView({
               type="text"
               required
               value={editName}
-              onChange={(e) => setEditName(e.target.value)}
+              onChange={(e) => {
+                editDirtyRef.current = true;
+                setEditName(e.target.value);
+              }}
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
@@ -660,7 +694,10 @@ export function WeddingContactsView({
               type="tel"
               required
               value={editPhone}
-              onChange={(e) => setEditPhone(e.target.value)}
+              onChange={(e) => {
+                editDirtyRef.current = true;
+                setEditPhone(e.target.value);
+              }}
               placeholder="+91 98201 11222"
               className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
             />
@@ -670,7 +707,10 @@ export function WeddingContactsView({
               <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Side</span>
               <SalonSelect
                 value={editSide}
-                onChange={(e) => setEditSide(e.target.value as any)}
+                onChange={(e) => {
+                  editDirtyRef.current = true;
+                  setEditSide(e.target.value as any);
+                }}
                 className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="bride">Bride Side</option>
@@ -683,7 +723,10 @@ export function WeddingContactsView({
               <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Origin Tier</span>
               <SalonSelect
                 value={editOrigin}
-                onChange={(e) => setEditOrigin(e.target.value as any)}
+                onChange={(e) => {
+                  editDirtyRef.current = true;
+                  setEditOrigin(e.target.value as any);
+                }}
                 className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="outstation">Outstation</option>
@@ -697,7 +740,10 @@ export function WeddingContactsView({
             <input
               type="text"
               value={editFamilyTag}
-              onChange={(e) => setEditFamilyTag(e.target.value)}
+              onChange={(e) => {
+                editDirtyRef.current = true;
+                setEditFamilyTag(e.target.value);
+              }}
               placeholder="e.g. Mama Side, Jaipur Office"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
@@ -709,7 +755,10 @@ export function WeddingContactsView({
             <input
               type="text"
               value={editCustomTags}
-              onChange={(e) => setEditCustomTags(e.target.value)}
+              onChange={(e) => {
+                editDirtyRef.current = true;
+                setEditCustomTags(e.target.value);
+              }}
               placeholder="e.g. VIP Flight, Haldi Dance"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
@@ -719,7 +768,10 @@ export function WeddingContactsView({
             <input
               type="email"
               value={editEmail}
-              onChange={(e) => setEditEmail(e.target.value)}
+              onChange={(e) => {
+                editDirtyRef.current = true;
+                setEditEmail(e.target.value);
+              }}
               placeholder="guest@example.com"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
@@ -729,7 +781,10 @@ export function WeddingContactsView({
             <input
               type="text"
               value={editNotes}
-              onChange={(e) => setEditNotes(e.target.value)}
+              onChange={(e) => {
+                editDirtyRef.current = true;
+                setEditNotes(e.target.value);
+              }}
               placeholder="Relationship or hospitality note"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
@@ -1545,11 +1600,16 @@ export function WeddingContactsView({
                                       {c.customTags.slice(0, 2).map((t: string) => (
                                         <span
                                           key={t}
-                                          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-[9.5px] text-slate-600 dark:text-zinc-300"
+                                          className={`${getWeddingStatusClass('teal')} !px-1.5 !py-0 !text-[9.5px]`}
                                         >
                                           {t}
                                         </span>
                                       ))}
+                                      {c.customTags.length > 2 && (
+                                        <span className={`${getWeddingStatusClass('neutral')} !px-1.5 !py-0 !text-[9.5px] tabular-nums`}>
+                                          +{c.customTags.length - 2}
+                                        </span>
+                                      )}
                                     </div>
                                   )}
                                   {c.sourceFile && (
@@ -1670,11 +1730,16 @@ export function WeddingContactsView({
                                 {c.customTags.slice(0, 3).map((tag: string) => (
                                   <span
                                     key={tag}
-                                    className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-800 dark:text-teal-300 text-[10px] font-semibold"
+                                    className={`${getWeddingStatusClass('teal')} !px-1.5 !py-0 !text-[10px]`}
                                   >
                                     {tag}
                                   </span>
                                 ))}
+                                {c.customTags.length > 3 && (
+                                  <span className={`${getWeddingStatusClass('neutral')} !px-1.5 !py-0 !text-[10px] tabular-nums`}>
+                                    +{c.customTags.length - 3}
+                                  </span>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1719,7 +1784,7 @@ export function WeddingContactsView({
         {/* Right Split Inspector: View / Edit / Import / Promote / Add */}
         <SalonSplitInspector
           isOpen={drawerMode !== null}
-          onClose={() => setDrawerMode(null)}
+          onClose={() => requestDiscardIfEditingDirty(() => setDrawerMode(null))}
           size="standard"
           workspaceId="wedding-os-workspace"
           ariaLabel="Contacts Inspector"
@@ -1792,7 +1857,9 @@ export function WeddingContactsView({
                 )}
                 <button
                   type="button"
-                  onClick={() => setDrawerMode(null)}
+                  onClick={(e) =>
+                    requestDiscardIfEditingDirty(() => setDrawerMode(null), e.currentTarget)
+                  }
                   aria-label="Close contacts drawer"
                   data-tahoe-tooltip="Close"
                   className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer shrink-0"
@@ -1825,7 +1892,7 @@ export function WeddingContactsView({
                           {inspectingContact.customTags.map((tag: string) => (
                             <span
                               key={tag}
-                              className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-800 dark:text-teal-300 text-[10.5px] font-semibold"
+                              className={`${getWeddingStatusClass('teal')} !px-1.5 !py-0 !text-[10.5px]`}
                             >
                               {tag}
                             </span>
@@ -1884,7 +1951,7 @@ export function WeddingContactsView({
               resetKey={`edit-contact-${inspectingContact._id}`}
               blocks={editContactBlocks}
               onSubmit={handleEditContact}
-              onCancel={() => setDrawerMode('view')}
+              onCancel={() => requestDiscardIfEditingDirty(() => setDrawerMode('view'))}
               cancelLabel="Back"
               submitLabel={busy ? 'Saving' : 'Save Changes'}
               isSubmitting={busy}
@@ -1979,7 +2046,7 @@ export function WeddingContactsView({
                   <div className="flex flex-col gap-2">
                     <button
                       type="button"
-                      disabled={busy || aiCleanBusy || (stagedImport.rows || []).length === 0}
+                      disabled={isReadOnly || busy || aiCleanBusy || (stagedImport.rows || []).length === 0}
                       onClick={() => void handleRunAiCleanPreview()}
                       className="w-full min-h-[44px] sm:min-h-[36px] px-3 rounded-xl border border-slate-200/85 dark:border-white/15 bg-slate-50 dark:bg-[#14151a] hover:bg-slate-100 dark:hover:bg-white/[0.06] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
@@ -1990,9 +2057,14 @@ export function WeddingContactsView({
                       )}
                       <span>{aiCleanBusy ? 'Analyzing Contacts' : 'AI Clean & Group Families'}</span>
                     </button>
+                    {aiCleanError && (
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] dark:bg-amber-500/[0.12] px-3 py-2 text-[11px] font-medium text-amber-900 dark:text-amber-200 leading-snug">
+                        {aiCleanError}
+                      </div>
+                    )}
                     <button
                       type="button"
-                      disabled={busy || stagedImport.validRows === 0}
+                      disabled={isReadOnly || busy || stagedImport.validRows === 0}
                       onClick={() => void handleCommitImport()}
                       className="w-full min-h-[44px] sm:min-h-[36px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
@@ -2043,6 +2115,34 @@ export function WeddingContactsView({
         anchorEl={deleteTarget?.anchorEl}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <TahoeConfirmPopover
+        open={Boolean(confirmDiscardEdit)}
+        title="Discard Unsaved Contact Changes?"
+        description="You have unsaved edits on this contact. Discard them and close the editor?"
+        confirmLabel="Discard Changes"
+        tone="danger"
+        anchorEl={confirmDiscardEdit?.anchorEl}
+        onConfirm={() => {
+          const next = confirmDiscardEdit?.onContinue;
+          editDirtyRef.current = false;
+          setConfirmDiscardEdit(null);
+          if (next) next();
+        }}
+        onCancel={() => setConfirmDiscardEdit(null)}
+      />
+
+      <TahoeConfirmPopover
+        open={Boolean(confirmApplyAiAnchor)}
+        title="Apply Selected Cleanup Fixes?"
+        description={`Applies ${aiSelectedIds.length} AI cleanup suggestion(s) to your staged import list before saving to the Phonebook.`}
+        confirmLabel={`Apply ${aiSelectedIds.length} Fix(es)`}
+        tone="primary"
+        isBusy={aiCleanBusy}
+        anchorEl={confirmApplyAiAnchor}
+        onConfirm={() => void handleApplyAiClean()}
+        onCancel={() => setConfirmApplyAiAnchor(null)}
       />
 
       {aiCleanModalOpen && aiCleanPreview && (
@@ -2198,8 +2298,8 @@ export function WeddingContactsView({
               </button>
               <button
                 type="button"
-                disabled={aiCleanBusy || aiSelectedIds.length === 0}
-                onClick={() => void handleApplyAiClean()}
+                disabled={isReadOnly || aiCleanBusy || aiSelectedIds.length === 0}
+                onClick={(e) => setConfirmApplyAiAnchor(e.currentTarget)}
                 className="min-h-[44px] sm:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
               >
                 {aiCleanBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}

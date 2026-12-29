@@ -99,6 +99,50 @@ export interface WeddingCampaignLogItem {
   messagePreview: string;
 }
 
+export function localDateTimeInZoneToIso(
+  dateStr: string,
+  timeStr: string,
+  tz: string
+): string | undefined {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return undefined;
+  const safeTime = /^\d{2}:\d{2}$/.test(timeStr || '') ? timeStr : '10:00';
+  const [y, mo, d] = dateStr.split('-').map(Number);
+  const [h, mi] = safeTime.split(':').map(Number);
+  const utcGuess = Date.UTC(y, mo - 1, d, h, mi);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz || 'Asia/Kolkata',
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(new Date(utcGuess));
+    const map = new Map(parts.map((p) => [p.type, p.value]));
+    const tzAsUtc = Date.UTC(
+      Number(map.get('year')),
+      Number(map.get('month')) - 1,
+      Number(map.get('day')),
+      map.get('hour') === '24' ? 0 : Number(map.get('hour')),
+      Number(map.get('minute')),
+      Number(map.get('second'))
+    );
+    return new Date(utcGuess - (tzAsUtc - utcGuess)).toISOString();
+  } catch {
+    const dt = new Date(`${dateStr}T${safeTime}:00`);
+    return Number.isNaN(dt.getTime()) ? undefined : dt.toISOString();
+  }
+}
+
+export function parseLocalHour(timeStr: string): number | null {
+  const m = /^(\d{2}):\d{2}$/.exec((timeStr || '').trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  return Number.isFinite(h) ? h : null;
+}
+
 export const WEDDING_SENDER_EVENT = 'tharo-wedding-sender-updated';
 export const WEDDING_ACTIVE_CHANGED_EVENT = 'tharo:wedding-active-changed';
 
@@ -188,12 +232,12 @@ export const BUILTIN_WEDDING_TEMPLATES: WeddingTemplateItem[] = [
   },
   {
     id: 'tpl_memories_album',
-    name: 'tharo_wedding_memories_open_v1',
-    title: 'Post-Wedding Memories & Album Open',
+    name: 'tharo_wedding_thankyou_v1',
+    title: 'Post-Wedding Thank-You Note',
     category: 'MARKETING',
     status: 'APPROVED',
     language: 'en',
-    body: 'Ghani Khamma {{household_name}}! Relive celebration photos and thank-you notes now live on the Moments wall: {{portal_link}}',
+    body: 'Ghani Khamma {{household_name}}! Thank you from our families for blessing our celebration with your presence and warm wishes: {{portal_link}}',
   },
 ];
 
@@ -256,6 +300,7 @@ export interface ActiveWeddingBundleValue {
   loading: boolean;
   loadFailed: boolean;
   sseConnected: boolean;
+  canEditActiveWedding: boolean;
   reload: () => Promise<void>;
   silentReload: () => Promise<void>;
   subscribeToWeddingSse: (handler: WeddingSseEventHandler) => () => void;
@@ -645,7 +690,7 @@ function useActiveWeddingBundleState(
           if (disposed || authStoppedRef.current) return;
 
           // 401/403 stop-retry guard before scheduling reconnect
-          void fetch('/api/wedding/planner/agency', { credentials: 'include' })
+          void fetch(`${sseBase}/api/wedding/planner/agency`, { credentials: 'include' })
             .then((res) => {
               if (disposed) return;
               if (res.status === 401 || res.status === 403) {
@@ -722,6 +767,7 @@ function useActiveWeddingBundleState(
 
   const reload = useCallback(() => load(false), [load]);
   const silentReload = useCallback(() => load(true), [load]);
+  const canEditActiveWedding = wedding?.myAccess !== 'view';
 
   return useMemo(
     () => ({
@@ -739,6 +785,7 @@ function useActiveWeddingBundleState(
       loading,
       loadFailed,
       sseConnected,
+      canEditActiveWedding,
       reload,
       silentReload,
       subscribeToWeddingSse,
@@ -760,6 +807,7 @@ function useActiveWeddingBundleState(
       loading,
       loadFailed,
       sseConnected,
+      canEditActiveWedding,
       reload,
       silentReload,
       subscribeToWeddingSse,

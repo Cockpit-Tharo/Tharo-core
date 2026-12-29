@@ -14,6 +14,7 @@ import { WhatsAppEmojiPicker } from '@/components/chats/WhatsAppEmojiPicker';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
+import { localDateTimeInZoneToIso } from '../planner/weddingTopBarShared';
 import type { WeddingChatMessageItem, WeddingChatThread } from './useWeddingChats';
 
 interface WeddingComposerQuickBarProps {
@@ -23,6 +24,7 @@ interface WeddingComposerQuickBarProps {
   venueTimezone?: string;
   templates: any[];
   sending: boolean;
+  isReadOnly?: boolean;
   replyingTo?: WeddingChatMessageItem | null;
   onClearReply?: () => void;
   onSend: (payload: {
@@ -64,6 +66,7 @@ export function WeddingComposerQuickBar({
   venueTimezone = 'Asia/Kolkata',
   templates,
   sending,
+  isReadOnly = false,
   replyingTo,
   onClearReply,
   onSend,
@@ -99,13 +102,12 @@ export function WeddingComposerQuickBar({
 
   const buildScheduledIso = (): string | undefined => {
     if (!scheduleDate) return undefined;
-    const iso = `${scheduleDate}T${scheduleTime || '10:00'}:00`;
-    const dt = new Date(iso);
-    return Number.isNaN(dt.getTime()) ? undefined : dt.toISOString();
+    return localDateTimeInZoneToIso(scheduleDate, scheduleTime || '10:00', venueTimezone);
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (isReadOnly) return;
     const trimmed = text.trim();
     if (!trimmed || sending) return;
     if (windowClosed && !selectedTemplate) {
@@ -132,8 +134,10 @@ export function WeddingComposerQuickBar({
     onClearReply?.();
   };
 
-  const applyTemplate = (tpl: any) => {
+  const renderTemplateBodyPreview = (rawBody: string): string => {
     const primaryMember = thread.household?.members?.[0]?.fullName || thread.title;
+    const salutation = thread.household?.salutation || 'Dear';
+    const hhName = thread.household?.householdName || thread.title;
     const activeCeremony =
       ceremonies.find((c) => c?.liveState === 'live') ||
       ceremonies.find((c) => c?.liveState === 'upcoming') ||
@@ -153,16 +157,30 @@ export function WeddingComposerQuickBar({
           }
         })()
       : 'Evening';
-    const rendered = String(tpl.body || '')
-      .replaceAll('{{salutation}}', thread.household?.salutation || 'Dear')
-      .replaceAll('{{household_name}}', thread.household?.householdName || thread.title)
+    const cerTitle = activeCeremony?.title || 'Wedding Ceremony';
+    const venueLabel = activeCeremony?.venueName || 'Wedding Venue';
+    const dressLabel = activeCeremony?.dressCode || 'Festive Indian';
+    const portalUrl = thread.portalUrl || '';
+
+    return String(rawBody || '')
+      .replaceAll('{{salutation}}', salutation)
+      .replaceAll('{{household_name}}', hhName)
       .replaceAll('{{member_name}}', primaryMember)
       .replaceAll('{{wedding_title}}', weddingTitle)
-      .replaceAll('{{ceremony_title}}', activeCeremony?.title || 'Wedding Ceremony')
-      .replaceAll('{{venue}}', activeCeremony?.venueName || 'Wedding Venue')
+      .replaceAll('{{ceremony_title}}', cerTitle)
+      .replaceAll('{{venue}}', venueLabel)
       .replaceAll('{{start_time}}', formattedCeremonyTime)
-      .replaceAll('{{dress_code}}', activeCeremony?.dressCode || 'Festive Indian')
-      .replaceAll('{{portal_link}}', thread.portalUrl || '');
+      .replaceAll('{{dress_code}}', dressLabel)
+      .replaceAll('{{portal_link}}', portalUrl)
+      .replaceAll('{{1}}', `${salutation} ${hhName}`.trim())
+      .replaceAll('{{2}}', `${weddingTitle} · ${cerTitle}`.trim())
+      .replaceAll('{{3}}', `${venueLabel} (${formattedCeremonyTime})`.trim())
+      .replaceAll('{{4}}', dressLabel)
+      .replaceAll('{{5}}', portalUrl);
+  };
+
+  const applyTemplate = (tpl: any) => {
+    const rendered = renderTemplateBodyPreview(String(tpl.body || ''));
     setSelectedTemplate(tpl);
     setIsPrivateNote(false);
     setText(rendered);
@@ -190,17 +208,20 @@ export function WeddingComposerQuickBar({
             <button
               ref={templateGateBtnRef}
               type="button"
+              disabled={isReadOnly}
+              data-wedding-mutating="true"
               onClick={() => setQuickOpen((v) => !v)}
-              className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>Choose Template</span>
             </button>
             <button
               type="button"
-              disabled={thread.isUnlinked}
+              disabled={thread.isUnlinked || isReadOnly}
+              data-wedding-mutating="true"
               onClick={() => setIsPrivateNote(true)}
-              className="h-8 px-2.5 rounded-xl bg-white dark:bg-white/[0.08] border border-amber-300/80 dark:border-white/15 text-xs font-semibold text-amber-950 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+              className="h-8 px-2.5 rounded-xl bg-white dark:bg-[#1c1c22] border border-amber-300/80 dark:border-white/15 text-xs font-semibold text-amber-950 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>Private Note</span>
@@ -234,7 +255,7 @@ export function WeddingComposerQuickBar({
                     {tpl.title || tpl.name}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 line-clamp-2">
-                    {tpl.body}
+                    {renderTemplateBodyPreview(String(tpl.body || ''))}
                   </p>
                 </button>
               ))
@@ -388,7 +409,7 @@ export function WeddingComposerQuickBar({
 
         <button
           type="submit"
-          disabled={!text.trim() || sending}
+          disabled={!text.trim() || sending || isReadOnly}
           className={`h-8 [@media(pointer:coarse)]:h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition disabled:opacity-45 ${
             isPrivateNote
               ? 'bg-amber-600 hover:bg-amber-700 text-white'
@@ -427,7 +448,7 @@ export function WeddingComposerQuickBar({
                   {tpl.title || tpl.name}
                 </p>
                 <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 line-clamp-1">
-                  {tpl.body}
+                  {renderTemplateBodyPreview(String(tpl.body || ''))}
                 </p>
               </button>
             ))}
@@ -478,17 +499,22 @@ export function WeddingComposerQuickBar({
         ariaLabel="Schedule WhatsApp message"
       >
         <div className="p-3 space-y-2.5">
-          <p className="text-xs font-semibold text-slate-900 dark:text-white">Schedule Send Time</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-900 dark:text-white">Schedule Send Time</p>
+            <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 truncate max-w-[110px]">
+              {venueTimezone}
+            </span>
+          </div>
           <div className="space-y-2">
             <SalonDatePicker
               value={scheduleDate}
               onChange={(e) => setScheduleDate(e.target.value)}
-              className="w-full h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+              className="w-full h-8 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             />
             <SalonTimePicker
               value={scheduleTime}
               onChange={(e) => setScheduleTime(e.target.value)}
-              className="w-full h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+              className="w-full h-8 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             />
           </div>
           <div className="flex justify-end gap-1.5">

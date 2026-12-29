@@ -115,6 +115,7 @@ import {
 import {
   pluralize,
   WEDDING_SLATE_INPUT_CLASS,
+  WeddingReadOnlyGuard,
 } from './WeddingFormControls';
 
 function extractTemplateVars(body: string): string[] {
@@ -140,6 +141,7 @@ function highlightTemplateTokens(body: string): React.ReactNode {
 
 import { WeddingPaperTemplateEditor } from './WeddingPaperTemplateEditor';
 import { WeddingAutomateCanvasView } from './WeddingAutomateCanvasView';
+import { WeddingSenderSetupPanel } from './WeddingSenderSetupPanel';
 export { WeddingWhatsAppChatsView } from './WeddingWhatsAppChatsView';
 export { WeddingBroadcastView } from './WeddingBroadcastView';
 export {
@@ -154,18 +156,24 @@ export {
 export function WeddingTemplatesView({
   onNavigateWeddingSubTab,
   onSelectForBroadcast,
+  isReadOnly = false,
   embedded = false,
   externalShowKpiWidgets,
 }: {
   isDarkMode?: boolean;
+  isReadOnly?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
   onSelectForBroadcast?: (templateBody: string) => void;
   embedded?: boolean;
   externalShowKpiWidgets?: boolean;
 }) {
-  const { wedding, templates, wabaConfig: senderCfg, silentReload } = useActiveWeddingBundle({
-    skipCoreData: true,
-  });
+  const { wedding, templates, wabaConfig: senderCfg, silentReload, canEditActiveWedding } =
+    useActiveWeddingBundle({
+      skipCoreData: true,
+    });
+  const effectiveReadOnly = Boolean(
+    isReadOnly || canEditActiveWedding === false || wedding?.myAccess === 'view'
+  );
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'ALL' | 'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'PENDING_META' | 'DRAFT' | 'REJECTED'>('ALL');
@@ -411,10 +419,11 @@ export function WeddingTemplatesView({
         method: 'POST',
       });
       await silentReload();
+      const isLiveMeta = res?.mode === 'meta_graph' || Boolean(res?.liveMetaChecked);
       setTplNotice({
         id: String(Date.now()),
-        message: `Synced ${res?.syncedCount ?? 0} Meta template status updates${
-          res?.liveMetaChecked ? '' : ' (local status ledger)'
+        message: `Synced ${res?.syncedCount ?? 0} Meta template status update(s)${
+          isLiveMeta ? ' via Meta Graph' : ' (local status ledger)'
         }`,
         tone: 'success',
       });
@@ -484,7 +493,7 @@ export function WeddingTemplatesView({
       )}
 
       <div
-        id={embedded ? undefined : 'wedding-os-workspace'}
+        id={embedded ? undefined : 'wedding-templates-workspace'}
         data-wedding-surface="true"
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
@@ -494,12 +503,16 @@ export function WeddingTemplatesView({
             : '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4'
         }
       >
+        <WeddingReadOnlyGuard isReadOnly={effectiveReadOnly}>
         {isCreateOpen ? (
           <WeddingPaperTemplateEditor
             initialTemplate={
               editingTemplateId ? templates.find((t) => t.id === editingTemplateId) || null : null
             }
+            weddingId={wedding?._id ? String(wedding._id) : undefined}
             weddingTitle={wedding?.title || 'Wedding Celebration'}
+            isReadOnly={effectiveReadOnly}
+            onNavigateWeddingSubTab={onNavigateWeddingSubTab}
             onSaved={async (saved, msg) => {
               setIsCreateOpen(false);
               setEditingTemplateId(null);
@@ -810,27 +823,33 @@ export function WeddingTemplatesView({
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                   ]),
                 }}
-                items={[
-                  {
-                    id: 'sync-meta-templates',
-                    label: savingTpl ? 'Syncing Meta' : 'Sync Meta Statuses',
-                    icon: <RefreshCw className="w-3.5 h-3.5" />,
-                    disabled: savingTpl,
-                    onClick: () => void handleSyncMetaTemplates(),
-                  },
-                ]}
+                items={
+                  effectiveReadOnly
+                    ? []
+                    : [
+                        {
+                          id: 'sync-meta-templates',
+                          label: savingTpl ? 'Syncing Meta' : 'Sync Meta Statuses',
+                          icon: <RefreshCw className="w-3.5 h-3.5" />,
+                          disabled: savingTpl,
+                          onClick: () => void handleSyncMetaTemplates(),
+                        },
+                      ]
+                }
               />
-              <SalonToolbarPrimaryButton
-                label="Create Template"
-                mobileLabel="Create"
-                compact={filterController.isToolbarCompact || filterController.isRightDocked}
-                icon={<Plus className="w-3.5 h-3.5" />}
-                onClick={() => {
-                  setEditingTemplateId(null);
-                  setSelectedTemplate(null);
-                  setIsCreateOpen(true);
-                }}
-              />
+              {!effectiveReadOnly && (
+                <SalonToolbarPrimaryButton
+                  label="Create Template"
+                  mobileLabel="Create"
+                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  onClick={() => {
+                    setEditingTemplateId(null);
+                    setSelectedTemplate(null);
+                    setIsCreateOpen(true);
+                  }}
+                />
+              )}
             </div>
           </SalonToolbarBar>
 
@@ -988,7 +1007,7 @@ export function WeddingTemplatesView({
                                       tooltip="Preview & Simulator"
                                       label={`Preview ${tpl.title}`}
                                     />
-                                    {tpl.isCustom && (
+                                    {!effectiveReadOnly && tpl.isCustom && (
                                       <button
                                         type="button"
                                         onClick={(e) => {
@@ -1002,19 +1021,21 @@ export function WeddingTemplatesView({
                                         <Pencil className="w-3.5 h-3.5" />
                                       </button>
                                     )}
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void handleDuplicateTemplate(tpl);
-                                      }}
-                                      aria-label={`Duplicate ${tpl.title}`}
-                                      data-tahoe-tooltip="Duplicate Template"
-                                      className={getSalonTableIconBtnClass('default')}
-                                    >
-                                      <Copy className="w-3.5 h-3.5" />
-                                    </button>
-                                    {tpl.isCustom && (
+                                    {!effectiveReadOnly && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void handleDuplicateTemplate(tpl);
+                                        }}
+                                        aria-label={`Duplicate ${tpl.title}`}
+                                        data-tahoe-tooltip="Duplicate Template"
+                                        className={getSalonTableIconBtnClass('default')}
+                                      >
+                                        <Copy className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    {!effectiveReadOnly && tpl.isCustom && (
                                       <button
                                         type="button"
                                         onClick={(e) => {
@@ -1157,7 +1178,7 @@ export function WeddingTemplatesView({
                                 tooltip="Preview template"
                                 label={`Preview ${tpl.title}`}
                               />
-                              {tpl.isCustom && (
+                              {!effectiveReadOnly && tpl.isCustom && (
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1171,19 +1192,21 @@ export function WeddingTemplatesView({
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleDuplicateTemplate(tpl);
-                                }}
-                                aria-label={`Duplicate ${tpl.title}`}
-                                data-tahoe-tooltip="Duplicate Template"
-                                className={getSalonTableIconBtnClass('default')}
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
-                              {tpl.isCustom && (
+                              {!effectiveReadOnly && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleDuplicateTemplate(tpl);
+                                  }}
+                                  aria-label={`Duplicate ${tpl.title}`}
+                                  data-tahoe-tooltip="Duplicate Template"
+                                  className={getSalonTableIconBtnClass('default')}
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {!effectiveReadOnly && tpl.isCustom && (
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1250,7 +1273,7 @@ export function WeddingTemplatesView({
                     <SalonDrawerActionsMenu
                       ariaLabel="Template actions"
                       actions={[
-                        ...(selectedTemplate.isCustom
+                        ...(!effectiveReadOnly && selectedTemplate.isCustom
                           ? [
                               {
                                 id: 'edit-tpl',
@@ -1260,13 +1283,17 @@ export function WeddingTemplatesView({
                               },
                             ]
                           : []),
-                        {
-                          id: 'dup-tpl',
-                          label: 'Duplicate Template',
-                          icon: <Copy className="w-3.5 h-3.5" />,
-                          onSelect: () => void handleDuplicateTemplate(selectedTemplate),
-                        },
-                        ...(selectedTemplate.isCustom
+                        ...(!effectiveReadOnly
+                          ? [
+                              {
+                                id: 'dup-tpl',
+                                label: 'Duplicate Template',
+                                icon: <Copy className="w-3.5 h-3.5" />,
+                                onSelect: () => void handleDuplicateTemplate(selectedTemplate),
+                              },
+                            ]
+                          : []),
+                        ...(!effectiveReadOnly && selectedTemplate.isCustom
                           ? [
                               {
                                 id: 'del-tpl',
@@ -1315,7 +1342,7 @@ export function WeddingTemplatesView({
                   maxWidthClass="max-w-[288px]"
                   statusTone="light"
                   statusBarClassName="bg-[#075e54]"
-                  screenClassName="bg-[#efeae2] dark:bg-[#0b141a]"
+                  screenClassName="bg-[#efeae2] dark:bg-[#131316]"
                 >
                   <div className="px-3.5 py-2 bg-[#075e54] text-white flex items-center gap-2">
                     <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center text-[10px] font-bold">
@@ -1460,6 +1487,7 @@ export function WeddingTemplatesView({
         </div>
         </>
         )}
+        </WeddingReadOnlyGuard>
       </div>
 
       <TahoeConfirmPopover
@@ -1493,14 +1521,20 @@ type ConnectorPanelKey =
   | null;
 
 export function WeddingConnectorsView({
+  isReadOnly = false,
   onNavigateWeddingSubTab,
 }: {
   isDarkMode?: boolean;
+  isReadOnly?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
 }) {
-  const { wedding, wabaConfig: senderCfg, reload, silentReload, loading, loadFailed } = useActiveWeddingBundle({
-    skipCoreData: true,
-  });
+  const { wedding, wabaConfig: senderCfg, reload, silentReload, loading, loadFailed, canEditActiveWedding } =
+    useActiveWeddingBundle({
+      skipCoreData: true,
+    });
+  const effectiveReadOnly = Boolean(
+    isReadOnly || canEditActiveWedding === false || wedding?.myAccess === 'view'
+  );
   const [category, setCategory] = useState<'all' | 'senders' | 'sync' | 'security'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'table' | 'atlas'>('grid');
@@ -1512,6 +1546,7 @@ export function WeddingConnectorsView({
     activePanel !== null,
     'wedding-os-workspace'
   );
+  const formDirtyRef = useRef(false);
   const connectorsScrollRef = useRef<HTMLDivElement | null>(null);
   const [highlightedConnectorId, triggerConnectorPulse] = useSalonAtlasReturnPulse();
 
@@ -1571,6 +1606,7 @@ export function WeddingConnectorsView({
   };
 
   useEffect(() => {
+    if (formDirtyRef.current) return;
     if (senderCfg.mode === 'agency_waba') {
       setBrandName(
         senderCfg.brandName && senderCfg.brandName !== 'Wedding Invite'
@@ -1676,6 +1712,7 @@ export function WeddingConnectorsView({
       });
       setAccessTokenInput('');
       setShowAccessToken(false);
+      formDirtyRef.current = false;
       await silentReload();
       if (typeof window !== 'undefined') window.dispatchEvent(new Event(WEDDING_SENDER_EVENT));
       notifyConnector(
@@ -1708,6 +1745,7 @@ export function WeddingConnectorsView({
           ...(senderCfg.mode === 'agency_waba' ? { mode: 'agency_waba' } : {}),
         }),
       });
+      formDirtyRef.current = false;
       await silentReload();
       if (typeof window !== 'undefined') window.dispatchEvent(new Event(WEDDING_SENDER_EVENT));
       notifyConnector(`Saved Display Brand Name "${trimmed}"`, 'success');
@@ -1757,7 +1795,7 @@ export function WeddingConnectorsView({
       setPoolLabel('');
       notifyConnector(
         res?.detectedMode === 'coexistence' || res?.detectedMode === 'coex'
-          ? `Connected WhatsApp Business App (CoEx QR) for "${effectiveLabel}" — replies synced to phone & CRM`
+          ? `Connected WhatsApp Business App (CoEx QR) for "${effectiveLabel}" — replies synced to phone & Wedding Chats`
           : `Connected Cloud API WhatsApp number for "${effectiveLabel}" via Meta v5`,
         'success'
       );
@@ -1846,7 +1884,7 @@ export function WeddingConnectorsView({
         name: 'Meta Cloud API Webhook',
         statusLabel: webhookCallbackUrl ? 'Configured' : 'Inactive',
         isActiveSender: Boolean(webhookCallbackUrl),
-        tagline: 'Inbound WhatsApp delivery receipts, CoEx echoes, and reply triage webhook callback URL',
+        tagline: 'Inbound WhatsApp delivery receipts, CoEx echoes, and reply webhook callback URL',
         detail: webhookCallbackUrl,
         specs: ['HMAC-SHA256 Signed', 'Fail-Closed Verify Token'],
         icon: <Link2 className="w-5 h-5 text-emerald-700 dark:text-emerald-300" />,
@@ -1864,7 +1902,7 @@ export function WeddingConnectorsView({
               typeof window !== 'undefined' && (window.location.host.startsWith('weds.') ? '' : '/weds')
             }/${wedding.subdomainSlug}/calendar.ics`
           : 'Configure wedding subdomain slug in Setup to publish .ics feed',
-        specs: ['Dynamic Delay Sync', 'Gate 1 Filtered'],
+        specs: ['Dynamic Delay Sync', 'Invited Families Only'],
         icon: <CalendarDays className="w-5 h-5 text-teal-700 dark:text-teal-300" />,
         iconBg: 'bg-teal-500/12',
       },
@@ -1888,7 +1926,7 @@ export function WeddingConnectorsView({
         isActiveSender: true,
         tagline: 'Captures inbound guest metadata & wa.me jump links without downloading voice notes',
         detail: 'Metadata + Open in WhatsApp only',
-        specs: ['Zero Server Audio', '1-Click Triage'],
+        specs: ['Zero Server Audio', '1-Click Chat Open'],
         icon: <MicOff className="w-5 h-5 text-slate-700 dark:text-zinc-300" />,
         iconBg: 'bg-slate-500/12',
       },
@@ -1954,34 +1992,48 @@ export function WeddingConnectorsView({
       </header>
 
       <div
-        id="wedding-os-workspace"
+        id="wedding-connectors-workspace"
         data-wedding-surface="true"
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
         className="@container flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4"
       >
+        <WeddingReadOnlyGuard isReadOnly={effectiveReadOnly}>
         <SalonKpiStrip visible columns={4}>
           <SalonKpiCard
             label="Connectors Ready"
-            value={6}
+            value={connectorCards.length}
             subtext="WhatsApp, Webhooks, .ics & Vault"
             tone="teal"
             isActive={category === 'all'}
             onClick={() => setCategory('all')}
-            microVisual={<MicroGradientRing pct={100} tone="teal" sizePx={36} />}
+            microVisual={
+              <MicroGradientRing
+                pct={
+                  connectorCards.length > 0
+                    ? Math.round(
+                        (connectorCards.filter((c) => c.isActiveSender).length / connectorCards.length) *
+                          100
+                      )
+                    : 0
+                }
+                tone="teal"
+                sizePx={36}
+              />
+            }
           />
           <SalonKpiCard
             label="Active Sender"
             value={senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
-            subtext={senderCfg.mode === 'platform_shared' ? 'Shared instant line' : ownPhone}
+            subtext={senderCfg.mode === 'platform_shared' ? 'Shared instant line' : ownPhone || 'Own WABA line'}
             tone="blue"
             isActive={category === 'senders'}
             onClick={() => setCategory((prev) => (prev === 'senders' ? 'all' : 'senders'))}
           />
           <SalonKpiCard
             label="Live Sync Endpoints"
-            value="2 / 2"
-            subtext="Meta Webhook & Apple/Google .ics"
+            value={wedding?.subdomainSlug ? '2 / 2' : '1 / 2'}
+            subtext={wedding?.subdomainSlug ? 'Meta Webhook & Apple/Google .ics' : 'Meta Webhook ready · Add slug for .ics'}
             tone="amber"
             isActive={category === 'sync'}
             onClick={() => setCategory((prev) => (prev === 'sync' ? 'all' : 'sync'))}
@@ -2123,7 +2175,10 @@ export function WeddingConnectorsView({
                 icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
                 label="Refresh connector status"
                 title="Refresh connector status"
-                onClick={() => void reload()}
+                onClick={() => {
+                  formDirtyRef.current = false;
+                  void reload();
+                }}
               />
             </div>
           </SalonToolbarBar>
@@ -2147,8 +2202,8 @@ export function WeddingConnectorsView({
                         <div className="h-2.5 w-20 rounded bg-slate-200/60 dark:bg-white/10" />
                       </div>
                     </div>
-                    <div className="h-8 rounded-lg bg-slate-200/60 dark:bg-white/[0.06]" />
-                    <div className="h-8 rounded-xl bg-slate-200/60 dark:bg-white/[0.06]" />
+                    <div className="h-8 rounded-lg bg-slate-200/60 dark:bg-[#17181b]" />
+                    <div className="h-8 rounded-xl bg-slate-200/60 dark:bg-[#17181b]" />
                   </div>
                 ))}
               </div>
@@ -2607,7 +2662,7 @@ export function WeddingConnectorsView({
                         notifyConnector(err?.message || 'Failed to save wedding sender override', 'error');
                       }
                     }}
-                    className="h-9 w-full rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] px-3 text-base md:text-xs"
+                    className="h-9 w-full rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs"
                   >
                     <option value="">Use Agency Default Sender ({senderCfg.brandName})</option>
                     {(senderCfg.wabaPool || []).map((p) => (
@@ -2631,7 +2686,7 @@ export function WeddingConnectorsView({
                         type="text"
                         value={hostInviteName}
                         onChange={(e) => setHostInviteName(e.target.value)}
-                        placeholder="Host Name (e.g. Kabir)"
+                        placeholder="Host Name (e.g. Rajesh)"
                         className={`${WEDDING_SLATE_INPUT_CLASS} sm:w-36 !h-8`}
                       />
                       <input
@@ -2671,6 +2726,16 @@ export function WeddingConnectorsView({
                 </div>
               )}
             </div>
+
+            {wedding && (
+              <div className="mt-4">
+                <WeddingSenderSetupPanel
+                  wedding={wedding}
+                  isReadOnly={effectiveReadOnly}
+                  onSaved={silentReload}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -2706,7 +2771,7 @@ export function WeddingConnectorsView({
               {/* Chat list & Tap Card Preview */}
               <div className="space-y-2.5">
                 <p className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">In Their Chat List</p>
-                <div className="rounded-xl bg-[#111b21] text-white px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="rounded-xl bg-[#17181b] border border-white/10 text-white px-3.5 py-2.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-9 h-9 rounded-full bg-rose-900/60 border border-white/15 flex items-center justify-center shrink-0 text-xs font-semibold">
                       WI
@@ -2725,7 +2790,7 @@ export function WeddingConnectorsView({
                   ↓ when guests tap the sender
                 </div>
 
-                <div className="rounded-xl bg-[#111b21] text-white p-3.5 text-center space-y-1">
+                <div className="rounded-xl bg-[#17181b] border border-white/10 text-white p-3.5 text-center space-y-1">
                   <div className="w-10 h-10 rounded-full bg-rose-900/60 border border-white/15 flex items-center justify-center mx-auto text-xs font-semibold">
                     WI
                   </div>
@@ -2737,7 +2802,8 @@ export function WeddingConnectorsView({
 
               <button
                 type="button"
-                disabled={savingSender}
+                data-wedding-mutating="true"
+                disabled={effectiveReadOnly || savingSender}
                 onClick={() => void selectSharedNumber()}
                 className="mt-auto w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
@@ -2771,7 +2837,7 @@ export function WeddingConnectorsView({
                 </button>
               </div>
 
-              <div className="rounded-xl bg-[#111b21] text-white p-3.5 text-center space-y-1">
+              <div className="rounded-xl bg-[#17181b] border border-white/10 text-white p-3.5 text-center space-y-1">
                 <div className="w-10 h-10 rounded-full bg-teal-800/70 border border-white/15 flex items-center justify-center mx-auto text-xs font-semibold">
                   {(brandName || wedding?.title || 'WS').slice(0, 2).toUpperCase()}
                 </div>
@@ -2794,13 +2860,17 @@ export function WeddingConnectorsView({
                     ref={brandRef}
                     type="text"
                     value={brandName}
-                    onChange={(e) => setBrandName(e.target.value)}
+                    onChange={(e) => {
+                      formDirtyRef.current = true;
+                      setBrandName(e.target.value);
+                    }}
                     placeholder={wedding?.title || 'e.g. Kapoor Wedding Desk'}
-                    className="flex-1 min-w-0 h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                    className="flex-1 min-w-0 h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs text-slate-900 dark:text-white"
                   />
                   <button
                     type="button"
-                    disabled={savingSender || brandName.trim().length < 2}
+                    data-wedding-mutating="true"
+                    disabled={effectiveReadOnly || savingSender || brandName.trim().length < 2}
                     onClick={() => void saveBrandNameOnly()}
                     className="h-9 px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
                   >
@@ -2810,7 +2880,7 @@ export function WeddingConnectorsView({
               </div>
 
               {/* Primary 1-Click Meta v5 QR Connect + Coex Checklist */}
-              <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-teal-500/25 p-3 space-y-2.5">
+              <div className="rounded-xl bg-white/85 dark:bg-[#17181b] border border-teal-500/25 p-3 space-y-2.5">
                 <div className="space-y-0.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-white">
                     1-Click Meta Embedded Signup v5 (Coex QR)
@@ -2834,7 +2904,8 @@ export function WeddingConnectorsView({
 
                 <button
                   type="button"
-                  disabled={launchingMetaCoex || !senderCfg.metaAppId || !senderCfg.metaConfigId}
+                  data-wedding-mutating="true"
+                  disabled={effectiveReadOnly || launchingMetaCoex || !senderCfg.metaAppId || !senderCfg.metaConfigId}
                   onClick={() => void handleLaunchWeddingMetaCoex('agency_primary', brandName)}
                   className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
@@ -2863,8 +2934,11 @@ export function WeddingConnectorsView({
                       type="tel"
                       data-salon-phone="true"
                       value={ownPhone}
-                      onChange={(e) => setOwnPhone(e.target.value)}
-                      className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
+                      onChange={(e) => {
+                        formDirtyRef.current = true;
+                        setOwnPhone(e.target.value);
+                      }}
+                      className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
                     />
                   </label>
 
@@ -2877,9 +2951,12 @@ export function WeddingConnectorsView({
                         ref={phoneIdRef}
                         type="text"
                         value={phoneNumberId}
-                        onChange={(e) => setPhoneNumberId(e.target.value)}
+                        onChange={(e) => {
+                          formDirtyRef.current = true;
+                          setPhoneNumberId(e.target.value);
+                        }}
                         placeholder="1098..."
-                        className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs font-mono text-slate-900 dark:text-white"
+                        className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs font-mono text-slate-900 dark:text-white"
                       />
                     </label>
                     <label className="block space-y-1">
@@ -2890,9 +2967,12 @@ export function WeddingConnectorsView({
                         ref={wabaIdRef}
                         type="text"
                         value={wabaId}
-                        onChange={(e) => setWabaId(e.target.value)}
+                        onChange={(e) => {
+                          formDirtyRef.current = true;
+                          setWabaId(e.target.value);
+                        }}
                         placeholder="2147..."
-                        className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs font-mono text-slate-900 dark:text-white"
+                        className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs font-mono text-slate-900 dark:text-white"
                       />
                     </label>
                   </div>
@@ -2905,13 +2985,16 @@ export function WeddingConnectorsView({
                       <input
                         type={showAccessToken ? 'text' : 'password'}
                         value={accessTokenInput}
-                        onChange={(e) => setAccessTokenInput(e.target.value)}
+                        onChange={(e) => {
+                          formDirtyRef.current = true;
+                          setAccessTokenInput(e.target.value);
+                        }}
                         placeholder={
                           senderCfg.hasAccessToken
                             ? `Encrypted token saved (${senderCfg.accessTokenMask || '••••'}) — leave blank to keep`
                             : 'Paste Meta Graph System User token'
                         }
-                        className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 pl-3 pr-9 text-base md:text-xs font-mono text-slate-900 dark:text-white"
+                        className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 pl-3 pr-9 text-base md:text-xs font-mono text-slate-900 dark:text-white"
                       />
                       <button
                         type="button"
@@ -2928,7 +3011,10 @@ export function WeddingConnectorsView({
               <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 py-2.5">
                 <TahoeSwitchRow
                   checked={coEx}
-                  onChange={setCoEx}
+                  onChange={(next) => {
+                    formDirtyRef.current = true;
+                    setCoEx(next);
+                  }}
                   title="Sync mobile WhatsApp replies (CoEx Echo)"
                   description="Mirrors hand-typed WhatsApp Business app replies directly into Wedding Chats"
                   size="mini"
@@ -2938,7 +3024,7 @@ export function WeddingConnectorsView({
 
               <button
                 type="submit"
-                disabled={savingSender}
+                disabled={effectiveReadOnly || savingSender}
                 className="mt-auto w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 {savingSender
@@ -2960,7 +3046,7 @@ export function WeddingConnectorsView({
                     Meta Cloud API Webhook Setup
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Connect Meta Developer Console to Wedding OS reply triage &amp; CoEx
+                    Connect Meta Developer Console to Wedding OS WhatsApp Chats &amp; CoEx
                   </p>
                 </div>
                 <button
@@ -2973,7 +3059,7 @@ export function WeddingConnectorsView({
                 </button>
               </div>
 
-              <div className="space-y-2 rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3">
+              <div className="space-y-2 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
                 <p className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                   Callback URL
                 </p>
@@ -2986,14 +3072,14 @@ export function WeddingConnectorsView({
                     await copyTextSafe(webhookCallbackUrl);
                     notifyConnector('Copied Meta Cloud API Webhook URL', 'info');
                   }}
-                  className="h-8 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/15 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#1c1c22] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Copy className="w-3 h-3" />
                   <span>Copy Webhook URL</span>
                 </button>
               </div>
 
-              <div className="space-y-1.5 rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3 text-xs text-slate-600 dark:text-zinc-300">
+              <div className="space-y-1.5 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 text-xs text-slate-600 dark:text-zinc-300">
                 <p className="font-semibold text-slate-800 dark:text-zinc-100 text-[11px]">
                   Verification &amp; Subscribed Fields
                 </p>
@@ -3004,10 +3090,10 @@ export function WeddingConnectorsView({
 
               <button
                 type="button"
-                onClick={() => onNavigateWeddingSubTab('triage')}
+                onClick={() => onNavigateWeddingSubTab('chats')}
                 className="mt-auto w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
               >
-                Open Reply Triage Queue
+                Open Wedding Chats
               </button>
             </div>
           )}
@@ -3038,7 +3124,7 @@ export function WeddingConnectorsView({
                   : 'Inbound WhatsApp voice notes never download audio files to Tharo storage; planners click Open in WhatsApp safely.'}
               </p>
               {activePanel === 'ics_feed' && wedding?.subdomainSlug && (
-                <div className="space-y-2 rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3">
+                <div className="space-y-2 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
                   <p className="text-[11px] font-mono break-all text-slate-700 dark:text-zinc-200">
                     {buildWeddingAbsoluteUrl(wedding.subdomainSlug, 'calendar.ics')}
                   </p>
@@ -3049,7 +3135,7 @@ export function WeddingConnectorsView({
                         await copyTextSafe(buildWeddingAbsoluteUrl(wedding.subdomainSlug, 'calendar.ics'));
                         notifyConnector('Copied live Calendar (.ics) feed URL', 'info');
                       }}
-                      className="h-8 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/15 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                      className="h-8 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#1c1c22] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Copy className="w-3 h-3" />
                       <span>Copy Feed URL</span>
@@ -3084,6 +3170,7 @@ export function WeddingConnectorsView({
           )}
         </SalonSplitInspector>
         </div>
+        </WeddingReadOnlyGuard>
       </div>
 
       <SalonValidationPopover error={validationErr} onDismiss={() => setValidationErr(null)} />
@@ -3098,14 +3185,17 @@ export function WeddingConnectorsView({
 
 export function WeddingAutomationsView({
   isDarkMode,
+  isReadOnly = false,
   onNavigateWeddingSubTab,
 }: {
   isDarkMode?: boolean;
+  isReadOnly?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
 }) {
   return (
     <WeddingAutomateCanvasView
       isDarkMode={isDarkMode}
+      isReadOnly={isReadOnly}
       onNavigateWeddingSubTab={onNavigateWeddingSubTab}
     />
   );
@@ -3180,6 +3270,7 @@ export function WeddingSuggestionsView({
   const fallbackEngine = useWeddingSuggestions({
     activeTab: 'suggestions',
     currentSubTab: 'dashboard',
+    activeWeddingId: wedding?._id ? String(wedding._id) : null,
   });
 
   const {
@@ -3234,7 +3325,7 @@ export function WeddingSuggestionsView({
 
   return (
     <div
-      id="wedding-os-workspace"
+      id="wedding-suggestions-workspace"
       data-wedding-surface="true"
       data-tharo-workspace="true"
       data-salon-mint-selects="true"
@@ -3352,7 +3443,15 @@ export function WeddingSuggestionsView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              resolvedPageGuide.steps.length === 1
+                ? 'md:grid-cols-1'
+                : resolvedPageGuide.steps.length === 2
+                ? 'md:grid-cols-2'
+                : 'md:grid-cols-3'
+            }`}
+          >
             {resolvedPageGuide.steps.map((step, idx) => {
               const hasTarget = Boolean(
                 step.targetTab || step.weddingSubTab || step.openSettingsSection || step.studioCommand
@@ -3401,7 +3500,7 @@ export function WeddingSuggestionsView({
       {/* Calm Initial Loading Skeleton */}
       {isRefreshing && !isReady && (
         <section aria-label="Loading live telemetry" className="space-y-3">
-          <div className="h-4 w-44 rounded-lg bg-slate-200/80 dark:bg-white/[0.08] animate-pulse" />
+          <div className="h-4 w-44 rounded-lg bg-slate-200/80 dark:bg-[#1c1c22] animate-pulse" />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {[0, 1, 2, 3, 4].map((idx) => (
               <div

@@ -683,6 +683,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   }, [
     onActiveWeddingLifecycleResolved,
     activeWedding?._id,
+    activeWedding?.myAccess,
     activeWedding?.status,
     activeWedding?.startDate,
     activeWedding?.endDate,
@@ -1856,6 +1857,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               <WeddingContactsView
                 activeWedding={activeWedding}
                 showKpiWidgets={showKpiWidgets}
+                isReadOnly={currentWeddingAccess === 'view'}
                 onPromotedToWedding={() => loadActiveWeddingDetails(activeWeddingId)}
                 onNavigateHouseholds={() => navigateSubTab('households')}
               />

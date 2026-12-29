@@ -1937,6 +1937,40 @@
   - Dead-endpoint scan outside Phase 4: `0` active hits in Phase 2–4 files (`11` hits remain solely in 4 retired/unmounted files: `TableQrUploadView.tsx`, `WeddingLiveControlView.tsx`, `WeddingRetentionArchiveView.tsx`, `WeddingShareLinksDrawer.tsx`).
   - Live interactive browser QA: not executed in this turn.
 
+---
+
+## Entry 051 — 2026-12-29 — Phase 5: Top-Bar WhatsApp Comms, Visual Automate Canvas, Suggestions & Isolated Pipo AI
+
+- **Who:** Ronak + AI Coding Assistant
+- **Base Commit:** `6fdb21d` (`develop`, local commit only — **NO `git push`**)
+- **Isolation:** Strictly inside Wedding writable scope (`kernel-os/src/wedding/**`, `kernel-os/src/core/pipo/wedding/**`, `web/src/components/weds/**`, `WEDDING_CHANGELOG.md`). **0 edits to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`), 0 edits to Zone 1B (`guest/**`, `themes/**`, `app/weds/**`), 0 edits to `.agents/rules/**`; Meta Graph / FB SDK `v27.0` preserved.**
+- **What Changed:**
+  1. **Backend Contracts & Route Polish (`kernel-os/src/wedding/**`, `kernel-os/src/core/pipo/wedding/**`):**
+     - `inboundReplyService.ts` & `plannerRoutes.ts`: widened `applyInboundReplyToOfficialRsvp` & `/replies/:replyId/apply` `mode` to `'attending' | 'maybe' | 'declined'` (`WOS-033` fix), added `'reopen'` on `/replies/unlinked-action`, fixed `/replies/assign-wedding` unlinked reconciliation, preserved `wabaConfig` counters/CoEx heartbeat fields in `serializeAgencyForClient` & `PATCH /waba-config`, accepted `phoneE164 ?? phone` on `PATCH /contacts/:contactId`, added `GET /planner/weddings/:weddingId/invite-cover-asset`, filtered retired automation keys (`daily_host_digest`, `post_wedding_album_blast`), and forwarded `err.code` on Pipo & ceremony override endpoints.
+     - `weddingAutomationService.ts`, `weddingWorkflowCatalog.ts`, `weddingWorkflowService.ts`: removed retired Daily Host Digest & Post-Wedding Album blueprints/starters (`6` active Quick Rule blueprints, `7` visual starter flows incl. `starter_post_wedding_thank_you`), scrubbed Ground Crew labels, and enforced required node config diagnostics (`CEREMONY_REQUIRED`, `TEMPLATE_OR_MESSAGE_REQUIRED`, `TAG_VALUE_REQUIRED`, `NOTIFICATION_MESSAGE_REQUIRED`).
+     - `weddingPipoCopilotService.ts` & test scripts: updated `suggestedActions` (`ceremonies`, `automation`), fail-closed `503 GEMINI_API_KEY_MISSING` guard in production, and updated `testPhase82WeddingAutomate.ts` / `testPhase82bWeddingAutomateCanvas.ts`.
+  2. **Shell, Contextual Page Guidance, Suggestions & Isolated Pipo AI (`web/src/components/weds/shell/**`, `WeddingPlannerHubView.tsx`):**
+     - **NEW** `weddingPageGuidance.ts` (`resolveWeddingPageGuidance`) & `useWeddingFrictionDetector.ts` (`WorkspaceActionEvent.timestamp`, 100% Wedding telemetry & task routes).
+     - `useWeddingSuggestions.ts`, `WeddingAppShell.tsx`, `WeddingPipoDrawer.tsx`: wedding-scoped persisted state, real metrics without fake Salon counts, `isReadOnly` / `WeddingReadOnlyGuard` gating across all top-bar surfaces, calm `503` / `GEMINI_API_KEY_MISSING` Pipo error handling + Retry, Neutral Obsidian surfaces, and legacy route normalization (`automate` -> `automation`, `retention_archive`/`triage` -> clean targets).
+  3. **Surface A — Isolated WhatsApp `Chats` (`web/src/components/weds/chats/**`):**
+     - Fixed `WOS-033` `Maybe` RSVP save, added `reopen` unlinked thread action, `isReadOnly` & `updatingPipoMode` guards, 2-button `Pipo 24×7 | Human` pill parity with amber Human active tint, unified viewport-clamped `<TahoeAnchoredPopover>` message reactions, shared `localDateTimeInZoneToIso` venue-timezone scheduler (`weddingTopBarShared.ts`), positional `{{1}}..{{5}}` template preview/substitution, and Neutral Obsidian `#17181b`/`#1c1c22` surfaces.
+  4. **Surface B & C — `WeddingBroadcastView.tsx` & `WeddingContactsView.tsx`:**
+     - `WeddingBroadcastView.tsx`: wired `WeddingReadOnlyGuard` + `effectiveReadOnly`, `"Pending RSVP · Non-Opted-Out"` Dashboard preset listener (`tharo:wedding-broadcast-preset`) + removable filter chip, full `dryRunPreview` invalidation, `AUTHENTICATION` -> `UTILITY` quick-template mapping, shared `localDateTimeInZoneToIso` scheduling with Quiet Hours advisory, anchored `Queue Official Invites` popover via `overflowWrapRef`, unique workspace DOM id, and scrubbed fake couple/gate/hex strings.
+     - `WeddingContactsView.tsx`: added `editDirtyRef` + `TahoeConfirmPopover` discard guard, calm `WeddingStatusTheme` sub-tag badges with `+N` overflow pills, `isReadOnly` locks, inline calm `503` error notice, and `TahoeConfirmPopover` confirmation before applying AI Fuzzy Contact Cleaner fixes.
+  5. **Surface D & E — `WeddingPaperTemplateEditor.tsx`, `WeddingSenderSetupPanel.tsx`, `WeddingTopBarViews.tsx` (`WeddingTemplatesView` & `WeddingConnectorsView`):**
+     - Added 1-click **"Use Wedding Invite Cover"** (`/invite-cover-asset` + `theme_design` deep link), `<= 1024`-char & balanced/sequential `{{token}}` validation, `dirtyRef` discard confirmation, `<1024px` single-scroll fix, `meta_graph` sync toast, and Neutral Obsidian previews.
+     - Mounted orphaned 3-tier `<WeddingSenderSetupPanel>` (with `isDirtyRef` background-refresh protection) inside `WeddingConnectorsView`, replaced fake KPI numbers (`6`, `"2 / 2"`) with dynamic state, scrubbed `CRM`/`triage`/`Gate 1 Filtered`/`Kabir`/`#111b21`/`dark:bg-white/[0.0*` hits, routed to `'chats'`, and enforced `isReadOnly`.
+  6. **Surface F & G — Visual `Automate` Canvas (`WeddingAutomateCanvasView.tsx`, `WeddingWorkflowCanvas2D.tsx`, `weddingWorkflowTypes.ts`, drawers/inspectors, `WeddingAutomateView.tsx`) & `WeddingSuggestionsView`:**
+     - Fixed cycle-safe Kahn topological `computeWeddingAutoLayout`, full client SSRF (`https://` public-only) & required-config diagnostics, `rightDrawerOffsetPx`-aware `handleFitView`, `focusNodeId` pan-to-error focus, `Delete`/`Backspace` multi-node removal, 2-finger pinch zoom, `isReadOnly` locks, and skipped/failed mobile step traces.
+     - Fixed Quick Rules **1 toggle = 1 PATCH** (removed cascade reloads), derived live active-rules count, deduplicated workspace DOM id, removed retired digest/album/Ground Crew options, and matched Contextual Page Guide column count dynamically to `steps.length` in `WeddingSuggestionsView`.
+- **Verification Results (Observed 2026-12-29):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`), `npm run build` (`EXIT=0`), and all 5 backend suites passed via cached `tsx` (`testPhase1StreamlinedBackend.ts` 13/13, `testPhase82WeddingAutomate.ts`, `testPhase82bWeddingAutomateCanvas.ts`, `testPhase83DualModePipo.ts`, `testPhase84CoupleStoryAndContactCleaner.ts` — all `EXIT=0`).
+  - `web`: `npx next typegen` (`EXIT=0`), `npx tsc --noEmit` (`EXIT=0`), `npm run build` (`EXIT=0`, Next.js 16.4.6 Turbopack, 19/19 static pages).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASSED (`EXIT=0`, `checked=32 files`)**.
+  - Phase 5 UI hygiene & dead-endpoint scans across all Phase 5 `web/src/components/weds/**` files: `0` hits (`CLEAN_ZERO_HITS`, `DEAD_ENDPOINT_ZERO_HITS`).
+  - Live interactive browser QA: not executed in this turn.
+
+
 
 
 
