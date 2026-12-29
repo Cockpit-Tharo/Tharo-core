@@ -15,6 +15,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.27-dev (29 December 2026)
+
+### Plan Recommender Range-Parser Bug Fix, Honest Salon/Clinic Tiers & Real Estate Commercial Bands (`kernel-os` + `uncomplic8`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 29 December 2026
+* **Feature / Modification (`kernel-os`, `uncomplic8`)**:
+  - **Fixed `parseUpperBoundCount('1-5') -> 15` Upsell Bug (`kernel-os/src/core/billing/planCatalog.ts`):**
+    - Replaced naive digit concatenation (`s.replace(/[^0-9]/g, '')`) with explicit regex range parsing (`(\d+) - (\d+)`, `(\d+)+`, single integer) so `'1-5'` parses as `5` instead of `15` (which previously forced every smallest-team user into Pro `₹4,999`).
+    - Decoupled Basic features (`POS billing`, `WhatsApp broadcasts`, up to 4 workflows, 1,000 AI credits) from Pro-only triggers so eligible single-location salons reliably receive `basic` (`₹2,499/mo`), including when `automationLevel` is `unsure`.
+  - **Vertical Pricing Alignment (`planCatalog.ts`, `uncomplic8/src/data/pricing.ts`, `tharoCoreClient.ts`, `PlanRecommenderQuiz.tsx`):**
+    - Added transparent rupee tiers (`₹2,499` / `₹4,999` / `₹9,999` / Custom) to **Dental & Clinic OS** while keeping `launchStatus: 'coming_soon'` until live launch.
+    - Kept **Wedding & Events OS**, **Real Estate Broker OS**, and **Real Estate Developer OS** on Talk to Sales (`priceInr: null`) with honest commercial band guidance inside the recommender:
+      - `broker_os`: added dedicated Q2 WA line options (`1 / 2-3 / 4-8 / 9+`); small 2 to 3 person CP -> `brokerage_suite` (`~₹4,999/mo` baseline), multi-pod / mandate firm -> `brokerage_scale` (`~₹9,999/mo` band), `9+` WhatsApp lines / bespoke CRM -> `custom`.
+      - `developer_os`: single active project -> `developer_suite` (`~₹9,999/mo` band), multi-project / ERP -> `custom`.
+    - Updated `PlanRecommenderQuiz.tsx` result heading to display indicative rupee prices for `coming_soon` Clinic suggestions while preserving the onboarding callback form.
+  - **Expanded Automated Tests (`kernel-os/src/scripts/testSharedWebsiteLeadsAndDynamicPricing.ts`):** Added assertions covering Salon Basic (`1-5` logins & `unsure`), Pro, Ultra, Custom, Dental Basic (`₹2,499`, `coming_soon`), Broker small CP vs `9+` WA Custom, and Developer single project.
+* **Verification**:
+  - **Zone Guard (`npm run verify:zone`)**: PASS (`0` edits to protected zones).
+  - **Backend (`kernel-os`)**: `npm run type-check` PASS; `testSharedWebsiteLeadsAndDynamicPricing.ts` PASS.
+  - **Website (`uncomplic8`)**: `npx tsc --noEmit` PASS, `npx eslint` PASS.
+* **Why Added / Business Necessity**: Eliminates unintended upsell of eligible `₹2,499` solo salons and clinics to `₹4,999`, keeps public pricing strictly on Salon and Clinic for now, and sets realistic commercial expectations for channel partner, mandate, developer, and event inquiries.
+* **Decision Rationale & Architecture**: Centralizes range parsing and vertical tier rules inside `planCatalog.ts` with mirrored static fallback definitions in `uncomplic8` so both online and fallback quiz paths stay honest and consistent without exposing unlaunched self-serve checkouts.
+
+---
+
 ## Release: v3.14.26-dev (29 December 2026)
 
 ### HQ Hardware Passkeys (WebAuthn), Standalone Scroll & Onboarding Redesign, Role Isolation & 6-Question Plan Recommender (`kernel-os` + `web` + `uncomplic8`)

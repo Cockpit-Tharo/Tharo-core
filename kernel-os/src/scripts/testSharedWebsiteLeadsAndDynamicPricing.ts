@@ -79,16 +79,135 @@ async function run() {
     assert.equal(salonCat.plans.find((p: any) => p.id === 'pro')?.priceInr, 4999);
     assert.equal(salonCat.plans.find((p: any) => p.id === 'ultra')?.priceInr, 9999);
 
-    // 2. Plan Recommender Quiz API
+    // 2. Plan Recommender Quiz API (verify honest zero-upsell matching)
+    const quizSalonBasic = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
+      vertical: 'salon',
+      branchCount: '1',
+      teamSize: '1-5',
+      whatsappNumbers: '1',
+      priority: 'bookings_pos',
+      automationLevel: 'light',
+      integrations: 'standard',
+    });
+    assert.equal(quizSalonBasic.status, 200);
+    assert.equal(quizSalonBasic.data.recommendedPlanId, 'basic');
+    assert.equal(quizSalonBasic.data.catalogCard.priceInr, 2499);
+    assert.equal(quizSalonBasic.data.needsSalesConsultation, false);
+
+    const quizSalonBasicBroadcasts = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
+      vertical: 'salon',
+      branchCount: '1',
+      teamSize: '1-5',
+      whatsappNumbers: '1',
+      priority: 'broadcasts_core',
+      automationLevel: 'unsure',
+      integrations: 'standard',
+    });
+    assert.equal(quizSalonBasicBroadcasts.status, 200);
+    assert.equal(quizSalonBasicBroadcasts.data.recommendedPlanId, 'basic');
+    assert.equal(quizSalonBasicBroadcasts.data.needsSalesConsultation, false);
+
+    const quizSalonProFeature = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
+      vertical: 'salon',
+      branchCount: '1',
+      teamSize: '1-5',
+      whatsappNumbers: '1',
+      priority: 'packages_voice',
+      automationLevel: 'light',
+      integrations: 'standard',
+    });
+    assert.equal(quizSalonProFeature.status, 200);
+    assert.equal(quizSalonProFeature.data.recommendedPlanId, 'pro');
+
     const quizSalonPro = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
       vertical: 'salon',
       branchCount: '2-3',
-      teamSize: '6-20',
-      priority: 'pos_billing',
+      teamSize: '6-15',
+      priority: 'bookings_pos',
     });
     assert.equal(quizSalonPro.status, 200);
     assert.equal(quizSalonPro.data.recommendedPlanId, 'pro');
     assert.equal(quizSalonPro.data.launchStatus, 'live');
+
+    const quizSalonUltra = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
+      vertical: 'salon',
+      branchCount: '4-15',
+      teamSize: '16-45',
+      whatsappNumbers: '4-15',
+      priority: 'multi_stock',
+      automationLevel: 'heavy',
+      integrations: 'erp_transfers',
+    });
+    assert.equal(quizSalonUltra.status, 200);
+    assert.equal(quizSalonUltra.data.recommendedPlanId, 'ultra');
+
+    const quizSalonCustom = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
+      vertical: 'salon',
+      branchCount: '16+',
+      teamSize: '45+',
+      whatsappNumbers: '15+',
+      integrations: 'bespoke',
+    });
+    assert.equal(quizSalonCustom.status, 200);
+    assert.equal(quizSalonCustom.data.recommendedPlanId, 'custom');
+    assert.equal(quizSalonCustom.data.needsSalesConsultation, true);
+
+    const quizDental = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
+      vertical: 'dental',
+      branchCount: '1',
+      teamSize: '1-5',
+      whatsappNumbers: '1',
+      priority: 'bookings',
+      automationLevel: 'light',
+      integrations: 'standard',
+    });
+    assert.equal(quizDental.status, 200);
+    assert.equal(quizDental.data.recommendedPlanId, 'basic');
+    assert.equal(quizDental.data.launchStatus, 'coming_soon');
+    assert.equal(quizDental.data.catalogCard.priceInr, 2499);
+    assert.equal(quizDental.data.needsSalesConsultation, true);
+
+    const quizBrokerSmall = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
+      vertical: 'broker_os',
+      branchCount: '1',
+      teamSize: '1-5',
+      whatsappNumbers: '2-3',
+      priority: 'bookings',
+      automationLevel: 'light',
+      integrations: 'standard',
+    });
+    assert.equal(quizBrokerSmall.status, 200);
+    assert.equal(quizBrokerSmall.data.recommendedPlanId, 'brokerage_suite');
+    assert.equal(quizBrokerSmall.data.catalogCard.priceInr, null);
+    assert.equal(quizBrokerSmall.data.needsSalesConsultation, true);
+
+    const quizBrokerLarge = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
+      vertical: 'broker_os',
+      branchCount: '2-3',
+      teamSize: '6-15',
+      whatsappNumbers: '9+',
+      priority: 'custom',
+      automationLevel: 'heavy',
+      integrations: 'erp',
+    });
+    assert.equal(quizBrokerLarge.status, 200);
+    assert.equal(quizBrokerLarge.data.recommendedPlanId, 'custom');
+    assert.equal(quizBrokerLarge.data.catalogCard.priceInr, null);
+    assert.equal(quizBrokerLarge.data.needsSalesConsultation, true);
+
+    const quizDeveloperSingle = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
+      vertical: 'developer_os',
+      branchCount: '1',
+      teamSize: '6-15',
+      whatsappNumbers: '2-3',
+      priority: 'pos',
+      automationLevel: 'regular',
+      integrations: 'reports',
+    });
+    assert.equal(quizDeveloperSingle.status, 200);
+    assert.equal(quizDeveloperSingle.data.recommendedPlanId, 'developer_suite');
+    assert.equal(quizDeveloperSingle.data.catalogCard.priceInr, null);
+    assert.equal(quizDeveloperSingle.data.needsSalesConsultation, true);
 
     const quizWedding = await httpJson(`${baseUrl}/api/saas/recommend-plan`, 'POST', {}, {
       vertical: 'wedding',

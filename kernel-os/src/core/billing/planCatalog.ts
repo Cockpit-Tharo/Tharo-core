@@ -541,27 +541,91 @@ export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition>
     shortName: 'Dental & Clinics',
     launchStatus: 'coming_soon',
     defaultBillingUnit: 'month',
-    headline: 'Private rollout for dental and specialty clinics. Talk to sales to onboard.',
+    headline: 'Transparent clinic plans starting at ₹2,499/mo. Private rollout onboarding.',
     plans: [
       {
-        id: 'clinic_suite',
-        label: 'Clinic Suite',
-        tagline: 'Multi-chair dental charting, doctor schedules, hygiene recalls & billing.',
-        priceInr: null,
-        annualMonthlyInr: null,
+        id: 'basic',
+        label: 'Basic',
+        tagline: 'Single clinic with 1 to 3 chairs & lean front desk.',
+        priceInr: 2499,
+        annualMonthlyInr: 1999,
         billingUnit: 'month',
-        ctaLabel: 'Talk to Sales',
+        ctaLabel: 'Request Basic Access',
         highlights: [
-          'Multi-Doctor & Multi-Chair Appointment Matrix',
-          'Automated 6-Month Recalls & Post-Op Care Flows',
-          'GST Invoicing, Consent Forms & Pipo Voice AI',
-          'White-glove clinic onboarding with our team',
+          '1 Clinic Location & 1 Official WhatsApp Number',
+          'Up to 5 Dashboard Logins & Core Doctor Schedule',
+          'Appointment Confirmations, Reminders & GST Billing',
+          '1,000 Monthly Pipo AI Credits & 0% Meta Markup',
         ],
         limits: {
-          branches: '1–10 Clinics',
+          branches: 1,
+          whatsappNumbers: 1,
+          seats: 5,
+          pipoCredits: 1000,
+        },
+      },
+      {
+        id: 'pro',
+        label: 'Pro',
+        tagline: 'Multi-doctor specialty clinics (4 to 10 chairs).',
+        priceInr: 4999,
+        annualMonthlyInr: 3999,
+        billingUnit: 'month',
+        popular: true,
+        ctaLabel: 'Request Pro Access',
+        highlights: [
+          'Up to 3 Clinic Locations & 3 WhatsApp Numbers',
+          '15 Dashboard Logins & Multi-Doctor Matrix',
+          'Treatment Plans, Consent Forms, 6-Month Recalls & PDF Reports',
+          '2,500 Monthly Pipo AI Credits & Voice Notes',
+        ],
+        limits: {
+          branches: 3,
+          whatsappNumbers: 3,
+          seats: 15,
+          pipoCredits: 2500,
+        },
+      },
+      {
+        id: 'ultra',
+        label: 'Ultra',
+        tagline: 'Multi-branch clinic groups with central HQ oversight.',
+        priceInr: 9999,
+        annualMonthlyInr: 7999,
+        billingUnit: 'month',
+        ctaLabel: 'Request Ultra Access',
+        highlights: [
+          'Up to 10 Clinic Locations & 15 WhatsApp Numbers',
+          '50 Dashboard Logins & Cross-Branch Analytics',
+          'Role-Based Governance & Accounting / Lab Webhooks',
+          '6,000 Monthly Pipo AI Credits & Priority Support',
+        ],
+        limits: {
+          branches: '4-10',
+          whatsappNumbers: 15,
+          seats: 50,
+          pipoCredits: 6000,
+        },
+      },
+      {
+        id: 'custom',
+        label: 'Custom',
+        tagline: 'Hospital chains & custom EHR / diagnostic lab integrations.',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'custom',
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          '10+ Clinics or Multi-Specialty Hospital Architecture',
+          'Custom EHR, LIS & Diagnostic Lab Integrations',
+          'Dedicated Implementation & SLA Guarantee',
+          'Custom WhatsApp Quotas & Pipo Enterprise Allowance',
+        ],
+        limits: {
+          branches: '10+',
           whatsappNumbers: 'Custom',
-          seats: 'Doctors & Front Desk',
-          pipoCredits: 'Included',
+          seats: 'Custom',
+          pipoCredits: 'Custom',
         },
       },
     ],
@@ -572,27 +636,70 @@ export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition>
     shortName: 'Real Estate Brokers',
     launchStatus: 'coming_soon',
     defaultBillingUnit: 'month',
-    headline: 'Private rollout for channel partners and brokerages. Talk to sales to onboard.',
+    headline: 'Tailored for channel partners and mandate teams. Talk to sales to scope.',
     plans: [
       {
         id: 'brokerage_suite',
-        label: 'Brokerage Suite',
-        tagline: 'Lead capture, mandate catalogs, site-visit scheduling & CoEx agent lines.',
+        label: 'CP Starter',
+        tagline: 'Small 2 to 3 person channel partner desk (baseline ~₹4,999/mo band).',
         priceInr: null,
         annualMonthlyInr: null,
         billingUnit: 'month',
         ctaLabel: 'Talk to Sales',
         highlights: [
-          'Multi-Agent WhatsApp Inbox with Lead Ownership',
-          'Meta Lead Ads Ingestion & Site Visit Automation',
-          'Mandate Inventory Sharing & Commission Tracking',
-          'Scoped brokerage deployment with our team',
+          '1 Office & 1 to 3 Official WhatsApp Numbers',
+          'Lead Capture, Meta Lead Ads & Site Visit Reminders',
+          'Branded Mandate Sharing on WhatsApp',
+          'Scoped directly with our sales team before launch',
         ],
         limits: {
-          branches: 'Offices & Desks',
-          whatsappNumbers: 'Agent CoEx Lines',
-          seats: 'Custom Team Size',
+          branches: '1 Office',
+          whatsappNumbers: '1-3 Lines',
+          seats: 'Up to 5',
           pipoCredits: 'Included',
+        },
+      },
+      {
+        id: 'brokerage_scale',
+        label: 'Mandate & Growth Desk',
+        tagline: 'Multi-pod brokerages & mandate firms (~₹9,999/mo band).',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'month',
+        popular: true,
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          '2 to 3 Sales Pods & 4 to 8 Agent CoEx WhatsApp Lines',
+          'Lead Ownership, Privacy Masking & Broadcast Campaigns',
+          'Agent Performance Reports & CRM Webhooks',
+          'Tailored onboarding with our engineering team',
+        ],
+        limits: {
+          branches: '2-3 Pods',
+          whatsappNumbers: '4-8 Lines',
+          seats: '6-15',
+          pipoCredits: 'Included',
+        },
+      },
+      {
+        id: 'custom',
+        label: 'Custom Brokerage',
+        tagline: '9+ WhatsApp numbers, multi-city networks & bespoke CRM/commission splits.',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'custom',
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          '9+ Dedicated Agent & Mandate WhatsApp Numbers',
+          'Custom Co-Broking Splits & Commission Ledgers',
+          'Salesforce, Zoho, or Portal Bidirectional Sync',
+          'Dedicated enterprise rollout & SLA',
+        ],
+        limits: {
+          branches: 'Multi-City',
+          whatsappNumbers: '9+ Lines',
+          seats: 'Custom',
+          pipoCredits: 'Custom',
         },
       },
     ],
@@ -603,27 +710,49 @@ export const VERTICAL_PRICING_CATALOG: Record<string, VerticalCatalogDefinition>
     shortName: 'Real Estate Developers',
     launchStatus: 'coming_soon',
     defaultBillingUnit: 'month',
-    headline: 'Private rollout for builders and township developers. Talk to sales to onboard.',
+    headline: 'Custom rollouts for builders and township developers. Talk to sales.',
     plans: [
       {
         id: 'developer_suite',
         label: 'Developer Suite',
-        tagline: 'Tower/unit inventory, CP portals, site-visit bookings & RERA milestones.',
+        tagline: 'Single active project desk (~₹9,999/mo starting band).',
         priceInr: null,
         annualMonthlyInr: null,
         billingUnit: 'month',
+        popular: true,
         ctaLabel: 'Talk to Sales',
         highlights: [
           'Project Tower & Unit Inventory Ledger',
           'Channel Partner Attribution & Site Visit Routing',
           'Demand Letters, Milestone Pings & Official WhatsApp',
-          'Dedicated enterprise rollout with our engineering team',
+          'Scoped directly with our engineering team',
+        ],
+        limits: {
+          branches: '1 Project',
+          whatsappNumbers: '1-3 Lines',
+          seats: 'Sales & CRM Desk',
+          pipoCredits: 'Included',
+        },
+      },
+      {
+        id: 'custom',
+        label: 'Custom Enterprise',
+        tagline: 'Multi-project builder groups, 4+ WhatsApp lines & ERP/RERA integrations.',
+        priceInr: null,
+        annualMonthlyInr: null,
+        billingUnit: 'custom',
+        ctaLabel: 'Talk to Sales',
+        highlights: [
+          'Multi-Project Portfolio & Township Inventory',
+          'SAP, Salesforce, Tally & RERA Post-Sales Sync',
+          'Dedicated Implementation & Custom SLAs',
+          'Unlimited Custom WhatsApp & AI Quotas',
         ],
         limits: {
           branches: 'Multi-Project',
           whatsappNumbers: 'Custom',
-          seats: 'Sales & CRM Desk',
-          pipoCredits: 'Included',
+          seats: 'Custom',
+          pipoCredits: 'Custom',
         },
       },
     ],
@@ -701,23 +830,36 @@ export interface PlanQuizRecommendation {
 function parseUpperBoundCount(raw?: string | number): number {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
   const s = String(raw || '').trim().toLowerCase();
-  if (!s) return 1;
+  if (!s || s === 'unsure') return 1;
   if (
-    s.includes('16+') ||
-    s.includes('15+') ||
-    s.includes('45+') ||
-    s.includes('20+') ||
     s.includes('enterprise') ||
     s.includes('multi-event') ||
     s.includes('multi_clinic')
   ) {
-    return 20;
+    return 50;
   }
-  if (s.includes('4-15') || s.includes('4_15') || s.includes('16-45') || s.includes('5+')) return 8;
-  if (s.includes('6-15') || s.includes('6-20') || s.includes('4-10') || s.includes('2-10')) return 6;
-  if (s.includes('2-3') || s.includes('2-4')) return 3;
-  const num = Number(s.replace(/[^0-9]/g, ''));
-  return Number.isFinite(num) && num > 0 ? num : 1;
+
+  // Match explicit numeric ranges like "1-5", "2-3", "6-15", "4-15", "16-45" (never strip '-' and concat digits!)
+  const rangeMatch = s.match(/(\d+)\s*(?:-|to|\u2013|\u2014|_)\s*(\d+)/);
+  if (rangeMatch) {
+    const high = Number(rangeMatch[2]);
+    if (Number.isFinite(high) && high > 0) return high;
+  }
+
+  // Match open-ended "+" ranges like "10+", "15+", "16+", "45+"
+  const plusMatch = s.match(/(\d+)\s*\+/);
+  if (plusMatch) {
+    const base = Number(plusMatch[1]);
+    if (Number.isFinite(base) && base > 0) return base + 1;
+  }
+
+  const singleMatch = s.match(/(\d+)/);
+  if (singleMatch) {
+    const num = Number(singleMatch[1]);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+
+  return 1;
 }
 
 export function recommendPlanFromQuiz(input: PlanQuizInput): PlanQuizRecommendation {
@@ -725,6 +867,9 @@ export function recommendPlanFromQuiz(input: PlanQuizInput): PlanQuizRecommendat
   const isUnknownOtherVertical = rawVert === 'other' || rawVert === 'general';
   const verticalCatalog = getVerticalCatalog(isUnknownOtherVertical ? 'salon' : rawVert);
 
+  const branchesRaw = String(input.branchCount || '').trim().toLowerCase();
+  const teamRaw = String(input.teamSize || '').trim().toLowerCase();
+  const waRaw = String(input.whatsappNumbers || '').trim().toLowerCase();
   const branches = parseUpperBoundCount(input.branchCount);
   const team = parseUpperBoundCount(input.teamSize);
   const waNumbers = parseUpperBoundCount(input.whatsappNumbers);
@@ -732,15 +877,19 @@ export function recommendPlanFromQuiz(input: PlanQuizInput): PlanQuizRecommendat
   const automation = String(input.automationLevel || '').trim().toLowerCase();
   const integrations = String(input.integrations || '').trim().toLowerCase();
 
-  const unsureOrCustom =
-    priority.includes('unsure') ||
-    priority.includes('custom') ||
-    automation.includes('unsure') ||
-    automation.includes('custom') ||
+  const wantsBespoke =
     integrations.includes('bespoke') ||
-    integrations.includes('unsure') ||
-    String(input.branchCount || '').toLowerCase().includes('unsure') ||
-    String(input.whatsappNumbers || '').toLowerCase().includes('unsure');
+    integrations.includes('custom_arch') ||
+    priority.includes('custom_build');
+
+  const needsCustomScale =
+    branches >= 16 ||
+    waNumbers >= 16 ||
+    team >= 46 ||
+    teamRaw === '45+' ||
+    branchesRaw === '16+' ||
+    waRaw === '15+' ||
+    wantsBespoke;
 
   let recommendedPlanId = verticalCatalog.plans[0]?.id || 'basic';
   let reason = 'Tailored to your operational setup.';
@@ -751,100 +900,212 @@ export function recommendPlanFromQuiz(input: PlanQuizInput): PlanQuizRecommendat
     recommendedPlanId = 'custom';
     needsSalesConsultation = true;
     reason =
-      'Your business workflow spans outside our standard presets. Share your answers with our engineering team so we can scope the right automation architecture.';
+      'Your business workflow spans outside our preset industry packs. Share your answers with our team so we can scope the right setup.';
     matchedSignals.push('Custom industry workflow');
   } else if (verticalCatalog.vertical === 'salon') {
-    if (branches >= 16 || waNumbers >= 16 || integrations.includes('bespoke') || integrations.includes('custom_arch')) {
+    // Only recommend Custom when scale exceeds self-serve tiers or bespoke ERP is explicitly required
+    if (needsCustomScale) {
       recommendedPlanId = 'custom';
       needsSalesConsultation = true;
       reason =
-        'Your scale or bespoke ERP requirements exceed self-serve tiers. Our engineering team will configure a dedicated multi-region rollout.';
-      if (branches >= 16) matchedSignals.push('16+ branch footprint');
-      if (waNumbers >= 16) matchedSignals.push('15+ WhatsApp lines');
-      if (integrations.includes('bespoke') || integrations.includes('custom_arch')) {
-        matchedSignals.push('Bespoke ERP / architecture');
-      }
+        'Your scale or bespoke ERP requirements exceed self-serve tiers. Our engineering team will configure a dedicated rollout.';
+      if (branches >= 16 || branchesRaw === '16+') matchedSignals.push('16+ branch footprint');
+      if (waNumbers >= 16 || waRaw === '15+') matchedSignals.push('15+ WhatsApp lines');
+      if (team >= 46 || teamRaw === '45+') matchedSignals.push('45+ dashboard logins');
+      if (wantsBespoke) matchedSignals.push('Bespoke ERP / custom architecture');
     } else if (
       branches >= 4 ||
       waNumbers >= 4 ||
       team >= 16 ||
-      priority.includes('multi') ||
-      priority.includes('stock') ||
-      priority.includes('erp') ||
-      automation.includes('heavy') ||
+      priority === 'multi_stock' ||
+      priority.includes('roaming') ||
+      priority.includes('inter_branch') ||
+      automation === 'heavy' ||
+      integrations === 'erp_transfers' ||
       integrations.includes('erp') ||
       integrations.includes('transfer')
     ) {
       recommendedPlanId = 'ultra';
       reason =
-        'Ultra covers 4 to 15 branches, up to 15 WhatsApp numbers, cross-branch package roaming, inter-branch stock transfers, and 6,000 monthly Pipo AI credits.';
-      if (branches >= 4) matchedSignals.push('Multi-branch chain (4 to 15 locations)');
-      if (waNumbers >= 4) matchedSignals.push('4+ official WhatsApp lines');
-      if (team >= 16) matchedSignals.push('Larger staff roster and dashboard team');
-      if (integrations.includes('erp') || integrations.includes('transfer') || automation.includes('heavy')) {
-        matchedSignals.push('Chain analytics, transfers, and ERP connectors');
+        'Ultra matches your needs with 4 to 15 branches, up to 15 WhatsApp numbers, 50 dashboard seats, cross-branch package roaming, inter-branch stock transfers, and 6,000 monthly Pipo AI credits.';
+      if (branches >= 4) matchedSignals.push('4 to 15 branches');
+      if (waNumbers >= 4) matchedSignals.push('4 to 15 WhatsApp numbers');
+      if (team >= 16) matchedSignals.push('16 to 45 dashboard logins');
+      if (priority === 'multi_stock' || priority.includes('roaming') || priority.includes('inter_branch')) {
+        matchedSignals.push('Cross-branch package roaming & stock transfers');
+      }
+      if (automation === 'heavy') matchedSignals.push('Unlimited workflows & 6,000+ monthly AI credits');
+      if (integrations === 'erp_transfers' || integrations.includes('erp') || integrations.includes('transfer')) {
+        matchedSignals.push('Inter-branch transfers & ERP / CAPI connectors');
       }
     } else if (
       branches >= 2 ||
       waNumbers >= 2 ||
       team >= 6 ||
-      priority.includes('pos') ||
+      priority === 'packages_voice' ||
       priority.includes('package') ||
-      priority.includes('broadcast') ||
-      priority.includes('pipo') ||
-      automation.includes('regular') ||
-      integrations.includes('reports')
+      priority.includes('gift') ||
+      priority.includes('voice') ||
+      automation === 'regular' ||
+      integrations === 'reports'
     ) {
       recommendedPlanId = 'pro';
       reason =
-        'Pro fits growing salons with up to 3 branches, 3 WhatsApp numbers, POS packages and gift cards, Pipo voice automation, and 2,500 monthly AI credits.';
-      if (branches >= 2) matchedSignals.push('Up to 3 branches');
+        'Pro fits your requirements because you need extra branches, logins, WhatsApp lines, or Pro-only tools (packages, gift cards, Pipo voice commands, or PDF reports). You get up to 3 branches, 3 WhatsApp numbers, 15 seats, and 2,500 monthly AI credits.';
+      if (branches >= 2) matchedSignals.push('2 to 3 branches');
       if (waNumbers >= 2) matchedSignals.push('2 to 3 WhatsApp numbers');
-      if (team >= 6) matchedSignals.push('6 to 15 team seats');
-      if (priority.includes('pos') || priority.includes('package') || priority.includes('pipo') || automation.includes('regular')) {
-        matchedSignals.push('Packages, broadcasts, and Pipo voice AI');
+      if (team >= 6) matchedSignals.push('6 to 15 dashboard logins');
+      if (priority === 'packages_voice' || priority.includes('package') || priority.includes('gift') || priority.includes('voice')) {
+        matchedSignals.push('Membership packages, gift cards & Pipo voice commands');
       }
-    } else if (unsureOrCustom) {
+      if (automation === 'regular') matchedSignals.push('Up to 15 workflows & 2,500 monthly AI credits');
+      if (integrations === 'reports') matchedSignals.push('Period PDF reports, photo vault & payroll slabs');
+    } else {
+      // Honest default: if 1 branch, 1 WA line, 1-5 logins, and no Pro/Ultra-only feature requested, ALWAYS recommend Basic (INR 2,499)
+      recommendedPlanId = 'basic';
+      reason =
+        automation === 'unsure' || branchesRaw === 'unsure'
+          ? 'Start on Basic (₹2,499/mo) so you do not overpay. It covers 1 branch, 1 WhatsApp number, 5 dashboard logins, POS billing, reminders, broadcasts, and 1,000 monthly AI credits. You can upgrade anytime as you grow.'
+          : 'You qualify for Basic (₹2,499/mo): 1 branch, 1 official WhatsApp number, 5 dashboard logins, 12 staff, chair bookings, POS billing, WhatsApp broadcasts, up to 4 automation workflows, and 1,000 monthly AI credits.';
+      matchedSignals.push('1 branch & 1 official WhatsApp number');
+      matchedSignals.push('1 to 5 dashboard logins (no extra tier needed)');
+      matchedSignals.push('Bookings, POS billing, reminders & broadcasts included');
+      if (automation === 'unsure') {
+        matchedSignals.push('Upgrade anytime if your monthly volume grows');
+      }
+    }
+  } else if (verticalCatalog.vertical === 'wedding') {
+    const isSingleEvent =
+      (branchesRaw === '1' || branches === 1) &&
+      team <= 5 &&
+      waNumbers <= 1 &&
+      !priority.includes('agency') &&
+      !priority.includes('multi');
+
+    if (isSingleEvent) {
+      recommendedPlanId = 'single_event';
+      reason =
+        'Single Celebration fits one upcoming wedding with custom digital invites, zero-OTP WhatsApp RSVPs, live memories, and QR gate check-in.';
+      matchedSignals.push('1 celebration & single event WhatsApp line');
+      matchedSignals.push('Digital invites, 1-tap RSVPs & QR gate check-in');
+    } else {
+      recommendedPlanId = 'agency_pack';
+      reason =
+        'Planner Agency Pass matches your multi-event volume or team size with reusable ceremony flows, multi-line hospitality desks, and guest telemetry.';
+      if (branches >= 2) matchedSignals.push('Multiple celebrations per year');
+      if (team >= 6 || waNumbers >= 2) matchedSignals.push('Multi-seat agency desk / multiple lines');
+      if (priority.includes('agency') || priority.includes('multi')) matchedSignals.push('Reusable agency workflows');
+    }
+    needsSalesConsultation = verticalCatalog.launchStatus !== 'live' || wantsBespoke;
+  } else if (verticalCatalog.vertical === 'dental') {
+    if (branches >= 10 || waNumbers >= 16 || team >= 46 || teamRaw === '45+' || wantsBespoke) {
       recommendedPlanId = 'custom';
       needsSalesConsultation = true;
       reason =
-        'Since some requirements are still open, our team can quickly review your workflow and recommend the exact setup without overpaying.';
-      matchedSignals.push('Open requirements needing guided scoping');
+        'Your clinic network or custom EHR/lab requirements need a tailored architecture. Talk to sales for a dedicated rollout.';
+      matchedSignals.push('10+ clinics, 15+ lines, 45+ logins, or custom EHR/lab sync');
+    } else if (
+      branches >= 4 ||
+      waNumbers >= 4 ||
+      team >= 16 ||
+      automation === 'heavy' ||
+      integrations === 'erp'
+    ) {
+      recommendedPlanId = 'ultra';
+      reason =
+        'For a multi-branch clinic group, Ultra (₹9,999/mo) fits best with up to 10 locations, 15 WhatsApp numbers, 50 logins, cross-branch analytics, and accounting/lab webhooks. Currently onboarding via our team.';
+      if (branches >= 4) matchedSignals.push('Multi-branch clinic group');
+      if (waNumbers >= 4) matchedSignals.push('4+ WhatsApp numbers');
+      if (team >= 16) matchedSignals.push('16 to 45 dashboard logins');
+      if (integrations === 'erp') matchedSignals.push('Accounting / diagnostic lab webhooks');
+    } else if (
+      branches >= 2 ||
+      waNumbers >= 2 ||
+      team >= 6 ||
+      priority === 'pos' ||
+      priority === 'pipo' ||
+      automation === 'regular' ||
+      integrations === 'reports'
+    ) {
+      recommendedPlanId = 'pro';
+      reason =
+        'For a multi-doctor or specialty clinic, Pro (₹4,999/mo) covers up to 3 locations, 3 WhatsApp numbers, 15 logins, treatment plans, consent forms, 6-month recalls, and PDF reports. Currently onboarding via our team.';
+      if (branches >= 2) matchedSignals.push('4 to 10 chairs / multi-doctor setup');
+      if (waNumbers >= 2) matchedSignals.push('2 to 3 WhatsApp numbers');
+      if (team >= 6) matchedSignals.push('6 to 15 dashboard logins');
+      if (priority === 'pos' || priority === 'pipo') matchedSignals.push('Treatment plans, consent forms & voice notes');
     } else {
       recommendedPlanId = 'basic';
       reason =
-        'Basic gives a single-studio salon complete chair scheduling, POS billing, WhatsApp reminders, 1 official WhatsApp line, and 1,000 monthly Pipo AI credits.';
-      matchedSignals.push('Single studio location');
-      matchedSignals.push('1 WhatsApp number & lean team');
-      matchedSignals.push('Core bookings, reminders, and billing');
+        'Your small clinic qualifies for Basic (₹2,499/mo): 1 clinic (1 to 3 chairs), 1 official WhatsApp number, up to 5 logins, doctor schedules, reminders, GST billing, and 1,000 monthly AI credits. Currently onboarding via our team.';
+      matchedSignals.push('1 clinic (1 to 3 chairs) & 1 WhatsApp number');
+      matchedSignals.push('1 to 5 dashboard logins (no upsell needed)');
+      matchedSignals.push('Doctor schedules, reminders & GST billing included');
     }
-  } else if (verticalCatalog.vertical === 'wedding') {
-    if (branches >= 2 || team >= 6 || waNumbers >= 2 || priority.includes('agency') || priority.includes('multi')) {
-      recommendedPlanId = 'agency_pack';
+    needsSalesConsultation = verticalCatalog.launchStatus !== 'live' || recommendedPlanId === 'custom';
+  } else if (verticalCatalog.vertical === 'broker_os') {
+    if (
+      waNumbers >= 9 ||
+      waRaw === '9+' ||
+      waRaw === '15+' ||
+      branches >= 4 ||
+      team >= 16 ||
+      teamRaw === '45+' ||
+      priority === 'custom' ||
+      wantsBespoke
+    ) {
+      recommendedPlanId = 'custom';
       reason =
-        'Based on your team and multi-event volume, Planner Agency Pass fits best with reusable ceremony flows, multi-line hospitality desks, and live guest telemetry.';
-      matchedSignals.push('Multi-celebration agency volume');
-      matchedSignals.push('Team hospitality desk & reusable templates');
+        'High-volume brokerages and mandate firms needing 9+ WhatsApp numbers, custom commission splits, or multi-city CRM sync require a custom deployment. Talk to sales for a tailored scope.';
+      if (waNumbers >= 9 || waRaw === '9+' || waRaw === '15+') matchedSignals.push('9+ dedicated WhatsApp lines');
+      if (branches >= 4) matchedSignals.push('Multi-city brokerage footprint');
+      if (priority === 'custom' || wantsBespoke) matchedSignals.push('Custom co-broking / CRM architecture');
+    } else if (
+      waNumbers >= 4 ||
+      branches >= 2 ||
+      team >= 6 ||
+      automation === 'regular' ||
+      automation === 'heavy' ||
+      integrations === 'erp' ||
+      integrations === 'reports'
+    ) {
+      recommendedPlanId = 'brokerage_scale';
+      reason =
+        'For a multi-pod brokerage or mandate desk, plans typically start around ₹9,999/month (₹1.2L/year band). This covers 4 to 8 WhatsApp lines, lead ownership, privacy masking, campaigns, and CRM webhooks.';
+      matchedSignals.push('Multi-pod brokerage or mandate desk (~₹9,999/mo band)');
+      if (waNumbers >= 4) matchedSignals.push('4 to 8 agent CoEx WhatsApp lines');
+      if (integrations === 'erp' || integrations === 'reports') matchedSignals.push('Reports, privacy masking & CRM sync');
     } else {
-      recommendedPlanId = 'single_event';
+      recommendedPlanId = 'brokerage_suite';
       reason =
-        'Single Celebration fits your upcoming wedding with custom digital invites, zero-OTP WhatsApp RSVPs, live memories, and QR gate check-in.';
-      matchedSignals.push('Dedicated single celebration suite');
-      matchedSignals.push('1-tap WhatsApp RSVPs & QR check-in');
+        'For a compact 2 to 3 person channel partner desk, baseline setup typically starts around ₹4,999/month. Covers 1 office, 1 to 3 WhatsApp numbers, Meta Lead Ads capture, site-visit reminders, and mandate sharing.';
+      matchedSignals.push('Lean 2 to 3 person CP desk (~₹4,999/mo baseline)');
+      matchedSignals.push('1 office & 1 to 3 WhatsApp numbers');
     }
-    needsSalesConsultation = verticalCatalog.launchStatus !== 'live' || unsureOrCustom;
+    needsSalesConsultation = true;
   } else {
-    recommendedPlanId = verticalCatalog.plans[0]?.id || 'custom';
-    needsSalesConsultation = verticalCatalog.launchStatus !== 'live' || unsureOrCustom;
-    reason =
-      verticalCatalog.vertical === 'dental'
-        ? `Based on your clinic scale and workflow goals, ${verticalCatalog.plans[0]?.label || 'Clinic Suite'} covers multi-doctor scheduling, 6-month recalls, consent forms, and GST billing.`
-        : verticalCatalog.vertical === 'broker_os'
-        ? `Based on your team size and WhatsApp needs, ${verticalCatalog.plans[0]?.label || 'Brokerage Suite'} matches your multi-agent inbox, mandate catalog sharing, and site-visit automation.`
-        : `Based on your project footprint, ${verticalCatalog.plans[0]?.label || 'Developer Suite'} matches your tower inventory ledger, channel partner routing, and milestone pings.`;
-    if (waNumbers >= 2) matchedSignals.push(`${waNumbers}+ WhatsApp numbers`);
-    if (team >= 6) matchedSignals.push('Multi-seat team collaboration');
-    if (matchedSignals.length === 0) matchedSignals.push(`${verticalCatalog.displayName} tailored setup`);
+    // developer_os
+    if (
+      branches >= 2 ||
+      waNumbers >= 4 ||
+      team >= 16 ||
+      priority === 'custom' ||
+      automation === 'heavy' ||
+      integrations === 'erp' ||
+      wantsBespoke
+    ) {
+      recommendedPlanId = 'custom';
+      reason =
+        'Multi-project developer deployments, RERA post-sales workflows, and SAP/Salesforce/ERP integrations are custom-scoped with our engineering team. Talk to sales for a rollout plan.';
+      matchedSignals.push('Multi-project or enterprise ERP scope');
+    } else {
+      recommendedPlanId = 'developer_suite';
+      reason =
+        'For a single active project desk, Developer Suite typically starts around ₹9,999/month (₹1.2L/year band). Includes tower/unit inventory ledger, CP attribution, site-visit routing, and milestone pings.';
+      matchedSignals.push('Single active project (~₹9,999/mo starting band)');
+      matchedSignals.push('Tower inventory, CP routing & site visits');
+    }
+    needsSalesConsultation = true;
   }
 
   const catalogCard =
