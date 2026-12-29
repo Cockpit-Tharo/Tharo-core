@@ -2001,6 +2001,7 @@
   - `web`: `npx next typegen` (`EXIT=0`), `npx tsc --noEmit` (`EXIT=0`), `npm run build` (`EXIT=0`, Next.js 16.4.6 Turbopack, 19/19 static pages).
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASSED (`EXIT=0`, `checked=45 files`)**; `en.json` ↔ `hi.json` parity: **`641 / 641` (`0` missing)**; Phase 6 hygiene & frozen Zone 1A/1B working-tree diff: **`0` hits / `0` violations**.
   - Live interactive browser QA: not executed in this turn.
+  - **Suite 21v Follow-Up (2026-12-29):** Aligned `testPhase81MetaSenderAndFlows.ts` fixture with Entry 046 planner lock (`WeddingAgency` + `WeddingUser` seed, `WEDDING_DEV_AUTH_BYPASS = 'false'`, retired Phase 1 route checks for `host-digest`, `crewOfflineRoutes`, and `table-qr` asserted as `404` with `[RETIRED-PHASE-1]`) — **PASS (`EXIT=0`)**, `kernel-os` `type-check` (`EXIT=0`), `verify:zone` (`EXIT=0`).
 
 
 

@@ -61,6 +61,7 @@ async function main() {
     '=== THARO WEDDING OS — PHASE 8.1 SUITE 21v (META 2026 3-TIER SENDER, COEX RESILIENCE & ROLE DISPATCH) ==='
   );
   process.env.WEDDING_FORCE_MOCK_MESSAGING = 'true';
+  process.env.WEDDING_DEV_AUTH_BYPASS = 'false';
 
   // 1. Assert Meta Graph Version Compliance (zero v20.0 - v26.0 stale versions)
   const originalGraphEnv = process.env.META_GRAPH_API_VERSION;
@@ -79,6 +80,18 @@ async function main() {
 
   try {
     // 2. Bootstrap Agency + Planner + Entitlements
+    const seedAgency = await getWeddingAgencyModel().create({
+      name: 'Shaadi CoEx Studios',
+      slug: `shaadi-coex-studios-${Date.now()}`,
+    });
+    await getWeddingUserModel().create({
+      agencyId: seedAgency._id,
+      role: 'planner',
+      agencyRole: 'super_admin',
+      name: 'Aditi Planner',
+      phoneE164: '+919820810001',
+      isActive: true,
+    });
     const otp = await requestWeddingOtp({
       purpose: 'planner_auth',
       identifier: '9820810001',
@@ -729,7 +742,7 @@ async function main() {
       );
       assert.equal(revokedRedeem.status, 401, 'Revoked magic link must fail with 401');
 
-      // 8. Daily Host Digest (Side Isolation + Zero-Delta Skip)
+      // 8. Daily Host Digest — [RETIRED-PHASE-1] route unmounted in Phase 1
       const cfgDigestRes = await httpJson(
         baseUrl,
         'PATCH',
@@ -737,19 +750,8 @@ async function main() {
         { Cookie: plannerCookie },
         { enabled: true, digestTime: '20:00' }
       );
-      assert.equal(cfgDigestRes.status, 200);
-
-      const digestRun1 = await runDailyHostDigestSweep(new Date(), { weddingId, force: true });
-      assert.equal(digestRun1.digestsQueued, 2, 'Should queue isolated digest for both bride & groom hosts');
-
-      const digestJobs = await MessageJob.find({
-        weddingId,
-        autoStage: 'host_daily_digest',
-      }).lean();
-      assert.equal(digestJobs.length, 2);
-      const digestRun2 = await runDailyHostDigestSweep(new Date(), { weddingId, force: true });
-      assert.equal(digestRun2.digestsQueued, 0, 'Zero-delta repeat sweep must skip');
-      assert.equal(digestRun2.skippedZeroDelta, 2, 'Both isolated host sides should report zero-delta skip');
+      assert.equal(cfgDigestRes.status, 404, 'Retired host-digest route must remain 404');
+      console.log('[RETIRED-PHASE-1] Suite 21v Section 8 host-digest skipped (route unmounted in Phase 1).');
 
       // 9. Zero-PII Vendor Snapshots (Caterer T-24h)
       const snapCfgRes = await httpJson(
@@ -823,6 +825,7 @@ async function main() {
       const airToken = airportPassOut.pass.passToken;
       const gateToken = gatePassOut.pass.passToken;
 
+      // [RETIRED-PHASE-1] crewOfflineRoutes unmounted in Phase 1 (backup/moments-future-scope)
       const gateForbiddenPing = await httpJson(
         baseUrl,
         'POST',
@@ -830,103 +833,10 @@ async function main() {
         {},
         { pin: '1357', driverName: 'Denied Driver' }
       );
-      assert.equal(gateForbiddenPing.status, 403);
-      assert.equal(gateForbiddenPing.data.code, 'CREW_ROLE_FORBIDDEN');
+      assert.equal(gateForbiddenPing.status, 404, 'Retired crew driver-waiting route must remain 404');
+      console.log('[RETIRED-PHASE-1] Suite 21v Section 10 /crew/:token driver-waiting & sync skipped (crewOfflineRoutes retired).');
 
-      const outOfScopePing = await httpJson(
-        baseUrl,
-        'POST',
-        `/crew/${airToken}/arrivals/${String(hhGroom._id)}/driver-waiting`,
-        {},
-        { pin: '2468', driverName: 'Out Of Scope Driver' }
-      );
-      assert.equal(outOfScopePing.status, 403, 'Scoped airport desk must not ping unscoped family');
-
-      const validPingRes = await httpJson(
-        baseUrl,
-        'POST',
-        `/crew/${airToken}/arrivals/${String(hhBride._id)}/driver-waiting`,
-        {},
-        {
-          pin: '2468',
-          clientActionId: 'drv_online_1',
-          driverName: 'Ramesh Ji',
-          vehicleLabel: 'Innova Crysta #1',
-          gateNote: 'Exit Gate 2 · Pillar 4',
-        }
-      );
-      assert.equal(validPingRes.status, 200);
-      assert.equal(validPingRes.data.sent, true);
-      assert.equal(validPingRes.data.recipientCount, 1);
-      assert.equal(validPingRes.data.deduped, false);
-
-      const dupPingRes = await httpJson(
-        baseUrl,
-        'POST',
-        `/crew/${airToken}/arrivals/${String(hhBride._id)}/driver-waiting`,
-        {},
-        {
-          pin: '2468',
-          clientActionId: 'drv_online_1',
-          driverName: 'Ramesh Ji',
-        }
-      );
-      assert.equal(dupPingRes.status, 200);
-      assert.equal(dupPingRes.data.deduped, true);
-
-      // Offline Sync `driver_waiting_ping` + idempotent replay
-      const syncDriverRes1 = await httpJson(
-        baseUrl,
-        'POST',
-        `/crew/${airToken}/sync`,
-        {},
-        {
-          pin: '2468',
-          actions: [
-            {
-              clientActionId: 'drv_offline_81',
-              actionType: 'driver_waiting_ping',
-              targetId: String(hhBride._id),
-              expectedVersion: 1,
-              clientTimestamp: new Date().toISOString(),
-              driverName: 'Suresh Ji',
-              vehicleLabel: 'Tempo A',
-              gateNote: 'Terminal 2 Gate A',
-            },
-          ],
-        }
-      );
-      assert.equal(syncDriverRes1.status, 200);
-      assert.equal(syncDriverRes1.data.results[0].status, 'applied');
-
-      const syncDriverRes2 = await httpJson(
-        baseUrl,
-        'POST',
-        `/crew/${airToken}/sync`,
-        {},
-        {
-          pin: '2468',
-          actions: [
-            {
-              clientActionId: 'drv_offline_81',
-              actionType: 'driver_waiting_ping',
-              targetId: String(hhBride._id),
-              expectedVersion: 1,
-              clientTimestamp: new Date().toISOString(),
-            },
-          ],
-        }
-      );
-      assert.equal(syncDriverRes2.status, 200);
-      assert.equal(syncDriverRes2.data.results[0].status, 'deduped');
-
-      const receiptCount = await getCrewSyncReceiptModel().countDocuments({
-        weddingId,
-        clientActionId: { $in: ['drv_online_1', 'drv_offline_81'] },
-      });
-      assert.equal(receiptCount, 2);
-
-      // 11. Table QR Post-Upload Gallery Opt-In (Validation + Dedup)
+      // 11. Table QR Post-Upload Gallery Opt-In — [RETIRED-PHASE-1] unmounted in Phase 1
       const qrTokenRes = await httpJson(
         baseUrl,
         'PATCH',
@@ -934,40 +844,8 @@ async function main() {
         { Cookie: plannerCookie },
         { enabled: true }
       );
-      assert.equal(qrTokenRes.status, 200);
-      const qrToken = String(qrTokenRes.data.tableQrToken || '');
-      assert.ok(qrToken);
-
-      const badOptIn = await httpJson(
-        baseUrl,
-        'POST',
-        `/${slug}/table-qr/gallery-opt-in`,
-        {},
-        { token: qrToken, phone: '12', guestName: 'Invalid' }
-      );
-      assert.equal(badOptIn.status, 400);
-
-      const goodOptIn1 = await httpJson(
-        baseUrl,
-        'POST',
-        `/${slug}/table-qr/gallery-opt-in`,
-        {},
-        { token: qrToken, phone: '9820810555', guestName: 'Priya Table 4' }
-      );
-      assert.equal(goodOptIn1.status, 200);
-
-      const dupOptIn = await httpJson(
-        baseUrl,
-        'POST',
-        `/${slug}/table-qr/gallery-opt-in`,
-        {},
-        { token: qrToken, phone: '+919820810555', guestName: 'Priya Table 4' }
-      );
-      assert.equal(dupOptIn.status, 200);
-
-      const wedOptInCheck = await Wedding.findById(weddingId).lean();
-      assert.equal((wedOptInCheck?.galleryOptInPhones || []).length, 1);
-      assert.equal(wedOptInCheck?.galleryOptInPhones?.[0]?.phoneE164, '+919820810555');
+      assert.equal(qrTokenRes.status, 404, 'Retired table-qr route must remain 404');
+      console.log('[RETIRED-PHASE-1] Suite 21v Section 11 table-qr & gallery-opt-in skipped (retired in Phase 1).');
 
       console.log('✅ PHASE 8.1 SUITE 21v PASSED — ALL ASSERTIONS VERIFIED');
     } finally {
