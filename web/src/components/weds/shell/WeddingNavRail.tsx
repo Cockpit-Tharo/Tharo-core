@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import styles from '@/components/layout/TahoeShell.module.css';
+import navStyles from './WeddingNavRail.module.css';
 
 interface WeddingNavRailProps {
   isDarkMode: boolean;
@@ -197,7 +198,7 @@ export const WeddingNavRail: React.FC<WeddingNavRailProps> = ({
           aria-label={!isExpanded ? tooltipText : undefined}
           aria-current={isActive ? 'page' : undefined}
           data-no-tahoe-pill="true"
-          className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} ${
+          className={`salon-tahoe-nav-item ${isActive ? `${navStyles.weddingNavSelected} font-semibold` : ''} ${
             isLocked ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
           } group w-full flex items-center ${
             isExpanded ? 'px-2.5 py-1.5 gap-2.5' : 'justify-center w-9 h-9 mx-auto'
@@ -245,7 +246,7 @@ export const WeddingNavRail: React.FC<WeddingNavRailProps> = ({
           handlePageClick(page.id, page.requiresActiveWedding);
           onCloseMobile();
         }}
-        className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} ${
+        className={`salon-tahoe-nav-item ${isActive ? `${navStyles.weddingNavSelected} font-semibold` : ''} ${
           isLocked ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
         } group w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-left relative`}
       >

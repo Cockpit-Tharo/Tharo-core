@@ -1,0 +1,75 @@
+/* ==========================================================================
+   Wedding OS — Scoped Sidebar Active Pill (#FFFAA0 Bento Gradient)
+   Preserves exact 125deg Bento gradient, specular top bevel & hover lift
+   without modifying shared globals.css or Salon OS styles.
+   ========================================================================== */
+
+button:global(.salon-tahoe-nav-item).weddingNavSelected,
+button:global(.salon-tahoe-nav-item).weddingNavSelected:hover {
+  background-color: rgba(255, 250, 160, 0.62);
+  background-image: linear-gradient(
+    125deg,
+    #fffaa0 0%,
+    rgba(255, 250, 160, 0.72) 55%,
+    rgba(255, 250, 160, 0.44) 100%
+  );
+  border-color: rgba(101, 84, 18, 0.32);
+  color: #181404;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 0 0.25px rgba(101, 84, 18, 0.14),
+    0 2px 6px -3px rgba(101, 84, 18, 0.18);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button:global(.salon-tahoe-nav-item).weddingNavSelected:hover {
+    background-color: rgba(255, 250, 160, 0.76);
+    background-image: linear-gradient(
+      125deg,
+      #fffaa0 0%,
+      rgba(255, 250, 160, 0.86) 55%,
+      rgba(255, 250, 160, 0.56) 100%
+    );
+    border-color: rgba(101, 84, 18, 0.44);
+    color: #181404;
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+      inset 0 0 0 0.25px rgba(101, 84, 18, 0.18),
+      0 3px 8px -3px rgba(101, 84, 18, 0.22);
+  }
+}
+
+:global(.dark) button:global(.salon-tahoe-nav-item).weddingNavSelected,
+:global(.dark) button:global(.salon-tahoe-nav-item).weddingNavSelected:hover {
+  background-color: rgba(255, 250, 160, 0.16);
+  background-image: linear-gradient(
+    125deg,
+    rgba(255, 250, 160, 0.24) 0%,
+    rgba(255, 250, 160, 0.15) 60%,
+    rgba(255, 250, 160, 0.09) 100%
+  );
+  border-color: rgba(255, 250, 160, 0.36);
+  color: #fffce0;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 250, 160, 0.22),
+    inset 0 0 0 0.25px rgba(255, 250, 160, 0.14),
+    0 2px 6px -3px rgba(0, 0, 0, 0.52);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :global(.dark) button:global(.salon-tahoe-nav-item).weddingNavSelected:hover {
+    background-color: rgba(255, 250, 160, 0.22);
+    background-image: linear-gradient(
+      125deg,
+      rgba(255, 250, 160, 0.3) 0%,
+      rgba(255, 250, 160, 0.2) 60%,
+      rgba(255, 250, 160, 0.12) 100%
+    );
+    border-color: rgba(255, 250, 160, 0.5);
+    color: #ffffff;
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 250, 160, 0.3),
+      inset 0 0 0 0.25px rgba(255, 250, 160, 0.2),
+      0 3px 8px -3px rgba(0, 0, 0, 0.62);
+  }
+}
