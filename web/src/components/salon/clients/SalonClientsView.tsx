@@ -108,7 +108,7 @@ interface SalonClientsViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   showKpiWidgets?: boolean;
-  onNavigateToChats?: (phone?: string) => void;
+  onNavigateToChats?: (phone?: string, clientName?: string) => void;
   onNavigateToSchedule?: (client?: { id?: string; name: string; phone: string }) => void;
   drilldown?: SalonDrilldownPayload<'clients'> | null;
   onConsumeDrilldown?: () => void;
@@ -1554,7 +1554,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
         {onNavigateToChats && (
           <button
             type="button"
-            onClick={() => onNavigateToChats(client.phone)}
+            onClick={() => onNavigateToChats(client.phone, client.name)}
             title="WhatsApp Chat"
             aria-label={`Chat with ${client.name}`}
             className={btnClass}
@@ -2992,6 +2992,14 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                         tabIndex={0}
                         data-salon-selected={isSelected ? 'true' : undefined}
                         onClick={() => handleSelectClient(client)}
+                        onDoubleClick={(e) => {
+                          if (!onNavigateToChats) return;
+                          if (typeof window === 'undefined' || window.innerWidth < 1024) return;
+                          const targetEl = e.target as HTMLElement | null;
+                          if (targetEl?.closest('button, a, input, select')) return;
+                          e.stopPropagation();
+                          onNavigateToChats(client.phone, client.name);
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
@@ -3166,6 +3174,14 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             key={client._id}
                             data-salon-selected={isSelected ? 'true' : undefined}
                             onClick={() => handleSelectClient(client)}
+                            onDoubleClick={(e) => {
+                              if (!onNavigateToChats) return;
+                              if (typeof window === 'undefined' || window.innerWidth < 1024) return;
+                              const targetEl = e.target as HTMLElement | null;
+                              if (targetEl?.closest('button, a, input, select')) return;
+                              e.stopPropagation();
+                              onNavigateToChats(client.phone, client.name);
+                            }}
                             className={`cursor-pointer ${
                               isSelected ? 'salon-row-selected' : ''
                             }`}
@@ -3297,7 +3313,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                     {onNavigateToChats && (
                                       <button
                                         type="button"
-                                        onClick={() => onNavigateToChats(client.phone)}
+                                        onClick={() => onNavigateToChats(client.phone, client.name)}
                                         title={`Chat with ${client.name}`}
                                         className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 hover:bg-sky-50/85 hover:border-sky-300/85 dark:bg-white/[0.05] dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 text-slate-700 hover:text-sky-700 dark:text-zinc-200 dark:hover:text-sky-300 font-semibold text-[11px] inline-flex items-center justify-center transition cursor-pointer shrink-0"
                                       >
@@ -3385,7 +3401,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                   id: 'chat',
                                   label: 'WhatsApp Chat',
                                   icon: <MessageSquare className="w-3.5 h-3.5" />,
-                                  onClick: () => onNavigateToChats(client.phone),
+                                  onClick: () => onNavigateToChats(client.phone, client.name),
                                 },
                               ]
                             : []),

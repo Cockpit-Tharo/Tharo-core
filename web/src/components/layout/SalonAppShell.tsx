@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient, clearStoredAuth, didLastRefreshRejectAuth, getAuthToken, getStoredTenantId, setStoredTenantId, storeAuthSession } from '@/lib/api';
@@ -34,6 +34,7 @@ import { RealEstateHubView } from '@/components/real_estate/RealEstateHubView';
 import { DeveloperOSHubView } from '@/components/real_estate/developer/DeveloperOSHubView';
 import { BrokerOSHubView } from '@/components/real_estate/broker/BrokerOSHubView';
 import { PipoAIDrawer } from '@/components/pipo/PipoAIDrawer';
+import { SalonWhatsAppSideDrawer } from '@/components/salon/SalonWhatsAppSideDrawer';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { useNotificationManager } from '@/hooks/useNotificationManager';
 import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
@@ -164,6 +165,9 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
   const [isEditWidgetsOpen, setIsEditWidgetsOpen] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState<UtilityPanelType>(null);
   const [isPipoOpen, setIsPipoOpen] = useState(false);
+  const [isSideWhatsAppOpen, setIsSideWhatsAppOpen] = useState(false);
+  const [sideWhatsAppPrefillSearch, setSideWhatsAppPrefillSearch] = useState('');
+  const [resolvingSideChatLabel, setResolvingSideChatLabel] = useState<string | null>(null);
   const swipeGestureRef = useRef<{
     startX: number;
     startY: number;
@@ -171,12 +175,52 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
     blocked: boolean;
   } | null>(null);
 
+  const isEffectiveSideWhatsAppOpen =
+    activeVertical === 'salon' && isSideWhatsAppOpen && activeTab !== 'chats';
+  const isRightCompanionOpen = isPipoOpen || isEffectiveSideWhatsAppOpen;
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     window.dispatchEvent(
-      new CustomEvent('tharo-pipo-state-change', { detail: { isOpen: isPipoOpen } })
+      new CustomEvent('tharo-pipo-state-change', { detail: { isOpen: isRightCompanionOpen } })
     );
-  }, [isPipoOpen]);
+  }, [isRightCompanionOpen]);
+
+  useEffect(() => {
+    if (activeTab === 'chats' || activeVertical !== 'salon') {
+      queueMicrotask(() => setIsSideWhatsAppOpen(false));
+    }
+  }, [activeTab, activeVertical]);
+
+  useEffect(() => {
+    if (!isEffectiveSideWhatsAppOpen || typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('tharo-side-whatsapp-open'));
+  }, [isEffectiveSideWhatsAppOpen]);
+
+  useEffect(() => {
+    if (!isEffectiveSideWhatsAppOpen || typeof window === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'Escape' &&
+        !isSettingsOpen &&
+        !isProfileOpen &&
+        !isNotificationOpen &&
+        !isSystemLogsOpen &&
+        !isEditWidgetsOpen
+      ) {
+        setIsSideWhatsAppOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    isEffectiveSideWhatsAppOpen,
+    isSettingsOpen,
+    isProfileOpen,
+    isNotificationOpen,
+    isSystemLogsOpen,
+    isEditWidgetsOpen,
+  ]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -1000,6 +1044,97 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
     };
   }, []);
 
+  const handleOpenSalonClientChat = useCallback(
+    async (phone?: string, clientName?: string) => {
+      const openInSideDrawer =
+        activeVertical === 'salon' &&
+        typeof window !== 'undefined' &&
+        window.innerWidth >= 1024 &&
+        activeTab !== 'chats';
+
+      if (openInSideDrawer) {
+        setIsPipoOpen(false);
+        setIsSideWhatsAppOpen(true);
+      } else {
+        handleNavigateTab('chats');
+      }
+
+      const trimmedPhone = (phone || '').trim();
+      const digits = trimmedPhone.replace(/\D/g, '');
+      const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+      if (!last10 && !trimmedPhone) {
+        setSideWhatsAppPrefillSearch('');
+        return;
+      }
+
+      setResolvingSideChatLabel(clientName?.trim() || trimmedPhone);
+      const matchCustomerByDigits = (list: Customer[]): Customer | undefined =>
+        list.find((c) => {
+          const cDigits = String(c.phone || '').replace(/\D/g, '');
+          if (!cDigits) return false;
+          if (digits && cDigits === digits) return true;
+          if (last10 && cDigits.length >= 10 && cDigits.slice(-10) === last10) return true;
+          return false;
+        });
+
+      try {
+        const searchTerm = last10 || trimmedPhone;
+        const listRes = await apiClient<{ customers?: Customer[] }>(
+          `/api/customers?search=${encodeURIComponent(searchTerm)}&limit=10`
+        );
+        const found = matchCustomerByDigits(
+          Array.isArray(listRes?.customers) ? listRes.customers : []
+        );
+        if (found) {
+          setActiveCustomer(found);
+          setSideWhatsAppPrefillSearch('');
+          return;
+        }
+
+        // Q1 Option A: Auto-create/upsert CRM Customer record so staff can message/template immediately
+        try {
+          const createRes = await apiClient<{ customer?: Customer }>('/api/customers', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: (clientName || trimmedPhone || 'Salon Client').trim().slice(0, 100),
+              phone: trimmedPhone,
+            }),
+          });
+          const created = createRes?.customer;
+          if (created) {
+            setActiveCustomer(created);
+            setSideWhatsAppPrefillSearch('');
+            return;
+          }
+        } catch (createErr) {
+          const errStatus = (createErr as Error & { status?: number })?.status;
+          if (errStatus === 409) {
+            const retryRes = await apiClient<{ customers?: Customer[] }>(
+              `/api/customers?search=${encodeURIComponent(searchTerm)}&limit=10`
+            ).catch(() => null);
+            const matchedAfter409 = matchCustomerByDigits(
+              Array.isArray(retryRes?.customers) ? retryRes.customers : []
+            );
+            if (matchedAfter409) {
+              setActiveCustomer(matchedAfter409);
+              setSideWhatsAppPrefillSearch('');
+              return;
+            }
+          }
+        }
+
+        setActiveCustomer(null);
+        setSideWhatsAppPrefillSearch(last10 || clientName?.trim() || trimmedPhone);
+      } catch {
+        setActiveCustomer(null);
+        setSideWhatsAppPrefillSearch(last10 || clientName?.trim() || trimmedPhone);
+      } finally {
+        setResolvingSideChatLabel(null);
+      }
+    },
+    [activeVertical, activeTab]
+  );
+
   const handleSeedDemo = async (options?: { size?: DemoDatasetSize; applyAllOs?: boolean }) => {
     if (activeVertical === 'salon' && !options?.applyAllOs) return;
     const targetSize: DemoDatasetSize = options?.size || activeDemoSize || 'medium';
@@ -1073,6 +1208,7 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
     isSystemLogsOpen ||
     isEditWidgetsOpen ||
     isPipoOpen ||
+    isEffectiveSideWhatsAppOpen ||
     isHoldingZeroAccess;
 
   const { frictionSignal, clearFrictionSignal } = usePageFrictionDetector({
@@ -1336,7 +1472,28 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
             setIsSettingsOpen(true);
           }}
           isPipoOpen={isPipoOpen}
-          onTogglePipo={() => setIsPipoOpen((prev) => !prev)}
+          onTogglePipo={() => {
+            setIsPipoOpen((prev) => {
+              const next = !prev;
+              if (next) setIsSideWhatsAppOpen(false);
+              return next;
+            });
+          }}
+          isSideWhatsAppOpen={isEffectiveSideWhatsAppOpen}
+          onToggleSideWhatsApp={
+            activeVertical === 'salon' && activeTab !== 'chats'
+              ? () => {
+                  setIsSideWhatsAppOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setIsPipoOpen(false);
+                      setSideWhatsAppPrefillSearch('');
+                    }
+                    return next;
+                  });
+                }
+              : undefined
+          }
           onNavigateSubTab={(vert, subTab) => {
             if (vert === 'developer_os') handleNavigateDeveloperSubTab(subTab);
             else if (vert === 'broker_os') handleNavigateBrokerSubTab(subTab);
@@ -1396,7 +1553,7 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
         <div className="flex-1 flex min-h-0 overflow-hidden relative">
           <main
             id="tharo-bento-viewport"
-            data-pipo-open={isPipoOpen ? 'true' : 'false'}
+            data-pipo-open={isRightCompanionOpen ? 'true' : 'false'}
             onTouchStart={(e) => {
               if (typeof window === 'undefined' || window.innerWidth >= 1024 || e.touches.length !== 1) {
                 swipeGestureRef.current = null;
@@ -1410,6 +1567,7 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
                 isEditWidgetsOpen ||
                 isWorkspaceOpen ||
                 isPipoOpen ||
+                isEffectiveSideWhatsAppOpen ||
                 activeUtilityPanel !== null;
               const insideChatThread =
                 activeTab === 'chats' && activeCustomer !== null;
@@ -1648,7 +1806,7 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
               controlledSubTab={salonSubTab}
               onSubTabChange={handleNavigateSalonSubTab}
               onSelectCustomer={setActiveCustomer}
-              onNavigateToChats={() => handleNavigateTab('chats')}
+              onNavigateToChats={handleOpenSalonClientChat}
               onOpenSettings={(section) => {
                 setSettingsInitialSection((section as SettingsSectionId) || 'payments_gst');
                 setIsSettingsOpen(true);
@@ -1692,11 +1850,58 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
           </motion.div>
         </main>
 
-        {/* Right Collapsible Pipo AI Drawer (Antigravity IDE Style) */}
+        {/* Right Collapsible Companion Drawers: Pipo AI & Salon Desktop Side WhatsApp */}
+        {activeVertical === 'salon' && (
+          <SalonWhatsAppSideDrawer
+            isOpen={isEffectiveSideWhatsAppOpen}
+            isFullChatsActive={activeTab === 'chats'}
+            tenant={tenant}
+            activeCustomer={activeCustomer}
+            onSelectCustomer={setActiveCustomer}
+            onRefreshWallet={fetchTenantData}
+            onOpenTemplates={() => {
+              setIsSideWhatsAppOpen(false);
+              handleNavigateTab('templates');
+            }}
+            onOpenCalendar={() => {
+              setIsSideWhatsAppOpen(false);
+              handleNavigateTab('calendar');
+            }}
+            onOpenContacts={() => {
+              setIsSideWhatsAppOpen(false);
+              handleNavigateTab('contacts');
+            }}
+            onExpandToFullChats={() => {
+              setIsSideWhatsAppOpen(false);
+              handleNavigateTab('chats');
+            }}
+            onSwitchToPipo={() => {
+              setIsSideWhatsAppOpen(false);
+              setIsPipoOpen(true);
+            }}
+            onClose={() => setIsSideWhatsAppOpen(false)}
+            isDarkMode={isDarkMode}
+            initialSearchQuery={sideWhatsAppPrefillSearch}
+            resolvingClientLabel={resolvingSideChatLabel}
+          />
+        )}
+
         <PipoAIDrawer
           isOpen={isPipoOpen}
           onClose={() => setIsPipoOpen(false)}
-          onOpen={() => setIsPipoOpen(true)}
+          onOpen={() => {
+            setIsSideWhatsAppOpen(false);
+            setIsPipoOpen(true);
+          }}
+          onSwitchToWhatsApp={
+            activeVertical === 'salon' && activeTab !== 'chats'
+              ? () => {
+                  setIsPipoOpen(false);
+                  setSideWhatsAppPrefillSearch('');
+                  setIsSideWhatsAppOpen(true);
+                }
+              : undefined
+          }
           tenantId={tenant?.id}
           vertical={activeVertical}
           activeSubTab={currentSubTab}

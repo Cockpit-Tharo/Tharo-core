@@ -54,6 +54,9 @@ interface HeaderProps {
   isNotificationOpen?: boolean;
   isPipoOpen?: boolean;
   onTogglePipo?: () => void;
+  /** Desktop-only Salon companion toggle for the side-by-side WhatsApp drawer */
+  isSideWhatsAppOpen?: boolean;
+  onToggleSideWhatsApp?: () => void;
 }
 
 const WHATSAPP_TABS: { id: TabType; label: string }[] = [
@@ -155,7 +158,9 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigateSubTab,
   isNotificationOpen = false,
   isPipoOpen = false,
-  onTogglePipo
+  onTogglePipo,
+  isSideWhatsAppOpen = false,
+  onToggleSideWhatsApp
 }) => {
   const [internalWorkspaceOpen, setInternalWorkspaceOpen] = useState(false);
   const setIsWorkspaceOpen = customSetIsWorkspaceOpen || setInternalWorkspaceOpen;
@@ -909,6 +914,21 @@ export const Header: React.FC<HeaderProps> = ({
             anchorEl={searchAnchorEl}
           />
         </div>
+
+        {/* 3b. Desktop Side-by-Side WhatsApp Drawer Toggle (Salon Only, hidden while on full Chats tab) */}
+        {onToggleSideWhatsApp && activeTab !== 'chats' && (
+          <button
+            type="button"
+            onClick={onToggleSideWhatsApp}
+            aria-expanded={isSideWhatsAppOpen}
+            aria-label="Toggle Side WhatsApp Drawer"
+            title="Side WhatsApp Drawer"
+            data-testid="topbar-side-whatsapp-btn"
+            className={`hidden lg:inline-flex ${actionPillClass(isSideWhatsAppOpen)} w-8 h-8 justify-center`}
+          >
+            <MessageSquare className="w-4 h-4 shrink-0" />
+          </button>
+        )}
 
         {/* 4. Pipo AI Drawer Toggle */}
         <button

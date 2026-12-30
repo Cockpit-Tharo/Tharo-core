@@ -1302,7 +1302,7 @@ function resolveTargetDrawerWidths(
   rightSize: 'compact' | 'standard' | 'wide' = 'standard'
 ) {
   const navW = winW >= 1024 ? (isNavExpanded ? 224 : 56) : 0;
-  const pipoW = !isPipoOpen ? 0 : winW >= 1280 ? 368 : winW >= 640 ? 348 : 0;
+  const pipoW = !isPipoOpen ? 0 : winW >= 1536 ? 392 : winW >= 1280 ? 368 : winW >= 640 ? 348 : 0;
   const filterW = winW >= 1024 && isFilterDocked ? 264 : 0;
   const rightBase =
     rightSize === 'wide'
