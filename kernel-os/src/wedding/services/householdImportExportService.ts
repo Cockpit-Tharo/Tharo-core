@@ -43,10 +43,12 @@ export interface GuestImportRow {
 import {
   BEVERAGE_INTENT_REGEX,
   HAMPER_STATUS_LABELS,
+  TRAVEL_BATCH_STATUS_LABELS,
   computeCanonicalHouseholdRsvpStatus,
   normalizeCeremonyState,
   normalizeHamperStatus,
   normalizeRsvpStatus,
+  normalizeTravelBatchStatus,
 } from '../utils/weddingStatusCanonical';
 
 export { resolveCountryIso2 };
@@ -2061,12 +2063,24 @@ export type WeddingExportType = 'caterer' | 'hotel' | 'pickup' | 'hamper' | 'rsv
  * and CSV formula-injection protection.
  */
 export async function generateSafeOperationalExport(input: {
+  agencyId?: string;
   weddingId: string;
+  weddingSlug?: string;
+  venueTimezone?: string;
+  direction?: 'arrival' | 'departure';
   exportType: WeddingExportType;
   format: 'csv' | 'xlsx';
 }): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
   let columns: string[] = [];
   let rows: string[][] = [];
+  const scopeFilter: Record<string, any> = {
+    ...(input.agencyId ? { agencyId: input.agencyId } : {}),
+    weddingId: input.weddingId,
+  };
+  const safeSlugPrefix = String(input.weddingSlug || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 
   if (input.exportType === 'caterer') {
     const summary = await computeWeddingCateringSummary(input.weddingId);
@@ -2104,8 +2118,8 @@ export async function generateSafeOperationalExport(input: {
     ]);
   } else if (input.exportType === 'hotel' || input.exportType === 'hamper') {
     const [rooms, households] = await Promise.all([
-      getRoomModel().find({ weddingId: input.weddingId }).sort({ hotelName: 1, floor: 1, roomNumber: 1 }).lean(),
-      getHouseholdModel().find({ weddingId: input.weddingId }).lean(),
+      getRoomModel().find(scopeFilter).sort({ hotelName: 1, floor: 1, roomNumber: 1 }).lean(),
+      getHouseholdModel().find(scopeFilter).lean(),
     ]);
     const hhMap = new Map(households.map((h) => [String(h._id), h]));
     if (input.exportType === 'hotel') {
@@ -2147,9 +2161,11 @@ export async function generateSafeOperationalExport(input: {
     }
   } else if (input.exportType === 'rsvp_answers') {
     const [wedding, ceremonies, households] = await Promise.all([
-      getWeddingModelDef().findById(input.weddingId).lean(),
-      getCeremonyModel().find({ weddingId: input.weddingId }).sort({ sortOrder: 1 }).lean(),
-      getHouseholdModel().find({ weddingId: input.weddingId }).sort({ householdName: 1 }).lean(),
+      getWeddingModelDef()
+        .findOne(input.agencyId ? { _id: input.weddingId, agencyId: input.agencyId } : { _id: input.weddingId })
+        .lean(),
+      getCeremonyModel().find(scopeFilter).sort({ sortOrder: 1 }).lean(),
+      getHouseholdModel().find(scopeFilter).sort({ householdName: 1 }).lean(),
     ]);
     const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding || {});
     const questions = Array.isArray(effectiveRsvp.questions) ? effectiveRsvp.questions : [];
@@ -2213,28 +2229,279 @@ export async function generateSafeOperationalExport(input: {
       }
     }
   } else {
-    const batches = await getTravelBatchModel()
-      .find({ weddingId: input.weddingId })
-      .sort({ windowStart: 1 })
-      .lean();
-    columns = ['Batch', 'Carrier', 'Window Start', 'Vehicle', 'Plate', 'Driver', 'Driver Phone', 'Gate', 'Status', 'Passengers'];
-    rows = batches.map((b) => [
-      sanitizeSpreadsheetCell(b.batchLabel),
-      sanitizeSpreadsheetCell(b.carrierCode || b.mode),
-      new Date(b.windowStart).toISOString(),
-      sanitizeSpreadsheetCell(b.vehicleLabel),
-      sanitizeSpreadsheetCell(b.vehiclePlate || ''),
-      sanitizeSpreadsheetCell(b.driverName),
-      sanitizeSpreadsheetCell(b.driverPhoneE164),
-      sanitizeSpreadsheetCell(b.pickupGate || ''),
-      sanitizeSpreadsheetCell(b.status),
-      sanitizeSpreadsheetCell(b.memberStops.map((s) => `${s.memberName} (${s.householdName})`).join('; ')),
+    const [weddingMeta, batches, households] = await Promise.all([
+      input.venueTimezone
+        ? Promise.resolve(null)
+        : getWeddingModelDef()
+            .findOne(input.agencyId ? { _id: input.weddingId, agencyId: input.agencyId } : { _id: input.weddingId })
+            .select('venueTimezone subdomainSlug')
+            .lean(),
+      getTravelBatchModel()
+        .find({
+          ...scopeFilter,
+          ...(input.direction ? { direction: input.direction } : {}),
+        })
+        .sort({ windowStart: 1 })
+        .lean(),
+      getHouseholdModel()
+        .find({
+          ...scopeFilter,
+          rsvpStatus: { $in: ['confirmed', 'partial', 'pending', 'maybe'] },
+        })
+        .select(
+          'householdName salutation primaryPhoneE164 side guestOrigin rsvpStatus needsPickup members._id members.fullName members.isPrimary members.travelLegs'
+        )
+        .sort({ householdName: 1 })
+        .lean(),
     ]);
+
+    const venueTz = input.venueTimezone || weddingMeta?.venueTimezone || 'Asia/Kolkata';
+    const formatSafeExportDt = (raw?: Date | string | null): string => {
+      if (!raw) return '';
+      const dt = new Date(raw);
+      if (Number.isNaN(dt.getTime())) return '';
+      try {
+        return new Intl.DateTimeFormat('en-IN', {
+          timeZone: venueTz,
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        }).format(dt);
+      } catch {
+        return dt.toISOString();
+      }
+    };
+
+    columns = [
+      'Direction',
+      'Schedule Status',
+      'Household',
+      'Guest',
+      'Side',
+      'Pax',
+      'Contact Phone (Text)',
+      'Mode',
+      'Carrier / Train #',
+      'Origin City',
+      'Terminal / Station',
+      `Scheduled Time (${venueTz})`,
+      'Assigned Vehicle',
+      'Driver & Phone',
+      'Pickup Gate',
+      'Dispatch Status',
+    ];
+
+    const batchById = new Map<string, any>();
+    const batchesByHouseholdId = new Map<string, any[]>();
+    for (const b of batches as any[]) {
+      const bid = String(b._id);
+      batchById.set(bid, b);
+      for (const stop of b.memberStops || []) {
+        const hid = stop?.householdId ? String(stop.householdId) : '';
+        if (!hid) continue;
+        const arr = batchesByHouseholdId.get(hid) || [];
+        if (!arr.some((x) => String(x._id) === bid)) arr.push(b);
+        batchesByHouseholdId.set(hid, arr);
+      }
+    }
+
+    const coveredBatchIds = new Set<string>();
+    const scheduleEntries: Array<{ sortMs: number; cells: string[] }> = [];
+
+    for (const hh of households as any[]) {
+      const hhId = String(hh._id);
+      const hhBatches = batchesByHouseholdId.get(hhId) || [];
+      const np = String(hh.needsPickup || 'unknown');
+      const origin = String(hh.guestOrigin || 'outstation');
+      const members = Array.isArray(hh.members) ? hh.members : [];
+      const familyPax = Math.max(1, members.length || 1);
+      const primaryGuestName =
+        members.find((m: any) => m?.isPrimary)?.fullName || members[0]?.fullName || hh.householdName || '';
+
+      const matchingLegs: Array<{ member: any; leg: any }> = [];
+      for (const m of members) {
+        for (const leg of m?.travelLegs || []) {
+          const legDir: 'arrival' | 'departure' = leg?.direction === 'departure' ? 'departure' : 'arrival';
+          if (input.direction && legDir !== input.direction) continue;
+          matchingLegs.push({ member: m, leg });
+        }
+      }
+
+      const excludedFromAutoQueue = np === 'not_needed' || np === 'self_arranged' || (np !== 'yes' && origin === 'local');
+      if (excludedFromAutoQueue && hhBatches.length === 0 && matchingLegs.length === 0) {
+        continue;
+      }
+
+      if (matchingLegs.length > 0) {
+        const legCountByDir = { arrival: 0, departure: 0 };
+        for (const { leg } of matchingLegs) {
+          const d: 'arrival' | 'departure' = leg?.direction === 'departure' ? 'departure' : 'arrival';
+          legCountByDir[d] += 1;
+        }
+        for (const { member, leg } of matchingLegs) {
+          const legDir: 'arrival' | 'departure' = leg?.direction === 'departure' ? 'departure' : 'arrival';
+          const linkedBatch =
+            (leg?.batchId && batchById.get(String(leg.batchId))) ||
+            hhBatches.find((b) => (b.direction || 'arrival') === legDir) ||
+            null;
+          if (linkedBatch) coveredBatchIds.add(String(linkedBatch._id));
+          const matchedStop = linkedBatch
+            ? (linkedBatch.memberStops || []).find(
+                (s: any) =>
+                  (leg?._id && String(s?.travelLegId) === String(leg._id)) ||
+                  (member?._id && String(s?.memberId) === String(member._id))
+              )
+            : null;
+          const rowPax = matchedStop?.paxCount
+            ? Math.max(1, Number(matchedStop.paxCount))
+            : legCountByDir[legDir] > 1
+            ? 1
+            : familyPax;
+          const tsRaw =
+            legDir === 'departure'
+              ? leg?.departureTime || leg?.arrivalTime || linkedBatch?.windowStart
+              : leg?.arrivalTime || leg?.departureTime || linkedBatch?.windowStart;
+          const tsMs = tsRaw && !Number.isNaN(new Date(tsRaw).getTime()) ? new Date(tsRaw).getTime() : Number.MAX_SAFE_INTEGER - 1;
+          const scheduleStatus = linkedBatch
+            ? 'Assigned to Vehicle'
+            : tsRaw
+            ? 'Ready to Assign'
+            : 'Flight Details Pending';
+          const vehicleDesc = linkedBatch
+            ? [linkedBatch.vehicleLabel || linkedBatch.batchLabel, linkedBatch.vehiclePlate]
+                .filter(Boolean)
+                .join(' · ')
+            : '';
+          const driverDesc = linkedBatch
+            ? [linkedBatch.driverName, linkedBatch.driverPhoneE164].filter(Boolean).join(' · ')
+            : '';
+          const dispatchLabel = linkedBatch
+            ? TRAVEL_BATCH_STATUS_LABELS[normalizeTravelBatchStatus(linkedBatch.status)] || linkedBatch.status
+            : '';
+          scheduleEntries.push({
+            sortMs: tsMs,
+            cells: [
+              legDir === 'departure' ? 'Departure' : 'Arrival',
+              scheduleStatus,
+              sanitizeSpreadsheetCell(hh.householdName || ''),
+              sanitizeSpreadsheetCell(member?.fullName || primaryGuestName),
+              sanitizeSpreadsheetCell(hh.side || ''),
+              String(rowPax),
+              sanitizeSpreadsheetCell(hh.primaryPhoneE164 || ''),
+              sanitizeSpreadsheetCell(leg?.mode || linkedBatch?.mode || ''),
+              sanitizeSpreadsheetCell(leg?.carrierCode || linkedBatch?.carrierCode || ''),
+              sanitizeSpreadsheetCell(leg?.originCity || ''),
+              sanitizeSpreadsheetCell(leg?.terminalOrStation || ''),
+              sanitizeSpreadsheetCell(formatSafeExportDt(tsRaw)),
+              sanitizeSpreadsheetCell(vehicleDesc),
+              sanitizeSpreadsheetCell(driverDesc),
+              sanitizeSpreadsheetCell(linkedBatch?.pickupGate || ''),
+              sanitizeSpreadsheetCell(dispatchLabel),
+            ],
+          });
+        }
+      } else if (hhBatches.length > 0) {
+        for (const b of hhBatches) {
+          coveredBatchIds.add(String(b._id));
+          const bDir = b.direction === 'departure' ? 'Departure' : 'Arrival';
+          const tsMs = b.windowStart && !Number.isNaN(new Date(b.windowStart).getTime()) ? new Date(b.windowStart).getTime() : Number.MAX_SAFE_INTEGER - 1;
+          const dispatchLabel = TRAVEL_BATCH_STATUS_LABELS[normalizeTravelBatchStatus(b.status)] || b.status;
+          scheduleEntries.push({
+            sortMs: tsMs,
+            cells: [
+              bDir,
+              'Assigned to Vehicle',
+              sanitizeSpreadsheetCell(hh.householdName || ''),
+              sanitizeSpreadsheetCell(primaryGuestName),
+              sanitizeSpreadsheetCell(hh.side || ''),
+              String(familyPax),
+              sanitizeSpreadsheetCell(hh.primaryPhoneE164 || ''),
+              sanitizeSpreadsheetCell(b.mode || ''),
+              sanitizeSpreadsheetCell(b.carrierCode || ''),
+              '',
+              '',
+              sanitizeSpreadsheetCell(formatSafeExportDt(b.windowStart)),
+              sanitizeSpreadsheetCell([b.vehicleLabel || b.batchLabel, b.vehiclePlate].filter(Boolean).join(' · ')),
+              sanitizeSpreadsheetCell([b.driverName, b.driverPhoneE164].filter(Boolean).join(' · ')),
+              sanitizeSpreadsheetCell(b.pickupGate || ''),
+              sanitizeSpreadsheetCell(dispatchLabel),
+            ],
+          });
+        }
+      } else if (np === 'yes') {
+        scheduleEntries.push({
+          sortMs: Number.MAX_SAFE_INTEGER,
+          cells: [
+            input.direction === 'departure' ? 'Departure' : 'Arrival',
+            'Flight Details Pending',
+            sanitizeSpreadsheetCell(hh.householdName || ''),
+            sanitizeSpreadsheetCell(primaryGuestName),
+            sanitizeSpreadsheetCell(hh.side || ''),
+            String(familyPax),
+            sanitizeSpreadsheetCell(hh.primaryPhoneE164 || ''),
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+          ],
+        });
+      }
+    }
+
+    for (const b of batches as any[]) {
+      if (coveredBatchIds.has(String(b._id))) continue;
+      const bDir = b.direction === 'departure' ? 'Departure' : 'Arrival';
+      const tsMs = b.windowStart && !Number.isNaN(new Date(b.windowStart).getTime()) ? new Date(b.windowStart).getTime() : Number.MAX_SAFE_INTEGER - 1;
+      const dispatchLabel = TRAVEL_BATCH_STATUS_LABELS[normalizeTravelBatchStatus(b.status)] || b.status;
+      const stopSummary = (b.memberStops || [])
+        .map((s: any) => s.householdName || s.memberName)
+        .filter(Boolean)
+        .join('; ');
+      scheduleEntries.push({
+        sortMs: tsMs,
+        cells: [
+          bDir,
+          stopSummary ? 'Assigned to Vehicle' : 'Standby Vehicle',
+          sanitizeSpreadsheetCell(stopSummary || 'Unassigned Vehicle'),
+          '',
+          '',
+          String((b.memberStops || []).reduce((acc: number, s: any) => acc + (Number(s?.paxCount) || 1), 0)),
+          '',
+          sanitizeSpreadsheetCell(b.mode || ''),
+          sanitizeSpreadsheetCell(b.carrierCode || ''),
+          '',
+          '',
+          sanitizeSpreadsheetCell(formatSafeExportDt(b.windowStart)),
+          sanitizeSpreadsheetCell([b.vehicleLabel || b.batchLabel, b.vehiclePlate].filter(Boolean).join(' · ')),
+          sanitizeSpreadsheetCell([b.driverName, b.driverPhoneE164].filter(Boolean).join(' · ')),
+          sanitizeSpreadsheetCell(b.pickupGate || ''),
+          sanitizeSpreadsheetCell(dispatchLabel),
+        ],
+      });
+    }
+
+    scheduleEntries.sort((a, b) => a.sortMs - b.sortMs);
+    rows = scheduleEntries.map((entry) => entry.cells);
   }
+
+  const baseFileName =
+    input.exportType === 'pickup'
+      ? `${safeSlugPrefix ? `${safeSlugPrefix}-` : 'wedding-'}pickup-travel-schedule`
+      : `${safeSlugPrefix ? `${safeSlugPrefix}-` : 'wedding-'}${input.exportType}-export`;
 
   if (input.format === 'xlsx') {
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet(input.exportType.toUpperCase());
+    const sheetTitle =
+      input.exportType === 'pickup' ? 'Pickup & Travel Schedule' : input.exportType.toUpperCase();
+    const ws = wb.addWorksheet(sheetTitle);
     ws.addRow(columns);
     rows.forEach((row) => {
       const added = ws.addRow(row);
@@ -2246,7 +2513,7 @@ export async function generateSafeOperationalExport(input: {
     return {
       buffer: Buffer.from(arrayBuf),
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      fileName: `wedding-${input.exportType}-export.xlsx`,
+      fileName: `${baseFileName}.xlsx`,
     };
   }
 
@@ -2256,6 +2523,6 @@ export async function generateSafeOperationalExport(input: {
   return {
     buffer: bomBuffer,
     mimeType: 'text/csv; charset=utf-8',
-    fileName: `wedding-${input.exportType}-export.csv`,
+    fileName: `${baseFileName}.csv`,
   };
 }

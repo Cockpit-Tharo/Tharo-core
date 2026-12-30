@@ -6211,16 +6211,34 @@ router.get('/weddings/:weddingId/exports/hotel-pack', async (req: Request, res: 
 
 router.get('/weddings/:weddingId/exports/:exportType', async (req: Request, res: Response) => {
   try {
-    await loadPlannerScopedWedding(req);
-    const exportType = req.params.exportType as WeddingExportType;
+    const wedding = await loadPlannerScopedWedding(req);
+    const rawExportType = String(req.params.exportType || '').trim();
+    const allowedExportTypes: readonly WeddingExportType[] = [
+      'caterer',
+      'hotel',
+      'pickup',
+      'hamper',
+      'rsvp_answers',
+    ];
+    if (!allowedExportTypes.includes(rawExportType as WeddingExportType)) {
+      return res.status(400).json({ error: 'Unsupported operational export type.' });
+    }
+    const exportType = rawExportType as WeddingExportType;
     const format = req.query.format === 'xlsx' ? 'xlsx' : 'csv';
+    const rawDir = String(req.query.direction || '').trim().toLowerCase();
+    const direction = rawDir === 'arrival' || rawDir === 'departure' ? rawDir : undefined;
     const file = await generateSafeOperationalExport({
-      weddingId: String(req.params.weddingId),
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      weddingSlug: wedding.subdomainSlug || undefined,
+      venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
       exportType,
       format,
+      ...(direction ? { direction } : {}),
     });
     res.setHeader('Content-Type', file.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
     return res.send(file.buffer);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });

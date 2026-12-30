@@ -2283,3 +2283,29 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=26 files`)**.
   - `en.json` ↔ `hi.json` parity: **712 / 712 (`0` missing)**; dotless `Hospitality Desk Link` pill & popover verified (`ZERO_STATUS_DOTS`).
+
+---
+
+## Entry 064 — 2026-12-31 — Pickups & Vehicles Toolbar Overhaul (`Filters → Arrivals | Departures → Search`), Unified `[ Export ▾ ]` Popover & Backend Transport Schedule Upgrade
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside writable Wedding OS scope (`kernel-os/src/wedding/routes/plannerRoutes.ts`, `kernel-os/src/wedding/services/householdImportExportService.ts`, `web/src/components/weds/planner/WeddingPickupsView.tsx`, `web/src/weds/locales/{en,hi}.json`, `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`, `SalonToolbarPrimitives.tsx`, `globals.css`, `tharo-platform.css`), Zone 1B (frozen `web_theme`), `.agents/rules/**`, Ceremonies' Caterer XLSX export, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  1. **Backend Transport Export Audit & Upgrade (`plannerRoutes.ts`, `householdImportExportService.ts`):**
+     - Audited client `Driver Sheet (.csv)` vs backend `Pickup Sheet (.xlsx)` (`generateSafeOperationalExport`) and resolved overlapping vehicle-only duplication plus 4 backend safety/timezone gaps:
+       1. Validated `exportType` explicitly against allowed enum values in `GET /weddings/:weddingId/exports/:exportType`, added `Cache-Control: no-store`, and passed `agencyId`, `weddingSlug`, `venueTimezone`, and optional `direction` cleanly.
+       2. Added defense-in-depth `{ agencyId, weddingId }` scoping across `generateSafeOperationalExport` internal queries (`Room`, `Household`, `Ceremony`, `Wedding`, `TravelBatch`).
+       3. Upgraded `exportType === 'pickup'` into a comprehensive guest-leg **Pickup & Travel Schedule (.xlsx)** covering `Assigned to Vehicle`, `Ready to Assign`, `Flight Details Pending`, and `Standby Vehicle` rows sorted chronologically in `wedding.venueTimezone` (replacing crash-prone `new Date(windowStart).toISOString()`), with accurate `Pax` allocation (avoiding double-counting when family members travel on separate legs), strict zero Aadhaar/Passport field projection, `sanitizeSpreadsheetCell` + `@` text numFmt, and empty-wedding resilience.
+       4. Scoped `Content-Disposition` filename cleanly to `${weddingSlug}-pickup-travel-schedule.xlsx`.
+  2. **Pickups & Vehicles Toolbar & `[ Export ▾ ]` Popover (`WeddingPickupsView.tsx`):**
+     - Enforced exact leading-to-trailing toolbar grammar: **`[ Filters ] → [ Arrivals (N) | Departures (M) ] → [ Search vehicle, plate, driver, family ]` (+ conditional `[ Needs Review ]`) ... `[ Pagination ] [ ↻ ] [ List | Grid ] [ Export ▾ ] [ + Add Vehicle ]`**.
+     - Kept `Arrivals | Departures` always expanded (`compact={false}`, `[@media(pointer:coarse)]:!h-[40px]`) and Search always accessible (`compact={false}`, full-width `basis-full` on `< 620px`, `text-base md:text-xs` iOS anti-zoom) across Mobile (`360–430px`), Tablet (`768–1023px`), Hybrid (`1024–1279px` & docked drawers), and Desktop (`1280–1440px+`) using `@container` width breakpoints (`@[620px]`, `@[960px]`, `@[1080px]`).
+     - Upgraded `handleExportDriverSheetCsv` with UTF-8 BOM (`\uFEFF`) for Hindi/Indian scripts in Excel, formula-injection sanitization, humanized direction labels, DOM append/cleanup, and empty-tab safety.
+     - Styled `[ Export ▾ ]` trigger + `WeddingAnchoredPopover` (`showArrow`, dynamic `ResizeObserver` caret tracking, `Escape`/outside-click dismiss) with `Pickup & Travel Schedule (.xlsx)` and `Driver Dispatch Sheet (.csv)`, per-item in-flight lock (`exportDownloadLockRef`), inline spinners, and `wedding?._id` cleanup. Zero Caterer export references remain in Pickups.
+  3. **Locales (`en.json`, `hi.json`):** Added 6 symmetric English & Hindi keys for `[ Export ▾ ]` labels & 1-line subtitles (`719 / 719`).
+- **Verification Results (Observed 2026-12-31):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`).
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=7 files`)**.
+  - `en.json` ↔ `hi.json` parity: **719 / 719 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.

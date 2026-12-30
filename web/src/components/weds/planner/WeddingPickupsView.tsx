@@ -27,6 +27,7 @@ import {
 import { weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { buildWeddingHref } from '@/weds/lib/routing';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
   paginateSalonItems,
@@ -213,6 +214,7 @@ export function WeddingPickupsView({
   onOpenIssues,
   openIssuesCount = 0,
 }: WeddingPickupsViewProps) {
+  const { t } = useWeddingLocale();
   const venueTimezone = wedding?.venueTimezone || wedding?.timezone || 'Asia/Kolkata';
 
   const [busy, setBusy] = useState(false);
@@ -266,10 +268,19 @@ export function WeddingPickupsView({
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [exportMenuAnchorEl, setExportMenuAnchorEl] = useState<HTMLButtonElement | null>(null);
-  const [downloadingPickup, setDownloadingPickup] = useState(false);
+  const [downloadingExportKey, setDownloadingExportKey] = useState<'pickup_xlsx' | 'driver_csv' | null>(null);
+  const [toolbarWidth, setToolbarWidth] = useState<number>(1280);
+  const exportDownloadLockRef = useRef(false);
   const exportMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setExportMenuAnchorEl(null);
+    setSelectedBatchId(null);
+    setInspectorMode(null);
+    setConfirmDeleteOpen(false);
+  }, [wedding?._id]);
 
   // Create / Edit Vehicle form state
   const [vehDirection, setVehDirection] = useState<'arrival' | 'departure'>('arrival');
@@ -822,8 +833,9 @@ export function WeddingPickupsView({
   };
 
   const handleDownloadPickupXlsx = async () => {
-    if (!wedding?._id || downloadingPickup) return;
-    setDownloadingPickup(true);
+    if (!wedding?._id || exportDownloadLockRef.current) return;
+    exportDownloadLockRef.current = true;
+    setDownloadingExportKey('pickup_xlsx');
     setNotice(null);
     try {
       const slugSafe =
@@ -833,71 +845,95 @@ export function WeddingPickupsView({
           .replace(/^-|-$/g, '') || 'wedding';
       await weddingApiDownload(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/exports/pickup?format=xlsx`,
-        `${slugSafe}-pickup-sheet.xlsx`
+        `${slugSafe}-pickup-travel-schedule.xlsx`
       );
       setExportMenuAnchorEl(null);
-      setNotice('Downloaded Pickup Sheet (.xlsx).');
+      setNotice(t('msg_pickup_schedule_downloaded'));
     } catch (err: any) {
-      setNotice(err?.message || 'Unable to download Pickup Sheet (.xlsx).');
+      setNotice(err?.message || t('msg_sheet_download_failed'));
     } finally {
-      setDownloadingPickup(false);
+      exportDownloadLockRef.current = false;
+      setDownloadingExportKey(null);
     }
   };
 
   const handleExportDriverSheetCsv = useCallback(() => {
-    const csvEscape = (val: unknown) => {
-      const s = String(val ?? '');
-      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-      return `"${safe.replace(/"/g, '""')}"`;
-    };
-    const header = [
-      'Direction',
-      'Vehicle Label',
-      'Vehicle Type',
-      'Number Plate',
-      'Capacity',
-      'Assigned Pax',
-      'Driver Name',
-      'Driver Phone',
-      'Pickup Gate',
-      `Scheduled Time (${venueTimezone})`,
-      'Status',
-      'Families',
-      'Notes',
-    ];
-    const rows = sortedBatches.map((b: any) => {
-      const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
-      const pax = stops.reduce(
-        (sum: number, st: any) => sum + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
-        0
+    if (exportDownloadLockRef.current) return;
+    exportDownloadLockRef.current = true;
+    setDownloadingExportKey('driver_csv');
+    try {
+      const csvEscape = (val: unknown) => {
+        const s = String(val ?? '');
+        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
+      const header = [
+        'Direction',
+        'Vehicle Label',
+        'Vehicle Type',
+        'Number Plate',
+        'Capacity',
+        'Assigned Pax',
+        'Driver Name',
+        'Driver Phone',
+        'Pickup Gate',
+        `Scheduled Time (${venueTimezone})`,
+        'Status',
+        'Families',
+        'Notes',
+      ];
+      const rows = sortedBatches.map((b: any) => {
+        const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+        const pax = stops.reduce(
+          (sum: number, st: any) => sum + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
+          0
+        );
+        const families = stops.map((s: any) => s.householdName || s.memberName || '').filter(Boolean).join('; ');
+        const dirLabel = (b.direction || activeDirection) === 'departure' ? 'Departure' : 'Arrival';
+        return [
+          dirLabel,
+          b.vehicleLabel || b.batchLabel || '',
+          formatVehicleType(b.vehicleType),
+          b.vehiclePlate || '',
+          b.capacity || '',
+          pax,
+          b.driverName || '',
+          b.driverPhoneE164 || '',
+          b.pickupGate || '',
+          b.windowStart ? formatDateTime(b.windowStart, venueTimezone) : '',
+          (STATUS_META[(b.status || 'scheduled') as BatchStatus] || STATUS_META.scheduled).label,
+          families,
+          b.notes || '',
+        ]
+          .map(csvEscape)
+          .join(',');
+      });
+      const csvContent = `\uFEFF${[header.map(csvEscape).join(','), ...rows].join('\r\n')}`;
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const slugSafe =
+        String(wedding?.subdomainSlug || wedding?.title || 'wedding')
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/^-|-$/g, '') || 'wedding';
+      a.download = `${slugSafe}-${activeTab}-driver-sheet.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportMenuAnchorEl(null);
+      setNotice(
+        sortedBatches.length === 0
+          ? `Exported empty Driver Dispatch Sheet (.csv) template for ${activeTab}.`
+          : `Exported ${sortedBatches.length} ${pluralize(sortedBatches.length, 'vehicle')} to Driver Dispatch Sheet (.csv).`
       );
-      const families = stops.map((s: any) => s.householdName || s.memberName || '').filter(Boolean).join('; ');
-      return [
-        b.direction || activeDirection,
-        b.vehicleLabel || b.batchLabel || '',
-        formatVehicleType(b.vehicleType),
-        b.vehiclePlate || '',
-        b.capacity || '',
-        pax,
-        b.driverName || '',
-        b.driverPhoneE164 || '',
-        b.pickupGate || '',
-        b.windowStart ? formatDateTime(b.windowStart, venueTimezone) : '',
-        (STATUS_META[(b.status || 'scheduled') as BatchStatus] || STATUS_META.scheduled).label,
-        families,
-        b.notes || '',
-      ].map(csvEscape).join(',');
-    });
-    const csv = [header.map(csvEscape).join(','), ...rows].join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${String(wedding?.subdomainSlug || 'wedding')}-${activeTab}-driver-sheet.csv`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice(`Exported ${sortedBatches.length} ${pluralize(sortedBatches.length, 'vehicle')} to Driver Sheet CSV.`);
-  }, [sortedBatches, hhMemberCountById, activeDirection, activeTab, venueTimezone, wedding?.subdomainSlug]);
+    } finally {
+      exportDownloadLockRef.current = false;
+      setDownloadingExportKey(null);
+    }
+  }, [sortedBatches, hhMemberCountById, activeDirection, activeTab, venueTimezone, wedding?.subdomainSlug, wedding?.title]);
 
   // ── WeddingPagedForm Blocks: Add / Edit Vehicle & Driver (Height-Budgeted) ──
   const vehicleFormBlocks: WeddingPagedFormBlock[] = [
@@ -1462,139 +1498,169 @@ export function WeddingPickupsView({
         </SalonAdaptiveFilterDrawer>
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
-            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-              {!filterController.isInlineDocked && (
-                <SalonFiltersToggleButton
-                  activeCount={activeFilterCount}
-                  compact={filterController.isToolbarCompact}
-                  isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
-                  onClick={filterController.toggleFilters}
-                />
-              )}
-              <SalonToolbarSearch
-                value={search}
-                onChange={setSearch}
-                compact={filterController.isSearchCompact}
-                placeholder="Search vehicle, plate, driver, family"
-                className="flex-1 min-w-0 max-w-[260px]"
-              />
-              <SalonSegmentedControl
-                layoutId="wedding-pickups-2tabs-v25"
-                ariaLabel="Pickups and vehicles tab"
-                equalWidth={false}
-                value={activeTab}
-                onChange={(v) => setActiveTab(v as 'arrivals' | 'departures')}
-                options={[
-                  { value: 'arrivals', label: `Arrivals (${arrivalBatches.length})` },
-                  { value: 'departures', label: `Departures (${departureBatches.length})` },
-                ]}
-              />
-              {ocrNeedsReviewCount > 0 && inspectorMode !== 'ocr_review' && (
-                <button
-                  type="button"
-                  onClick={() => setInspectorMode('ocr_review')}
-                  className="h-8 px-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums whitespace-nowrap"
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span>Needs Review ({ocrNeedsReviewCount})</span>
-                </button>
-              )}
-            </div>
+          {(() => {
+            const hasNeedsReview = ocrNeedsReviewCount > 0 && inspectorMode !== 'ocr_review';
+            const isNarrowToolbar = toolbarWidth > 0 && toolbarWidth < 520;
+            const singleRowWrapCls = hasNeedsReview
+              ? '@[1080px]:flex-nowrap'
+              : '@[960px]:flex-nowrap';
+            const leftGroupWidthCls = hasNeedsReview
+              ? '@[1080px]:w-auto @[1080px]:flex-1'
+              : '@[960px]:w-auto @[960px]:flex-1';
+            const rightGroupWidthCls = hasNeedsReview
+              ? '@[1080px]:w-auto @[1080px]:justify-end'
+              : '@[960px]:w-auto @[960px]:justify-end';
+            const rightActionsMarginCls = hasNeedsReview ? '@[1080px]:ml-0' : '@[960px]:ml-0';
 
-            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
-              <SalonListPagination
-                totalItems={activeItems.length}
-                currentPage={paginated.safePage}
-                pageSize={pageSize}
-                onPageChange={setCurrentPage}
-                onOpenAtlas={() => setViewMode('atlas')}
-              />
-              <SalonToolbarIconButton
-                icon={
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${
-                      isRefreshing || localRefreshing || queuesLoading ? 'animate-spin' : ''
-                    }`}
-                  />
-                }
-                label="Refresh pickups"
-                title="Refresh pickups"
-                onClick={async () => {
-                  setLocalRefreshing(true);
-                  try {
-                    await Promise.resolve(onRefresh());
-                  } finally {
-                    setLocalRefreshing(false);
-                  }
-                }}
-              />
-              <SalonToolbarOverflowMenu
+            return (
+              <SalonToolbarBar
+                workspaceId="wedding-os-workspace"
                 compact={false}
-                label="Pickups layout"
-                viewToggle={{
-                  layoutId: 'wedding-pickups-view',
-                  ariaLabel: 'Pickups layout',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ]),
-                }}
-                items={[]}
-              />
-              <button
-                ref={exportMenuBtnRef}
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={Boolean(exportMenuAnchorEl)}
-                aria-controls={exportMenuAnchorEl ? 'pickups-export-menu' : undefined}
-                aria-label="Export pickup and driver sheets"
-                data-tahoe-tooltip="Export pickup & driver sheets"
-                data-testid="pickups-export-btn"
-                onClick={() => {
-                  const trigger = exportMenuBtnRef.current;
-                  if (!trigger) return;
-                  setExportMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
-                }}
-                className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
-                  exportMenuAnchorEl
-                    ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white'
-                    : 'text-slate-800 dark:text-zinc-100'
-                }`}
+                onWidthChange={setToolbarWidth}
               >
-                {downloadingPickup ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
-                ) : (
-                  <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
-                )}
-                <span
-                  className={
-                    filterController.isToolbarCompact || filterController.isRightDocked
-                      ? 'hidden'
-                      : 'hidden sm:inline whitespace-nowrap'
-                  }
+                <div
+                  className={`w-full flex flex-wrap ${singleRowWrapCls} items-center justify-between gap-2 min-w-0`}
                 >
-                  Export
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 shrink-0 ${
-                    exportMenuAnchorEl ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-              {!isReadOnly && inspectorMode !== 'create_batch' && (
-                <SalonToolbarPrimaryButton
-                  label="Add Vehicle"
-                  mobileLabel="Add"
-                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                  onClick={() => openCreateVehicle()}
-                />
-              )}
-            </div>
-          </SalonToolbarBar>
+                  {/* Leading Group: 1. Filters -> 2. Arrivals | Departures -> 3. Search (-> optional Needs Review) */}
+                  <div
+                    className={`w-full ${leftGroupWidthCls} flex flex-wrap items-center gap-2 min-w-0`}
+                  >
+                    {!filterController.isInlineDocked && (
+                      <SalonFiltersToggleButton
+                        activeCount={activeFilterCount}
+                        compact={isNarrowToolbar}
+                        isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
+                        onClick={filterController.toggleFilters}
+                      />
+                    )}
+                    <SalonSegmentedControl
+                      layoutId="wedding-pickups-2tabs-v25"
+                      ariaLabel="Pickups and vehicles tab"
+                      compact={false}
+                      equalWidth={false}
+                      className="[@media(pointer:coarse)]:!h-[40px] shrink-0"
+                      buttonClassName="px-2.5 sm:px-3"
+                      value={activeTab}
+                      onChange={(v) => setActiveTab(v as 'arrivals' | 'departures')}
+                      options={[
+                        { value: 'arrivals', label: `Arrivals (${arrivalBatches.length})` },
+                        { value: 'departures', label: `Departures (${departureBatches.length})` },
+                      ]}
+                    />
+                    <SalonToolbarSearch
+                      value={search}
+                      onChange={setSearch}
+                      compact={false}
+                      placeholder="Search vehicle, plate, driver, family"
+                      className="basis-full @[620px]:basis-auto @[620px]:flex-1 min-w-0 @[620px]:min-w-[165px] max-w-full @[620px]:max-w-[280px]"
+                    />
+                    {hasNeedsReview && (
+                      <button
+                        type="button"
+                        onClick={() => setInspectorMode('ocr_review')}
+                        className="tahoe-touch-target relative h-8 px-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums whitespace-nowrap"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>Needs Review ({ocrNeedsReviewCount})</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Trailing Group: Pagination -> Refresh -> List | Grid -> Export -> + Add Vehicle */}
+                  <div
+                    className={`w-full ${rightGroupWidthCls} flex flex-wrap items-center justify-between gap-1.5 min-w-0 shrink-0 ml-auto`}
+                  >
+                    <SalonListPagination
+                      totalItems={activeItems.length}
+                      currentPage={paginated.safePage}
+                      pageSize={pageSize}
+                      onPageChange={setCurrentPage}
+                      onOpenAtlas={() => setViewMode('atlas')}
+                    />
+                    <div className={`flex items-center gap-1.5 shrink-0 ml-auto ${rightActionsMarginCls}`}>
+                      <SalonToolbarIconButton
+                        icon={
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${
+                              isRefreshing || localRefreshing || queuesLoading ? 'animate-spin' : ''
+                            }`}
+                          />
+                        }
+                        label="Refresh pickups"
+                        title="Refresh pickups"
+                        onClick={async () => {
+                          setLocalRefreshing(true);
+                          try {
+                            await Promise.resolve(onRefresh());
+                          } finally {
+                            setLocalRefreshing(false);
+                          }
+                        }}
+                      />
+                      <SalonToolbarOverflowMenu
+                        compact={false}
+                        label="Pickups layout"
+                        viewToggle={{
+                          layoutId: 'wedding-pickups-view',
+                          ariaLabel: 'Pickups layout',
+                          value: viewMode,
+                          onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                          options: appendAtlasViewOption([
+                            { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                            { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                          ]),
+                        }}
+                        items={[]}
+                      />
+                      <button
+                        ref={exportMenuBtnRef}
+                        type="button"
+                        aria-haspopup="menu"
+                        aria-expanded={Boolean(exportMenuAnchorEl)}
+                        aria-controls={exportMenuAnchorEl ? 'pickups-export-menu' : undefined}
+                        aria-label={t('cta_export')}
+                        data-tahoe-tooltip={t('cta_export_pickups_tooltip')}
+                        data-testid="pickups-export-btn"
+                        onClick={() => {
+                          const trigger = exportMenuBtnRef.current;
+                          if (!trigger) return;
+                          setExportMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+                        }}
+                        className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                          exportMenuAnchorEl
+                            ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white'
+                            : 'text-slate-800 dark:text-zinc-100'
+                        }`}
+                      >
+                        {downloadingExportKey !== null ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                        )}
+                        <span className="hidden @[440px]:inline whitespace-nowrap">
+                          {t('cta_export')}
+                        </span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 shrink-0 ${
+                            exportMenuAnchorEl ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      {!isReadOnly && inspectorMode !== 'create_batch' && (
+                        <SalonToolbarPrimaryButton
+                          label="Add Vehicle"
+                          mobileLabel="Add"
+                          compact={isNarrowToolbar}
+                          icon={<Plus className="w-3.5 h-3.5" />}
+                          onClick={() => openCreateVehicle()}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </SalonToolbarBar>
+            );
+          })()}
 
           {notice && (
             <div className="shrink-0 rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
@@ -2457,57 +2523,61 @@ export function WeddingPickupsView({
         preferredPlacement="bottom-end"
         mobileMode="popover"
         showArrow
-        width={284}
+        width={304}
         maxHeight={320}
         zIndex={270}
         role="menu"
-        ariaLabel="Pickup export options"
+        ariaLabel={t('cta_export_pickups_tooltip')}
       >
         <div id="pickups-export-menu" className="p-2.5 space-y-1">
           <div className="px-2 pt-0.5 pb-1">
             <span className="text-[10.5px] font-semibold tracking-wide uppercase text-slate-500 dark:text-zinc-400">
-              Export
+              {t('section_export')}
             </span>
           </div>
           <button
             type="button"
             role="menuitem"
-            disabled={downloadingPickup}
+            disabled={downloadingExportKey !== null}
             data-testid="pickups-menu-pickup-xlsx-btn"
             onClick={() => void handleDownloadPickupXlsx()}
             className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors disabled:opacity-55"
           >
-            {downloadingPickup ? (
+            {downloadingExportKey === 'pickup_xlsx' ? (
               <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
             ) : (
               <Download className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
             )}
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
-                Download Pickup Sheet (.xlsx)
+                {t('cta_pickup_travel_schedule_xlsx')}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
-                Arrival &amp; departure flight/train manifest
+                {downloadingExportKey === 'pickup_xlsx'
+                  ? t('msg_downloading_sheet')
+                  : t('sub_pickup_travel_schedule_xlsx')}
               </div>
             </div>
           </button>
           <button
             type="button"
             role="menuitem"
+            disabled={downloadingExportKey !== null}
             data-testid="pickups-menu-driver-csv-btn"
-            onClick={() => {
-              setExportMenuAnchorEl(null);
-              handleExportDriverSheetCsv();
-            }}
-            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors"
+            onClick={handleExportDriverSheetCsv}
+            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors disabled:opacity-55"
           >
-            <FileSpreadsheet className="w-4 h-4 text-slate-700 dark:text-zinc-200 shrink-0 mt-0.5" />
+            {downloadingExportKey === 'driver_csv' ? (
+              <Loader2 className="w-4 h-4 animate-spin text-slate-700 dark:text-zinc-200 shrink-0 mt-0.5" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4 text-slate-700 dark:text-zinc-200 shrink-0 mt-0.5" />
+            )}
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
-                Export Driver Sheet (.csv)
+                {t('cta_driver_dispatch_sheet_csv')}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
-                Printable vehicle &amp; driver dispatch list
+                {t('sub_driver_dispatch_sheet_csv')}
               </div>
             </div>
           </button>

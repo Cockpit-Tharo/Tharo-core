@@ -711,5 +711,12 @@
   "cta_export_rooming_xlsx": "रूमिंग शीट एक्सपोर्ट (.xlsx)",
   "sub_export_rooming_xlsx": "संपूर्ण कमरा सूची व चेक-इन स्टेटस",
   "cta_hotel_checkin_id_zip": "होटल चेक-इन व ID पैक (.zip)",
-  "sub_hotel_checkin_id_zip": "मैनिफेस्ट CSV, DPDP सूचना व KYC ID"
+  "sub_hotel_checkin_id_zip": "मैनिफेस्ट CSV, DPDP सूचना व KYC ID",
+  "cta_export": "एक्सपोर्ट",
+  "cta_export_pickups_tooltip": "पिकअप व ड्राइवर शीट एक्सपोर्ट करें",
+  "cta_pickup_travel_schedule_xlsx": "पिकअप व यात्रा शेड्यूल (.xlsx)",
+  "sub_pickup_travel_schedule_xlsx": "संपूर्ण आगमन/प्रस्थान फ़्लाइट, समय व सदस्य संख्या",
+  "cta_driver_dispatch_sheet_csv": "ड्राइवर डिस्पैच शीट (.csv)",
+  "sub_driver_dispatch_sheet_csv": "वाहन, ड्राइवर, नंबर प्लेट व आवंटित परिवार",
+  "msg_pickup_schedule_downloaded": "पिकअप व यात्रा शेड्यूल (.xlsx) डाउनलोड हो गया"
 }

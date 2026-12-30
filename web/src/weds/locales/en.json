@@ -711,5 +711,12 @@
   "cta_export_rooming_xlsx": "Export Rooming Sheet (.xlsx)",
   "sub_export_rooming_xlsx": "Full room inventory & check-in list",
   "cta_hotel_checkin_id_zip": "Hotel Check-In & ID Pack (.zip)",
-  "sub_hotel_checkin_id_zip": "Manifest CSV, DPDP notice & KYC IDs"
+  "sub_hotel_checkin_id_zip": "Manifest CSV, DPDP notice & KYC IDs",
+  "cta_export": "Export",
+  "cta_export_pickups_tooltip": "Export pickup & driver sheets",
+  "cta_pickup_travel_schedule_xlsx": "Pickup & Travel Schedule (.xlsx)",
+  "sub_pickup_travel_schedule_xlsx": "Full arrival/departure flights, times & headcounts",
+  "cta_driver_dispatch_sheet_csv": "Driver Dispatch Sheet (.csv)",
+  "sub_driver_dispatch_sheet_csv": "Vehicles, chauffeurs, plates & assigned families",
+  "msg_pickup_schedule_downloaded": "Downloaded Pickup & Travel Schedule (.xlsx)"
 }
