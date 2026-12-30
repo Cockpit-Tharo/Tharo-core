@@ -91,7 +91,8 @@ interface ChannelVisuals {
  */
 function getChannelVisuals(
   type: WeddingAppNotification['type'],
-  sourceApp?: string
+  sourceApp?: string,
+  isResolved?: boolean
 ): ChannelVisuals {
   if (type === 'system' && sourceApp === 'suggestions') {
     return {
@@ -101,6 +102,13 @@ function getChannelVisuals(
     };
   }
   if (type === 'issue' || sourceApp === 'wedding_issues') {
+    if (isResolved) {
+      return {
+        displayName: 'Guest Issues',
+        solidSquircleClass: 'bg-slate-400/90 dark:bg-zinc-600 text-white shadow-none',
+        Icon: Check,
+      };
+    }
     return {
       displayName: 'Guest Issues',
       solidSquircleClass: 'bg-amber-600 text-white shadow-[0_2px_6px_rgba(217,119,6,0.28)]',
@@ -1076,7 +1084,7 @@ export function WeddingNotificationDrawer({
                                           }
                                           hasUrgentInStack={
                                             isExpanded
-                                              ? latest.priority === 'urgent'
+                                              ? !latest.isResolved && latest.priority === 'urgent'
                                               : group.hasUrgent
                                           }
                                         />
@@ -1194,9 +1202,11 @@ const SingleNotificationCard = memo(function SingleNotificationCard({
   stackUnreadCount,
   hasUrgentInStack = false,
 }: SingleNotificationCardProps) {
-  const { displayName, solidSquircleClass, Icon } = getChannelVisuals(notif.type, notif.sourceApp);
+  const isResolved = Boolean(notif.isResolved);
+  const { displayName, solidSquircleClass, Icon } = getChannelVisuals(notif.type, notif.sourceApp, isResolved);
   const isUnread = isStackSummary ? stackUnreadCount > 0 : !notif.read;
   const isUrgent =
+    !isResolved &&
     notif.sourceApp !== 'salon_inventory' &&
     (notif.priority === 'urgent' || (isStackSummary && hasUrgentInStack));
   const formattedTime = formatNotificationTimestamp(notif.timestamp, now, sectionKey);
@@ -1335,7 +1345,7 @@ const SingleNotificationCard = memo(function SingleNotificationCard({
       onTouchEnd={finishCardSwipe}
       onTouchCancel={finishCardSwipe}
       style={canSwipeDismiss ? { touchAction: 'pan-y' } : undefined}
-      className={`${styles.cardWrapper} ${getTier2CardClasses(isDarkMode, isUnread, isUrgent)} sm:[touch-action:auto] will-change-transform`}
+      className={`${styles.cardWrapper} ${getTier2CardClasses(isDarkMode, isUnread, isUrgent)} ${isResolved && !isStackSummary ? 'opacity-75' : ''} sm:[touch-action:auto] will-change-transform`}
     >
       {/* Top-Left Tier-4 Specular Glass Corner Dismiss X / Stack Clear All (hidden on <640px phones) */}
       <button

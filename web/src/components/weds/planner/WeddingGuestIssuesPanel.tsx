@@ -66,6 +66,8 @@ export interface WeddingGuestIssuesPanelProps {
   isReadOnly?: boolean;
   onCountChange?: (openCount: number) => void;
   onClearContext?: () => void;
+  /** Which docked right-hand split panel is open (`none` | `pipo` | `whatsapp`) so floating Issues sits flush left of it without 3-column crush */
+  dockedRightPanel?: 'none' | 'pipo' | 'whatsapp';
 }
 
 export function WeddingGuestIssuesPanel({
@@ -82,6 +84,7 @@ export function WeddingGuestIssuesPanel({
   isReadOnly = false,
   onCountChange,
   onClearContext,
+  dockedRightPanel = 'none',
 }: WeddingGuestIssuesPanelProps) {
   const { subscribeToWeddingSse } = useActiveWeddingBundle({ skipCoreData: true });
   const [issues, setIssues] = useState<WeddingGuestIssueItem[]>([]);
@@ -168,7 +171,7 @@ export function WeddingGuestIssuesPanel({
       window.clearTimeout(timer);
       window.clearTimeout(clearTimer);
     };
-  }, [isOpen, highlightedIssueId, issues.length, onHighlightConsumed]);
+  }, [isOpen, highlightedIssueId, issues, loading, onHighlightConsumed]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -189,11 +192,19 @@ export function WeddingGuestIssuesPanel({
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (deleteTarget) {
+          e.stopPropagation();
+          setDeleteTarget(null);
+          return;
+        }
+        e.stopPropagation();
+        onClose();
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isOpen, onClose, deleteTarget]);
 
   const filteredIssues = useMemo(() => {
     return issues.filter((item) => {
@@ -368,14 +379,22 @@ export function WeddingGuestIssuesPanel({
     ? roomLabelMap.get(String(initialRoomId)) || 'Selected Room'
     : null;
 
+  const floatingRightOffsetClass =
+    dockedRightPanel === 'whatsapp'
+      ? 'lg:right-[356px] xl:right-[376px] 2xl:right-[400px]'
+      : dockedRightPanel === 'pipo'
+      ? 'lg:right-[356px] xl:right-[376px]'
+      : 'lg:right-3';
+
   return (
     <>
       <aside
         aria-label="Guest Issues & Requests"
         data-testid="guest-issues-drawer"
+        data-docked-panel={dockedRightPanel}
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
-        className="fixed top-[calc(54px+env(safe-area-inset-top))] lg:top-0 right-0 bottom-[var(--keyboard-inset,0px)] lg:static flex flex-col shrink-0 h-[calc(100dvh-54px-env(safe-area-inset-top)-var(--keyboard-inset,0px))] lg:h-full w-full sm:w-[390px] xl:w-[420px] z-[114] lg:z-20 bg-white dark:bg-[#131316] border-l border-slate-200/80 dark:border-white/[0.09] shadow-[-8px_0_28px_rgba(15,23,42,0.08)] lg:shadow-none overflow-hidden pb-[env(safe-area-inset-bottom)] lg:pb-0 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        className={`fixed top-[calc(54px+env(safe-area-inset-top))] lg:top-[60px] right-0 bottom-[var(--keyboard-inset,0px)] lg:bottom-3 ${floatingRightOffsetClass} flex flex-col w-full sm:w-[376px] lg:w-[min(392px,calc(100vw-384px))] xl:w-[408px] z-[114] lg:z-[45] bg-white dark:bg-[#131316] lg:rounded-2xl border-l lg:border border-slate-200/85 dark:border-white/[0.11] shadow-[0_18px_48px_rgba(15,23,42,0.16)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.48)] overflow-hidden pb-[env(safe-area-inset-bottom)] lg:pb-0 transition-[right,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
       >
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-slate-50 dark:bg-[#14151a]">

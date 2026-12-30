@@ -640,5 +640,11 @@
   "demo_data_title": "Demo Data",
   "demo_data_load": "Load Demo Data",
   "demo_data_reset": "Reset Demo Data",
-  "demo_data_clear": "Clear Demo Data"
+  "demo_data_clear": "Clear Demo Data",
+  "countdown_day_to_go": "1 day to go",
+  "countdown_days_to_go": "{count} days to go",
+  "countdown_live_today": "Live today",
+  "countdown_day_of": "Day {day} of {total}",
+  "countdown_completed": "Completed",
+  "label_whatsapp_split_drawer": "WhatsApp Chats"
 }

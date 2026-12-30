@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { TabType } from '@/types';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
+import { WeddingAnchoredPopover } from './WeddingAnchoredPopover';
 import { PipoAIIcon } from '@/components/pipo/PipoAIIcon';
 import {
   Wallet,
@@ -48,6 +48,8 @@ interface WeddingHeaderProps {
   isIssuesOpen?: boolean;
   openIssuesCount?: number;
   onToggleIssues?: () => void;
+  isWhatsAppDrawerOpen?: boolean;
+  onToggleWhatsAppDrawer?: () => void;
   onNavigateWeddingSubTab: (subTab: string) => void;
   weddingHasActiveSlug: boolean;
   canGoBack?: boolean;
@@ -153,6 +155,8 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
   isIssuesOpen = false,
   openIssuesCount = 0,
   onToggleIssues,
+  isWhatsAppDrawerOpen = false,
+  onToggleWhatsAppDrawer,
   onNavigateWeddingSubTab,
   weddingHasActiveSlug,
   canGoBack = false,
@@ -515,7 +519,7 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
           </span>
         </button>
 
-        <TahoeAnchoredPopover
+        <WeddingAnchoredPopover
           open={isWalletOpen}
           onClose={() => setIsWalletOpen(false)}
           anchorEl={walletAnchorEl}
@@ -628,7 +632,7 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
               </button>
             </div>
           </div>
-        </TahoeAnchoredPopover>
+        </WeddingAnchoredPopover>
 
         <button
           type="button"
@@ -722,6 +726,21 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
             anchorEl={searchAnchorEl}
           />
         </div>
+
+        {onToggleWhatsAppDrawer && (
+          <button
+            type="button"
+            onClick={onToggleWhatsAppDrawer}
+            aria-expanded={isWhatsAppDrawerOpen}
+            aria-controls="wedding-whatsapp-side-drawer"
+            aria-label="Toggle WhatsApp Chats"
+            title="WhatsApp Chats"
+            data-testid="topbar-whatsapp-drawer-btn"
+            className={`${actionPillClass(isWhatsAppDrawerOpen)} tahoe-touch-target relative w-8 h-8 justify-center`}
+          >
+            <MessageSquare className={`w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0 ${isWhatsAppDrawerOpen ? 'text-[#16a34a] dark:text-[#4ade80]' : ''}`} />
+          </button>
+        )}
 
         {weddingHasActiveSlug && (
           <button

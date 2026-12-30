@@ -6,6 +6,7 @@ export type WeddingAppNotification = Omit<AppNotification, 'type'> & {
   weddingId?: string;
   familyName?: string;
   priorityLevel?: 'normal' | 'urgent';
+  isResolved?: boolean;
 };
 
 export type DateSectionKey = 'today' | 'yesterday' | 'earlier_this_week' | 'older';
@@ -203,9 +204,14 @@ export function buildNotificationSections(
   const filtered = notifications.filter((item) => matchesFilterTab(item, filter));
   if (filtered.length === 0) return [];
 
-  const sorted = [...filtered].sort(
-    (a, b) => toValidDate(b.timestamp).getTime() - toValidDate(a.timestamp).getTime()
-  );
+  const sorted = [...filtered].sort((a, b) => {
+    if (filter === 'issues') {
+      const aRes = a.isResolved ? 1 : 0;
+      const bRes = b.isResolved ? 1 : 0;
+      if (aRes !== bRes) return aRes - bRes;
+    }
+    return toValidDate(b.timestamp).getTime() - toValidDate(a.timestamp).getTime();
+  });
 
   const sectionBuckets: Record<DateSectionKey, InternalBucket[]> = {
     today: [],
@@ -312,7 +318,7 @@ export function buildNotificationSections(
       let hasUrgent = false;
       for (const n of items) {
         if (!n.read) unreadCount += 1;
-        if (n.priority === 'urgent') hasUrgent = true;
+        if (!n.isResolved && n.priority === 'urgent') hasUrgent = true;
       }
       return {
         id: bucket.id,

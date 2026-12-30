@@ -32,7 +32,7 @@ import { WeddingReadOnlyGuard } from '../planner/WeddingFormControls';
 import styles from '@/components/chats/ChatsView.module.css';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
-import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
+import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
@@ -63,6 +63,8 @@ export interface WeddingChatsViewProps {
   onNavigateWeddingSubTab: (subTab: string) => void;
   onNavigateTab: (tab: string) => void;
   onMobileThreadOpenChange?: (isOpen: boolean) => void;
+  /** Compact single-pane mode for the right-docked Wedding WhatsApp Split Drawer */
+  compactDrawerMode?: boolean;
 }
 
 const QUICK_REACTIONS = ['👍', '❤️', '🙏', '😂', '😮', '🎉'];
@@ -109,6 +111,7 @@ export function WeddingChatsView({
   controlledWeddingSlug,
   onNavigateWeddingSubTab,
   onMobileThreadOpenChange,
+  compactDrawerMode = false,
 }: WeddingChatsViewProps) {
   const {
     wedding,
@@ -166,11 +169,12 @@ export function WeddingChatsView({
   const feedEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (compactDrawerMode) return;
     onMobileThreadOpenChange?.(mobileOpen);
     return () => {
       onMobileThreadOpenChange?.(false);
     };
-  }, [mobileOpen, onMobileThreadOpenChange]);
+  }, [compactDrawerMode, mobileOpen, onMobileThreadOpenChange]);
 
   const counts = useMemo(() => {
     let allActive = 0;
@@ -439,8 +443,12 @@ export function WeddingChatsView({
       {/* ── COLUMN 1: CALM 2-ROW LEFT THREAD LIST (Salon OS Parity) ── */}
       <section
         className={`${
-          mobileOpen ? 'hidden md:flex' : 'flex'
-        } w-full md:w-[276px] xl:w-[308px] shrink-0 h-full flex-col border-r border-slate-200/80 dark:border-white/[0.08] bg-white/92 dark:bg-[#14151a] overflow-hidden`}
+          compactDrawerMode
+            ? mobileOpen
+              ? 'hidden'
+              : 'flex w-full'
+            : `${mobileOpen ? 'hidden md:flex' : 'flex'} w-full md:w-[276px] xl:w-[308px]`
+        } shrink-0 h-full flex-col border-r border-slate-200/80 dark:border-white/[0.08] bg-white/92 dark:bg-[#14151a] overflow-hidden`}
       >
         <div className="p-3 space-y-2 border-b border-slate-200/70 dark:border-white/[0.06] shrink-0">
           {/* Row 1: Monochrome Search Well + Filter Popover + Refresh */}
@@ -515,7 +523,7 @@ export function WeddingChatsView({
         </div>
 
         {/* Ultra-Light Filter Popover: ONLY Family Side + Voice Notes Toggle */}
-        <TahoeAnchoredPopover
+        <WeddingAnchoredPopover
           open={filterOpen}
           onClose={() => setFilterOpen(false)}
           anchorEl={filterBtnRef.current}
@@ -589,7 +597,7 @@ export function WeddingChatsView({
               </span>
             </button>
           </div>
-        </TahoeAnchoredPopover>
+        </WeddingAnchoredPopover>
 
         {/* Thread List */}
         <div
@@ -694,7 +702,13 @@ export function WeddingChatsView({
       {/* ── COLUMN 2: CONVERSATION CANVAS (Authentic WhatsApp Wallpaper + Floating 56px Header) ── */}
       <section
         className={`${
-          mobileOpen ? 'flex' : 'hidden md:flex'
+          compactDrawerMode
+            ? mobileOpen
+              ? 'flex'
+              : 'hidden'
+            : mobileOpen
+            ? 'flex'
+            : 'hidden md:flex'
         } @container flex-1 min-w-0 h-full flex-col relative overflow-hidden ${
           isDarkMode ? styles.chatCanvasSalonDark : styles.chatCanvasSalonLight
         }`}
@@ -720,7 +734,7 @@ export function WeddingChatsView({
                   type="button"
                   onClick={() => setMobileOpen(false)}
                   aria-label="Back to chat list"
-                  className="md:hidden w-8 h-8 rounded-full hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center shrink-0 cursor-pointer"
+                  className={`${compactDrawerMode ? 'inline-flex' : 'md:hidden inline-flex'} w-8 h-8 rounded-full hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] text-slate-700 dark:text-zinc-200 items-center justify-center shrink-0 cursor-pointer`}
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -908,7 +922,7 @@ export function WeddingChatsView({
                   <MoreVertical className="w-3.5 h-3.5" />
                 </button>
 
-                <TahoeAnchoredPopover
+                <WeddingAnchoredPopover
                   open={moreOpen}
                   onClose={() => setMoreOpen(false)}
                   anchorEl={moreBtnRef.current}
@@ -999,7 +1013,7 @@ export function WeddingChatsView({
                       <Download className="w-3.5 h-3.5 opacity-60" />
                     </button>
                   </div>
-                </TahoeAnchoredPopover>
+                </WeddingAnchoredPopover>
               </div>
             </header>
 
@@ -1333,7 +1347,7 @@ export function WeddingChatsView({
               )}
 
               {/* Viewport-clamped Message Reaction Popover (safe on 360px + Escape/outside-click dismiss) */}
-              <TahoeAnchoredPopover
+              <WeddingAnchoredPopover
                 open={Boolean(reactionMenu)}
                 onClose={() => setReactionMenu(null)}
                 anchorEl={reactionMenu?.anchorEl || null}
@@ -1359,10 +1373,10 @@ export function WeddingChatsView({
                     ))}
                   </div>
                 )}
-              </TahoeAnchoredPopover>
+              </WeddingAnchoredPopover>
 
               {/* Message Action Menu Popover (Reply, Copy, Update RSVP) */}
-              <TahoeAnchoredPopover
+              <WeddingAnchoredPopover
                 open={Boolean(msgMenuState)}
                 onClose={() => setMsgMenuState(null)}
                 anchorEl={msgMenuState?.anchorEl || null}
@@ -1410,7 +1424,7 @@ export function WeddingChatsView({
                     )}
                   </div>
                 )}
-              </TahoeAnchoredPopover>
+              </WeddingAnchoredPopover>
 
               {/* Contextual Inline RSVP Strip: ONLY shown for unreviewed replies from Pending families */}
               {showContextualRsvpStrip && (
@@ -1489,7 +1503,7 @@ export function WeddingChatsView({
 
       {/* ── COLUMN 3: CLOSED-BY-DEFAULT FAMILY DRAWER (Adaptive 3-Pane / Floating Overlay Parity) ── */}
       <SalonSplitInspector
-        isOpen={drawerOpen && Boolean(activeThread) && !useFloatingDrawerOverlay}
+        isOpen={drawerOpen && Boolean(activeThread) && !useFloatingDrawerOverlay && !compactDrawerMode}
         panelKey={activeThread ? `chat-family-${activeThread.key}` : 'closed'}
         onClose={() => setDrawerOpen(false)}
         size="compact"
@@ -1499,7 +1513,7 @@ export function WeddingChatsView({
         {familyDrawerBody}
       </SalonSplitInspector>
 
-      {useFloatingDrawerOverlay && (
+      {(useFloatingDrawerOverlay || compactDrawerMode) && (
         <MotionConfig reducedMotion="user">
           <AnimatePresence>
             {drawerOpen && Boolean(activeThread) && (
@@ -1510,7 +1524,7 @@ export function WeddingChatsView({
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: 16, scale: 0.99 }}
                 transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className="hidden lg:flex flex-col justify-start absolute top-3 bottom-3 right-3 pointer-events-none min-h-0 z-[45] w-[336px] max-w-[calc(100%-1.5rem)]"
+                className={`${compactDrawerMode ? 'flex' : 'hidden lg:flex'} flex-col justify-start absolute top-3 bottom-3 right-3 pointer-events-none min-h-0 z-[45] ${compactDrawerMode ? 'left-3 w-auto' : 'w-[336px] max-w-[calc(100%-1.5rem)]'}`}
               >
                 <div className="pointer-events-auto w-full h-fit max-h-full min-h-0 flex flex-col rounded-2xl overflow-hidden salon-tahoe-drawer-glass-floating">
                   {familyDrawerBody}

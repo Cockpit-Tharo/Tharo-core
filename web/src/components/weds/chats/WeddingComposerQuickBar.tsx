@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { WhatsAppEmojiPicker } from '@/components/chats/WhatsAppEmojiPicker';
-import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
+import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { normalizeCeremonyState } from '../shared/weddingStatusCanonical';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
@@ -230,7 +230,7 @@ export function WeddingComposerQuickBar({
           </div>
         </div>
 
-        <TahoeAnchoredPopover
+        <WeddingAnchoredPopover
           open={quickOpen}
           onClose={() => setQuickOpen(false)}
           anchorEl={templateGateBtnRef.current}
@@ -262,7 +262,7 @@ export function WeddingComposerQuickBar({
               ))
             )}
           </div>
-        </TahoeAnchoredPopover>
+        </WeddingAnchoredPopover>
       </div>
     );
   }
@@ -425,7 +425,7 @@ export function WeddingComposerQuickBar({
       </form>
 
       {/* Quick Templates & Snippets Popover */}
-      <TahoeAnchoredPopover
+      <WeddingAnchoredPopover
         open={quickOpen}
         onClose={() => setQuickOpen(false)}
         anchorEl={plusBtnRef.current}
@@ -477,7 +477,7 @@ export function WeddingComposerQuickBar({
             </div>
           )}
         </div>
-      </TahoeAnchoredPopover>
+      </WeddingAnchoredPopover>
 
       {/* Emoji Popover */}
       <WhatsAppEmojiPicker
@@ -491,7 +491,7 @@ export function WeddingComposerQuickBar({
       />
 
       {/* Schedule Popover */}
-      <TahoeAnchoredPopover
+      <WeddingAnchoredPopover
         open={scheduleOpen}
         onClose={() => setScheduleOpen(false)}
         anchorEl={scheduleBtnRef.current}
@@ -538,7 +538,7 @@ export function WeddingComposerQuickBar({
             </button>
           </div>
         </div>
-      </TahoeAnchoredPopover>
+      </WeddingAnchoredPopover>
     </div>
   );
 }

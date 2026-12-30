@@ -10,6 +10,7 @@ import { usePlatformStatus } from '@/hooks/usePlatformStatus';
 import { PlatformMaintenanceScreen, PlatformStatusBanner } from '@/components/layout/PlatformStatusBanner';
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
 import { WeddingNotificationDrawer } from './WeddingNotificationDrawer';
+import { WeddingWhatsAppSideDrawer } from './WeddingWhatsAppSideDrawer';
 import { WeddingGuestIssuesPanel } from '@/components/weds/planner/WeddingGuestIssuesPanel';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { resolveWeddingPageGuidance } from './weddingPageGuidance';
@@ -160,6 +161,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState<WeddingUtilityPanelType>(null);
   const [isPipoOpen, setIsPipoOpen] = useState(false);
+  const [isWhatsAppDrawerOpen, setIsWhatsAppDrawerOpen] = useState(false);
   const [isIssuesOpen, setIsIssuesOpen] = useState(false);
   const [openIssuesCount, setOpenIssuesCount] = useState(0);
   const [issuesContext, setIssuesContext] = useState<{
@@ -426,6 +428,9 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     if (newTab === 'suggestions' && prevTab !== 'suggestions') {
       setSuggestionOrigin({ tab: prevTab, subTab: prevSubTab });
     }
+    if (newTab === 'chats') {
+      setIsWhatsAppDrawerOpen(false);
+    }
     if (newTab !== 'chats') {
       setIsMobileChatThreadOpen(false);
     }
@@ -589,8 +594,27 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     []
   );
   const handleOpenBilling = useCallback(() => handleOpenSettings('billing'), [handleOpenSettings]);
-  const handleTogglePipo = useCallback(() => setIsPipoOpen((prev) => !prev), []);
+  const handleTogglePipo = useCallback(() => {
+    setIsPipoOpen((prev) => {
+      const next = !prev;
+      if (next) setIsWhatsAppDrawerOpen(false);
+      return next;
+    });
+  }, []);
   const handleClosePipo = useCallback(() => setIsPipoOpen(false), []);
+  const handleToggleWhatsAppDrawer = useCallback(() => {
+    if (activeTabRef.current === 'chats') {
+      // Avoid duplicate live WeddingChatsView while full Chats tab is active
+      setIsWhatsAppDrawerOpen(false);
+      return;
+    }
+    setIsWhatsAppDrawerOpen((prev) => {
+      const next = !prev;
+      if (next) setIsPipoOpen(false);
+      return next;
+    });
+  }, []);
+  const handleCloseWhatsAppDrawer = useCallback(() => setIsWhatsAppDrawerOpen(false), []);
   const handleToggleIssues = useCallback(() => {
     setIsIssuesOpen((prev) => {
       if (prev) {
@@ -795,12 +819,20 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     return () => window.removeEventListener('tharo:wedding-open-issues', onOpenIssues);
   }, [activeWeddingId]);
 
+  const isEffectiveWhatsAppDrawerOpen = isWhatsAppDrawerOpen && activeTab !== 'chats';
+  const dockedRightPanel: 'none' | 'pipo' | 'whatsapp' = isEffectiveWhatsAppDrawerOpen
+    ? 'whatsapp'
+    : isPipoOpen
+    ? 'pipo'
+    : 'none';
+
   const isGuideOverlayBlocked =
     isSettingsOpen ||
     isProfileOpen ||
     isNotificationOpen ||
     isEditWidgetsOpen ||
-    isPipoOpen;
+    isPipoOpen ||
+    isEffectiveWhatsAppDrawerOpen;
 
   const { frictionSignal, clearFrictionSignal } = useWeddingFrictionDetector({
     scopeKey: `${agencyId || 'wedding_studio'}:${activeWeddingId || 'default'}`,
@@ -976,6 +1008,8 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
             isNotificationOpen={isNotificationOpen}
             isPipoOpen={isPipoOpen}
             onTogglePipo={handleTogglePipo}
+            isWhatsAppDrawerOpen={isEffectiveWhatsAppDrawerOpen}
+            onToggleWhatsAppDrawer={handleToggleWhatsAppDrawer}
             isIssuesOpen={isIssuesOpen}
             openIssuesCount={openIssuesCount}
             onToggleIssues={handleToggleIssues}
@@ -1174,6 +1208,17 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
               )}
             </main>
 
+            <WeddingWhatsAppSideDrawer
+              isOpen={isEffectiveWhatsAppDrawerOpen}
+              onClose={handleCloseWhatsAppDrawer}
+              isFullChatsActive={activeTab === 'chats'}
+              activeWeddingSlug={activeWeddingSlug}
+              isDarkMode={isDarkMode}
+              isReadOnly={activeWeddingIsViewOnly}
+              onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
+              onNavigateTab={handleNavigateStringTab}
+            />
+
             {isIssuesOpen && (
               <WeddingGuestIssuesPanel
                 isOpen={isIssuesOpen}
@@ -1187,6 +1232,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
                 onClearContext={() => setIssuesContext({})}
                 isReadOnly={activeWeddingIsViewOnly}
                 onCountChange={(count) => setOpenIssuesCount(count)}
+                dockedRightPanel={dockedRightPanel}
               />
             )}
 

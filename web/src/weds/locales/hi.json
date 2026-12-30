@@ -640,5 +640,11 @@
   "demo_data_title": "डेमो डेटा",
   "demo_data_load": "डेमो डेटा लोड करें",
   "demo_data_reset": "डेमो डेटा रीसेट करें",
-  "demo_data_clear": "डेमो डेटा हटाएँ"
+  "demo_data_clear": "डेमो डेटा हटाएँ",
+  "countdown_day_to_go": "1 दिन शेष",
+  "countdown_days_to_go": "{count} दिन शेष",
+  "countdown_live_today": "आज लाइव",
+  "countdown_day_of": "दिन {day} / {total}",
+  "countdown_completed": "संपन्न",
+  "label_whatsapp_split_drawer": "व्हाट्सएप चैट"
 }

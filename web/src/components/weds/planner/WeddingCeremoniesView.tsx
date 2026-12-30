@@ -69,7 +69,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
-import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
+import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { CeremonyAttireSwatches } from '../themes/sharedPrimitives';
 import {
@@ -3056,7 +3056,7 @@ export function WeddingCeremoniesView({
           </div>
           )}
         </SalonSplitInspector>
-        <TahoeAnchoredPopover
+        <WeddingAnchoredPopover
           open={Boolean(catererMenuAnchorEl) && Boolean(fullCatererUrl)}
           anchorEl={catererMenuAnchorEl}
           onClose={() => setCatererMenuAnchorEl(null)}
@@ -3141,7 +3141,7 @@ export function WeddingCeremoniesView({
               </div>
             )}
           </div>
-        </TahoeAnchoredPopover>
+        </WeddingAnchoredPopover>
         <TahoeConfirmPopover
           open={Boolean(catererConfirmTarget)}
           anchorEl={catererConfirmTarget?.anchorEl}

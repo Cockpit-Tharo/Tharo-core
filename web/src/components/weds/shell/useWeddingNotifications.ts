@@ -179,17 +179,33 @@ export function useWeddingNotifications() {
         sourceApp: item.sourceApp || 'wedding_os',
         id: targetId,
         timestamp: new Date(),
-        read: false,
+        read: Boolean(item.isResolved),
       };
 
       setNotifications((prev) => {
+        if (newNotif.issueId) {
+          const existingIdx = prev.findIndex((existing) => existing.issueId === newNotif.issueId);
+          if (existingIdx >= 0) {
+            const existing = prev[existingIdx];
+            const isResolved = Boolean(newNotif.isResolved);
+            const updated: WeddingAppNotification = {
+              ...existing,
+              ...newNotif,
+              id: existing.id,
+              read: isResolved ? true : false,
+            };
+            const next = [updated, ...prev.filter((_, i) => i !== existingIdx)].slice(0, 120);
+            writePersistedWeddingNotifications(next);
+            return next;
+          }
+        }
         if (item.id && prev.some((existing) => existing.id === item.id)) {
           return prev;
         }
         const deduped = newNotif.suggestionId
           ? prev.filter((existing) => existing.suggestionId !== newNotif.suggestionId)
           : prev;
-        const next = [newNotif, ...deduped].slice(0, 80);
+        const next = [newNotif, ...deduped].slice(0, 120);
         writePersistedWeddingNotifications(next);
         return next;
       });
@@ -224,83 +240,129 @@ export function useWeddingNotifications() {
     []
   );
 
-  // Hydrate ActivityLog notifications & subscribe to live Wedding SSE events
+  // Hydrate real ActivityLog + canonical WeddingGuestIssue records & subscribe to live Wedding SSE events
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let cancelled = false;
 
     const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-    const hydrateWeddingActivity = async () => {
+    const hydrateWeddingNotifications = async () => {
       try {
-        const res = await fetch(`${apiBase}/api/wedding/planner/notifications?limit=30`, {
-          credentials: 'include',
-        });
-        if (!res.ok || cancelled) return;
-        const json = await res.json();
-        const rows: any[] = Array.isArray(json?.notifications) ? json.notifications : [];
         const readIds = readWeddingIdSet(WEDDING_READ_IDS_STORAGE_KEY);
         const dismissedIds = readWeddingIdSet(WEDDING_DISMISSED_IDS_STORAGE_KEY);
-        const mapped: WeddingAppNotification[] = rows
-          .filter((row) => !dismissedIds.has(`wed_act_${row.id}`))
-          .map((row) => {
+        const [actRes, issRes] = await Promise.allSettled([
+          fetch(`${apiBase}/api/wedding/planner/notifications?limit=30`, {
+            credentials: 'include',
+          }),
+          fetch(`${apiBase}/api/wedding/planner/issues?limit=120`, {
+            credentials: 'include',
+          }),
+        ]);
+
+        const activityMapped: WeddingAppNotification[] = [];
+        if (actRes.status === 'fulfilled' && actRes.value.ok && !cancelled) {
+          const json = await actRes.value.json();
+          const rows: any[] = Array.isArray(json?.notifications) ? json.notifications : [];
+          for (const row of rows) {
+            const actId = `wed_act_${row.id}`;
+            if (dismissedIds.has(actId)) continue;
             const actionStr = String(row.action || '');
-            const isReply = actionStr.startsWith('reply.');
+            // Issue records are hydrated authoritatively from GET /planner/issues (deduped by issueId)
             const isIssue =
               actionStr.startsWith('issue.') ||
               row.entityType === 'issue' ||
               Boolean(row.metadata?.issueId);
-            const issueId = row.metadata?.issueId
-              ? String(row.metadata.issueId)
-              : isIssue && row.entityId
-              ? String(row.entityId)
-              : undefined;
-            const priorityLevel: 'urgent' | 'normal' =
-              row.metadata?.priority === 'urgent' ? 'urgent' : 'normal';
-            return {
-              id: `wed_act_${row.id}`,
-              type: isIssue ? 'issue' : isReply ? 'message' : 'system',
-              sourceApp: isIssue ? 'wedding_issues' : 'wedding_os',
-              category: isIssue
-                ? 'Guest Issues'
-                : `Event Planner OS · ${String(row.actorRole || 'system').toUpperCase()}`,
-              title: isIssue
-                ? priorityLevel === 'urgent'
-                  ? 'Urgent Guest Issue'
-                  : 'Guest Issue Logged'
-                : row.actorName
-                ? `${row.actorName}`
-                : 'Wedding Update',
+            if (isIssue) continue;
+            const isReply = actionStr.startsWith('reply.');
+            activityMapped.push({
+              id: actId,
+              type: isReply ? 'message' : 'system',
+              sourceApp: 'wedding_os',
+              category: `Event Planner OS · ${String(row.actorRole || 'system').toUpperCase()}`,
+              title: row.actorName ? `${row.actorName}` : 'Wedding Update',
               body: String(row.summary || row.action || 'Activity recorded'),
               timestamp: row.createdAt ? new Date(row.createdAt) : new Date(),
-              read: readIds.has(`wed_act_${row.id}`),
+              read: readIds.has(actId),
               actionTab: isReply ? 'chats' : 'wedding_os',
-              actionSubTab: isIssue
-                ? 'issues'
-                : isReply
-                ? undefined
-                : mapWeddingActionToSubTab(actionStr, row.entityType),
-              issueId,
+              actionSubTab: isReply ? undefined : mapWeddingActionToSubTab(actionStr, row.entityType),
               weddingId: row.weddingId ? String(row.weddingId) : undefined,
-              familyName: row.metadata?.familyName ? String(row.metadata.familyName) : undefined,
-              priorityLevel,
-              priority: isIssue
-                ? priorityLevel === 'urgent'
-                  ? 'urgent'
-                  : 'high'
-                : actionStr.startsWith('reply.audio') ||
-                  actionStr.startsWith('edit_access.') ||
-                  actionStr.startsWith('host.guest')
-                ? 'high'
-                : 'normal',
+              priority:
+                actionStr.startsWith('reply.audio') ||
+                actionStr.startsWith('edit_access.') ||
+                actionStr.startsWith('host.guest')
+                  ? 'high'
+                  : 'normal',
               persist: false,
-            };
+            });
+          }
+        }
+
+        const issueMapped: WeddingAppNotification[] = [];
+        if (issRes.status === 'fulfilled' && issRes.value.ok && !cancelled) {
+          const json = await issRes.value.json();
+          const rows: any[] = Array.isArray(json?.issues) ? json.issues : [];
+          // Active (`open`/`in_progress`/`urgent`) first, then muted `resolved` history
+          const sortedIssues = [...rows].sort((a, b) => {
+            const aRes = a.status === 'resolved' ? 1 : 0;
+            const bRes = b.status === 'resolved' ? 1 : 0;
+            if (aRes !== bRes) return aRes - bRes;
+            const aUrg = a.priority === 'urgent' && aRes === 0 ? 0 : 1;
+            const bUrg = b.priority === 'urgent' && bRes === 0 ? 0 : 1;
+            if (aUrg !== bUrg) return aUrg - bUrg;
+            return new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime();
           });
+          for (const iss of sortedIssues) {
+            const issueId = String(iss._id);
+            const notifId = `wed_iss_${issueId}`;
+            if (dismissedIds.has(notifId)) continue;
+            const isResolved = iss.status === 'resolved';
+            const isUrgent = !isResolved && iss.priority === 'urgent';
+            const statusText =
+              iss.status === 'resolved'
+                ? 'Resolved'
+                : iss.status === 'in_progress'
+                ? 'In Progress'
+                : 'Open';
+            const famPrefix = iss.familyName ? `${iss.familyName} · ` : '';
+            issueMapped.push({
+              id: notifId,
+              type: 'issue',
+              sourceApp: 'wedding_issues',
+              category: 'Guest Issues',
+              title: isResolved
+                ? `Resolved · ${statusText}`
+                : isUrgent
+                ? `Urgent · ${statusText}`
+                : statusText,
+              body: `${famPrefix}${String(iss.title || 'Guest issue')}`,
+              timestamp: new Date(
+                (isResolved ? iss.resolvedAt : null) || iss.updatedAt || iss.createdAt || Date.now()
+              ),
+              // Resolved issues NEVER inflate the Bell unread badge
+              read: isResolved ? true : readIds.has(notifId),
+              actionTab: 'wedding_os',
+              actionSubTab: 'issues',
+              issueId,
+              weddingId: iss.weddingId ? String(iss.weddingId) : undefined,
+              familyName: iss.familyName ? String(iss.familyName) : undefined,
+              priorityLevel: isUrgent ? 'urgent' : 'normal',
+              isResolved,
+              priority: isResolved ? 'normal' : isUrgent ? 'urgent' : 'high',
+              persist: false,
+            });
+          }
+        }
+
         if (!cancelled) {
           setNotifications((prev) => {
-            const liveNonActivity = prev.filter(
-              (n) => !n.id.startsWith('wed_act_') && !dismissedIds.has(n.id)
-            );
-            return [...mapped, ...liveNonActivity].slice(0, 60);
+            const hydratedIssueIds = new Set(issueMapped.map((i) => i.issueId).filter(Boolean));
+            const keepOther = prev.filter((n) => {
+              if (n.id.startsWith('wed_act_') || n.id.startsWith('wed_iss_')) return false;
+              if (dismissedIds.has(n.id)) return false;
+              if (n.issueId && hydratedIssueIds.has(n.issueId)) return false;
+              return true;
+            });
+            return [...issueMapped, ...activityMapped, ...keepOther].slice(0, 120);
           });
         }
       } catch {
@@ -308,15 +370,28 @@ export function useWeddingNotifications() {
       }
     };
 
-    void hydrateWeddingActivity();
+    void hydrateWeddingNotifications();
+    const onRefreshIssues = () => {
+      void hydrateWeddingNotifications();
+    };
+    window.addEventListener('tharo:wedding-issues-updated', onRefreshIssues);
+    window.addEventListener('tharo:wedding-active-changed', onRefreshIssues);
 
     const onWeddingLiveNotif = (ev: Event) => {
       const detail = (ev as CustomEvent<any>)?.detail;
       if (!detail || !detail.title) return;
-      const nextId = detail.id || `wed_sse_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const isReplyTarget = detail.actionTab === 'chats' || detail.actionSubTab === 'triage';
       const isIssueTarget =
         detail.type === 'issue' || detail.actionSubTab === 'issues' || Boolean(detail.issueId);
+      const issueId = detail.issueId ? String(detail.issueId) : undefined;
+      const nextId =
+        isIssueTarget && issueId
+          ? `wed_iss_${issueId}`
+          : detail.id || `wed_sse_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const isResolved =
+        Boolean(detail.isResolved) ||
+        detail.status === 'resolved' ||
+        detail.priority === 'low';
       pushNotification({
         id: nextId,
         type: isIssueTarget ? 'issue' : detail.type === 'message' || isReplyTarget ? 'message' : 'system',
@@ -330,16 +405,18 @@ export function useWeddingNotifications() {
           : isReplyTarget
           ? undefined
           : detail.actionSubTab || 'dashboard',
-        issueId: detail.issueId ? String(detail.issueId) : undefined,
+        issueId,
         weddingId: detail.weddingId ? String(detail.weddingId) : undefined,
         familyName: detail.familyName ? String(detail.familyName) : undefined,
-        priorityLevel: detail.priority === 'urgent' ? 'urgent' : 'normal',
-        priority:
-          detail.priority === 'urgent'
-            ? 'urgent'
-            : detail.priority === 'high'
-            ? 'high'
-            : 'normal',
+        priorityLevel: !isResolved && detail.priority === 'urgent' ? 'urgent' : 'normal',
+        isResolved,
+        priority: isResolved
+          ? 'normal'
+          : detail.priority === 'urgent'
+          ? 'urgent'
+          : detail.priority === 'high'
+          ? 'high'
+          : 'normal',
         persist: false,
       });
     };
@@ -348,6 +425,8 @@ export function useWeddingNotifications() {
     return () => {
       cancelled = true;
       window.removeEventListener('tharo:wedding-notification', onWeddingLiveNotif);
+      window.removeEventListener('tharo:wedding-issues-updated', onRefreshIssues);
+      window.removeEventListener('tharo:wedding-active-changed', onRefreshIssues);
     };
   }, [pushNotification]);
 

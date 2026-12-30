@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { TabType } from '@/types';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
+import { WeddingAnchoredPopover } from './WeddingAnchoredPopover';
 import type { WeddingSettingsSectionId } from './WeddingProfileSettingsModal';
 
 interface WeddingSearchItem {
@@ -725,7 +725,7 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
   });
 
   return (
-    <TahoeAnchoredPopover
+    <WeddingAnchoredPopover
       open={isOpen}
       onClose={onClose}
       anchorEl={anchorEl}
@@ -855,6 +855,6 @@ export const WeddingCommandSearchModal: React.FC<WeddingCommandSearchModalProps>
         </div>
         <span>Esc to dismiss</span>
       </div>
-    </TahoeAnchoredPopover>
+    </WeddingAnchoredPopover>
   );
 };

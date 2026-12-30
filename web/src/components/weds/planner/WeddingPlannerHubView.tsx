@@ -41,6 +41,59 @@ import {
   normalizeRsvpStatus,
 } from '../shared/weddingStatusCanonical';
 
+function computeWeddingCountdownLabel(
+  wedding: any,
+  nowMs: number
+): { label: string; tone: 'upcoming' | 'live' | 'completed' } | null {
+  if (!wedding) return null;
+  const rawStatus = String(wedding.lifecycleStatus || wedding.status || '').toLowerCase();
+  if (rawStatus === 'completed' || rawStatus === 'archived') {
+    return { label: 'Completed', tone: 'completed' };
+  }
+  if (!wedding.startDate) return null;
+  const tz = String(wedding.venueTimezone || 'Asia/Kolkata');
+  const toLocalDayNum = (val: string | number | Date): number | null => {
+    const d = val instanceof Date ? val : new Date(val);
+    if (Number.isNaN(d.getTime())) return null;
+    try {
+      const ymd = new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(d);
+      const [y, m, day] = ymd.split('-').map(Number);
+      if (!y || !m || !day) return null;
+      return Math.floor(Date.UTC(y, m - 1, day) / 86_400_000);
+    } catch {
+      return Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 86_400_000);
+    }
+  };
+
+  const todayDay = toLocalDayNum(nowMs);
+  const startDay = toLocalDayNum(wedding.startDate);
+  if (todayDay === null || startDay === null) return null;
+  const endDay = wedding.endDate ? toLocalDayNum(wedding.endDate) ?? startDay : startDay;
+  const safeEndDay = Math.max(startDay, endDay);
+
+  if (todayDay < startDay) {
+    const diff = startDay - todayDay;
+    return {
+      label: diff === 1 ? '1 day to go' : `${diff} days to go`,
+      tone: 'upcoming',
+    };
+  }
+  if (todayDay <= safeEndDay) {
+    const totalDays = safeEndDay - startDay + 1;
+    if (totalDays <= 1) return { label: 'Live today', tone: 'live' };
+    return {
+      label: `Day ${todayDay - startDay + 1} of ${totalDays}`,
+      tone: 'live',
+    };
+  }
+  return { label: 'Completed', tone: 'completed' };
+}
+
 export type WeddingPlannerSubTab =
   | 'dashboard'
   | 'weddings'
@@ -839,6 +892,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   };
 
+  // Reactive client clock for Dashboard countdown pill (avoids SSR/hydration mismatch)
+  const [countdownClockMs, setCountdownClockMs] = useState<number | null>(null);
+  useEffect(() => {
+    setCountdownClockMs(Date.now());
+    const timer = window.setInterval(() => setCountdownClockMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // Greeting message matching Salon OS calm typography
   const greetingText = useMemo(() => {
     const hour = new Date().getHours();
@@ -1418,7 +1479,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                         )}
                       </div>
 
-                      {/* Line 2: Inline single-line Wedding Switcher */}
+                      {/* Line 2: Inline single-line Wedding Switcher + Refresh right beside dropdown */}
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
                         {(weddings.length > 0 || (process.env.NODE_ENV !== 'production' && isAgencySuperAdmin && demoWedding)) ? (
                           <div className="inline-flex items-center max-w-full min-w-0">
@@ -1454,6 +1515,22 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                             Event Planner Studio · {weddings.length} assigned wedding{weddings.length === 1 ? '' : 's'}
                           </p>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void loadPortfolio().catch((err: any) => {
+                              const status = Number(err?.status || 0);
+                              if (status === 401 || status === 403) dispatchAuthRequired();
+                              else setRefreshError(true);
+                            });
+                            if (activeWeddingId) void loadActiveWeddingDetails(activeWeddingId);
+                          }}
+                          aria-label="Refresh wedding data"
+                          data-tahoe-tooltip="Refresh"
+                          className="tahoe-touch-target relative h-7 w-7 rounded-lg salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center transition cursor-pointer shrink-0"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                        </button>
                         {isAgencySuperAdmin && pendingEditRequestsCount > 0 && (
                           <button
                             type="button"
@@ -1492,41 +1569,32 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
           </div>
 
-          {currentSubTab === 'dashboard' && (
-            <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  if (typeof window !== 'undefined') {
-                    window.dispatchEvent(new CustomEvent('tharo:open-edit-widgets'));
-                  }
-                }}
-                aria-label="Edit dashboard widgets"
-                data-tahoe-tooltip="Edit Widgets"
-                className="tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                <LayoutGrid className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300 shrink-0" />
-                <span className="hidden md:inline">Edit Widgets</span>
-                <ChevronDown className="w-3.5 h-3.5 md:hidden opacity-75 shrink-0" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void loadPortfolio().catch((err: any) => {
-                    const status = Number(err?.status || 0);
-                    if (status === 401 || status === 403) dispatchAuthRequired();
-                    else setRefreshError(true);
-                  });
-                  if (activeWeddingId) void loadActiveWeddingDetails(activeWeddingId);
-                }}
-                aria-label="Refresh wedding data"
-                data-tahoe-tooltip="Refresh"
-                className="tahoe-touch-target relative h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center transition cursor-pointer shrink-0"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-          )}
+          {currentSubTab === 'dashboard' && (() => {
+            const countdown =
+              countdownClockMs !== null
+                ? computeWeddingCountdownLabel(activeWedding, countdownClockMs)
+                : null;
+            if (!countdown) return null;
+            const toneClass =
+              countdown.tone === 'live'
+                ? 'bg-emerald-500/14 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                : countdown.tone === 'completed'
+                ? 'bg-slate-900/[0.05] dark:bg-white/[0.07] border-slate-200/80 dark:border-white/[0.10] text-slate-600 dark:text-zinc-300'
+                : 'bg-teal-500/10 border-teal-500/25 text-teal-800 dark:text-teal-300';
+            return (
+              <div className="flex items-center shrink-0">
+                <span
+                  data-testid="dashboard-wedding-countdown"
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-semibold tabular-nums whitespace-nowrap ${toneClass}`}
+                >
+                  {countdown.tone === 'live' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{countdown.label}</span>
+                </span>
+              </div>
+            );
+          })()}
 
           {currentSubTab !== 'dashboard' && (() => {
             const tabHasKpiWidgets = [

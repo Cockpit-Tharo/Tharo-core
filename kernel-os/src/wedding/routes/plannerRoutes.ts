@@ -8171,6 +8171,74 @@ router.delete('/weddings/:weddingId/permits/:permitId', async (req: Request, res
   }
 });
 
+// Agency-scoped WeddingGuestIssue list (powers Notification Center Issues tab)
+router.get('/issues', async (req: Request, res: Response) => {
+  try {
+    const user = req.weddingUser!;
+    const agencyId = user.agencyId;
+    const isSuperAdmin = (user.agencyRole || 'super_admin') === 'super_admin';
+    const limit = Math.min(200, Math.max(10, Number(req.query.limit || 120)));
+    const weddingIdParam = typeof req.query.weddingId === 'string' ? req.query.weddingId.trim() : '';
+
+    const query: Record<string, any> = { agencyId };
+    if (weddingIdParam && Types.ObjectId.isValid(weddingIdParam)) {
+      if (!canUserAccessWedding(user, agencyId, weddingIdParam)) {
+        return res.status(403).json({ code: 'WEDDING_ACCESS_DENIED', error: 'Forbidden.' });
+      }
+      query.weddingId = new Types.ObjectId(weddingIdParam);
+    } else if (!isSuperAdmin) {
+      const scopedIds = Array.from(
+        new Set([
+          ...(user.allowedWeddingIds || []),
+          ...((user.weddingPermissions || []).map((p) => p.weddingId)),
+        ])
+      )
+        .filter((id) => Types.ObjectId.isValid(String(id)))
+        .map((id) => new Types.ObjectId(String(id)));
+      query.weddingId = { $in: scopedIds };
+    }
+
+    const rawIssues = await getWeddingGuestIssueModel()
+      .find(query)
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+    const hhIds = Array.from(
+      new Set(
+        rawIssues
+          .map((i: any) => (i.householdId ? String(i.householdId) : ''))
+          .filter((id) => Types.ObjectId.isValid(id))
+      )
+    );
+    const hhDocs =
+      hhIds.length > 0
+        ? await getHouseholdModel()
+            .find({ _id: { $in: hhIds.map((id) => new Types.ObjectId(id)) } })
+            .select('_id householdName')
+            .lean()
+        : [];
+    const hhNameById = new Map<string, string>(
+      hhDocs.map((h: any) => [String(h._id), String(h.householdName || '')])
+    );
+
+    const issues = rawIssues.map((i: any) => ({
+      ...i,
+      _id: String(i._id),
+      weddingId: String(i.weddingId),
+      householdId: i.householdId ? String(i.householdId) : null,
+      roomId: i.roomId ? String(i.roomId) : null,
+      pickupBatchId: i.pickupBatchId ? String(i.pickupBatchId) : null,
+      familyName: i.householdId ? hhNameById.get(String(i.householdId)) || undefined : undefined,
+      resolvedAt: i.resolvedAt || null,
+      createdAt: i.createdAt || null,
+      updatedAt: i.updatedAt || null,
+    }));
+    return res.json({ issues });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 // WeddingGuestIssue CRUD
 router.get('/weddings/:weddingId/issues', async (req: Request, res: Response) => {
   try {
@@ -8180,11 +8248,40 @@ router.get('/weddings/:weddingId/issues', async (req: Request, res: Response) =>
     if (['open', 'in_progress', 'resolved'].includes(statusFilter)) {
       query.status = statusFilter;
     }
-    const issues = await getWeddingGuestIssueModel()
+    const rawIssues = await getWeddingGuestIssueModel()
       .find(query)
       .sort({ priority: -1, createdAt: -1 })
       .limit(300)
       .lean();
+    const hhIds = Array.from(
+      new Set(
+        rawIssues
+          .map((i: any) => (i.householdId ? String(i.householdId) : ''))
+          .filter((id) => Types.ObjectId.isValid(id))
+      )
+    );
+    const hhDocs =
+      hhIds.length > 0
+        ? await getHouseholdModel()
+            .find({ _id: { $in: hhIds.map((id) => new Types.ObjectId(id)) } })
+            .select('_id householdName')
+            .lean()
+        : [];
+    const hhNameById = new Map<string, string>(
+      hhDocs.map((h: any) => [String(h._id), String(h.householdName || '')])
+    );
+    const issues = rawIssues.map((i: any) => ({
+      ...i,
+      _id: String(i._id),
+      weddingId: String(i.weddingId),
+      householdId: i.householdId ? String(i.householdId) : null,
+      roomId: i.roomId ? String(i.roomId) : null,
+      pickupBatchId: i.pickupBatchId ? String(i.pickupBatchId) : null,
+      familyName: i.householdId ? hhNameById.get(String(i.householdId)) || undefined : undefined,
+      resolvedAt: i.resolvedAt || null,
+      createdAt: i.createdAt || null,
+      updatedAt: i.updatedAt || null,
+    }));
     return res.json({ issues });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
