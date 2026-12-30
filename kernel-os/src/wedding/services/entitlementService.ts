@@ -169,7 +169,8 @@ export async function consumeCreditForWeddingCreation(
 
 export async function refundCreditForWeddingCreation(
   agencyId: string,
-  consumedCredit = true
+  consumedCredit = true,
+  options?: { note?: string; weddingId?: string; actorName?: string }
 ): Promise<void> {
   if (!consumedCredit) return;
   const refunded = await getWeddingAgencyModel()
@@ -195,7 +196,11 @@ export async function refundCreditForWeddingCreation(
                   type: 'wedding_refunded',
                   deltaCredits: 1,
                   balanceAfter: Number(refunded.entitlements?.eventCreditsRemaining || 0),
-                  note: 'Refunded 1 event credit after failed wedding creation',
+                  note:
+                    options?.note ||
+                    'Refunded 1 event credit after failed wedding creation',
+                  ...(options?.weddingId ? { weddingId: options.weddingId as any } : {}),
+                  ...(options?.actorName ? { actorName: options.actorName } : {}),
                   createdAt: new Date(),
                 },
               ],

@@ -73,7 +73,7 @@ import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedC
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { WeddingOcrReviewPanel } from './WeddingOcrReviewPanel';
-import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
+import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 import { getRsvpStatusLabel, getRsvpStatusTone, getWeddingStatusClass } from './WeddingStatusTheme';
 
@@ -223,7 +223,7 @@ export function PlannerHouseholdsTab({
   const [hostEmail, setHostEmail] = useState('');
   const [hostSide, setHostSide] = useState<'bride' | 'groom' | 'both'>('both');
 
-  // Manual Add Household inline form (SalonPagedForm)
+  // Manual Add Household inline form (WeddingPagedForm)
   const [newHhIsIndividual, setNewHhIsIndividual] = useState(false);
   const [newHhName, setNewHhName] = useState('');
   const [newHhSalutation, setNewHhSalutation] = useState('Shri & Smt.');
@@ -1216,118 +1216,132 @@ export function PlannerHouseholdsTab({
     setCurrentPage(1);
   };
 
-  const addHouseholdBlocks: SalonPagedFormBlock[] = [
+  const addHouseholdBlocks: WeddingPagedFormBlock[] = [
     {
-      id: 'hh-identity',
-      pageGroup: 0,
+      id: 'hh-kind-toggle',
       content: (
-        <div className="space-y-2.5">
-          <SalonSegmentedControl
-            layoutId="new-hh-kind-toggle"
-            ariaLabel="Guest entry type"
-            value={newHhIsIndividual ? 'individual' : 'family'}
-            onChange={(val) => {
-              const solo = val === 'individual';
-              setNewHhIsIndividual(solo);
-              if (solo) {
-                setNewHhScope('individual');
-                setNewHhSeatCapInput('1');
-              } else {
-                setNewHhScope('sahparivar');
-                setNewHhSeatCapInput('6');
-              }
-            }}
-            options={[
-              { value: 'family', label: 'Family / Group' },
-              { value: 'individual', label: 'Individual Solo Guest' },
-            ]}
-          />
-          <div className="grid grid-cols-3 gap-2">
-            {!newHhIsIndividual && (
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Salutation</span>
-                <input
-                  type="text"
-                  value={newHhSalutation}
-                  onChange={(e) => setNewHhSalutation(e.target.value)}
-                  className={WEDDING_SLATE_INPUT_CLASS}
-                />
-              </label>
-            )}
-            <label className={`${newHhIsIndividual ? 'col-span-3' : 'col-span-2'} block space-y-1`}>
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                {newHhIsIndividual ? 'Guest Full Name' : 'Family / Head Name'}
-              </span>
+        <SalonSegmentedControl
+          layoutId="new-hh-kind-toggle"
+          ariaLabel="Guest entry type"
+          value={newHhIsIndividual ? 'individual' : 'family'}
+          onChange={(val) => {
+            const solo = val === 'individual';
+            setNewHhIsIndividual(solo);
+            if (solo) {
+              setNewHhScope('individual');
+              setNewHhSeatCapInput('1');
+            } else {
+              setNewHhScope('sahparivar');
+              setNewHhSeatCapInput('6');
+            }
+          }}
+          options={[
+            { value: 'family', label: 'Family / Group' },
+            { value: 'individual', label: 'Individual Solo Guest' },
+          ]}
+        />
+      ),
+    },
+    {
+      id: 'hh-name-row',
+      content: (
+        <div className="grid grid-cols-3 gap-2">
+          {!newHhIsIndividual && (
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Salutation</span>
               <input
                 type="text"
-                required
-                value={newHhName}
-                onChange={(e) => setNewHhName(e.target.value)}
-                placeholder={newHhIsIndividual ? 'e.g. Rhea Kapoor' : 'e.g. Vikrant Lalani & Family'}
+                value={newHhSalutation}
+                onChange={(e) => setNewHhSalutation(e.target.value)}
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Primary WhatsApp Number
-              </span>
-              <input
-                type="tel"
-                required
-                value={newHhPhone}
-                onChange={(e) => setNewHhPhone(e.target.value)}
-                placeholder="+91 98200 12345"
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-              />
-            </label>
-            <div className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Side</span>
-              <SalonSelect
-                aria-label="Household Side"
-                value={newHhSide}
-                onChange={(e) => setNewHhSide(e.target.value as any)}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="bride">Bride Side</option>
-                <option value="groom">Groom Side</option>
-                <option value="both">Both / Common</option>
-                <option value="vip">VIP Circle</option>
-              </SalonSelect>
-            </div>
-          </div>
-
-          <label className="block space-y-1">
+          )}
+          <label className={`${newHhIsIndividual ? 'col-span-3' : 'col-span-2'} block space-y-1`}>
             <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-              Sub-Tags (Comma Separated)
+              {newHhIsIndividual ? 'Guest Full Name' : 'Family / Head Name'}
             </span>
             <input
               type="text"
-              value={newHhTagsText}
-              onChange={(e) => setNewHhTagsText(e.target.value)}
-              placeholder="e.g. Chacha Side, Mumbai VIP, College Friends"
+              required
+              value={newHhName}
+              onChange={(e) => setNewHhName(e.target.value)}
+              placeholder={newHhIsIndividual ? 'e.g. Rhea Kapoor' : 'e.g. Vikrant Lalani & Family'}
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
-
-          <div className="space-y-1">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-              Guest Geography Tier (Controls Travel &amp; Stay Prompts)
+        </div>
+      ),
+    },
+    {
+      id: 'hh-phone-side',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Primary WhatsApp Number
             </span>
-            <SalonSegmentedControl
-              layoutId="new-hh-origin"
-              ariaLabel="Guest geography tier"
-              value={newHhOrigin}
-              onChange={(v) => setNewHhOrigin(v as GuestOriginKey)}
-              options={[
-                { value: 'local', label: 'Local' },
-                { value: 'outstation', label: 'Outstation' },
-                { value: 'nri', label: 'NRI / Int’l' },
-              ]}
+            <input
+              type="tel"
+              required
+              value={newHhPhone}
+              onChange={(e) => setNewHhPhone(e.target.value)}
+              placeholder="+91 98200 12345"
+              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
             />
+          </label>
+          <div className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Side</span>
+            <SalonSelect
+              aria-label="Household Side"
+              value={newHhSide}
+              onChange={(e) => setNewHhSide(e.target.value as any)}
+              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="bride">Bride Side</option>
+              <option value="groom">Groom Side</option>
+              <option value="both">Both / Common</option>
+              <option value="vip">VIP Circle</option>
+            </SalonSelect>
           </div>
+        </div>
+      ),
+    },
+    {
+      id: 'hh-subtags',
+      content: (
+        <label className="block space-y-1">
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+            Sub-Tags (Comma Separated)
+          </span>
+          <input
+            type="text"
+            value={newHhTagsText}
+            onChange={(e) => setNewHhTagsText(e.target.value)}
+            placeholder="e.g. Chacha Side, Mumbai VIP, College Friends"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'hh-origin-tier',
+      content: (
+        <div className="space-y-1">
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+            Guest Geography Tier (Controls Travel &amp; Stay Prompts)
+          </span>
+          <SalonSegmentedControl
+            layoutId="new-hh-origin"
+            ariaLabel="Guest geography tier"
+            value={newHhOrigin}
+            onChange={(v) => setNewHhOrigin(v as GuestOriginKey)}
+            options={[
+              { value: 'local', label: 'Local' },
+              { value: 'outstation', label: 'Outstation' },
+              { value: 'nri', label: 'NRI / Int’l' },
+            ]}
+          />
         </div>
       ),
     },
@@ -1335,7 +1349,6 @@ export function PlannerHouseholdsTab({
       ? [
           {
             id: 'hh-members-inline',
-            pageGroup: 1,
             content: (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -1466,136 +1479,152 @@ export function PlannerHouseholdsTab({
                 />
               </div>
             ),
-          } as SalonPagedFormBlock,
+          } satisfies WeddingPagedFormBlock,
         ]
       : []),
-    {
-      id: 'hh-tier-stay',
-      pageGroup: newHhIsIndividual ? 1 : 2,
-      content: (
-        <div className="space-y-2.5">
-          {(wedding?.inviteTiers || []).length > 0 && (
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-                Invite Tier Shortcut
-              </span>
-              <SalonSelect
-                aria-label="Invite Tier Preset"
-                value={newHhTierId}
-                onChange={(e) => {
-                  const tid = e.target.value;
-                  setNewHhTierId(tid);
-                  const found = (wedding?.inviteTiers || []).find((t: any) => t.tierId === tid);
-                  if (found) {
-                    setNewHhScope(found.defaultInviteScope || 'sahparivar');
-                    setNewHhSeatCapInput(String(found.defaultSeatCap || 4));
-                    if (Array.isArray(found.ceremonyIds) && found.ceremonyIds.length > 0) {
-                      ceremoniesTouchedRef.current = true;
-                      setNewHhCeremonyIds(found.ceremonyIds.map(String));
-                    }
-                  }
-                }}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="">Custom Ceremonies</option>
-                {(wedding?.inviteTiers || []).map((t: any) => (
-                  <option key={t.tierId} value={t.tierId}>
-                    {t.label}
-                  </option>
-                ))}
-              </SalonSelect>
-            </div>
-          )}
-
-          {ceremonies.length > 0 && (
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-                Invited Ceremonies ({newHhCeremonyIds.length}/{ceremonies.length})
-              </span>
-              <div className="grid grid-cols-2 gap-1.5 max-h-[120px] overflow-y-auto scrollbar-none">
-                {ceremonies.map((c: any) => {
-                  const cid = String(c._id);
-                  const checked = newHhCeremonyIds.includes(cid);
-                  return (
-                    <button
-                      key={cid}
-                      type="button"
-                      onClick={() => {
-                        ceremoniesTouchedRef.current = true;
-                        setNewHhCeremonyIds((prev) =>
-                          checked ? prev.filter((id) => id !== cid) : [...prev, cid]
-                        );
-                      }}
-                      className={`rounded-lg px-2 py-1.5 text-[11px] border flex items-center gap-1.5 cursor-pointer text-left transition ${
-                        checked
-                          ? 'bg-teal-600/12 border-teal-600/40 text-teal-800 dark:text-teal-200 font-semibold'
-                          : 'bg-white/80 dark:bg-[#17181b] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
-                      }`}
-                    >
-                      <span
-                        className={`w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border ${
-                          checked
-                            ? 'bg-teal-700 border-teal-700 text-white'
-                            : 'border-slate-300 dark:border-white/20'
-                        }`}
-                      >
-                        {checked && <Check className="w-2.5 h-2.5" />}
-                      </span>
-                      <span className="truncate">{c.title}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {!newHhIsIndividual && (
-            <div className="grid grid-cols-2 gap-2">
+    ...((wedding?.inviteTiers || []).length > 0
+      ? [
+          {
+            id: 'hh-invite-tier',
+            content: (
               <div className="space-y-1">
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-                  Invite Scope
+                  Invite Tier Shortcut
                 </span>
                 <SalonSelect
-                  aria-label="Invite Scope"
-                  value={newHhScope}
+                  aria-label="Invite Tier Preset"
+                  value={newHhTierId}
                   onChange={(e) => {
-                    const sc = e.target.value as any;
-                    setNewHhScope(sc);
-                    if (sc === 'individual') setNewHhSeatCapInput('1');
-                    else if (sc === 'couple') setNewHhSeatCapInput('2');
+                    const tid = e.target.value;
+                    setNewHhTierId(tid);
+                    const found = (wedding?.inviteTiers || []).find((t: any) => t.tierId === tid);
+                    if (found) {
+                      setNewHhScope(found.defaultInviteScope || 'sahparivar');
+                      setNewHhSeatCapInput(String(found.defaultSeatCap || 4));
+                      if (Array.isArray(found.ceremonyIds) && found.ceremonyIds.length > 0) {
+                        ceremoniesTouchedRef.current = true;
+                        setNewHhCeremonyIds(found.ceremonyIds.map(String));
+                      }
+                    }
                   }}
                   className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                 >
-                  <option value="sahparivar">Sahparivar (Family)</option>
-                  <option value="couple">Couple (2)</option>
-                  <option value="individual">Individual (1)</option>
-                  <option value="named_only">Named Only</option>
+                  <option value="">Custom Ceremonies</option>
+                  {(wedding?.inviteTiers || []).map((t: any) => (
+                    <option key={t.tierId} value={t.tierId}>
+                      {t.label}
+                    </option>
+                  ))}
                 </SalonSelect>
               </div>
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  Invited Seat Cap
+            ),
+          } satisfies WeddingPagedFormBlock,
+        ]
+      : []),
+    ...(ceremonies.length > 0
+      ? [
+          {
+            id: 'hh-ceremonies-pick',
+            content: (
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+                  Invited Ceremonies ({newHhCeremonyIds.length}/{ceremonies.length})
                 </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={30}
-                  disabled={newHhScope === 'individual' || newHhScope === 'couple'}
-                  value={newHhScope === 'individual' ? '1' : newHhScope === 'couple' ? '2' : newHhSeatCapInput}
-                  onChange={(e) => setNewHhSeatCapInput(e.target.value)}
-                  onBlur={() => {
-                    const parsed = Number(newHhSeatCapInput);
-                    if (!Number.isFinite(parsed) || parsed < 1) setNewHhSeatCapInput('4');
-                    else setNewHhSeatCapInput(String(Math.min(30, Math.floor(parsed))));
-                  }}
-                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums disabled:opacity-60`}
-                />
-              </label>
-            </div>
-          )}
-
-          {newHhOrigin !== 'local' && (
-            <div className="space-y-2 pt-1">
+                <div className="grid grid-cols-2 gap-1.5 max-h-[120px] overflow-y-auto scrollbar-none">
+                  {ceremonies.map((c: any) => {
+                    const cid = String(c._id);
+                    const checked = newHhCeremonyIds.includes(cid);
+                    return (
+                      <button
+                        key={cid}
+                        type="button"
+                        onClick={() => {
+                          ceremoniesTouchedRef.current = true;
+                          setNewHhCeremonyIds((prev) =>
+                            checked ? prev.filter((id) => id !== cid) : [...prev, cid]
+                          );
+                        }}
+                        className={`rounded-lg px-2 py-1.5 text-[11px] border flex items-center gap-1.5 cursor-pointer text-left transition ${
+                          checked
+                            ? 'bg-teal-600/12 border-teal-600/40 text-teal-800 dark:text-teal-200 font-semibold'
+                            : 'bg-white/80 dark:bg-[#17181b] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                        }`}
+                      >
+                        <span
+                          className={`w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border ${
+                            checked
+                              ? 'bg-teal-700 border-teal-700 text-white'
+                              : 'border-slate-300 dark:border-white/20'
+                          }`}
+                        >
+                          {checked && <Check className="w-2.5 h-2.5" />}
+                        </span>
+                        <span className="truncate">{c.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ),
+          } satisfies WeddingPagedFormBlock,
+        ]
+      : []),
+    ...(!newHhIsIndividual
+      ? [
+          {
+            id: 'hh-scope-cap',
+            content: (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+                    Invite Scope
+                  </span>
+                  <SalonSelect
+                    aria-label="Invite Scope"
+                    value={newHhScope}
+                    onChange={(e) => {
+                      const sc = e.target.value as any;
+                      setNewHhScope(sc);
+                      if (sc === 'individual') setNewHhSeatCapInput('1');
+                      else if (sc === 'couple') setNewHhSeatCapInput('2');
+                    }}
+                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                  >
+                    <option value="sahparivar">Sahparivar (Family)</option>
+                    <option value="couple">Couple (2)</option>
+                    <option value="individual">Individual (1)</option>
+                    <option value="named_only">Named Only</option>
+                  </SalonSelect>
+                </div>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Invited Seat Cap
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    disabled={newHhScope === 'individual' || newHhScope === 'couple'}
+                    value={newHhScope === 'individual' ? '1' : newHhScope === 'couple' ? '2' : newHhSeatCapInput}
+                    onChange={(e) => setNewHhSeatCapInput(e.target.value)}
+                    onBlur={() => {
+                      const parsed = Number(newHhSeatCapInput);
+                      if (!Number.isFinite(parsed) || parsed < 1) setNewHhSeatCapInput('4');
+                      else setNewHhSeatCapInput(String(Math.min(30, Math.floor(parsed))));
+                    }}
+                    className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums disabled:opacity-60`}
+                  />
+                </label>
+              </div>
+            ),
+          } satisfies WeddingPagedFormBlock,
+        ]
+      : []),
+    ...(newHhOrigin !== 'local'
+      ? [
+          {
+            id: 'hh-early-arrival',
+            content: (
               <WeddingTahoeToggle
                 compact
                 checked={newHhEarlyArrival}
@@ -1603,6 +1632,11 @@ export function PlannerHouseholdsTab({
                 label="Early Arrival Room Needed"
                 description="Flags family for manual early-check-in room assignment (never auto-assigned)"
               />
+            ),
+          } satisfies WeddingPagedFormBlock,
+          {
+            id: 'hh-late-checkout',
+            content: (
               <WeddingTahoeToggle
                 compact
                 checked={newHhLateCheckout}
@@ -1610,11 +1644,10 @@ export function PlannerHouseholdsTab({
                 label="Late Check-Out Requested"
                 description="Marks room coordination desk for extended departure hold"
               />
-            </div>
-          )}
-        </div>
-      ),
-    },
+            ),
+          } satisfies WeddingPagedFormBlock,
+        ]
+      : []),
   ];
 
   return (
@@ -2806,7 +2839,7 @@ export function PlannerHouseholdsTab({
                 </button>
               </div>
 
-              <SalonPagedForm
+              <WeddingPagedForm
                 resetKey={`add-hh-${activeDrawer}`}
                 blocks={addHouseholdBlocks}
                 onSubmit={handleCreateManualHousehold}
@@ -2842,59 +2875,71 @@ export function PlannerHouseholdsTab({
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
               </div>
-              <SalonPagedForm
+              <WeddingPagedForm
                 resetKey={`invite-host-${activeDrawer}`}
                 blocks={[
                   {
-                    id: 'invite-host-fields',
-                    pageGroup: 0,
+                    id: 'invite-host-name',
                     content: (
-                      <div className="space-y-2.5">
-                        <label className="block space-y-1">
-                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Host Name</span>
-                          <input
-                            type="text"
-                            required
-                            value={hostName}
-                            onChange={(e) => setHostName(e.target.value)}
-                            placeholder="e.g. Sharma Parents"
-                            className={WEDDING_SLATE_INPUT_CLASS}
-                          />
-                        </label>
-                        <label className="block space-y-1">
-                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Phone (+91)</span>
-                          <input
-                            type="tel"
-                            value={hostPhone}
-                            onChange={(e) => setHostPhone(e.target.value)}
-                            placeholder="+919820000001"
-                            className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                          />
-                        </label>
-                        <label className="block space-y-1">
-                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Family Side</span>
-                          <SalonSelect
-                            aria-label="Host Family Side"
-                            value={hostSide}
-                            onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
-                            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-                          >
-                            <option value="both">Both Families</option>
-                            <option value="bride">Bride Side</option>
-                            <option value="groom">Groom Side</option>
-                          </SalonSelect>
-                        </label>
-                        <label className="block space-y-1">
-                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Email (Optional)</span>
-                          <input
-                            type="email"
-                            value={hostEmail}
-                            onChange={(e) => setHostEmail(e.target.value)}
-                            placeholder="parents@family.com"
-                            className={WEDDING_SLATE_INPUT_CLASS}
-                          />
-                        </label>
-                      </div>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Host Name</span>
+                        <input
+                          type="text"
+                          required
+                          value={hostName}
+                          onChange={(e) => setHostName(e.target.value)}
+                          placeholder="e.g. Sharma Parents"
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
+                    ),
+                  },
+                  {
+                    id: 'invite-host-phone',
+                    content: (
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Phone (+91)</span>
+                        <input
+                          type="tel"
+                          value={hostPhone}
+                          onChange={(e) => setHostPhone(e.target.value)}
+                          placeholder="+919820000001"
+                          className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                        />
+                      </label>
+                    ),
+                  },
+                  {
+                    id: 'invite-host-side',
+                    content: (
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Family Side</span>
+                        <SalonSelect
+                          aria-label="Host Family Side"
+                          value={hostSide}
+                          onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
+                          className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                        >
+                          <option value="both">Both Families</option>
+                          <option value="bride">Bride Side</option>
+                          <option value="groom">Groom Side</option>
+                        </SalonSelect>
+                      </label>
+                    ),
+                  },
+                  {
+                    id: 'invite-host-email',
+                    content: (
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Email (Optional)</span>
+                        <input
+                          type="email"
+                          value={hostEmail}
+                          onChange={(e) => setHostEmail(e.target.value)}
+                          placeholder="parents@family.com"
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
                     ),
                   },
                 ]}

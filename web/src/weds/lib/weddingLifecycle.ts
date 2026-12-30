@@ -2,6 +2,7 @@ import { weddingApiFetch } from './apiClient';
 import { buildWeddingHref } from './routing';
 
 export type WeddingLifecycleStage = 'live' | 'active' | 'upcoming' | 'draft' | 'completed';
+export type WeddingPortfolioFilterStage = 'all' | 'live' | 'upcoming' | 'completed';
 
 export interface WeddingLifecycleMeta {
   stage: WeddingLifecycleStage;
@@ -13,12 +14,11 @@ export interface WeddingLifecycleMeta {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Deterministic 5-state wedding lifecycle resolver used across `All Weddings`, Dashboard, and headers:
+ * Deterministic wedding lifecycle resolver used across `All Weddings`, Dashboard, and headers:
  * - `live`: status === 'live' OR event dates currently active (startDate - 24h <= now <= endDate + 24h)
- * - `completed`: status === 'post_wedding' | 'archived' OR endDate < now - 24h
- * - `draft`: status === 'draft' (setup incomplete)
- * - `active`: 2–30 days out from startDate (active daily prep)
- * - `upcoming`: 30+ days out from startDate
+ * - `completed`: status === 'post_wedding' | 'archived' OR lifecycleStatus === 'completed' OR endDate < now - 24h
+ * - `draft`: status === 'draft' (mapped cleanly into `Upcoming` portfolio filter)
+ * - `active` / `upcoming`: scheduled ahead (unified visually as `Upcoming` in portfolio filters & cards)
  */
 export function resolveWeddingLifecycleStage(wedding: any, nowMs = Date.now()): WeddingLifecycleStage {
   if (String(wedding?.lifecycleStatus || '').toLowerCase() === 'completed') {
@@ -51,6 +51,25 @@ export function resolveWeddingLifecycleStage(wedding: any, nowMs = Date.now()): 
   return 'active';
 }
 
+export function resolvePortfolioStageBucket(
+  wedding: any,
+  nowMs = Date.now()
+): Exclude<WeddingPortfolioFilterStage, 'all'> {
+  const raw = resolveWeddingLifecycleStage(wedding, nowMs);
+  if (raw === 'live') return 'live';
+  if (raw === 'completed') return 'completed';
+  return 'upcoming';
+}
+
+export function matchesPortfolioLifecycleFilter(
+  wedding: any,
+  filter: WeddingPortfolioFilterStage,
+  nowMs = Date.now()
+): boolean {
+  if (filter === 'all') return true;
+  return resolvePortfolioStageBucket(wedding, nowMs) === filter;
+}
+
 export const WEDDING_LIFECYCLE_META: Record<WeddingLifecycleStage, WeddingLifecycleMeta> = {
   live: {
     stage: 'live',
@@ -61,21 +80,21 @@ export const WEDDING_LIFECYCLE_META: Record<WeddingLifecycleStage, WeddingLifecy
   },
   active: {
     stage: 'active',
-    label: 'Active',
-    description: 'Daily prep (2–30 days out)',
-    badgeClass: 'bg-teal-500/14 text-teal-700 dark:text-teal-300 border border-teal-500/25',
+    label: 'Upcoming',
+    description: 'Pre-event preparation',
+    badgeClass: 'bg-sky-500/14 text-sky-700 dark:text-sky-300 border border-sky-500/25',
   },
   upcoming: {
     stage: 'upcoming',
     label: 'Upcoming',
-    description: 'Scheduled 30+ days ahead',
+    description: 'Scheduled ahead',
     badgeClass: 'bg-sky-500/14 text-sky-700 dark:text-sky-300 border border-sky-500/25',
   },
   draft: {
     stage: 'draft',
-    label: 'Draft',
-    description: 'Initial setup in progress',
-    badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30',
+    label: 'Upcoming',
+    description: 'Setup in progress',
+    badgeClass: 'bg-sky-500/14 text-sky-700 dark:text-sky-300 border border-sky-500/25',
   },
   completed: {
     stage: 'completed',
@@ -83,6 +102,15 @@ export const WEDDING_LIFECYCLE_META: Record<WeddingLifecycleStage, WeddingLifecy
     description: 'Post-wedding archive & retention',
     badgeClass: 'bg-slate-500/14 text-slate-600 dark:text-zinc-300 border border-slate-400/25',
   },
+};
+
+export const WEDDING_PORTFOLIO_STAGE_META: Record<
+  Exclude<WeddingPortfolioFilterStage, 'all'>,
+  WeddingLifecycleMeta
+> = {
+  live: WEDDING_LIFECYCLE_META.live,
+  upcoming: WEDDING_LIFECYCLE_META.upcoming,
+  completed: WEDDING_LIFECYCLE_META.completed,
 };
 
 /**

@@ -136,11 +136,41 @@ export function buildHospitalityEntries(
   return entries;
 }
 
+export function formatWeddingSideParentsLine(
+  father?: string | null,
+  mother?: string | null,
+  legacyLine?: string | null
+): string {
+  const f = String(father || '').trim();
+  const m = String(mother || '').trim();
+  if (m && f) return `${m} & ${f}`;
+  if (m) return m;
+  if (f) return f;
+  return String(legacyLine || '').trim();
+}
+
+export function getWeddingParentSides(wedding: any) {
+  const p = wedding?.parentsNames || {};
+  const brideFather = String(p.brideFather || '').trim();
+  const brideMother = String(p.brideMother || '').trim();
+  const groomFather = String(p.groomFather || '').trim();
+  const groomMother = String(p.groomMother || '').trim();
+  const brideLegacy = String(p.brideParents || '').trim();
+  const groomLegacy = String(p.groomParents || '').trim();
+  return {
+    brideFather,
+    brideMother,
+    groomFather,
+    groomMother,
+    brideDisplay: formatWeddingSideParentsLine(brideFather, brideMother, brideLegacy),
+    groomDisplay: formatWeddingSideParentsLine(groomFather, groomMother, groomLegacy),
+  };
+}
+
 export function getWeddingParentsLine(wedding: any): string {
-  const bride = String(wedding?.parentsNames?.brideParents || '').trim();
-  const groom = String(wedding?.parentsNames?.groomParents || '').trim();
-  if (bride && groom) return `${bride} & ${groom}`;
-  return bride || groom || '';
+  const { brideDisplay, groomDisplay } = getWeddingParentSides(wedding);
+  if (brideDisplay && groomDisplay) return `${brideDisplay} & ${groomDisplay}`;
+  return brideDisplay || groomDisplay || '';
 }
 
 export function getCountdownBadgeLabel(

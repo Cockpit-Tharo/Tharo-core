@@ -669,6 +669,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     return unsubscribe;
   }, [activeWeddingId, subscribeToWeddingSse, loadActiveWeddingDetails, loadPortfolio, dispatchAuthRequired]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onBillingUpdated = () => {
+      void loadPortfolio().catch(() => null);
+    };
+    window.addEventListener('tharo:wedding-billing-updated', onBillingUpdated);
+    return () => window.removeEventListener('tharo:wedding-billing-updated', onBillingUpdated);
+  }, [loadPortfolio]);
+
   const activeWedding =
     overview?.wedding ||
     weddings.find((w) => String(w._id) === activeWeddingId) ||
@@ -1477,7 +1486,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             {/* Hide / Show KPI Widgets Toggle Pill — rendered ONLY on pages that have KPI widgets */}
             {(() => {
               const tabHasKpiWidgets = [
-                'weddings',
                 'contacts',
                 'ceremonies',
                 'households',
@@ -1796,12 +1804,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 currentUser={plannerUser}
                 isDevMode={isDevMode}
                 weddings={weddings}
-                demoWedding={demoWedding}
                 activeWeddingId={activeWeddingId}
-                demoVisibility={demoVisibility}
                 tonePacks={tonePacks}
                 host={host}
-                showKpiWidgets={showKpiWidgets}
                 onSelectWedding={(id) => {
                   selectWeddingContext(id);
                   navigateSubTab('dashboard');
@@ -1811,16 +1816,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   selectWeddingContext(String(created._id), created);
                   navigateSubTab('wedding_setup');
                 }}
-                onOpenDemoWorkspace={(dw) => {
-                  setDemoWedding(dw);
-                  selectWeddingContext(String(dw._id), dw);
-                  navigateSubTab('dashboard');
-                }}
                 onRefresh={async () => {
                   await loadPortfolio();
                   if (activeWeddingId) await loadActiveWeddingDetails(activeWeddingId);
                 }}
-                onNavigateSubTab={navigateSubTab}
+                onNavigateSubTab={(sub) => navigateSubTab(sub as WeddingPlannerSubTab)}
               />
             )}
 

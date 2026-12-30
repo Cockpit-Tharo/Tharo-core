@@ -215,6 +215,14 @@ import {
   validateAndBuildUpdatedCoupleStory,
 } from '../services/coupleStoryService';
 import {
+  computeInclusiveWeddingDays,
+  deleteWeddingCascade,
+  fetchAgencyWeddingsLiveStats,
+  normalizeEstimatedInt,
+  normalizeSplitParentsInput,
+  normalizeWeddingHashtag,
+} from '../services/weddingPortfolioService';
+import {
   applyContactFuzzyCleaning,
   previewContactFuzzyCleaning,
 } from '../services/contactFuzzyCleanerService';
@@ -1258,10 +1266,25 @@ router.get('/weddings', async (req: Request, res: Response) => {
 
     const query = buildScopedWeddingMongoQuery(user, { includeDemo });
     const rawWeddings = await getWeddingModelDef().find(query).sort({ createdAt: -1 }).lean();
+    const weddingIds = rawWeddings.map((w) => w._id as Types.ObjectId);
+    const statsByWeddingId = await fetchAgencyWeddingsLiveStats(String(agencyId), weddingIds);
+
     const weddings = rawWeddings.map((w) => ({
       ...w,
       wabaAddonUnlocked: Boolean(w.wabaAddonUnlocked),
       guestCapBoost: Number(w.guestCapBoost || 0),
+      daysCount: computeInclusiveWeddingDays(w.startDate, w.endDate),
+      stats: statsByWeddingId[String(w._id)] || {
+        ceremoniesCount: 0,
+        householdsCount: 0,
+        confirmedGuests: 0,
+        pendingGuests: 0,
+        declinedGuests: 0,
+        totalGuests: 0,
+        roomsAssigned: 0,
+        roomsTotal: 0,
+        pickupsTotal: 0,
+      },
       myAccess: getUserWeddingAccessLevel(user, String(w.agencyId), String(w._id)),
     }));
 
@@ -1377,7 +1400,11 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
     title,
     partner1,
     partner2,
+    coupleRoles,
     parentsNames,
+    hashtag,
+    estimatedGuests,
+    estimatedRoomBlocks,
     subdomainSlug,
     startDate,
     endDate,
@@ -1552,16 +1579,27 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: true };
     }
 
+    const normalizedParents = normalizeSplitParentsInput(parentsNames);
+    const cleanHashtag = normalizeWeddingHashtag(hashtag);
+    const cleanEstimatedGuests = normalizeEstimatedInt(estimatedGuests, 50000);
+    const cleanEstimatedRoomBlocks = normalizeEstimatedInt(estimatedRoomBlocks, 10000);
+    const validRoles = new Set(['bride', 'groom', 'partner']);
+    const p1Role = validRoles.has(coupleRoles?.partner1Role) ? coupleRoles.partner1Role : 'bride';
+    const p2Role = validRoles.has(coupleRoles?.partner2Role) ? coupleRoles.partner2Role : 'groom';
+
     const wedding = await getWeddingModelDef().create({
       agencyId,
       title: String(title || `${partner1} & ${partner2} Wedding`).trim(),
-      coupleNames: { partner1: String(partner1), partner2: String(partner2) },
-      parentsNames: parentsNames && typeof parentsNames === 'object'
-        ? {
-            brideParents: parentsNames.brideParents ? String(parentsNames.brideParents).trim().slice(0, 140) : undefined,
-            groomParents: parentsNames.groomParents ? String(parentsNames.groomParents).trim().slice(0, 140) : undefined,
-          }
-        : undefined,
+      coupleNames: {
+        partner1: String(partner1),
+        partner2: String(partner2),
+        partner1Role: p1Role,
+        partner2Role: p2Role,
+      },
+      ...(normalizedParents ? { parentsNames: normalizedParents } : {}),
+      ...(cleanHashtag ? { hashtag: cleanHashtag } : {}),
+      ...(cleanEstimatedGuests !== undefined ? { estimatedGuests: cleanEstimatedGuests } : {}),
+      ...(cleanEstimatedRoomBlocks !== undefined ? { estimatedRoomBlocks: cleanEstimatedRoomBlocks } : {}),
       weddingMode: cleanMode,
       community: cleanCommunity,
       ...(customCommunityLabel ? { customCommunityLabel: String(customCommunityLabel).trim().slice(0, 80) } : {}),
@@ -1593,8 +1631,12 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       royalHaveliEtiquette: buildDefaultRoyalHaveliEtiquette({
         partner1: String(partner1),
         partner2: String(partner2),
-        brideParents: parentsNames?.brideParents,
-        groomParents: parentsNames?.groomParents,
+        brideFather: normalizedParents?.brideFather,
+        brideMother: normalizedParents?.brideMother,
+        groomFather: normalizedParents?.groomFather,
+        groomMother: normalizedParents?.groomMother,
+        brideParents: normalizedParents?.brideParents,
+        groomParents: normalizedParents?.groomParents,
         venueCity: String(venueCity || 'Udaipur').trim(),
         sacredCrest:
           sacredCrest !== undefined
@@ -1750,7 +1792,11 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       title,
       partner1,
       partner2,
+      coupleRoles,
       parentsNames,
+      hashtag,
+      estimatedGuests,
+      estimatedRoomBlocks,
       startDate,
       endDate,
       venueCity,
@@ -1791,17 +1837,28 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     if (partner2 !== undefined && String(partner2).trim()) {
       wedding.coupleNames.partner2 = String(partner2).trim();
     }
+    if (coupleRoles && typeof coupleRoles === 'object') {
+      const validRoles = new Set(['bride', 'groom', 'partner']);
+      if (validRoles.has(coupleRoles.partner1Role)) {
+        wedding.coupleNames.partner1Role = coupleRoles.partner1Role;
+      }
+      if (validRoles.has(coupleRoles.partner2Role)) {
+        wedding.coupleNames.partner2Role = coupleRoles.partner2Role;
+      }
+    }
     if (parentsNames && typeof parentsNames === 'object') {
-      wedding.parentsNames = {
-        brideParents:
-          parentsNames.brideParents !== undefined
-            ? String(parentsNames.brideParents || '').trim().slice(0, 140) || undefined
-            : wedding.parentsNames?.brideParents,
-        groomParents:
-          parentsNames.groomParents !== undefined
-            ? String(parentsNames.groomParents || '').trim().slice(0, 140) || undefined
-            : wedding.parentsNames?.groomParents,
-      };
+      const nextParents = normalizeSplitParentsInput(parentsNames, wedding.parentsNames);
+      wedding.parentsNames = nextParents || {};
+      wedding.markModified('parentsNames');
+    }
+    if (hashtag !== undefined) {
+      wedding.hashtag = normalizeWeddingHashtag(hashtag);
+    }
+    if (estimatedGuests !== undefined) {
+      wedding.estimatedGuests = normalizeEstimatedInt(estimatedGuests, 50000);
+    }
+    if (estimatedRoomBlocks !== undefined) {
+      wedding.estimatedRoomBlocks = normalizeEstimatedInt(estimatedRoomBlocks, 10000);
     }
     if (weddingMode === 'local' || weddingMode === 'destination') {
       wedding.weddingMode = weddingMode;
@@ -1930,8 +1987,20 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     if (sacredCrest !== undefined) {
       wedding.sacredCrest = String(sacredCrest).trim().slice(0, 140);
     }
-    if (status && ['draft', 'active', 'live', 'post_wedding', 'archived'].includes(status)) {
-      wedding.status = status;
+    if (status && ['draft', 'active', 'live', 'upcoming', 'completed', 'post_wedding', 'archived'].includes(status)) {
+      if (status === 'upcoming') {
+        wedding.status = 'active';
+        wedding.lifecycleStatus = 'active';
+        wedding.completedAt = null;
+      } else if (status === 'completed' || status === 'post_wedding' || status === 'archived') {
+        wedding.status = status === 'completed' ? 'post_wedding' : status;
+        wedding.lifecycleStatus = 'completed';
+        if (!wedding.completedAt) wedding.completedAt = new Date();
+      } else {
+        wedding.status = status;
+        wedding.lifecycleStatus = 'active';
+        wedding.completedAt = null;
+      }
     }
     if (leadPartnerName !== undefined) {
       wedding.leadPartnerName = String(leadPartnerName).trim().slice(0, 100) || undefined;
@@ -2025,6 +2094,23 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     return res.json({ wedding });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Super-Admin Scoped Cascade Delete (`DELETE /weddings/:weddingId`).
+ * Removes all operational child entities & R2 assets; refunds 1 credit only if unused & unpublished.
+ */
+router.delete('/weddings/:weddingId', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const out = await deleteWeddingCascade({
+      agencyId: String(req.weddingUser!.agencyId),
+      weddingId: String(req.params.weddingId),
+      actorName: req.weddingUser?.name || undefined,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err?.status || 400).json({ error: err?.message || 'Unable to delete wedding.' });
   }
 });
 
@@ -9413,11 +9499,10 @@ router.post('/weddings/:weddingId/host-intake/apply', async (req: Request, res: 
     if (!intake || intake.status === 'not_started') {
       return res.status(400).json({ error: 'No Host Kickoff intake submission found to apply.' });
     }
-    if (intake.brideParents || intake.groomParents) {
-      wedding.parentsNames = {
-        brideParents: intake.brideParents || wedding.parentsNames?.brideParents,
-        groomParents: intake.groomParents || wedding.parentsNames?.groomParents,
-      };
+    if (intake.brideFather || intake.brideMother || intake.groomFather || intake.groomMother || intake.brideParents || intake.groomParents) {
+      const nextParents = normalizeSplitParentsInput(intake, wedding.parentsNames);
+      wedding.parentsNames = nextParents || {};
+      wedding.markModified('parentsNames');
     }
     if (intake.sacredCrest) {
       wedding.sacredCrest = intake.sacredCrest;

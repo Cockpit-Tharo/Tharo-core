@@ -868,8 +868,17 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
   const wedding = await Wedding.create({
     agencyId,
     title: 'Ananya & Kabir — Demo Royal Udaipur Wedding',
-    coupleNames: { partner1: 'Ananya', partner2: 'Kabir' },
+    coupleNames: {
+      partner1: 'Ananya',
+      partner2: 'Kabir',
+      partner1Role: 'bride',
+      partner2Role: 'groom',
+    },
     parentsNames: {
+      brideFather: 'Shri Rajeshwar Singhania',
+      brideMother: 'Smt. Kavita Singhania',
+      groomFather: 'Shri Devendra Malhotra',
+      groomMother: 'Smt. Meenakshi Malhotra',
       brideParents: 'Smt. Kavita & Shri Rajeshwar Singhania',
       groomParents: 'Smt. Meenakshi & Shri Devendra Malhotra',
     },

@@ -187,6 +187,9 @@ export function WeddingBillingCheckoutPanel({
             invoiceNumber: ord.invoiceNumber,
           });
           await Promise.all([loadCatalog(), Promise.resolve(onEntitledChange?.())]);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('tharo:wedding-billing-updated'));
+          }
         } else if (ord?.status === 'FAILED' || ord?.status === 'EXPIRED') {
           setBanner({
             tone: 'error',

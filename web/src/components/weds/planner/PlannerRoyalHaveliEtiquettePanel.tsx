@@ -3,6 +3,7 @@
 import React from 'react';
 import { ScrollText, Users } from 'lucide-react';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+import { getWeddingParentSides } from '../shared/consumerHelpers';
 
 export interface RoyalHaveliEtiquetteDraft {
   invocationLines?: string[];
@@ -49,7 +50,14 @@ interface PlannerRoyalHaveliEtiquettePanelProps {
 
 export function hydrateRoyalHaveliEtiquetteDraft(wedding?: {
   coupleNames?: { partner1?: string; partner2?: string };
-  parentsNames?: { brideParents?: string; groomParents?: string };
+  parentsNames?: {
+    brideFather?: string;
+    brideMother?: string;
+    groomFather?: string;
+    groomMother?: string;
+    brideParents?: string;
+    groomParents?: string;
+  };
   venueCity?: string;
   sacredCrest?: string;
   royalHaveliEtiquette?: RoyalHaveliEtiquetteDraft | null;
@@ -59,8 +67,11 @@ export function hydrateRoyalHaveliEtiquetteDraft(wedding?: {
   const p2 = String(wedding?.coupleNames?.partner2 || 'Diya').trim() || 'Diya';
   const city = String(wedding?.venueCity || 'Udaipur').trim() || 'Udaipur';
   const crest = String(wedding?.sacredCrest || '|| श्री गणेशाय नमः ||').trim() || '|| श्री गणेशाय नमः ||';
-  const brideParents = String(wedding?.parentsNames?.brideParents || 'Smt. Kavita & Shri Rajeshwar Singhania').trim();
-  const groomParents = String(wedding?.parentsNames?.groomParents || 'Smt. Meenakshi & Shri Devendra Malhotra').trim();
+  const parentSides = getWeddingParentSides(wedding);
+  const brideParents =
+    parentSides.brideDisplay || 'Smt. Kavita & Shri Rajeshwar Singhania';
+  const groomParents =
+    parentSides.groomDisplay || 'Smt. Meenakshi & Shri Devendra Malhotra';
 
   return {
     invocationLines:

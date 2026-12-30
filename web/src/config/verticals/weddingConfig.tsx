@@ -38,16 +38,16 @@ export const weddingConfig: VerticalConfig = {
   navGroupTitle: 'Event Planner Operations',
   navPages: [
     {
-      id: 'dashboard',
-      label: 'Dashboard',
-      sublabel: 'Cockpit & Live Summary',
-      icon: <LayoutDashboard className="w-4 h-4" />,
-    },
-    {
       id: 'weddings',
       label: 'All Weddings',
       sublabel: 'Lifecycle & Credits',
       icon: <Sparkles className="w-4 h-4" />,
+    },
+    {
+      id: 'dashboard',
+      label: 'Dashboard',
+      sublabel: 'Cockpit & Live Summary',
+      icon: <LayoutDashboard className="w-4 h-4" />,
     },
     {
       id: 'ceremonies',
@@ -96,7 +96,7 @@ export const weddingConfig: VerticalConfig = {
     {
       id: 'wedding_workspace',
       label: 'Workspace',
-      pageIds: ['dashboard', 'weddings'],
+      pageIds: ['weddings', 'dashboard'],
     },
     {
       id: 'wedding_operations',
