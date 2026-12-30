@@ -1016,7 +1016,12 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
         keyHandedOver: Boolean(r.keyHandedOver),
         keyHandedOverAt: r.keyHandedOverAt || null,
         hamperPlaced: Boolean(r.hamperPlaced),
-        hamperStatus: r.hamperStatus || (r.hamperPlaced ? 'placed_in_room' : 'pending'),
+        hamperStatus:
+          r.hamperStatus && r.hamperStatus !== 'not_needed'
+            ? r.hamperStatus
+            : r.hamperPlaced
+            ? 'placed_in_room'
+            : 'not_needed',
         hamperTier: r.hamperTier || '',
         hamperNotes: r.hamperNotes || '',
         hamperUpdatedAt: r.hamperUpdatedAt || null,

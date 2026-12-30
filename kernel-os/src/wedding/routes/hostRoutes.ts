@@ -43,6 +43,12 @@ import { connectEmbeddedSignupChannelToTenant } from '../../core/messaging/chann
 import { normalizeEmbeddedSignupSessionMeta } from '../../core/messaging/coexOnboardingHelper';
 import { invalidateWeddingPhoneCache } from '../services/inboundReplyService';
 import { CONTINGENCY_SUGGESTION_PRESETS } from '../data/rsvpSuggestionRegistry';
+import {
+  normalizeRsvpStatus,
+  isPickupBatchActiveOrComplete,
+  normalizeTravelBatchStatus,
+  resolveEffectiveHouseholdHamperStatus,
+} from '../utils/weddingStatusCanonical';
 import { createCrewPass } from '../services/pickupClusterService';
 import {
   issuePresignedUploadUrl,
@@ -312,21 +318,26 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         })
       );
       const hasArrivalLeg = allLegs.some((l: any) => l.direction === 'arrival' || l.arrivalTime);
+      const hasDroppedBatch = linkedBatches.some(
+        (b: any) => normalizeTravelBatchStatus(b.status) === 'dropped'
+      );
       const hasPickedUpBatch = linkedBatches.some((b: any) =>
-        ['picked_up', 'arrived', 'completed'].includes(String(b.status || '').toLowerCase())
+        isPickupBatchActiveOrComplete(b.status)
       );
       const hasDriverBatch = linkedBatches.some(
         (b: any) => Boolean(b.driverName || b.driverPhoneE164)
       );
-      const arrivalState: 'details_pending' | 'awaiting_driver' | 'driver_assigned' | 'picked_up' =
-        hasPickedUpBatch
+      const arrivalState: 'details_pending' | 'awaiting_driver' | 'driver_assigned' | 'picked_up' | 'dropped' =
+        hasDroppedBatch
+          ? 'dropped'
+          : hasPickedUpBatch
           ? 'picked_up'
           : hasDriverBatch
           ? 'driver_assigned'
           : hasArrivalLeg
           ? 'awaiting_driver'
           : 'details_pending';
-      const isMaskedPending = hidePendingNames && h.rsvpStatus === 'pending';
+      const isMaskedPending = hidePendingNames && normalizeRsvpStatus(h.rsvpStatus) === 'pending';
 
       const invitedCeremonyIds = Array.from(
         new Set(
@@ -354,12 +365,11 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         arrivalState,
         keyHandedOver: assignedRooms.some((r: any) => Boolean(r.keyHandedOver)),
         keyHandedOverAt: assignedRooms.find((r: any) => r.keyHandedOverAt)?.keyHandedOverAt || null,
-        hamperStatus:
-          h.hamperStatus ||
-          assignedRooms.find((r: any) => r.hamperStatus)?.hamperStatus ||
-          (assignedRooms.some((r: any) => r.hamperPlaced) ? 'placed_in_room' : 'pending'),
-        hamperTier: h.hamperTier || assignedRooms.find((r: any) => r.hamperTier)?.hamperTier || '',
-        hamperNotes: h.hamperNotes || assignedRooms.find((r: any) => r.hamperNotes)?.hamperNotes || '',
+        hamperStatus: resolveEffectiveHouseholdHamperStatus(h, assignedRooms),
+        hamperTier:
+          assignedRooms.find((r: any) => r.hamperTier)?.hamperTier || h.hamperTier || '',
+        hamperNotes:
+          assignedRooms.find((r: any) => r.hamperNotes)?.hamperNotes || h.hamperNotes || '',
         ticketAttachments: (Array.isArray(h.ticketAttachments) ? h.ticketAttachments : []).map((t: any) => ({
           _id: t._id,
           fileName: t.fileName,

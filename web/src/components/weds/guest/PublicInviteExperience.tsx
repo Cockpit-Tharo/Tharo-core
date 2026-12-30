@@ -126,20 +126,20 @@ export function PublicInviteExperience({
     [personalized]
   );
   const [memberResponses, setMemberResponses] = useState<
-    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealKey: string; beverageChoice?: string }>
+    Record<string, { status: 'attending' | 'pending' | 'declined'; mealKey: string; beverageChoice?: string }>
   >({});
   const [oneShotSong, setOneShotSong] = useState('');
   const [oneShotBeverage, setOneShotBeverage] = useState('');
   const [oneShotWheelchair, setOneShotWheelchair] = useState(false);
   const [oneShotCrib, setOneShotCrib] = useState(false);
-  const [oneShotStayNeeded, setOneShotStayNeeded] = useState<'yes' | 'own_stay' | 'no'>('yes');
+  const [oneShotStayNeeded, setOneShotStayNeeded] = useState<'yes' | 'own_stay' | 'not_needed'>('yes');
   const [oneShotAnswers, setOneShotAnswers] = useState<Record<string, string>>({});
   const [submittingOneShot, setSubmittingOneShot] = useState(false);
   const [oneShotError, setOneShotError] = useState<string | null>(null);
 
   useEffect(() => {
     const defaultMeal = resolvedPolicy.dietaryOptions[0]?.label || '';
-    const init: Record<string, { status: 'attending' | 'maybe' | 'declined'; mealKey: string; beverageChoice?: string }> = {};
+    const init: Record<string, { status: 'attending' | 'pending' | 'declined'; mealKey: string; beverageChoice?: string }> = {};
     for (const m of pendingMemberList) {
       init[String(m.memberId)] = { status: 'attending', mealKey: defaultMeal, beverageChoice: '' };
     }
@@ -299,7 +299,7 @@ export function PublicInviteExperience({
         return {
           memberId: String(m.memberId),
           attendingCeremonyIds: resp.status === 'attending' ? cerIds : [],
-          maybeCeremonyIds: resp.status === 'maybe' ? cerIds : [],
+          maybeCeremonyIds: [],
           dietaryTags: resp.status !== 'declined' && resp.mealKey ? [resp.mealKey] : [],
           ...(resp.status !== 'declined' && resolvedPolicy.beverageConfig.enabled && chosenDrink
             ? { beverageChoice: chosenDrink }
@@ -307,12 +307,8 @@ export function PublicInviteExperience({
         };
       });
       const anyAttending = updates.some((u) => u.attendingCeremonyIds.length > 0);
-      const anyMaybe = updates.some((u) => u.maybeCeremonyIds.length > 0);
-      const mode: 'attending' | 'maybe' | 'declined' = anyAttending
-        ? 'attending'
-        : anyMaybe
-        ? 'maybe'
-        : 'declined';
+      const anyPending = Object.values(memberResponses).some((r) => r.status === 'pending');
+      const mode: 'attending' | 'declined' = anyAttending || anyPending ? 'attending' : 'declined';
 
       await weddingApiFetch(
         `/guest/portal/${encodeURIComponent(cover.slug)}/g/${encodeURIComponent(personalized.accessToken)}/rsvp`,
@@ -1032,21 +1028,19 @@ export function PublicInviteExperience({
                     >
                       {t('pill_going')}
                     </button>
-                    {resolvedPolicy.allowMaybeRsvp && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMemberResponses((prev) => ({ ...prev, [mId]: { ...cur, status: 'maybe' } }))
-                        }
-                        className={`min-h-[44px] px-3 rounded-full text-xs font-semibold cursor-pointer ${
-                          cur.status === 'maybe'
-                            ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-accent-ink)]'
-                            : 'text-[color:var(--wed-muted-ink)]'
-                        }`}
-                      >
-                        {t('pill_maybe_short')}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMemberResponses((prev) => ({ ...prev, [mId]: { ...cur, status: 'pending' } }))
+                      }
+                      className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer ${
+                        cur.status === 'pending'
+                          ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-accent-ink)]'
+                          : 'text-[color:var(--wed-muted-ink)]'
+                      }`}
+                    >
+                      {t('label_rsvp_pending')}
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -1163,7 +1157,7 @@ export function PublicInviteExperience({
                   [
                     { val: 'yes', label: 'Yes, Need Room' },
                     { val: 'own_stay', label: 'Own Stay Arranged' },
-                    { val: 'no', label: 'No Stay Needed' },
+                    { val: 'not_needed', label: 'No Stay Needed' },
                   ] as const
                 ).map((opt) => (
                   <button

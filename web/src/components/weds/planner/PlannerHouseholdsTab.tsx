@@ -29,6 +29,10 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { WEDDING_API_BASE, weddingApiFetch } from '@/weds/lib/apiClient';
+import {
+  getHouseholdRsvpSummary,
+  normalizeRsvpStatus,
+} from '../shared/weddingStatusCanonical';
 import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
@@ -373,11 +377,15 @@ export function PlannerHouseholdsTab({
     const list = households.filter((h) => {
       if (
         rsvpFilter === 'pending_or_partial' &&
-        !['pending', 'partial'].includes(String(h.rsvpStatus || ''))
+        normalizeRsvpStatus(h.rsvpStatus) !== 'pending'
       ) {
         return false;
       }
-      if (rsvpFilter !== 'all' && rsvpFilter !== 'pending_or_partial' && h.rsvpStatus !== rsvpFilter) {
+      if (
+        rsvpFilter !== 'all' &&
+        rsvpFilter !== 'pending_or_partial' &&
+        normalizeRsvpStatus(h.rsvpStatus) !== rsvpFilter
+      ) {
         return false;
       }
       if (sideFilter !== 'all' && h.side !== sideFilter) return false;
@@ -485,10 +493,9 @@ export function PlannerHouseholdsTab({
     const tierCounts: Record<string, number> = { all: households.length, vvip: 0, vip: 0, standard: 0 };
     const waveCounts: Record<string, number> = { all: households.length, wave_1_vip: 0, wave_2_outstation: 0, wave_3_local: 0 };
     for (const h of households) {
-      if (h.rsvpStatus === 'confirmed') confirmed++;
-      else if (h.rsvpStatus === 'maybe') maybe++;
-      else if (h.rsvpStatus === 'partial') partial++;
-      else if (h.rsvpStatus === 'declined') declined++;
+      const norm = normalizeRsvpStatus(h.rsvpStatus);
+      if (norm === 'confirmed') confirmed++;
+      else if (norm === 'declined') declined++;
       else pending++;
       totalMembers += h.members?.length || 0;
       totalRooms += h.roomIds?.length || 0;
@@ -502,10 +509,10 @@ export function PlannerHouseholdsTab({
     }
     return {
       confirmed,
-      maybe,
-      partial,
+      maybe: 0,
+      partial: 0,
       pending,
-      pendingOrPartial: pending + partial,
+      pendingOrPartial: pending,
       declined,
       totalMembers,
       totalRooms,
@@ -1719,17 +1726,17 @@ export function PlannerHouseholdsTab({
           }
         />
         <SalonKpiCard
-          label="Pending & Partial"
-          value={metrics.pendingOrPartial}
+          label="Pending RSVP"
+          value={metrics.pending}
           subtext="Eligible for WhatsApp follow-up"
           tone="amber"
           onClick={() =>
-            setRsvpFilter((r) => (r === 'pending_or_partial' ? 'all' : 'pending_or_partial'))
+            setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending'))
           }
-          isActive={rsvpFilter === 'pending_or_partial'}
+          isActive={rsvpFilter === 'pending' || rsvpFilter === 'pending_or_partial'}
           microVisual={
             <MicroGradientRing
-              pct={households.length > 0 ? Math.round((metrics.pendingOrPartial / households.length) * 100) : 0}
+              pct={households.length > 0 ? Math.round((metrics.pending / households.length) * 100) : 0}
               tone="amber"
               sizePx={36}
             />
@@ -1798,15 +1805,9 @@ export function PlannerHouseholdsTab({
                 summary={
                   rsvpFilter === 'all'
                     ? 'All'
-                    : rsvpFilter === 'pending_or_partial'
-                    ? 'Pending & Partial'
                     : rsvpFilter === 'confirmed'
                     ? 'Confirmed'
-                    : rsvpFilter === 'maybe'
-                    ? 'Maybe'
-                    : rsvpFilter === 'partial'
-                    ? 'Partial'
-                    : rsvpFilter === 'pending'
+                    : rsvpFilter === 'pending' || rsvpFilter === 'pending_or_partial'
                     ? 'Pending'
                     : rsvpFilter === 'declined'
                     ? 'Declined'
@@ -1816,8 +1817,6 @@ export function PlannerHouseholdsTab({
                 {[
                   { value: 'all', label: 'All Statuses', count: households.length },
                   { value: 'confirmed', label: 'Confirmed', count: metrics.confirmed },
-                  { value: 'maybe', label: 'Maybe', count: metrics.maybe },
-                  { value: 'partial', label: 'Partial', count: metrics.partial },
                   { value: 'pending', label: 'Pending', count: metrics.pending },
                   { value: 'declined', label: 'Declined', count: metrics.declined },
                 ].map((opt) => (
@@ -2271,7 +2270,7 @@ export function PlannerHouseholdsTab({
                 }}
                 onFocusGroup={(groupKey) => {
                   const key = groupKey.toLowerCase();
-                  if (['confirmed', 'maybe', 'partial', 'pending', 'declined'].includes(key)) {
+                  if (['confirmed', 'pending', 'declined'].includes(key)) {
                     setRsvpFilter(key);
                     setCurrentPage(1);
                   }
@@ -2389,17 +2388,22 @@ export function PlannerHouseholdsTab({
                                   {hh.side} · <span className="uppercase font-semibold">{hh.vipTier}</span>
                                 </td>
                                 <td className="py-2.5 px-3 align-middle text-center">
-                                  <span
-                                    className={`text-xs font-semibold capitalize ${
-                                      hh.rsvpStatus === 'confirmed'
-                                        ? 'text-teal-700 dark:text-teal-300'
-                                        : hh.rsvpStatus === 'declined'
-                                        ? 'text-rose-600 dark:text-rose-400'
-                                        : 'text-amber-700 dark:text-amber-300'
-                                    }`}
-                                  >
-                                    {hh.rsvpStatus}
-                                  </span>
+                                  {(() => {
+                                    const rsvpSum = getHouseholdRsvpSummary(hh);
+                                    return (
+                                      <span
+                                        className={`text-xs font-semibold ${
+                                          rsvpSum.status === 'confirmed'
+                                            ? 'text-teal-700 dark:text-teal-300'
+                                            : rsvpSum.status === 'declined'
+                                            ? 'text-rose-600 dark:text-rose-400'
+                                            : 'text-amber-700 dark:text-amber-300'
+                                        }`}
+                                      >
+                                        {rsvpSum.badgeText}{rsvpSum.inlineCountSuffix ? ` · ${rsvpSum.inlineCountSuffix}` : ''}
+                                      </span>
+                                    );
+                                  })()}
                                 </td>
                                 <td className="hidden @[900px]:table-cell py-2.5 px-3 align-middle text-center font-mono text-[11px] font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
                                   {hh.familyInviteCode || '—'}
@@ -2464,17 +2468,22 @@ export function PlannerHouseholdsTab({
                                   {hh.primaryPhoneE164} · <span className="capitalize">{hh.side}</span> · {formatGuestOriginLabel(hh.guestOrigin)}
                                 </p>
                               </div>
-                              <span
-                                className={`text-[11px] font-semibold capitalize shrink-0 ${
-                                  hh.rsvpStatus === 'confirmed'
-                                    ? 'text-teal-700 dark:text-teal-300'
-                                    : hh.rsvpStatus === 'declined'
-                                    ? 'text-rose-600 dark:text-rose-400'
-                                    : 'text-amber-700 dark:text-amber-300'
-                                }`}
-                              >
-                                {hh.rsvpStatus}
-                              </span>
+                              {(() => {
+                                const rsvpSum = getHouseholdRsvpSummary(hh);
+                                return (
+                                  <span
+                                    className={`text-[11px] font-semibold shrink-0 ${
+                                      rsvpSum.status === 'confirmed'
+                                        ? 'text-teal-700 dark:text-teal-300'
+                                        : rsvpSum.status === 'declined'
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-amber-700 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    {rsvpSum.badgeText}{rsvpSum.inlineCountSuffix ? ` · ${rsvpSum.inlineCountSuffix}` : ''}
+                                  </span>
+                                );
+                              })()}
                             </div>
 
                             {(hh.customTags || []).length > 0 && (
@@ -3288,7 +3297,7 @@ export function PlannerHouseholdsTab({
                         ? 'Own Stay'
                         : selectedHousehold.needsRoom === 'not_needed'
                         ? 'Not Needed'
-                        : 'Pending RSVP'
+                        : 'Not Set'
                     }
                   />
                   <SalonInspectorKvRow
@@ -3300,7 +3309,7 @@ export function PlannerHouseholdsTab({
                         ? 'Self-Arranged'
                         : selectedHousehold.needsPickup === 'not_needed'
                         ? 'Not Needed'
-                        : 'Pending RSVP'
+                        : 'Not Set'
                     }
                   />
                   <SalonInspectorKvRow
@@ -3947,13 +3956,10 @@ export function PlannerHouseholdsTab({
                     const memberIdStr = String(m._id);
                     const isEditingThisMember = editingMemberId === memberIdStr;
                     const memberRsvps: any[] = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
-                    const mHasGoing = memberRsvps.some((r) => r.status === 'attending');
-                    const mHasMaybe = memberRsvps.some((r) => r.status === 'maybe');
+                    const mHasGoing = memberRsvps.some((r) => r.status === 'attending' || r.status === 'confirmed');
                     const mAllDeclined = memberRsvps.length > 0 && memberRsvps.every((r) => r.status === 'declined');
                     const currentMemberRsvp = mHasGoing
                       ? 'attending'
-                      : mHasMaybe
-                      ? 'maybe'
                       : mAllDeclined
                       ? 'declined'
                       : 'pending';
@@ -4194,36 +4200,39 @@ export function PlannerHouseholdsTab({
                             <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
                               {!isReadOnly ? (
                                 <div className="flex items-center gap-1">
-                                  {(['attending', 'maybe', 'declined'] as const).map((st) => (
-                                    <button
-                                      key={st}
-                                      type="button"
-                                      disabled={actionBusy}
-                                      onClick={() =>
-                                        void handlePatchMember(
-                                          String(selectedHousehold._id),
-                                          memberIdStr,
-                                          { rsvpStatus: st },
-                                          `${m.fullName} marked ${st === 'attending' ? 'Going' : st}`
-                                        )
-                                      }
-                                      className={`tahoe-touch-target relative h-6 px-2 rounded text-[10px] font-semibold capitalize cursor-pointer ${
-                                        currentMemberRsvp === st
-                                          ? st === 'attending'
-                                            ? 'bg-teal-700 dark:bg-teal-600 text-white'
-                                            : st === 'declined'
-                                            ? 'bg-rose-600 text-white'
-                                            : 'bg-amber-600 text-white'
-                                          : 'bg-slate-100 dark:bg-[#14151a] text-slate-600 dark:text-zinc-300'
-                                      }`}
-                                    >
-                                      {st === 'attending' ? 'Going' : st}
-                                    </button>
-                                  ))}
+                                  {(['attending', 'pending', 'declined'] as const).map((st) => {
+                                    const label = st === 'attending' ? 'Confirmed' : st === 'declined' ? 'Declined' : 'Pending';
+                                    return (
+                                      <button
+                                        key={st}
+                                        type="button"
+                                        disabled={actionBusy}
+                                        onClick={() =>
+                                          void handlePatchMember(
+                                            String(selectedHousehold._id),
+                                            memberIdStr,
+                                            { rsvpStatus: st },
+                                            `${m.fullName} marked ${label}`
+                                          )
+                                        }
+                                        className={`tahoe-touch-target relative h-6 px-2 rounded text-[10px] font-semibold cursor-pointer ${
+                                          currentMemberRsvp === st
+                                            ? st === 'attending'
+                                              ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                                              : st === 'declined'
+                                              ? 'bg-rose-600 text-white'
+                                              : 'bg-amber-600 text-white'
+                                            : 'bg-slate-100 dark:bg-[#14151a] text-slate-600 dark:text-zinc-300'
+                                        }`}
+                                      >
+                                        {label}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               ) : (
-                                <span className="text-[10.5px] font-semibold capitalize text-slate-600 dark:text-zinc-300">
-                                  RSVP: {currentMemberRsvp === 'attending' ? 'Going' : currentMemberRsvp}
+                                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">
+                                  RSVP: {currentMemberRsvp === 'attending' ? 'Confirmed' : currentMemberRsvp === 'declined' ? 'Declined' : 'Pending'}
                                 </span>
                               )}
                               <div className="flex items-center gap-1">

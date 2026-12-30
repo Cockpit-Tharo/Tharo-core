@@ -466,9 +466,16 @@ export function WeddingCeremoniesView({
       if (privacyFilter === 'public' && c.isPrivate) return false;
       if (phaseFilter !== 'all' && String(c.phaseKey || 'custom') !== phaseFilter) return false;
       if (stateFilter !== 'all') {
-        const st = String(c.state || 'scheduled');
-        if (stateFilter === 'scheduled' && (st === 'live' || st === 'completed')) return false;
-        if (stateFilter !== 'scheduled' && st !== stateFilter) return false;
+        const rawSt = String(c.state || 'scheduled').toLowerCase();
+        const st =
+          rawSt === 'ended' || rawSt === 'completed'
+            ? 'completed'
+            : rawSt === 'live' || rawSt === 'ongoing' || rawSt === 'in_progress'
+            ? 'live'
+            : 'scheduled';
+        if (stateFilter === 'scheduled' && st !== 'scheduled') return false;
+        if (stateFilter === 'live' && st !== 'live') return false;
+        if (stateFilter === 'completed' && st !== 'completed') return false;
       }
       if (!q) return true;
       return (
@@ -531,8 +538,8 @@ export function WeddingCeremoniesView({
           }
         );
         const labelMap: Record<typeof payload.action, string> = {
-          live: 'Marked ceremony as Live Now.',
-          completed: 'Marked ceremony as Ended.',
+          live: 'Marked ceremony as Live.',
+          completed: 'Marked ceremony as Completed.',
           delay: `Delayed ceremony by +${payload.delayMinutes || 30} min${
             payload.notifyAttendingGuests ? ' and queued guest alerts.' : '.'
           }`,
@@ -771,11 +778,11 @@ export function WeddingCeremoniesView({
     setPureVegOnly(Boolean(ceremony.rsvpOverrides?.pureVegOnly));
     setServesFood(ceremony.servesFood !== false);
     const derivedServesBar =
-      !Boolean(ceremony.rsvpOverrides?.barDisabled) &&
-      (typeof ceremony.servesBar === 'boolean'
-        ? ceremony.servesBar
-        : ['sangeet', 'reception'].includes(String(ceremony.phaseKey || '')) &&
-          !Boolean(ceremony.isSolemnRitual));
+      typeof ceremony.servesBar === 'boolean'
+        ? ceremony.servesBar && !Boolean(ceremony.rsvpOverrides?.barDisabled)
+        : !Boolean(ceremony.rsvpOverrides?.barDisabled) &&
+          ['sangeet', 'reception'].includes(String(ceremony.phaseKey || '')) &&
+          !Boolean(ceremony.isSolemnRitual);
     setServesBar(derivedServesBar);
     setSkipRsvp(Boolean(ceremony.rsvpOverrides?.skipRsvp));
     setStrictStartTime(Boolean(ceremony.strictStartTime));
@@ -865,7 +872,7 @@ export function WeddingCeremoniesView({
         layoutStyle: layoutStyle || null,
         servesFood,
         servesBar,
-        rsvpOverrides: { pureVegOnly: servesFood ? pureVegOnly : false, barDisabled: !servesBar, skipRsvp },
+        rsvpOverrides: { pureVegOnly, barDisabled: !servesBar, skipRsvp },
         contingencies: cleanedContingencies,
       };
 
@@ -1922,9 +1929,9 @@ export function WeddingCeremoniesView({
           }
         />
         <SalonKpiCard
-          label="Live Now"
+          label="Live"
           value={liveCount}
-          subtext={`${quietCount} quiet · ${activeCount} active/upcoming`}
+          subtext={`${quietCount} quiet · ${activeCount} upcoming`}
           tone="amber"
           onClick={() => setStateFilter((s) => (s === 'live' ? 'all' : 'live'))}
           isActive={stateFilter === 'live'}
@@ -2089,15 +2096,15 @@ export function WeddingCeremoniesView({
                     : stateFilter === 'scheduled'
                     ? 'Upcoming'
                     : stateFilter === 'live'
-                    ? 'Live Now'
-                    : 'Ended'
+                    ? 'Live'
+                    : 'Completed'
                 }
               >
                 {[
                   { value: 'all' as const, label: 'All States' },
-                  { value: 'scheduled' as const, label: 'Scheduled / Upcoming' },
-                  { value: 'live' as const, label: 'Live Now' },
-                  { value: 'completed' as const, label: 'Ended' },
+                  { value: 'scheduled' as const, label: 'Upcoming' },
+                  { value: 'live' as const, label: 'Live' },
+                  { value: 'completed' as const, label: 'Completed' },
                 ].map((opt) => (
                   <button
                     key={opt.value}
@@ -2717,7 +2724,7 @@ export function WeddingCeremoniesView({
                       <span
                         className={getWeddingStatusClass(fullCatererUrl ? 'emerald' : 'neutral')}
                       >
-                        {fullCatererUrl ? 'Live' : 'Paused'}
+                        {fullCatererUrl ? 'Link On' : 'Link Off'}
                       </span>
                     </div>
                     {fullCatererUrl ? (
@@ -2795,7 +2802,9 @@ export function WeddingCeremoniesView({
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {viewCer.state !== 'live' && viewCer.state !== 'completed' && (
+                        {String(viewCer.state || '').toLowerCase() !== 'live' &&
+                          String(viewCer.state || '').toLowerCase() !== 'completed' &&
+                          String(viewCer.state || '').toLowerCase() !== 'ended' && (
                           <button
                             type="button"
                             disabled={busy}
@@ -2857,7 +2866,8 @@ export function WeddingCeremoniesView({
                             <span>Restore Primary</span>
                           </button>
                         )}
-                        {viewCer.state !== 'completed' && (
+                        {String(viewCer.state || '').toLowerCase() !== 'completed' &&
+                          String(viewCer.state || '').toLowerCase() !== 'ended' && (
                           <button
                             type="button"
                             disabled={busy}
@@ -2867,15 +2877,15 @@ export function WeddingCeremoniesView({
                                 title: viewCer.title,
                                 action: 'completed',
                                 anchorEl: e.currentTarget,
-                                label: 'Mark Ended',
-                                description: `Mark "${viewCer.title}" as ended across guest and host schedules?`,
+                                label: 'Mark Completed',
+                                description: `Mark "${viewCer.title}" as completed across guest and host schedules?`,
                                 tone: 'primary',
                               })
                             }
                             className="tahoe-touch-target relative h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50 dark:bg-[#14151a] text-slate-800 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Mark Ended</span>
+                            <span>Mark Completed</span>
                           </button>
                         )}
                       </div>

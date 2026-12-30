@@ -82,25 +82,25 @@ export const WEDDING_LIFECYCLE_META: Record<WeddingLifecycleStage, WeddingLifecy
     stage: 'active',
     label: 'Upcoming',
     description: 'Pre-event preparation',
-    badgeClass: 'bg-sky-500/14 text-sky-700 dark:text-sky-300 border border-sky-500/25',
+    badgeClass: 'bg-teal-500/12 text-teal-800 dark:text-teal-200 border border-teal-500/25',
   },
   upcoming: {
     stage: 'upcoming',
     label: 'Upcoming',
     description: 'Scheduled ahead',
-    badgeClass: 'bg-sky-500/14 text-sky-700 dark:text-sky-300 border border-sky-500/25',
+    badgeClass: 'bg-teal-500/12 text-teal-800 dark:text-teal-200 border border-teal-500/25',
   },
   draft: {
     stage: 'draft',
     label: 'Upcoming',
     description: 'Setup in progress',
-    badgeClass: 'bg-sky-500/14 text-sky-700 dark:text-sky-300 border border-sky-500/25',
+    badgeClass: 'bg-teal-500/12 text-teal-800 dark:text-teal-200 border border-teal-500/25',
   },
   completed: {
     stage: 'completed',
     label: 'Completed',
     description: 'Post-wedding archive & retention',
-    badgeClass: 'bg-slate-500/14 text-slate-600 dark:text-zinc-300 border border-slate-400/25',
+    badgeClass: 'bg-slate-100 text-slate-700 dark:bg-[#1f2128] dark:text-zinc-200 border border-slate-200/90 dark:border-white/12',
   },
 };
 

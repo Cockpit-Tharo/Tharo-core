@@ -746,7 +746,17 @@ export function WeddingTemplatesView({
                         : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
-                    <span>{st === 'ALL' ? 'All Statuses' : st.replace(/_/g, ' ').toLowerCase()}</span>
+                    <span>
+                      {st === 'ALL'
+                        ? 'All Statuses'
+                        : st === 'APPROVED'
+                        ? 'Approved'
+                        : st === 'PENDING_META'
+                        ? 'Pending Meta'
+                        : st === 'DRAFT'
+                        ? 'Draft'
+                        : 'Rejected'}
+                    </span>
                   </button>
                 ))}
               </SalonFilterDisclosureSection>
@@ -3241,7 +3251,7 @@ function getWeddingSuggestionCategoryMeta(category: SuggestionItem['category']) 
       };
     case 'Templates':
       return {
-        squircleClass: 'bg-sky-600 text-white shadow-[0_2px_6px_rgba(2,132,199,0.22)]',
+        squircleClass: 'bg-teal-700 text-white shadow-[0_2px_6px_rgba(15,118,110,0.22)]',
         Icon: FileText,
       };
     case 'Contacts':

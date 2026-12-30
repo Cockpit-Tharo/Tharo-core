@@ -343,16 +343,16 @@ export function WeddingChatsView({
     showNotice('Chat transcript exported');
   };
 
-  const handleContextualRsvp = async (mode: 'attending' | 'maybe' | 'declined') => {
+  const handleContextualRsvp = async (mode: 'attending' | 'pending' | 'declined') => {
     if (!activeThread || !activeThread.householdId) return;
     setRsvpBusy(true);
     try {
       await applyRsvpStatus(activeThread, mode, activeThread.latestUnreviewedReplyId);
       showNotice(
         mode === 'attending'
-          ? `Marked ${activeThread.title} as Attending`
-          : mode === 'maybe'
-          ? `Marked ${activeThread.title} as Maybe`
+          ? `Marked ${activeThread.title} as Confirmed`
+          : mode === 'pending'
+          ? `Marked ${activeThread.title} as Pending`
           : `Marked ${activeThread.title} as Declined`
       );
     } catch (err: any) {
@@ -753,14 +753,10 @@ export function WeddingChatsView({
                       {activeThread.phone}
                       {!activeThread.isUnlinked
                         ? ` · ${activeThread.memberCount} member${activeThread.memberCount === 1 ? '' : 's'} · ${
-                            activeThread.rsvpStatus === 'confirmed'
-                              ? 'Going'
-                              : activeThread.rsvpStatus === 'maybe'
-                              ? 'Maybe'
+                            activeThread.rsvpStatus === 'confirmed' || activeThread.rsvpStatus === 'partial'
+                              ? 'Confirmed'
                               : activeThread.rsvpStatus === 'declined'
                               ? 'Declined'
-                              : activeThread.rsvpStatus === 'partial'
-                              ? 'Partial'
                               : 'Pending'
                           }${activeThread.inviteCode ? ` · ${activeThread.inviteCode}` : ''}`
                         : ' · Unlisted number — tap to link or add'}
@@ -1431,15 +1427,15 @@ export function WeddingChatsView({
                         onClick={() => void handleContextualRsvp('attending')}
                         className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        Attending
+                        Confirmed
                       </button>
                       <button
                         type="button"
                         disabled={rsvpBusy}
-                        onClick={() => void handleContextualRsvp('maybe')}
+                        onClick={() => void handleContextualRsvp('pending')}
                         className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        Maybe
+                        Pending
                       </button>
                       <button
                         type="button"

@@ -562,9 +562,14 @@ function evaluateWorkflowCondition(params: {
   const targetCerId = ceremonyId || '';
 
   switch (rule) {
-    case 'rsvp_is':
-      return String(household?.rsvpStatus || 'pending').toLowerCase() === (val || 'pending');
+    case 'rsvp_is': {
+      const { normalizeRsvpStatus } = require('../utils/weddingStatusCanonical');
+      return normalizeRsvpStatus(household?.rsvpStatus) === normalizeRsvpStatus(val || 'pending');
+    }
     case 'side_is':
+      if (val === 'vip') {
+        return household?.vipTier === 'vip' || household?.vipTier === 'vvip' || household?.side === 'vip';
+      }
       return (
         String(household?.side || '').toLowerCase() === val ||
         household?.side === 'both'
@@ -586,7 +591,9 @@ function evaluateWorkflowCondition(params: {
       return members.some((m) => Boolean(m.idDocKey));
     case 'missing_id_proof': {
       const stays =
-        household?.needsRoom === 'yes' || household?.guestOrigin !== 'local' || rooms.length > 0;
+        household?.needsRoom === 'yes' ||
+        ((household?.needsRoom === 'unknown' || !household?.needsRoom) && household?.guestOrigin !== 'local') ||
+        rooms.length > 0;
       if (!stays) return false;
       const attending = members.filter((m) =>
         (m.ceremonyRsvps || []).some((r: any) => r.status === 'attending')
@@ -799,13 +806,16 @@ export async function executeWeddingWorkflow(input: {
       }
 
       if (node.type === 'logic_audience_filter') {
+        const { normalizeRsvpStatus } = require('../utils/weddingStatusCanonical');
         const d = node.data || {};
         let matched = true;
         if (d.rsvpStatus && d.rsvpStatus !== 'all') {
-          if (String(hh.rsvpStatus || 'pending') !== String(d.rsvpStatus)) matched = false;
+          if (normalizeRsvpStatus(hh.rsvpStatus) !== normalizeRsvpStatus(String(d.rsvpStatus))) matched = false;
         }
         if (d.side && d.side !== 'all') {
-          if (hh.side !== d.side && hh.side !== 'both') matched = false;
+          if (d.side === 'vip') {
+            if (hh.vipTier !== 'vip' && hh.vipTier !== 'vvip' && hh.side !== 'vip') matched = false;
+          } else if (hh.side !== d.side && hh.side !== 'both') matched = false;
         }
         if (d.vipOnly && hh.vipTier !== 'vip' && hh.vipTier !== 'vvip') matched = false;
         if (d.outstationOnly && hh.guestOrigin === 'local' && hh.needsPickup !== 'yes') matched = false;
@@ -1131,32 +1141,16 @@ export async function executeWeddingWorkflow(input: {
             });
             sentCount += hostsCount > 0 ? hostsCount : 1;
           } else {
-            const sweep = await runDailyHostDigestSweep(now, {
-              weddingId: String(wedding._id),
-              force: true,
+            skippedCount += 1;
+            traces.push({
+              nodeId: node.id,
+              nodeType: node.type,
+              nodeLabel: node.label,
+              status: 'skipped',
+              skipReason: 'retired_feature',
+              message: 'Daily Host Digest is retired and disabled.',
+              executedAt: new Date(),
             });
-            if (sweep.digestsQueued > 0) {
-              sentCount += sweep.digestsQueued;
-              traces.push({
-                nodeId: node.id,
-                nodeType: node.type,
-                nodeLabel: node.label,
-                status: 'passed',
-                message: `Sent side-isolated Host Digest (${sweep.digestsQueued} messages)`,
-                executedAt: new Date(),
-              });
-            } else {
-              skippedCount += Math.max(1, sweep.skippedZeroDelta);
-              traces.push({
-                nodeId: node.id,
-                nodeType: node.type,
-                nodeLabel: node.label,
-                status: 'skipped',
-                skipReason: 'zero_delta',
-                message: 'Skipped Host Digest (zero new RSVPs/requests since last digest)',
-                executedAt: new Date(),
-              });
-            }
           }
           queue.push(...resolveBranchOrderAndNext(node, edges));
           continue;
@@ -1462,6 +1456,7 @@ export async function runWeddingWorkflowScheduledSweep(now = new Date()): Promis
 
   try {
     const Workflow = getWeddingWorkflowModel();
+    const Wedding = getWeddingModelDef();
     const activeWorkflows = await Workflow.find({ status: 'active' }).limit(40).lean();
     let runsCreated = 0;
     let sentCount = 0;
@@ -1470,6 +1465,11 @@ export async function runWeddingWorkflowScheduledSweep(now = new Date()): Promis
     const windowHourKey = now.toISOString().slice(0, 13);
 
     for (const wf of activeWorkflows) {
+      const wed = await Wedding.findById(wf.weddingId)
+        .select('isDemo status venueTimezone')
+        .lean();
+      if (!wed || wed.isDemo || wed.status === 'archived') continue;
+
       const triggerNode = (wf.nodes || []).find((n) => VALID_TRIGGER_TYPES.has(n.type));
       if (!triggerNode) continue;
       if (
@@ -1481,6 +1481,24 @@ export async function runWeddingWorkflowScheduledSweep(now = new Date()): Promis
         ].includes(triggerNode.type)
       ) {
         continue;
+      }
+
+      if (triggerNode.data?.scheduleTimeLocal) {
+        const targetHour = Number(String(triggerNode.data.scheduleTimeLocal).split(':')[0]);
+        if (Number.isFinite(targetHour)) {
+          try {
+            const currentHour = Number(
+              new Intl.DateTimeFormat('en-GB', {
+                hour: '2-digit',
+                hour12: false,
+                timeZone: wed.venueTimezone || 'Asia/Kolkata',
+              }).format(now)
+            );
+            if (currentHour !== targetHour) continue;
+          } catch {
+            // Fall through safely if timezone is unexpected
+          }
+        }
       }
 
       const out = await executeWeddingWorkflow({

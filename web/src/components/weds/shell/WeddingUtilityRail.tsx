@@ -9,6 +9,7 @@ import {
   Building2,
   Check,
   ChevronRight,
+  Database,
   FileCheck2,
   Key,
   Layers,
@@ -36,9 +37,10 @@ import {
   type WeddingSettingsSectionId,
 } from './WeddingProfileSettingsModal';
 import { performWeddingSignOut } from './WeddingAuthGate';
+import { WeddingDemoDataPanel } from './WeddingDemoDataPanel';
 
 export type WeddingUtilityPanelType = 'profile' | 'settings' | null;
-type SettingsSubmenuId = 'modules' | 'os' | null;
+type SettingsSubmenuId = 'modules' | 'os' | 'sandbox' | null;
 
 interface WeddingUtilityRailProps {
   isDarkMode: boolean;
@@ -446,6 +448,23 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                         </span>
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onMouseEnter={() => hoverArmedRef.current && setActiveSubmenu('sandbox')}
+                      onClick={() => {
+                        hoverArmedRef.current = true;
+                        setActiveSubmenu((prev) => (prev === 'sandbox' ? null : 'sandbox'));
+                      }}
+                      data-testid="settings-demo-data-trigger"
+                      className={rowClass(activeSubmenu === 'sandbox')}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Database className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                        <span className="truncate">Demo Data</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
+                    </button>
                   </div>
 
                   <div className="border-t border-slate-200/70 dark:border-white/10 mt-1.5 pt-1.5 space-y-0.5">
@@ -680,6 +699,18 @@ export const WeddingUtilityRail: React.FC<WeddingUtilityRailProps> = ({
                               );
                             })}
                           </div>
+                        </div>
+                      )}
+                      {activeSubmenu === 'sandbox' && (
+                        <div className="flex flex-col min-h-0 space-y-2 p-1">
+                          <div className="px-1 text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                            Demo Data
+                          </div>
+                          <WeddingDemoDataPanel
+                            role={plannerIdentity?.role}
+                            compact
+                            onActionComplete={handleClose}
+                          />
                         </div>
                       )}
                     </motion.div>

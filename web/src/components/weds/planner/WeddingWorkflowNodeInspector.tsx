@@ -148,9 +148,9 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
               className={SELECT_CLS}
             >
               <option value="any">Any RSVP Change</option>
-              <option value="confirmed">Confirmed (Going)</option>
-              <option value="maybe">Maybe Attending</option>
-              <option value="declined">Unable to Attend</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="pending">Pending</option>
+              <option value="declined">Declined</option>
             </SalonSelect>
           </label>
         )}
@@ -349,8 +349,7 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
                     <>
                       <option value="pending">Pending</option>
                       <option value="confirmed">Confirmed</option>
-                      <option value="maybe">Maybe</option>
-                      <option value="declined">Unable</option>
+                      <option value="declined">Declined</option>
                     </>
                   )}
                 </SalonSelect>
@@ -446,7 +445,6 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
                 >
                   <option value="all">All</option>
                   <option value="pending">Pending</option>
-                  <option value="maybe">Maybe</option>
                   <option value="confirmed">Confirmed</option>
                 </SalonSelect>
               </label>

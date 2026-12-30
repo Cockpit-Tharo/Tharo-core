@@ -347,7 +347,7 @@ async function run() {
       ],
     };
     recomputeHouseholdRsvpStatusFromMembers(hhPartialDecline);
-    assert.equal(hhPartialDecline.rsvpStatus, 'partial', 'WOS-034: 1 declined + 3 pending must resolve to partial (not declined)');
+    assert.equal(hhPartialDecline.rsvpStatus, 'pending', 'WOS-034: 1 declined + 3 pending must resolve to pending (not declined)');
     console.log('✅ 2. WOS-034 partial decline lockout fix passed');
 
     // 3. WOS-042: "groom" announcement must NOT be stripped by room filter

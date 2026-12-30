@@ -11,11 +11,26 @@ import getMediaPostModel from '../models/MediaPost';
 import getWeddingGameModel from '../models/WeddingGame';
 import getWeddingUserModel from '../models/WeddingUser';
 import getCrewPassModel from '../models/CrewPass';
+import getCrewSyncReceiptModel from '../models/CrewSyncReceipt';
 import getGuestGroupModel from '../models/GuestGroup';
 import getActivityLogModel from '../models/ActivityLog';
 import getWeddingContactModel from '../models/WeddingContact';
-import { generateUrlToken, hashWeddingSecret } from '../utils/cryptoUtils';
+import getWeddingGuestIssueModel from '../models/WeddingGuestIssue';
+import getMessageJobModel from '../models/MessageJob';
+import getWeddingAutomationRuleModel from '../models/WeddingAutomationRule';
+import getWeddingAutomationRunLogModel from '../models/WeddingAutomationRunLog';
+import getWeddingWorkflowModel from '../models/WeddingWorkflow';
+import getWeddingWorkflowRunModel from '../models/WeddingWorkflowRun';
+import getHostGuestRequestModel from '../models/HostGuestRequest';
+import getEditAccessRequestModel from '../models/EditAccessRequest';
+import getGuestSessionModel from '../models/GuestSession';
+import getWeddingBlessingModel from '../models/WeddingBlessing';
+import getWebhookSubscriptionModel from '../models/WebhookSubscription';
+import getPendingMediaUploadModel from '../models/PendingMediaUpload';
+import { generateUrlToken } from '../utils/cryptoUtils';
 import { buildDefaultRoyalHaveliEtiquette } from './coupleStoryService';
+import { listWeddingTemplates } from './messagingOrchestrator';
+import { ensureWeddingAutomationRulesSeeded } from './weddingAutomationService';
 import {
   buildStarterInviteTiersFromCeremonies,
   RSVP_SUGGESTION_PRESETS,
@@ -565,14 +580,14 @@ async function ensureDemoWeddingForAgencyInner(agencyId: string): Promise<IWeddi
   const Wedding = getWeddingModelDef();
   const existing = await Wedding.findOne({ agencyId, isDemo: true });
   if (existing) {
-    const [groupCount, firstCeremony, departureCount, badRoom200, genericRajeshExists, gameCount, legacyDemoMedia] = await Promise.all([
+    const [groupCount, firstCeremony, departureCount, badRoom200, genericRajeshExists, issueCount, legacyDemoMedia] = await Promise.all([
       getGuestGroupModel().countDocuments({ weddingId: existing._id }),
       getCeremonyModel().findOne({ weddingId: existing._id }).sort({ sortOrder: 1 }).select('startTime').lean(),
       getTravelBatchModel().countDocuments({ weddingId: existing._id, direction: 'departure' }),
       getRoomModel().exists({ weddingId: existing._id, roomNumber: '200' }),
       getHouseholdModel().exists({ weddingId: existing._id, 'members.0.fullName': /^Rajesh / }),
-      getWeddingGameModel().countDocuments({ weddingId: existing._id }),
-      getMediaPostModel().exists({ weddingId: existing._id, storageKey: /^demo\// }),
+      getWeddingGuestIssueModel().countDocuments({ weddingId: existing._id }),
+      getMediaPostModel().exists({ weddingId: existing._id }),
     ]);
 
     const firstStartIstMins = firstCeremony?.startTime
@@ -588,7 +603,7 @@ async function ensureDemoWeddingForAgencyInner(agencyId: string): Promise<IWeddi
       departureCount === 0 ||
       Boolean(badRoom200) ||
       Boolean(genericRajeshExists) ||
-      gameCount < 4 ||
+      issueCount === 0 ||
       !existing.hospitalityDirectory?.hotelDeskPhone ||
       firstStartIstMins % 30 !== 0;
 
@@ -787,13 +802,14 @@ export async function ensureDemoContactsSeeded(
 }
 
 /**
- * Resets and rebuilds the Demo Wedding cleanly inside Pre-Sale Demo Mode
- * without affecting any real weddings. Disabled in production by default.
+ * Completely wipes ONLY demo-tagged Wedding OS records (`isDemo: true`) for `agencyId`,
+ * including orphaned issues, jobs, automation/workflow runs, guest sessions & user refs.
+ * Never touches real client weddings or non-demo contacts.
  */
-export async function resetDemoWeddingForAgency(
-  agencyId: string,
-  preserveSlug?: string
-): Promise<IWedding> {
+export async function clearDemoWeddingForAgency(agencyId: string): Promise<{
+  clearedWeddings: number;
+  clearedContacts: number;
+}> {
   const vis = await getAgencyDemoVisibility(agencyId);
   if (!vis.demoModeAvailable) {
     const err: any = new Error('Demo Wedding sandbox is disabled in production.');
@@ -808,21 +824,62 @@ export async function resetDemoWeddingForAgency(
 
   if (oldIds.length > 0) {
     await Promise.all([
-      getCeremonyModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getHouseholdModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getRoomModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getTravelBatchModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getInboundReplyModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getMediaPostModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getWeddingGameModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getCrewPassModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getGuestGroupModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getActivityLogModel().deleteMany({ weddingId: { $in: oldIds } }),
-      getWeddingContactModel().deleteMany({ agencyId, isDemo: true }),
-      Wedding.deleteMany({ _id: { $in: oldIds } }),
+      getCeremonyModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getHouseholdModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getRoomModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getTravelBatchModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getInboundReplyModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getMediaPostModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getWeddingGameModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getCrewPassModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getCrewSyncReceiptModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getGuestGroupModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getActivityLogModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getWeddingGuestIssueModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getMessageJobModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getWeddingAutomationRuleModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getWeddingAutomationRunLogModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getWeddingWorkflowModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getWeddingWorkflowRunModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getHostGuestRequestModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getEditAccessRequestModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getGuestSessionModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getWeddingBlessingModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getWebhookSubscriptionModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getPendingMediaUploadModel().deleteMany({ agencyId, weddingId: { $in: oldIds } }),
+      getWeddingUserModel().updateMany(
+        { agencyId },
+        {
+          $pull: {
+            allowedWeddingIds: { $in: oldIds },
+            weddingPermissions: { weddingId: { $in: oldIds } },
+          },
+        }
+      ),
+      Wedding.deleteMany({ _id: { $in: oldIds }, agencyId, isDemo: true }),
     ]);
+    await getWeddingContactModel().updateMany(
+      { agencyId, linkedWeddingIds: { $in: oldIds } },
+      { $pull: { linkedWeddingIds: { $in: oldIds } } }
+    );
   }
 
+  const deletedContacts = await getWeddingContactModel().deleteMany({ agencyId, isDemo: true });
+  return {
+    clearedWeddings: oldIds.length,
+    clearedContacts: deletedContacts.deletedCount || 0,
+  };
+}
+
+/**
+ * Resets and rebuilds the Demo Wedding cleanly inside Pre-Sale Demo Mode
+ * without affecting any real weddings. Disabled in production by default.
+ */
+export async function resetDemoWeddingForAgency(
+  agencyId: string,
+  preserveSlug?: string
+): Promise<IWedding> {
+  await clearDemoWeddingForAgency(agencyId);
   return seedDemoWeddingData(agencyId, preserveSlug);
 }
 
@@ -835,8 +892,6 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
   const Room = getRoomModel();
   const TravelBatch = getTravelBatchModel();
   const InboundReply = getInboundReplyModel();
-  const MediaPost = getMediaPostModel();
-  const WeddingGame = getWeddingGameModel();
 
   const preset = await ThemePreset.findOne({ presetKey: 'royal_haveli' }).lean();
   const tonePack = await CommunityTonePack.findOne({ packKey: 'pack_marwari_roman' }).lean();
@@ -905,6 +960,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     isDemo: true,
     isPublished: true,
     status: 'active',
+    lifecycleStatus: 'active',
+    dietaryPresets: ['Vegetarian', 'Jain (No Onion/Garlic)', 'Non-Vegetarian'],
     rsvpConfig: RSVP_SUGGESTION_PRESETS.north_indian_fusion.rsvpConfig,
     themePresetKey: 'royal_haveli',
     royalHaveliEtiquette: buildDefaultRoyalHaveliEtiquette({
@@ -1055,7 +1112,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
         endTime: end,
         preEventLeadMinutes: 120,
         delayMinutes: 0,
-        state: 'scheduled',
+        // Realistic canonical mix: 1 completed (Haldi), 1 live (Mehendi), 3 upcoming (scheduled)
+        state: idx === 0 ? 'completed' : idx === 1 ? 'live' : 'scheduled',
         servesFood: true,
         servesBar: isBarCeremony,
         rsvpOverrides: {
@@ -1157,26 +1215,50 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     { hotel: 'Lakeview Garden Annexe', wing: 'Palace Garden Cottages', floor: 'Poolside', num: 'G02', unitType: 'cottage', roomType: 'suite', cap: 4, pref: 'any', elder: false, access: false, early: false },
     { hotel: 'Lakeview Garden Annexe', wing: 'Palace Garden Cottages', floor: 'Poolside', num: 'G03', unitType: 'cottage', roomType: 'suite', cap: 4, pref: 'any', elder: false, access: false, early: false },
   ];
+  const demoHamperSequence = [
+    'handed_over',
+    'handed_over',
+    'placed_in_room',
+    'placed_in_room',
+    'placed_in_room',
+    'packed',
+    'packed',
+    'pending',
+    'pending',
+    'not_needed',
+    'not_needed',
+    'not_needed',
+    'not_needed',
+    'not_needed',
+    'not_needed',
+    'not_needed',
+  ] as const;
   const rooms = await Room.insertMany(
-    roomSpecs.map((spec, i) => ({
-      agencyId,
-      weddingId: wedding._id,
-      hotelName: spec.hotel,
-      wing: spec.wing,
-      floor: spec.floor,
-      roomNumber: spec.num,
-      unitType: spec.unitType,
-      roomType: spec.roomType,
-      capacity: spec.cap,
-      extraBedCount: 0,
-      isAccessible: spec.access,
-      elderFriendly: spec.elder,
-      preferredSide: spec.pref,
-      earlyArrivalReserved: spec.early,
-      visibility: 'available' as const,
-      hamperPlaced: i < 7,
-      hostPreferenceNote: spec.note,
-    }))
+    roomSpecs.map((spec, i) => {
+      const hamperStatus = demoHamperSequence[i] || 'not_needed';
+      return {
+        agencyId,
+        weddingId: wedding._id,
+        hotelName: spec.hotel,
+        wing: spec.wing,
+        floor: spec.floor,
+        roomNumber: spec.num,
+        unitType: spec.unitType,
+        roomType: spec.roomType,
+        capacity: spec.cap,
+        extraBedCount: 0,
+        isAccessible: spec.access,
+        elderFriendly: spec.elder,
+        preferredSide: spec.pref,
+        earlyArrivalReserved: spec.early,
+        visibility: i === 15 ? ('maintenance' as const) : ('available' as const),
+        keyHandedOver: i === 4 || i === 5,
+        keyHandedOverAt: i === 4 || i === 5 ? new Date(now - 2 * 3600 * 1000) : null,
+        hamperStatus,
+        hamperPlaced: hamperStatus === 'placed_in_room' || hamperStatus === 'handed_over',
+        hostPreferenceNote: spec.note,
+      };
+    })
   );
 
   // 40 Realistic Indian Baraati Households with diverse multi-generational names & guestOrigin tiers
@@ -1213,12 +1295,26 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       : 'tier_main_celebrations';
     const assignedScope = idx >= 36 ? 'couple' : 'sahparivar';
     const assignedSeatCap = assignedScope === 'couple' ? 2 : 6;
+    // Strict 3-state canonical RSVP (zero 'partial', zero 'maybe'):
+    // 0..28 confirmed (25..28 demonstrate mixed member replies -> Option A Confirmed · 1/2), 29..31 declined, 32..39 pending
     const confirmed = idx < 25;
-    const partial = idx >= 25 && idx < 29;
+    const mixedMemberConfirmed = idx >= 25 && idx < 29;
     const declined = idx >= 29 && idx < 32;
-    const rsvpStatus = confirmed ? 'confirmed' : partial ? 'partial' : declined ? 'declined' : 'pending';
+    const rsvpStatus = confirmed || mixedMemberConfirmed ? 'confirmed' : declined ? 'declined' : 'pending';
     const vipTier = idx < 4 ? 'vvip' : idx < 14 ? 'vip' : 'standard';
     const guestOrigin = idx >= 34 ? 'local' : idx === 2 || idx === 9 || idx === 16 ? 'nri' : 'outstation';
+    const needsRoom =
+      guestOrigin === 'local'
+        ? ('not_needed' as const)
+        : idx % 10 === 8
+        ? ('own_stay' as const)
+        : ('yes' as const);
+    const needsPickup =
+      guestOrigin === 'local'
+        ? ('not_needed' as const)
+        : idx % 9 === 7
+        ? ('self_arranged' as const)
+        : ('yes' as const);
     const earlyArrivalRequested = idx === 12 || idx === 13;
     const phoneNum = `+9198201${String(10000 + idx).slice(-5)}`;
     const member1Id = new mongoose.Types.ObjectId();
@@ -1245,13 +1341,13 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
         invitedCeremonyIds: invitedIds,
         ceremonyRsvps: invitedIds.map((cid) => ({
           ceremonyId: cid,
-          status: confirmed || partial ? 'attending' : declined ? 'declined' : 'pending',
+          status: confirmed || mixedMemberConfirmed ? 'attending' : declined ? 'declined' : 'pending',
         })),
         dietaryTags: idx % 3 === 0 ? ['Jain (No Onion/Garlic)'] : idx % 7 === 0 ? ['Non-Vegetarian'] : ['Vegetarian'],
         beverageChoice: idx % 3 === 0 ? 'Mocktails / Non-Alcoholic' : idx % 2 === 0 ? 'Beer & Wine' : 'Cocktails & Spirits',
         accessibilityTags: idx % 5 === 0 ? ['Wheelchair Assist'] : [],
         travelLegs:
-          (confirmed || partial) && guestOrigin !== 'local'
+          (confirmed || mixedMemberConfirmed) && guestOrigin !== 'local' && needsPickup === 'yes'
             ? (() => {
                 const batchSlot = Math.floor(idx / 3) % 4;
                 const arrivalSpecs = [
@@ -1338,6 +1434,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       side: idx % 2 === 0 ? 'bride' : 'groom',
       vipTier,
       guestOrigin,
+      needsRoom,
+      needsPickup,
       earlyArrivalRequested,
       songRequest: confirmed && idx < 8 ? (idx % 2 === 0 ? 'London Thumakda' : 'Kesariya — Sangeet Medley') : undefined,
       primaryPhoneE164: phoneNum,
@@ -1364,14 +1462,14 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
 
   const households = await Household.insertMany(householdDocs);
 
-  // Sync first 12 rooms: 6 published (immediately visible to Guests) + 6 hidden drafts (Reveal Lock demo!)
+  // Sync first 12 rooms across canonical states: 4 published, 2 checked_in (with keyHandedOver), 6 draft_assigned (Hidden)
   for (let i = 0; i < 12; i++) {
     await Room.updateOne(
       { _id: rooms[i]._id },
       {
         $set: {
           assignedHouseholdId: households[i]._id,
-          visibility: i < 6 ? 'published' : 'draft_assigned',
+          visibility: i < 4 ? 'published' : i < 6 ? 'checked_in' : 'draft_assigned',
         },
       }
     );
@@ -1450,7 +1548,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
         paxCount: hh.members.length,
         arrivalTime: hh.members[0].travelLegs[0]?.arrivalTime || winStart,
       })),
-      status: b < 2 ? 'picked_up' : 'scheduled',
+      status: b === 0 ? 'dropped' : b === 1 ? 'picked_up' : b === 2 ? 'en_route' : 'scheduled',
     });
     for (const hh of slice) {
       const legId = (hh.members[0].travelLegs[0] as any)?._id;
@@ -1622,185 +1720,64 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     },
   ]);
 
-  // Sample BTS Stories, Feed Moments & Blessings
-  const storyExpiresAt = new Date(Date.now() + 24 * 3600 * 1000);
-  await MediaPost.create([
+  // Seed 4 Active Guest Issues across canonical statuses (`open` normal, `open` urgent, `in_progress`, `resolved`)
+  await getWeddingGuestIssueModel().create([
     {
       agencyId,
       weddingId: wedding._id,
-      ceremonyId: ceremonies[1]._id,
-      authorType: 'content_creator',
-      authorName: 'Studio Udaipur BTS',
-      mediaType: 'story_video',
-      storyTitle: 'Mandap Floral Setup',
-      storageKey: `wedding/${String(agencyId)}/${String(wedding._id)}/bts_media/bts-mandap-setup.mp4`,
-      mimeType: 'video/mp4',
-      caption: 'Sunset mandap floral reveal preview from Lakeview courtyard!',
-      moderationStatus: 'published',
-      expiresAt: storyExpiresAt,
-      reactions: { heart: 14, fire: 9, pray: 4 },
+      householdId: households[1]._id,
+      roomId: rooms[1]._id,
+      category: 'room_housekeeping',
+      priority: 'normal',
+      title: 'Extra bolster pillows requested for Suite 302',
+      notes: 'Requested by parents before afternoon Mehendi check-in.',
+      status: 'open',
+      loggedByRole: 'host',
+      loggedByName: 'Singhania Parents (Demo Host)',
+      side: 'bride',
     },
     {
       agencyId,
       weddingId: wedding._id,
-      ceremonyId: ceremonies[2]._id,
-      authorType: 'content_creator',
-      authorName: 'DJ & Sangeet Crew',
-      mediaType: 'story_video',
-      storyTitle: 'Sangeet Soundcheck',
-      storageKey: `wedding/${String(agencyId)}/${String(wedding._id)}/bts_media/sangeet-rehearsal.mp4`,
-      mimeType: 'video/mp4',
-      caption: 'Family choreo rehearsal lighting check in Darbar Ballroom!',
-      moderationStatus: 'published',
-      expiresAt: storyExpiresAt,
-      reactions: { heart: 21, fire: 12, pray: 2 },
+      householdId: households[4]._id,
+      category: 'elder_medical',
+      priority: 'urgent',
+      title: 'Wheelchair & golf buggy needed at Zenana Courtyard ramp',
+      notes: 'Escort Patel Dada Ji directly from East Lift.',
+      status: 'open',
+      loggedByRole: 'planner',
+      loggedByName: 'Riya Kapoor (Lead Planner)',
+      assignedToName: 'Lobby Captain',
+      side: 'bride',
     },
     {
       agencyId,
       weddingId: wedding._id,
-      ceremonyId: ceremonies[1]._id,
-      authorType: 'content_creator',
-      authorName: 'Ananya & Kabir Feed',
-      mediaType: 'photo',
-      isOfficialHighlight: true,
-      storageKey: `wedding/${String(agencyId)}/${String(wedding._id)}/bts_media/mehendi-courtyard.jpg`,
-      mimeType: 'image/jpeg',
-      caption: 'Fresh marigold garlands & lake breeze ahead of Sunset Mehendi.',
-      moderationStatus: 'published',
-      reactions: { heart: 28, fire: 7, pray: 6 },
+      householdId: households[5]._id,
+      category: 'airport_delay',
+      priority: 'normal',
+      title: 'Flight AI-471 delayed by 30 minutes',
+      notes: 'Chauffeur Ramesh Yadav updated for revised arrival slot.',
+      status: 'in_progress',
+      loggedByRole: 'planner',
+      loggedByName: 'Riya Kapoor (Lead Planner)',
+      assignedToName: 'Transport Desk',
+      side: 'groom',
     },
     {
       agencyId,
       weddingId: wedding._id,
-      ceremonyId: ceremonies[3]._id,
-      authorType: 'guest',
-      authorHouseholdId: households[0]._id,
-      authorName: `${households[0].householdName}`,
-      mediaType: 'photo',
-      storageKey: `wedding/${String(agencyId)}/${String(wedding._id)}/guest_uploads/guest-welcome-hamper.jpg`,
-      mimeType: 'image/jpeg',
-      caption: 'Touchdown in Udaipur! Thank you Singhania & Malhotra families for the sweetest room hamper.',
-      moderationStatus: 'published',
-      reactions: { heart: 19, fire: 4, pray: 5 },
-    },
-  ]);
-
-  // 4 Interactive Demo Wedding Games + Seeded Responses for Live Leaderboard
-  const sampleResponses = (baseScore: number) =>
-    households.slice(0, 8).map((hh, i) => ({
-      householdId: hh._id,
-      memberName: hh.members[0].fullName,
-      answers: { q1: i % 3 },
-      score: baseScore + ((8 - i) * 5),
-      submittedAt: new Date(now - (i + 1) * 1200 * 1000),
-    }));
-
-  await WeddingGame.create([
-    {
-      agencyId,
-      weddingId: wedding._id,
-      ceremonyId: ceremonies[2]._id,
-      type: 'trivia',
-      title: 'How Well Do You Know Ananya & Kabir?',
-      isEnabled: true,
-      lockedDuringSolemnRitual: true,
-      questions: [
-        {
-          questionId: 'q1',
-          prompt: 'Where did Ananya & Kabir first meet?',
-          options: ['Mumbai Coffee Shop', 'Jaipur Literature Fest', 'Bengaluru Office'],
-          correctOptionIndex: 1,
-        },
-        {
-          questionId: 'q2',
-          prompt: 'Where did Kabir propose to Ananya?',
-          options: ['Gulmarg Gondola', 'Udaipur Lake Pichola', 'Alibaug Sunset Pier'],
-          correctOptionIndex: 1,
-        },
-        {
-          questionId: 'q3',
-          prompt: 'Which song will definitely bring both families onto the floor?',
-          options: ['London Thumakda', 'Badtameez Dil', 'Kesariya'],
-          correctOptionIndex: 0,
-        },
-      ],
-      responses: sampleResponses(10),
-    },
-    {
-      agencyId,
-      weddingId: wedding._id,
-      ceremonyId: ceremonies[1]._id,
-      type: 'bingo',
-      title: 'Shaadi Moment Bingo (3x3)',
-      isEnabled: true,
-      lockedDuringSolemnRitual: true,
-      bingoTiles: [
-        { tileId: 'b1', label: 'Found an Aunty in sunglasses indoors' },
-        { tileId: 'b2', label: 'Caught Uncle practicing Baraat step' },
-        { tileId: 'b3', label: 'Selfie with the Couple' },
-        { tileId: 'b4', label: 'Jalebi / Chaat second helping' },
-        { tileId: 'b5', label: 'Bride & Groom happy tear moment' },
-        { tileId: 'b6', label: 'Spotted matching family outfits' },
-        { tileId: 'b7', label: 'Zero-phone Pheras blessing' },
-        { tileId: 'b8', label: 'Dhol player steals the spotlight' },
-        { tileId: 'b9', label: 'Late-night chai at the courtyard' },
-      ],
-      responses: households.slice(0, 6).map((hh, i) => ({
-        householdId: hh._id,
-        memberName: hh.members[0].fullName,
-        answers: { b1: true, b2: true, b3: i % 2 === 0, b5: true },
-        score: i % 2 === 0 ? 65 : 30,
-        submittedAt: new Date(now - (i + 2) * 900 * 1000),
-      })),
-    },
-    {
-      agencyId,
-      weddingId: wedding._id,
-      ceremonyId: ceremonies[3]._id,
-      type: 'predictions',
-      title: 'Sangeet & Baraat Predictions',
-      isEnabled: true,
-      lockedDuringSolemnRitual: true,
-      questions: [
-        {
-          questionId: 'p1',
-          prompt: 'Which side will win the Sangeet dance-off?',
-          options: ['Bride Squad (#TeamAnanya)', 'Ladkewale (#TeamKabir)', 'Grand Tie!'],
-        },
-        {
-          questionId: 'p2',
-          prompt: 'Who cries happy tears first during the Vidaai?',
-          options: ['Kabir', 'Ananya’s Dad', 'Bridesmaids & Brothers'],
-        },
-      ],
-      responses: sampleResponses(10),
-    },
-    {
-      agencyId,
-      weddingId: wedding._id,
-      ceremonyId: ceremonies[2]._id,
-      type: 'this_or_that',
-      title: 'This or That: Couple Edition',
-      isEnabled: true,
-      lockedDuringSolemnRitual: false,
-      questions: [
-        {
-          questionId: 'tot1',
-          prompt: 'Late-night post-Sangeet craving?',
-          options: ['Kadak Masala Chai + Pakora', 'Filter Coffee + Tiramisu'],
-        },
-        {
-          questionId: 'tot2',
-          prompt: 'Who takes longer to get ready?',
-          options: ['Always Kabir (hair check!)', 'Ananya (kalire & dupatta pin)'],
-        },
-        {
-          questionId: 'tot3',
-          prompt: 'Dream honeymoon vibe?',
-          options: ['Swiss Alps Chalet', 'Amalfi Coast Yacht'],
-        },
-      ],
-      responses: sampleResponses(10),
+      householdId: households[0]._id,
+      category: 'dietary_meal',
+      priority: 'normal',
+      title: 'Confirmed separate Jain buffet counter at Haldi',
+      notes: 'Zero onion/garlic prep verified with Head Chef.',
+      status: 'resolved',
+      resolvedAt: new Date(now - 3600 * 1000),
+      resolvedNote: 'Verified and signed off by catering captain.',
+      loggedByRole: 'planner',
+      loggedByName: 'Riya Kapoor (Lead Planner)',
+      side: 'both',
     },
   ]);
 
@@ -1848,63 +1825,12 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     });
   }
 
-  // Sample 72h crew passes (PIN 1234) across Airport, Hotel Desk, Ceremony Runner & BTS Creator
-  const crewExpiry = new Date(Date.now() + 72 * 3600 * 1000);
-  const crewCreatorId = new mongoose.Types.ObjectId();
-  await getCrewPassModel().create([
-    {
-      agencyId,
-      weddingId: wedding._id,
-      role: 'airport_desk',
-      label: 'UDR Airport Runner Team (Demo)',
-      passToken: `demo-crew-airport-${generateUrlToken(5)}`,
-      pinRequired: true,
-      pinHash: hashWeddingSecret('1234', 'crew_pin_v1'),
-      createdByRole: 'planner',
-      createdByUserId: crewCreatorId,
-      expiresAt: crewExpiry,
-    },
-    {
-      agencyId,
-      weddingId: wedding._id,
-      role: 'hotel_desk',
-      label: 'Heritage Resort Check-In & Hamper Desk (Demo)',
-      passToken: `demo-crew-hotel-${generateUrlToken(5)}`,
-      pinRequired: true,
-      pinHash: hashWeddingSecret('1234', 'crew_pin_v1'),
-      assignedHotelNames: ['Heritage Lake Resort Udaipur'],
-      createdByRole: 'planner',
-      createdByUserId: crewCreatorId,
-      expiresAt: crewExpiry,
-    },
-    {
-      agencyId,
-      weddingId: wedding._id,
-      role: 'ceremony_runner',
-      label: 'Darbar & Zenana Stage Runner (Demo)',
-      passToken: `demo-crew-stage-${generateUrlToken(5)}`,
-      pinRequired: true,
-      pinHash: hashWeddingSecret('1234', 'crew_pin_v1'),
-      assignedCeremonyIds: [ceremonies[2]._id, ceremonies[3]._id],
-      createdByRole: 'planner',
-      createdByUserId: crewCreatorId,
-      expiresAt: crewExpiry,
-    },
-    {
-      agencyId,
-      weddingId: wedding._id,
-      role: 'bts_uploader',
-      label: 'Studio Udaipur BTS Creator (Demo)',
-      passToken: `demo-crew-bts-${generateUrlToken(5)}`,
-      pinRequired: true,
-      pinHash: hashWeddingSecret('1234', 'crew_pin_v1'),
-      createdByRole: 'planner',
-      createdByUserId: crewCreatorId,
-      expiresAt: crewExpiry,
-    },
+  // Seed active system WhatsApp templates (incl. tharo_wedding_utility_v1), 6 active automation blueprints & demo contacts
+  await Promise.all([
+    listWeddingTemplates(agencyId).catch(() => null),
+    ensureWeddingAutomationRulesSeeded(agencyId, String(wedding._id)).catch(() => null),
+    ensureDemoContactsSeeded(agencyId, wedding._id as mongoose.Types.ObjectId),
   ]);
-
-  await ensureDemoContactsSeeded(agencyId, wedding._id as mongoose.Types.ObjectId);
   return wedding;
 }
 

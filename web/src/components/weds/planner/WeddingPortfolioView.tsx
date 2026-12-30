@@ -1323,7 +1323,7 @@ export function WeddingPortfolioView({
                   onChange={(e) => setEditStatus(e.target.value as 'live' | 'upcoming' | 'completed')}
                   className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                 >
-                  <option value="live">Live Now</option>
+                  <option value="live">Live</option>
                   <option value="upcoming">Upcoming</option>
                   <option value="completed">Completed</option>
                 </SalonSelect>

@@ -613,7 +613,7 @@ export default function LiveHotelDeskPage() {
                           <select
                             aria-label={`${t('label_welcome_hamper')} · ${r.roomNumber}`}
                             disabled={updatingHamperRoomId === r.roomId}
-                            value={r.hamperStatus || (r.hamperPlaced ? 'placed_in_room' : 'pending')}
+                            value={r.hamperStatus || (r.hamperPlaced ? 'placed_in_room' : 'not_needed')}
                             onChange={(e) => void handleUpdateHamperStatus(r.roomId, e.target.value)}
                             className={`min-h-[44px] px-2.5 rounded-xl border text-base md:text-xs font-semibold cursor-pointer ${
                               nightMode
@@ -812,7 +812,7 @@ export default function LiveHotelDeskPage() {
                               <select
                                 aria-label={`${t('label_welcome_hamper')} · ${r.roomNumber}`}
                                 disabled={updatingHamperRoomId === r.roomId}
-                                value={r.hamperStatus || (r.hamperPlaced ? 'placed_in_room' : 'pending')}
+                                value={r.hamperStatus || (r.hamperPlaced ? 'placed_in_room' : 'not_needed')}
                                 onChange={(e) => void handleUpdateHamperStatus(r.roomId, e.target.value)}
                                 className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                                   nightMode

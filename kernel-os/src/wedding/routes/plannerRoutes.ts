@@ -92,6 +92,7 @@ import {
 } from '../services/entitlementService';
 import {
   assertWeddingVisibleForRole,
+  clearDemoWeddingForAgency,
   ensureDemoWeddingForAgency,
   ensureDemoContactsSeeded,
   ensureSystemPresetsSeeded,
@@ -1169,7 +1170,16 @@ router.get('/agency/compliance-status', async (req: Request, res: Response) => {
     ]);
 
     const weddingTitleMap = new Map(weddings.map((w) => [String(w._id), String(w.title || 'Wedding')]));
-    const deliveryHealth7d = { queued: 0, processing: 0, sent: 0, failed: 0, cancelled: 0, simulated: 0, retriedCount: 0 };
+    const deliveryHealth7d = {
+      queued: 0,
+      processing: 0,
+      paused_sender_offboarded: 0,
+      sent: 0,
+      failed: 0,
+      cancelled: 0,
+      simulated: 0,
+      retriedCount: 0,
+    };
     for (const row of deliveryStatsRaw) {
       const st = String(row?._id || '');
       const count = Number(row.count || 0);
@@ -1412,10 +1422,47 @@ router.get('/chats/overview', async (req: Request, res: Response) => {
   }
 });
 
+router.post('/demo/load', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const agencyId = req.weddingUser!.agencyId;
+    const demoVis = await getAgencyDemoVisibility(agencyId);
+    if (!demoVis.demoModeAvailable) {
+      return res.status(403).json({
+        code: 'DEMO_DISABLED_IN_PRODUCTION',
+        error: 'Demo Data sandbox is disabled in production.',
+      });
+    }
+    const demoWedding = await ensureDemoWeddingForAgency(agencyId);
+    return res.json({
+      wedding: {
+        ...demoWedding.toObject(),
+        myAccess: 'edit' as const,
+      },
+      demoVisibility: demoVis,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.post('/demo/reset', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
   try {
     const wedding = await resetDemoWeddingForAgency(req.weddingUser!.agencyId);
-    return res.json({ wedding });
+    return res.json({
+      wedding: {
+        ...wedding.toObject(),
+        myAccess: 'edit' as const,
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/demo', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const out = await clearDemoWeddingForAgency(req.weddingUser!.agencyId);
+    return res.json({ cleared: true, ...out });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -2059,6 +2106,21 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       wedding.markModified('dietaryPresets');
       wedding.dietaryPreset =
         cleanDietary.length > 0 ? inferLegacyDietaryPresetEnum(cleanDietary) : 'custom';
+      const derived = buildRsvpDietaryConfigFromLabels(cleanDietary);
+      const existingRsvp =
+        wedding.rsvpConfig && typeof wedding.rsvpConfig === 'object'
+          ? { ...(wedding.rsvpConfig as any) }
+          : buildDefaultRsvpConfig(wedding.tonePackKey);
+      existingRsvp.dietaryOptions = derived.dietaryOptions;
+      existingRsvp.mealTags = derived.dietaryOptions
+        .filter((d: any) => d.enabled !== false)
+        .map((d: any) => String(d.label));
+      existingRsvp.beverageConfig = {
+        ...(existingRsvp.beverageConfig || { label: 'Drinks & Bar Preference', options: [] }),
+        enabled: derived.beverageEnabled,
+      };
+      wedding.rsvpConfig = existingRsvp;
+      wedding.markModified('rsvpConfig');
     } else if (
       dietaryPreset &&
       ['pure_veg', 'jain', 'non_veg_bar', 'custom'].includes(dietaryPreset)
@@ -2328,19 +2390,16 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
       getWeddingTemplateModel().countDocuments({ agencyId: wedding.agencyId, status: 'APPROVED' }),
     ]);
 
+    const { doesHouseholdNeedRoomCanonical, doesHouseholdNeedPickupCanonical } = await import(
+      '../utils/weddingStatusCanonical'
+    );
     const confirmedWithoutRooms = households.filter((h: any) => {
-      if (h.rsvpStatus !== 'confirmed' && h.rsvpStatus !== 'partial') return false;
       if (h.roomIds && h.roomIds.length > 0) return false;
-      if (h.needsRoom === 'yes') return true;
-      if (h.needsRoom === 'own_stay' || h.needsRoom === 'not_needed') return false;
-      return h.guestOrigin !== 'local';
+      return doesHouseholdNeedRoomCanonical(h, { onlyConfirmed: true });
     }).length;
     const confirmedMissingTravel = households.filter((h: any) => {
-      if (h.rsvpStatus !== 'confirmed' && h.rsvpStatus !== 'partial') return false;
       if (h.members.some((m: any) => m.travelLegs && m.travelLegs.length > 0)) return false;
-      if (h.needsPickup === 'yes') return true;
-      if (h.needsPickup === 'not_needed') return false;
-      return h.guestOrigin !== 'local';
+      return doesHouseholdNeedPickupCanonical(h, { onlyConfirmed: true });
     }).length;
     const draftAssignedRoomsCount = rooms.filter((r) => r.visibility === 'draft_assigned').length;
 
@@ -2631,13 +2690,13 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const displayBatches = scopedBatches.length > 0 || timeScope === 'event' ? scopedBatches : (batches as any[]);
 
     const totalHouseholds = households.length;
-    const confirmedHh = households.filter((h: any) => h.rsvpStatus === 'confirmed').length;
-    const partialHh = households.filter((h: any) => h.rsvpStatus === 'partial').length;
-    const maybeHh = households.filter((h: any) => h.rsvpStatus === 'maybe').length;
+    const confirmedHh = households.filter((h: any) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial').length;
+    const partialHh = 0;
+    const maybeHh = 0;
     const declinedHh = households.filter((h: any) => h.rsvpStatus === 'declined').length;
-    const pendingHh = Math.max(0, totalHouseholds - confirmedHh - partialHh - maybeHh - declinedHh);
+    const pendingHh = Math.max(0, totalHouseholds - confirmedHh - declinedHh);
     const confirmedPax = catering?.totalAttendingPax ?? 0;
-    const rsvpPct = totalHouseholds > 0 ? Math.round(((confirmedHh + partialHh) / totalHouseholds) * 100) : 0;
+    const rsvpPct = totalHouseholds > 0 ? Math.round((confirmedHh / totalHouseholds) * 100) : 0;
 
     const assignedRooms = rooms.filter((r: any) => Boolean(r.assignedHouseholdId)).length;
     const revealedRooms = rooms.filter((r: any) => r.visibility === 'published' || r.visibility === 'checked_in').length;
@@ -2664,8 +2723,16 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         ? triage.counts.unreviewed_total
         : followUps + unlinkedNums;
 
-    const liveCeremony = displayCeremonies.find((c) => c.state === 'live');
-    const nextCeremony = displayCeremonies.find((c) => c.state !== 'ended' && c.state !== 'completed') || displayCeremonies[0];
+    const {
+      normalizeCeremonyState,
+      doesHouseholdNeedRoomCanonical,
+      doesHouseholdNeedPickupCanonical,
+      isPickupBatchActiveOrComplete,
+    } = await import('../utils/weddingStatusCanonical');
+    const liveCeremony = displayCeremonies.find((c) => normalizeCeremonyState(c.state) === 'live');
+    const nextCeremony =
+      displayCeremonies.find((c) => normalizeCeremonyState(c.state) !== 'completed') ||
+      displayCeremonies[0];
     const activeDelay = wedding.liveOverride?.delayMinutes || 0;
     const fmtCeremonyTime = (iso?: string) => {
       if (!iso) return 'Time TBD';
@@ -2682,11 +2749,8 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     };
 
     const unassignedConfirmed = households.filter((h: any) => {
-      if (h.rsvpStatus !== 'confirmed' && h.rsvpStatus !== 'partial') return false;
       if (Array.isArray(h.roomIds) && h.roomIds.length > 0) return false;
-      if (h.needsRoom === 'yes') return true;
-      if (h.needsRoom === 'own_stay' || h.needsRoom === 'not_needed') return false;
-      return h.guestOrigin !== 'local';
+      return doesHouseholdNeedRoomCanonical(h, { onlyConfirmed: true });
     }).length;
     const pendingHostDesign = wedding.hostDesignRequest?.status === 'pending' ? 1 : 0;
     const pendingESign = wedding.eSignApproval?.approved ? 0 : 1;
@@ -2711,6 +2775,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     let travelNeedsCount = 0;
     let ticketsUploaded = 0;
     for (const h of households as any[]) {
+      if (h.rsvpStatus === 'declined') continue;
       const isOutstation = h.guestOrigin !== 'local';
       const hasHouseholdTicket = Array.isArray(h.ticketAttachments) && h.ticketAttachments.length > 0;
       let hasMemberTicket = false;
@@ -2726,7 +2791,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           }
         }
       }
-      if (h.needsPickup !== 'not_needed' && h.needsPickup !== 'self_arranged' && (isOutstation || h.needsPickup === 'yes')) {
+      if (doesHouseholdNeedPickupCanonical(h)) {
         travelNeedsCount += 1;
         if (hasHouseholdTicket || hasMemberTicket) ticketsUploaded += 1;
       }
@@ -2735,7 +2800,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const ticketsPending = Math.max(0, travelNeedsCount - ticketsUploaded);
 
     const completedBatchesCount = displayBatches.filter((b: any) =>
-      ['picked_up', 'reached_hotel', 'completed'].includes(String(b.status || ''))
+      isPickupBatchActiveOrComplete(b.status)
     ).length;
 
     const mediaCountsMap = new Map<string, number>();
@@ -4089,7 +4154,17 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
       ...(req.body?.layoutStyle === 'arch' || req.body?.layoutStyle === 'silk_scroll'
         ? { layoutStyle: req.body.layoutStyle }
         : {}),
-      ...(req.body?.rsvpOverrides ? { rsvpOverrides: req.body.rsvpOverrides } : {}),
+      ...(req.body?.rsvpOverrides || req.body?.servesBar !== undefined
+        ? {
+            rsvpOverrides: {
+              ...(req.body?.rsvpOverrides || {}),
+              barDisabled:
+                req.body?.rsvpOverrides?.barDisabled !== undefined
+                  ? Boolean(req.body.rsvpOverrides.barDisabled)
+                  : !Boolean(req.body.servesBar),
+            },
+          }
+        : {}),
       ...(Array.isArray(req.body?.contingencies) ? { contingencies: req.body.contingencies } : {}),
       themeTokens: skin,
     });
@@ -4111,7 +4186,10 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
             changed = true;
           }
         }
-        if (changed) await hh.save();
+        if (changed) {
+          await recomputeHouseholdRsvpStatusFromMembers(hh);
+          await hh.save();
+        }
       }
     }
 
@@ -4391,7 +4469,10 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
             changed = true;
           }
         }
-        if (changed) await hh.save();
+        if (changed) {
+          await recomputeHouseholdRsvpStatusFromMembers(hh);
+          await hh.save();
+        }
       }
     }
 
@@ -5373,6 +5454,7 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       hh.hamperUpdatedBy = req.weddingUser?.name || 'Planner';
       hh.hamperUpdatedAt = new Date();
     }
+    await recomputeHouseholdRsvpStatusFromMembers(hh);
     await hh.save();
     await syncHouseholdRecipientsToContacts(
       {
@@ -5410,7 +5492,19 @@ router.delete('/weddings/:weddingId/households/:householdId', async (req: Reques
     await Promise.all([
       getRoomModel().updateMany(
         { weddingId: wedding._id, assignedHouseholdId: hh._id },
-        { $set: { assignedHouseholdId: null, visibility: 'available' }, $inc: { version: 1 } }
+        {
+          $set: {
+            assignedHouseholdId: null,
+            visibility: 'available',
+            keyHandedOver: false,
+            keyHandedOverAt: null,
+            hamperPlaced: false,
+            hamperStatus: 'not_needed',
+            hamperTier: '',
+            hamperNotes: '',
+          },
+          $inc: { version: 1 },
+        }
       ),
       getTravelBatchModel().updateMany(
         { weddingId: wedding._id },
@@ -8133,6 +8227,7 @@ router.post('/weddings/:weddingId/issues', async (req: Request, res: Response) =
       status: ['open', 'in_progress', 'resolved'].includes(String(req.body?.status || ''))
         ? req.body.status
         : 'open',
+      resolvedAt: String(req.body?.status || '') === 'resolved' ? new Date() : null,
       loggedByRole: 'planner',
       loggedByName: req.weddingUser?.name || 'Planner',
       assignedToName: req.body?.assignedToName ? String(req.body.assignedToName).trim().slice(0, 120) : undefined,
@@ -9890,7 +9985,9 @@ router.post('/contacts', async (req: Request, res: Response) => {
             ? Array.from(new Set(req.body.customTags.map((t: any) => String(t || '').trim()).filter(Boolean))).slice(0, 12)
             : [],
           notes: req.body?.notes ? String(req.body.notes).trim().slice(0, 400) : undefined,
-          isDemo: Boolean(req.body?.isDemo),
+          isDemo:
+            Boolean(req.body?.isDemo) &&
+            (process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEMO_IN_PROD === '1'),
         },
         $setOnInsert: { linkedWeddingIds: [] },
       },
@@ -9936,7 +10033,9 @@ router.post('/contacts/import/commit', async (req: Request, res: Response) => {
       agencyId: req.weddingUser!.agencyId,
       sourceFile: req.body?.sourceFile ? String(req.body.sourceFile).trim() : undefined,
       sourceType: req.body?.sourceType,
-      isDemo: Boolean(req.body?.isDemo),
+      isDemo:
+        Boolean(req.body?.isDemo) &&
+        (process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEMO_IN_PROD === '1'),
       rows,
     });
     return res.status(201).json(summary);
@@ -10505,9 +10604,7 @@ const VALID_AUTOMATION_TRIGGERS = new Set<WeddingAutomationTriggerType>([
   'missing_travel_nudge',
   'missing_id_nudge',
   'room_reveal_alert',
-  'host_daily_digest',
   'vendor_snapshots',
-  'post_wedding_album',
   'custom_schedule',
 ]);
 

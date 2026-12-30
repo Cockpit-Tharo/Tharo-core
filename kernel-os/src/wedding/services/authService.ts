@@ -1552,9 +1552,8 @@ export async function verifyUnifiedSlugOtp(input: {
       if (!hh.momentsViewerCode) {
         hh.momentsViewerCode = generateMomentsViewerCode(hh.householdName);
       }
-      if (hh.rsvpStatus === 'pending') {
-        hh.rsvpStatus = 'confirmed';
-      }
+      const { computeCanonicalHouseholdRsvpStatus } = await import('../utils/weddingStatusCanonical');
+      hh.rsvpStatus = computeCanonicalHouseholdRsvpStatus(hh);
       await hh.save();
       boundMemberId = newMemberId;
       joinedViaInviteCode = true;

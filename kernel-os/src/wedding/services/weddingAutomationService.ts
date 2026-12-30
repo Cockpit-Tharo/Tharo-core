@@ -710,15 +710,11 @@ export async function previewWeddingAutomationAudience(input: {
     if (filter.vipOnly && hh.vipTier !== 'vip' && hh.vipTier !== 'vvip') continue;
 
     const rsvpFilter = filter.rsvpStatus || 'all';
-    if (rsvpFilter === 'pending' && hh.rsvpStatus !== 'pending') continue;
-    if (rsvpFilter === 'maybe' && hh.rsvpStatus !== 'maybe') continue;
-    if (
-      rsvpFilter === 'confirmed' &&
-      hh.rsvpStatus !== 'confirmed' &&
-      hh.rsvpStatus !== 'partial'
-    ) {
-      continue;
-    }
+    const { normalizeRsvpStatus } = await import('../utils/weddingStatusCanonical');
+    const hhNormRsvp = normalizeRsvpStatus(hh.rsvpStatus);
+    if (rsvpFilter === 'pending' && hhNormRsvp !== 'pending') continue;
+    if (rsvpFilter === 'maybe' && hhNormRsvp !== 'pending') continue;
+    if (rsvpFilter === 'confirmed' && hhNormRsvp !== 'confirmed') continue;
 
     const members = Array.isArray(hh.members) ? hh.members : [];
 
@@ -885,6 +881,25 @@ export async function executeWeddingAutomationRule(input: {
   }
 
   if (rule.triggerType === 'host_daily_digest') {
+    const log = await RunLog.create({
+      agencyId: wedding.agencyId,
+      weddingId: wedding._id,
+      ruleId: rule._id,
+      ruleKey: rule.ruleKey,
+      ruleName: rule.name,
+      runWindowKey,
+      triggeredBy,
+      triggeredAt: now,
+      status: 'skipped',
+      targetedCount: 0,
+      sentCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      errorSummary: 'Daily Host Digest is retired and disabled.',
+    });
+    return { status: 'skipped' as const, sentCount: 0, skippedCount: 0, log };
+  }
+  if (false && (rule.triggerType as string) === '__disabled__') {
     const sweep = await runDailyHostDigestSweep(now, {
       weddingId: String(wedding._id),
       force: Boolean(input.forceRun),
@@ -1039,15 +1054,11 @@ export async function executeWeddingAutomationRule(input: {
     }
     if (filter.vipOnly && hh.vipTier !== 'vip' && hh.vipTier !== 'vvip') continue;
     const rsvpFilter = filter.rsvpStatus || 'all';
-    if (rsvpFilter === 'pending' && hh.rsvpStatus !== 'pending') continue;
-    if (rsvpFilter === 'maybe' && hh.rsvpStatus !== 'maybe') continue;
-    if (
-      rsvpFilter === 'confirmed' &&
-      hh.rsvpStatus !== 'confirmed' &&
-      hh.rsvpStatus !== 'partial'
-    ) {
-      continue;
-    }
+    const { normalizeRsvpStatus } = await import('../utils/weddingStatusCanonical');
+    const hhNormRsvp = normalizeRsvpStatus(hh.rsvpStatus);
+    if (rsvpFilter === 'pending' && hhNormRsvp !== 'pending') continue;
+    if (rsvpFilter === 'maybe' && hhNormRsvp !== 'pending') continue;
+    if (rsvpFilter === 'confirmed' && hhNormRsvp !== 'confirmed') continue;
 
     const members = Array.isArray(hh.members) ? hh.members : [];
     if (filter.outstationOnly || rule.triggerType === 'missing_travel_nudge') {

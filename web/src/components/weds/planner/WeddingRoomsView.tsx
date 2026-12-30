@@ -79,6 +79,10 @@ import {
   getWeddingStatusClass,
   type HamperStatusValue,
 } from './WeddingStatusTheme';
+import {
+  CANONICAL_ROOM_VISIBILITY_LABELS,
+  doesHouseholdNeedRoom,
+} from '../shared/weddingStatusCanonical';
 
 export interface WeddingRoomsViewProps {
   wedding: any;
@@ -117,37 +121,36 @@ function formatUnitType(raw?: string): string {
 }
 
 function doesHouseholdNeedRoomClient(hh: any): boolean {
-  if (!hh || hh.rsvpStatus === 'declined') return false;
-  return hh.needsRoom === 'yes';
+  return doesHouseholdNeedRoom(hh, { onlyConfirmed: true });
 }
 
 function getRoomStatusDisplay(room: any): { label: string; badgeClass: string } {
+  if (room.visibility === 'maintenance') {
+    return {
+      label: CANONICAL_ROOM_VISIBILITY_LABELS.maintenance,
+      badgeClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+    };
+  }
   if (room.visibility === 'checked_in' || room.keyHandedOver) {
     return {
-      label: 'Key Handed Over',
+      label: CANONICAL_ROOM_VISIBILITY_LABELS.checked_in,
       badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
     };
   }
   if (room.visibility === 'published') {
     return {
-      label: 'Visible to Guests',
+      label: CANONICAL_ROOM_VISIBILITY_LABELS.published,
       badgeClass: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
     };
   }
   if (room.visibility === 'draft_assigned') {
     return {
-      label: 'Hidden from Guests',
+      label: CANONICAL_ROOM_VISIBILITY_LABELS.draft_assigned,
       badgeClass: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
     };
   }
-  if (room.visibility === 'maintenance') {
-    return {
-      label: 'Maintenance',
-      badgeClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
-    };
-  }
   return {
-    label: 'Available',
+    label: CANONICAL_ROOM_VISIBILITY_LABELS.available,
     badgeClass: 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300',
   };
 }
@@ -828,6 +831,7 @@ export function WeddingRoomsView({
     (hotelFilter !== 'all' ? 1 : 0) +
     (wingFilter !== 'all' ? 1 : 0) +
     (unitTypeFilter !== 'all' ? 1 : 0) +
+    (hamperFilter !== 'all' ? 1 : 0) +
     (elderOnlyFilter ? 1 : 0) +
     (earlyOnlyFilter ? 1 : 0) +
     (maintenanceOnlyFilter ? 1 : 0) +
@@ -1455,28 +1459,29 @@ export function WeddingRoomsView({
                   statusFilter === 'all'
                     ? 'All'
                     : statusFilter === 'published'
-                    ? 'Visible to Guests'
+                    ? CANONICAL_ROOM_VISIBILITY_LABELS.published
                     : statusFilter === 'draft'
-                    ? 'Hidden from Guests'
+                    ? CANONICAL_ROOM_VISIBILITY_LABELS.draft_assigned
                     : statusFilter === 'allocated'
                     ? 'Allocated'
                     : statusFilter === 'available'
-                    ? 'Available'
+                    ? CANONICAL_ROOM_VISIBILITY_LABELS.available
                     : statusFilter === 'checked_in'
-                    ? 'Checked In'
+                    ? CANONICAL_ROOM_VISIBILITY_LABELS.checked_in
                     : statusFilter === 'early'
                     ? 'Early Check-In'
-                    : 'Maintenance'
+                    : CANONICAL_ROOM_VISIBILITY_LABELS.maintenance
                 }
               >
                 {(
                   [
                     { value: 'all', label: 'All Rooms' },
-                    { value: 'published', label: 'Visible to Guests' },
-                    { value: 'draft', label: 'Hidden from Guests' },
-                    { value: 'checked_in', label: 'Keys Handed Over' },
-                    { value: 'available', label: 'Available / Open' },
-                    { value: 'maintenance', label: 'Maintenance' },
+                    { value: 'allocated', label: 'Allocated' },
+                    { value: 'published', label: CANONICAL_ROOM_VISIBILITY_LABELS.published },
+                    { value: 'draft', label: CANONICAL_ROOM_VISIBILITY_LABELS.draft_assigned },
+                    { value: 'checked_in', label: CANONICAL_ROOM_VISIBILITY_LABELS.checked_in },
+                    { value: 'available', label: CANONICAL_ROOM_VISIBILITY_LABELS.available },
+                    { value: 'maintenance', label: CANONICAL_ROOM_VISIBILITY_LABELS.maintenance },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -2229,26 +2234,46 @@ export function WeddingRoomsView({
                         label="Key Handed Over (Checked In)"
                         description="Syncs live with Hotel Desk Crew & Host Lounge"
                       />
-                      <WeddingTahoeToggle
-                        compact
-                        checked={Boolean(selectedRoom.hamperPlaced || selectedRoom.hamperStatus === 'placed_in_room' || selectedRoom.hamperStatus === 'handed_over')}
-                        onChange={(checked) =>
-                          void handleQuickPatchRoom(
-                            selectedRoom,
-                            {
-                              hamperPlaced: checked,
-                              hamperStatus: checked ? 'placed_in_room' : 'pending',
-                            },
-                            checked ? 'Welcome Hamper marked Placed in Room' : 'Welcome Hamper reset to Pending'
-                          )
-                        }
-                        label="Welcome Hamper Placed"
-                        description={
-                          selectedRoom.hamperStatus && selectedRoom.hamperStatus !== 'not_needed'
-                            ? `Status: ${getHamperStatusLabel(selectedRoom.hamperStatus)}${selectedRoom.hamperTier ? ` · ${selectedRoom.hamperTier}` : ''}`
-                            : 'Use Edit Room to choose tier, packing stage, or notes'
-                        }
-                      />
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                            Welcome Hamper Stage
+                          </span>
+                          <span className={getWeddingStatusClass(getHamperStatusTone(selectedRoom.hamperStatus))}>
+                            {getHamperStatusLabel(selectedRoom.hamperStatus)}
+                          </span>
+                        </div>
+                        <SalonSelect
+                          aria-label="Welcome Hamper Stage"
+                          value={
+                            (selectedRoom.hamperStatus as HamperStatusValue) ||
+                            (selectedRoom.hamperPlaced ? 'placed_in_room' : 'not_needed')
+                          }
+                          onChange={(e) => {
+                            const nextStatus = e.target.value as HamperStatusValue;
+                            void handleQuickPatchRoom(
+                              selectedRoom,
+                              {
+                                hamperStatus: nextStatus,
+                                hamperPlaced: nextStatus === 'placed_in_room' || nextStatus === 'handed_over',
+                              },
+                              `Welcome Hamper updated to ${getHamperStatusLabel(nextStatus)}`
+                            );
+                          }}
+                          className="w-full"
+                        >
+                          {HAMPER_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </SalonSelect>
+                        {selectedRoom.hamperTier ? (
+                          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 px-1">
+                            Tier: {selectedRoom.hamperTier}
+                          </p>
+                        ) : null}
+                      </div>
                       {(selectedRoom.hamperNotes || selectedRoom.hamperUpdatedBy) && (
                         <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 px-1">
                           {selectedRoom.hamperNotes ? `${selectedRoom.hamperNotes} ` : ''}

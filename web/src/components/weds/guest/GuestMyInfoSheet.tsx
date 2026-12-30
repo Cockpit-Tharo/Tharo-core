@@ -160,7 +160,7 @@ export function GuestMyInfoSheet({
 
   // Member RSVP (`attending | maybe | declined`) + Per-Ceremony Selection + Meal + Drink + Sangeet Dance draft
   const [memberDraft, setMemberDraft] = useState<
-    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealTag: string; beverageChoice: string; ceremonyIds: string[] }>
+    Record<string, { status: 'attending' | 'pending' | 'declined'; mealTag: string; beverageChoice: string; ceremonyIds: string[] }>
   >({});
   const [danceOptIn, setDanceOptIn] = useState(false);
   const [savingRsvp, setSavingRsvp] = useState(false);
@@ -255,35 +255,33 @@ export function GuestMyInfoSheet({
       .map((c) => String(c._id));
     const nextDraft: Record<
       string,
-      { status: 'attending' | 'maybe' | 'declined'; mealTag: string; beverageChoice: string; ceremonyIds: string[] }
+      { status: 'attending' | 'pending' | 'declined'; mealTag: string; beverageChoice: string; ceremonyIds: string[] }
     > = {};
     for (const m of members) {
       const mId = String(m._id);
       const rsvps = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
       const hasExplicitDecline = rsvps.length > 0 && rsvps.every((r: any) => r.status === 'declined');
-      const hasMaybe =
-        household?.rsvpStatus === 'maybe' ||
-        (rsvps.length > 0 && rsvps.some((r: any) => r.status === 'maybe'));
-      const status: 'attending' | 'maybe' | 'declined' =
+      const hasExplicitAttending = rsvps.some((r: any) => r.status === 'attending' || r.status === 'confirmed');
+      const status: 'attending' | 'pending' | 'declined' =
         hasExplicitDecline || household?.rsvpStatus === 'declined'
           ? 'declined'
-          : hasMaybe
-            ? 'maybe'
-            : 'attending';
-      const attendingOrMaybeIds = rsvps
-        .filter((r: any) => r.status === 'attending' || r.status === 'maybe')
+          : hasExplicitAttending || household?.rsvpStatus === 'confirmed' || household?.rsvpStatus === 'partial'
+            ? 'attending'
+            : 'pending';
+      const attendingIds = rsvps
+        .filter((r: any) => r.status === 'attending' || r.status === 'confirmed')
         .map((r: any) => String(r.ceremonyId))
         .filter((id: string) => allRsvpCerIds.includes(id));
       const ceremonyIds =
         status === 'declined'
           ? []
-          : attendingOrMaybeIds.length > 0
-            ? attendingOrMaybeIds
+          : attendingIds.length > 0
+            ? attendingIds
             : allRsvpCerIds;
       const firstTag =
         Array.isArray(m.dietaryTags) && m.dietaryTags.length > 0
           ? String(m.dietaryTags[0])
-          : mealTagOptions[0] || '';
+          : '';
       const existingBeverage = String(m.beverageChoice || '');
       nextDraft[mId] = { status, mealTag: firstTag, beverageChoice: existingBeverage, ceremonyIds };
     }
@@ -344,25 +342,21 @@ export function GuestMyInfoSheet({
       const rsvpCeremonyIds = visibleCeremonies
         .filter((c) => !c.rsvpOverrides?.skipRsvp)
         .map((c) => String(c._id));
-      const statuses = members.map((m) => memberDraft[String(m._id)]?.status || 'attending');
+      const statuses = members.map((m) => memberDraft[String(m._id)]?.status || 'pending');
       const anyAttending = statuses.some((s) => s === 'attending');
-      const anyMaybe = statuses.some((s) => s === 'maybe');
-      const mode: 'attending' | 'maybe' | 'declined' = anyAttending
-        ? 'attending'
-        : anyMaybe
-          ? 'maybe'
-          : 'declined';
+      const anyPending = statuses.some((s) => s === 'pending');
+      const mode: 'attending' | 'declined' = anyAttending || anyPending ? 'attending' : 'declined';
 
       await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/rsvp`, {
         method: 'POST',
         body: JSON.stringify({
-          mode,
+          mode: anyAttending ? 'attending' : anyPending ? 'preserve' : 'declined',
           sangeetPerformanceOptIn: allowDanceOptIn ? danceOptIn : undefined,
           memberUpdates: members.map((m) => {
             const mId = String(m._id);
             const draft = memberDraft[mId] || {
-              status: 'attending',
-              mealTag: mealTagOptions[0] || '',
+              status: 'pending',
+              mealTag: '',
               beverageChoice: '',
               ceremonyIds: rsvpCeremonyIds,
             };
@@ -370,9 +364,9 @@ export function GuestMyInfoSheet({
             return {
               memberId: mId,
               attendingCeremonyIds: draft.status === 'attending' ? chosenCerIds : [],
-              maybeCeremonyIds: draft.status === 'maybe' ? chosenCerIds : [],
-              dietaryTags: draft.mealTag ? [draft.mealTag] : [],
-              ...(policy.beverageConfig?.enabled && draft.beverageChoice
+              maybeCeremonyIds: [],
+              dietaryTags: draft.status !== 'declined' && draft.mealTag ? [draft.mealTag] : [],
+              ...(draft.status !== 'declined' && policy.beverageConfig?.enabled && draft.beverageChoice
                 ? { beverageChoice: draft.beverageChoice }
                 : { beverageChoice: '' }),
             };
@@ -380,8 +374,8 @@ export function GuestMyInfoSheet({
         }),
       });
       setNotice(
-        mode === 'maybe'
-          ? 'Saved as Will Decide Later — you can confirm anytime.'
+        mode === 'declined'
+          ? 'Family RSVP saved as Declined.'
           : 'Family RSVP & meal preferences saved.'
       );
       hasUnsavedChangesRef.current = false;
@@ -954,7 +948,7 @@ export function GuestMyInfoSheet({
                       </span>
                     </div>
 
-                    {/* Going / Maybe / Unable Tactile Segmented Toggle */}
+                    {/* Confirmed / Pending / Declined Tactile Segmented Toggle */}
                     <div className="inline-flex rounded-full p-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
                       <button
                         type="button"
@@ -970,26 +964,24 @@ export function GuestMyInfoSheet({
                           : 'text-[color:var(--wed-muted-ink)]'
                           }`}
                       >
-                        {t('pill_going')}
+                        {t('label_rsvp_confirmed')}
                       </button>
-                      {allowMaybeRsvp && (
-                        <button
-                          type="button"
-                          disabled={isReadOnlyPreview}
-                          onClick={() =>
-                            setMemberDraft((prev) => ({
-                              ...prev,
-                              [mId]: { ...draft, status: 'maybe' },
-                            }))
-                          }
-                          className={`min-h-[44px] px-3 rounded-full text-xs font-semibold transition cursor-pointer disabled:opacity-60 ${draft.status === 'maybe'
-                            ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-accent-ink)]'
-                            : 'text-[color:var(--wed-muted-ink)]'
-                            }`}
-                        >
-                          {t('pill_maybe_short')}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={isReadOnlyPreview}
+                        onClick={() =>
+                          setMemberDraft((prev) => ({
+                            ...prev,
+                            [mId]: { ...draft, status: 'pending' },
+                          }))
+                        }
+                        className={`min-h-[44px] px-3 rounded-full text-xs font-semibold transition cursor-pointer disabled:opacity-60 ${draft.status === 'pending'
+                          ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-accent-ink)]'
+                          : 'text-[color:var(--wed-muted-ink)]'
+                          }`}
+                      >
+                        {t('label_rsvp_pending')}
+                      </button>
                       <button
                         type="button"
                         disabled={isReadOnlyPreview}
@@ -1004,7 +996,7 @@ export function GuestMyInfoSheet({
                           : 'text-[color:var(--wed-muted-ink)]'
                           }`}
                       >
-                        {t('pill_unable')}
+                        {t('label_rsvp_declined')}
                       </button>
                     </div>
                   </div>
@@ -1057,6 +1049,22 @@ export function GuestMyInfoSheet({
                         {t('label_meal_preference')}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isReadOnlyPreview}
+                          onClick={() =>
+                            setMemberDraft((prev) => ({
+                              ...prev,
+                              [mId]: { ...draft, mealTag: '' },
+                            }))
+                          }
+                          className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border transition cursor-pointer disabled:opacity-60 ${!draft.mealTag
+                            ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                            : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-muted-ink)] border-[color:var(--wed-accent)]/25'
+                            }`}
+                        >
+                          No Preference
+                        </button>
                         {mealTagOptions.map((tag) => {
                           const selected = draft.mealTag.toLowerCase() === tag.toLowerCase();
                           return (
@@ -1067,7 +1075,7 @@ export function GuestMyInfoSheet({
                               onClick={() =>
                                 setMemberDraft((prev) => ({
                                   ...prev,
-                                  [mId]: { ...draft, mealTag: tag },
+                                  [mId]: { ...draft, mealTag: selected ? '' : tag },
                                 }))
                               }
                               className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border transition cursor-pointer disabled:opacity-60 ${selected

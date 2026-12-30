@@ -159,7 +159,7 @@ export const WeddingPortfolioCard: React.FC<WeddingPortfolioCardProps> = ({
               </span>
               {isSelected && (
                 <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-800 dark:text-teal-200 text-[10px] font-semibold">
-                  Active
+                  Selected
                 </span>
               )}
               <span className="px-1.5 py-0.5 rounded-md bg-slate-900/[0.05] dark:bg-white/[0.07] text-slate-600 dark:text-zinc-300 text-[10px] font-medium">

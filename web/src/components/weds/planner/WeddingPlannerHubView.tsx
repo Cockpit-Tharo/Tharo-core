@@ -35,6 +35,12 @@ import { WeddingHostPortalTab } from './WeddingHostPortalTab';
 import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
 import { WeddingContactsView } from './WeddingContactsView';
 import { WeddingGuestIssuesPanel } from './WeddingGuestIssuesPanel';
+import {
+  doesHouseholdNeedRoom,
+  isPickupBatchCompleted,
+  normalizeCeremonyState,
+  normalizeRsvpStatus,
+} from '../shared/weddingStatusCanonical';
 
 export type WeddingPlannerSubTab =
   | 'dashboard'
@@ -674,8 +680,20 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const onBillingUpdated = () => {
       void loadPortfolio().catch(() => null);
     };
+    const onDemoUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ action?: string; weddingId?: string | null }>).detail;
+      if (detail?.action === 'clear') {
+        void loadPortfolio().catch(() => null);
+        return;
+      }
+      void loadPortfolio(detail?.weddingId || undefined).catch(() => null);
+    };
     window.addEventListener('tharo:wedding-billing-updated', onBillingUpdated);
-    return () => window.removeEventListener('tharo:wedding-billing-updated', onBillingUpdated);
+    window.addEventListener('tharo:wedding-demo-updated', onDemoUpdated);
+    return () => {
+      window.removeEventListener('tharo:wedding-billing-updated', onBillingUpdated);
+      window.removeEventListener('tharo:wedding-demo-updated', onDemoUpdated);
+    };
   }, [loadPortfolio]);
 
   const activeWedding =
@@ -766,22 +784,24 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
     const confirmedPax = catering?.totalAttendingPax ?? catering?.totalConfirmedPax ?? 0;
     const totalHouseholds = households.length || 0;
-    const confirmedHh = households.filter((h) => h.rsvpStatus === 'confirmed').length;
-    const partialHh = households.filter((h) => h.rsvpStatus === 'partial').length;
-    const maybeHh = households.filter((h) => h.rsvpStatus === 'maybe').length;
-    const declinedHh = households.filter((h) => h.rsvpStatus === 'declined').length;
-    const pendingHh = Math.max(0, totalHouseholds - confirmedHh - partialHh - maybeHh - declinedHh);
+    const confirmedHh = households.filter((h) => normalizeRsvpStatus(h.rsvpStatus) === 'confirmed').length;
+    const partialHh = 0;
+    const maybeHh = 0;
+    const declinedHh = households.filter((h) => normalizeRsvpStatus(h.rsvpStatus) === 'declined').length;
+    const pendingHh = Math.max(0, totalHouseholds - confirmedHh - declinedHh);
     const pendingEligibleCount = households.filter(
-      (h) => (h.rsvpStatus || 'pending') === 'pending' && !h.whatsappOptOut
+      (h) => normalizeRsvpStatus(h.rsvpStatus) === 'pending' && !h.whatsappOptOut
     ).length;
-    const attendingHh = confirmedHh + partialHh;
+    const attendingHh = confirmedHh;
     const rsvpPct = totalHouseholds > 0 ? Math.round((attendingHh / totalHouseholds) * 100) : 0;
 
     const assignedRooms = rooms.filter((r) => Boolean(r.assignedHouseholdId)).length;
     const revealedRooms = rooms.filter((r) => r.visibility === 'published' || r.visibility === 'checked_in').length;
     const draftLockedRooms = rooms.filter((r) => r.visibility === 'draft_assigned').length;
     const maintenanceRooms = rooms.filter((r) => r.visibility === 'maintenance').length;
-    const keyHandedOverCount = rooms.filter((r) => Boolean(r.keyHandedOver || r.keyHandedOverAt)).length;
+    const keyHandedOverCount = rooms.filter(
+      (r) => r.visibility !== 'maintenance' && (r.visibility === 'checked_in' || Boolean(r.keyHandedOver || r.keyHandedOverAt))
+    ).length;
     const hamperDeliveredCount = rooms.filter(
       (r) =>
         r.hamperStatus === 'placed_in_room' ||
@@ -837,9 +857,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       const tb = b?.startTime ? new Date(b.startTime).getTime() : Number.MAX_SAFE_INTEGER;
       return ta - tb;
     });
-    const liveCeremony = sortedCeremonies.find((c: any) => c.state === 'live');
+    const liveCeremony = sortedCeremonies.find((c: any) => normalizeCeremonyState(c.state) === 'live');
     const upcomingCeremony = sortedCeremonies.find((c: any) => {
-      if (c.state === 'ended' || c.state === 'completed') return false;
+      if (normalizeCeremonyState(c.state) === 'completed') return false;
       const t = c.startTime ? new Date(c.startTime).getTime() : 0;
       return t === 0 || t >= nowMs - 2 * 3600 * 1000;
     });
@@ -848,20 +868,17 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const displayCeremonies = (() => {
       if (liveCeremony) return [liveCeremony, ...sortedCeremonies.filter((c) => c !== liveCeremony)];
       const todayAndFuture = sortedCeremonies.filter((c: any) => {
-        if (c.state === 'ended' || c.state === 'completed') return false;
+        if (normalizeCeremonyState(c.state) === 'completed') return false;
         const dKey = c.startTime ? toDayKey(new Date(c.startTime)) : '';
         return !dKey || dKey >= todayKey;
       });
       return todayAndFuture.length > 0 ? todayAndFuture : sortedCeremonies;
     })();
 
-    // Match Rooms & Keys exact auto-wiring: only count confirmed/partial families who need a room
+    // Match Rooms & Keys exact auto-wiring: only count confirmed families who need a room
     const unassignedConfirmed = households.filter((h) => {
-      if (h.rsvpStatus !== 'confirmed' && h.rsvpStatus !== 'partial') return false;
       if (Array.isArray(h.roomIds) && h.roomIds.length > 0) return false;
-      if (h.needsRoom === 'yes') return true;
-      if (h.needsRoom === 'own_stay' || h.needsRoom === 'not_needed') return false;
-      return h.guestOrigin !== 'local';
+      return doesHouseholdNeedRoom(h, { onlyConfirmed: true });
     }).length;
     const pendingHostDesign = activeWedding?.hostDesignRequest?.status === 'pending' ? 1 : 0;
     const pendingESign = activeWedding?.eSignApproval?.approved ? 0 : 1;
@@ -926,7 +943,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           hasAnyArrivalLeg = true;
           const mSt = batchStatusByHhOrMember.get(`m:${String(m._id)}`) || batchStatusByHhOrMember.get(hhIdKey);
           const mDrv = batchHasDriver.get(`m:${String(m._id)}`) ?? batchHasDriver.get(hhIdKey) ?? false;
-          if (mSt && ['picked_up', 'reached_hotel', 'completed'].includes(mSt)) {
+          if (mSt && isPickupBatchCompleted(mSt)) {
             hhPickedUp = true;
           } else if (mDrv) {
             hhDriverAssigned = true;
@@ -947,7 +964,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         } else if (hhAwaitingDriver || hasHouseholdTicket) {
           const hhSt = batchStatusByHhOrMember.get(hhIdKey);
           const hhDrv = batchHasDriver.get(hhIdKey) ?? false;
-          if (hhSt && ['picked_up', 'reached_hotel', 'completed'].includes(hhSt)) {
+          if (hhSt && isPickupBatchCompleted(hhSt)) {
             pickedUpCount += 1;
           } else if (hhDrv) {
             driverAssignedCount += 1;
@@ -967,7 +984,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const approvedTemplatesCount = Number(wh.approvedTemplatesCount ?? 0);
     const optOutCount = households.filter((h) => Boolean(h.whatsappOptOut)).length;
     const completedBatchesCount = batches.filter((b: any) =>
-      ['picked_up', 'reached_hotel', 'completed'].includes(String(b.status || ''))
+      isPickupBatchCompleted(b.status)
     ).length;
     const hostApprovalsPending = pendingHostDesign + pendingESign + pendingDrafts;
     const fmtCeremonyTime = (iso?: string) => {
@@ -1019,13 +1036,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           name: `${r.hotelName} · ${r.roomNumber}`,
           category: r.roomType || 'suite',
           status:
-            r.visibility === 'published' || r.visibility === 'checked_in'
-              ? 'Visible'
-              : r.visibility === 'draft_assigned'
-              ? 'Hidden'
-              : r.visibility === 'maintenance'
+            r.visibility === 'maintenance'
               ? 'Maintenance'
-              : 'Open',
+              : r.visibility === 'checked_in' || r.keyHandedOver
+              ? 'Checked In'
+              : r.visibility === 'published'
+              ? 'Shared'
+              : r.visibility === 'draft_assigned'
+              ? 'Assigned (Hidden)'
+              : 'Available',
           time: (r.assignedHouseholdId && hhNameById.get(String(r.assignedHouseholdId))) || 'Unassigned',
         })),
       },

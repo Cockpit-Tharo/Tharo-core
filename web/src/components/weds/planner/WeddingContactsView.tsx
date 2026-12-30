@@ -336,7 +336,7 @@ export function WeddingContactsView({
           title: c.fullName,
           subtitle: `${c.phoneE164}${c.familyTag ? ` · ${c.familyTag}` : ''}`,
           metric: `${sideLabel} · ${c.defaultOrigin || 'outstation'}`,
-          statusLabel: linked ? 'In Wedding' : 'Ready',
+          statusLabel: linked ? 'In Wedding' : 'Not Added',
           statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
           secondaryBadge: c.sourceFile || undefined,
           domainGroup: sideLabel,
@@ -1206,7 +1206,7 @@ export function WeddingContactsView({
                 title="Wedding Status"
                 isOpen={statusOpen}
                 onToggle={() => setStatusOpen((v) => !v)}
-                summary={statusFilter === 'all' ? 'All' : statusFilter === 'unpromoted' ? 'Ready' : 'In Wedding'}
+                summary={statusFilter === 'all' ? 'All' : statusFilter === 'unpromoted' ? 'Not Added' : 'In Wedding'}
               >
                 <div className="space-y-1">
                   {[
@@ -1720,7 +1720,7 @@ export function WeddingContactsView({
                                         : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
                                     }`}
                                   >
-                                    {linked ? 'In Wedding' : 'Ready'}
+                                    {linked ? 'In Wedding' : 'Not Added'}
                                   </span>
                                 </td>
                                 <td className="py-2.5 px-3 text-center align-middle">
@@ -1812,7 +1812,7 @@ export function WeddingContactsView({
                                     : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
                                 }`}
                               >
-                                {linked ? 'In Wedding' : 'Ready'}
+                                {linked ? 'In Wedding' : 'Not Added'}
                               </span>
                             </div>
                             <p className="text-[11px] capitalize text-slate-600 dark:text-zinc-300">

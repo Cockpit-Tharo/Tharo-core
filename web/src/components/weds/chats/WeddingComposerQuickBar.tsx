@@ -13,6 +13,7 @@ import {
 import { WhatsAppEmojiPicker } from '@/components/chats/WhatsAppEmojiPicker';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { normalizeCeremonyState } from '../shared/weddingStatusCanonical';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { localDateTimeInZoneToIso } from '../planner/weddingTopBarShared';
 import type { WeddingChatMessageItem, WeddingChatThread } from './useWeddingChats';
@@ -139,8 +140,8 @@ export function WeddingComposerQuickBar({
     const salutation = thread.household?.salutation || 'Dear';
     const hhName = thread.household?.householdName || thread.title;
     const activeCeremony =
-      ceremonies.find((c) => c?.liveState === 'live') ||
-      ceremonies.find((c) => c?.liveState === 'upcoming') ||
+      ceremonies.find((c) => normalizeCeremonyState(c?.state) === 'live') ||
+      ceremonies.find((c) => normalizeCeremonyState(c?.state) === 'scheduled') ||
       ceremonies[0] ||
       null;
     const formattedCeremonyTime = activeCeremony?.startTime

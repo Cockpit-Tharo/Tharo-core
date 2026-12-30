@@ -2136,7 +2136,7 @@ export async function getMultiWeddingChatsOverview(input: {
         householdId: String(h._id),
         householdName: `${h.salutation ? `${h.salutation} ` : ''}${h.householdName}`.trim(),
         phoneE164: h.primaryPhoneE164 || '',
-        side: h.side || 'common',
+        side: h.side || 'both',
         rsvpStatus: h.rsvpStatus || 'pending',
         unread: Boolean(h.hasUnreviewedReply || latest?.unread),
         resolved: Boolean(h.chatResolved),
@@ -2456,13 +2456,28 @@ export async function updateWeddingChatMeta(input: {
  * Server-persisted Wedding Broadcast campaign summary aggregated directly from MongoDB MessageJob.
  */
 export async function listWeddingCampaigns(input: { agencyId: string; weddingId: string }) {
+  const { computeCanonicalCampaignStatus } = await import('../utils/weddingStatusCanonical');
   const MessageJob = getMessageJobModel();
   const rows = await MessageJob.aggregate([
     {
       $match: {
         weddingId: new Types.ObjectId(input.weddingId),
         agencyId: new Types.ObjectId(input.agencyId),
-        autoStage: { $in: ['invite', 'custom_group', 'delay_alert', 'venue_swap'] },
+        autoStage: {
+          $in: [
+            'invite',
+            'custom_group',
+            'delay_alert',
+            'venue_swap',
+            'rsvp_nudge',
+            'travel_nudge',
+            'prep_t2h',
+            'pickup_t3h',
+            'room_published',
+            'automation_rule',
+            'vendor_snapshot',
+          ],
+        },
       },
     },
     {
@@ -2475,8 +2490,12 @@ export async function listWeddingCampaigns(input: { agencyId: string; weddingId:
         sampleBody: { $first: '$resolvedBody' },
         createdAt: { $max: '$createdAt' },
         recipientCount: { $sum: 1 },
-        sentCount: { $sum: { $cond: [{ $in: ['$status', ['sent', 'simulated']] }, 1, 0] } },
+        sentCount: { $sum: { $cond: [{ $eq: ['$status', 'sent'] }, 1, 0] } },
+        simulatedCount: { $sum: { $cond: [{ $eq: ['$status', 'simulated'] }, 1, 0] } },
         queuedCount: { $sum: { $cond: [{ $eq: ['$status', 'queued'] }, 1, 0] } },
+        processingCount: { $sum: { $cond: [{ $eq: ['$status', 'processing'] }, 1, 0] } },
+        pausedCount: { $sum: { $cond: [{ $eq: ['$status', 'paused_sender_offboarded'] }, 1, 0] } },
+        cancelledCount: { $sum: { $cond: [{ $eq: ['$status', 'cancelled'] }, 1, 0] } },
         failedCount: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
       },
     },
@@ -2489,6 +2508,13 @@ export async function listWeddingCampaigns(input: { agencyId: string; weddingId:
     custom_group: 'Custom Broadcast',
     delay_alert: 'Live Delay Alert',
     venue_swap: 'Live Venue / Contingency Switch',
+    rsvp_nudge: 'RSVP Follow-Up',
+    travel_nudge: 'Travel Details Nudge',
+    prep_t2h: 'T-2h Ceremony Reminder',
+    pickup_t3h: 'T-3h Pickup Reminder',
+    room_published: 'Room Assignment Reveal',
+    automation_rule: 'Automation Rule Send',
+    vendor_snapshot: 'Vendor Snapshot',
   };
 
   return rows.map((r: any) => ({
@@ -2502,10 +2528,22 @@ export async function listWeddingCampaigns(input: { agencyId: string; weddingId:
     autoStage: r.autoStage,
     triggerType: r.triggerType,
     recipientCount: r.recipientCount,
-    sentCount: r.sentCount,
+    sentCount: r.sentCount + (r.simulatedCount || 0),
     queuedCount: r.queuedCount,
+    processingCount: r.processingCount || 0,
+    pausedCount: r.pausedCount || 0,
+    cancelledCount: r.cancelledCount || 0,
     failedCount: r.failedCount,
-    status: r.queuedCount > 0 ? 'queued' : r.sentCount > 0 ? 'dispatched' : 'logged',
+    simulatedCount: r.simulatedCount || 0,
+    status: computeCanonicalCampaignStatus({
+      failedCount: r.failedCount,
+      pausedCount: r.pausedCount,
+      queuedCount: r.queuedCount,
+      processingCount: r.processingCount,
+      sentCount: r.sentCount,
+      cancelledCount: r.cancelledCount,
+      simulatedCount: r.simulatedCount,
+    }),
     messagePreview: String(r.sampleBody || ''),
     createdAt: r.createdAt,
   }));
@@ -2537,16 +2575,19 @@ export async function getWeddingCampaignDetail(input: {
 
   const targeted = jobs.length;
   const queued = jobs.filter((j: any) => j.status === 'queued').length;
-  const sentOrSim = jobs.filter((j: any) => j.status === 'sent' || j.status === 'simulated').length;
+  const sent = jobs.filter((j: any) => j.status === 'sent').length;
+  const simulated = jobs.filter((j: any) => j.status === 'simulated').length;
   const delivered = jobs.filter(
-    (j: any) => j.deliveryStatus === 'delivered' || j.deliveryStatus === 'read' || j.status === 'simulated'
+    (j: any) => j.deliveryStatus === 'delivered' || j.deliveryStatus === 'read'
   ).length;
   const read = jobs.filter((j: any) => j.deliveryStatus === 'read').length;
-  const failed = jobs.filter((j: any) => j.status === 'failed' || j.status === 'cancelled').length;
+  const failed = jobs.filter((j: any) => j.status === 'failed').length;
+  const cancelled = jobs.filter((j: any) => j.status === 'cancelled').length;
+  const paused = jobs.filter((j: any) => j.status === 'paused_sender_offboarded').length;
 
   return {
     campaignId: input.campaignId,
-    funnel: { targeted, queued, sent: sentOrSim, delivered, read, failed },
+    funnel: { targeted, queued, sent, simulated, delivered, read, failed, cancelled, paused },
     jobs: jobs.map((j: any) => ({
       id: String(j._id),
       householdId: j.householdId ? String(j.householdId) : null,
@@ -2599,6 +2640,13 @@ const DEFAULT_WEDDING_SYSTEM_TEMPLATES = [
     category: 'UTILITY' as const,
     status: 'APPROVED' as const,
     body: 'Padharo sa {{household_name}}! Your hospitality updates & portal are ready here: {{portal_link}}',
+  },
+  {
+    name: 'tharo_wedding_utility_v1',
+    title: 'Wedding Hospitality Update',
+    category: 'UTILITY' as const,
+    status: 'APPROVED' as const,
+    body: 'Namaste {{salutation}} {{household_name}}! Here is your latest update for {{wedding_title}}: {{portal_link}}',
   },
 ];
 

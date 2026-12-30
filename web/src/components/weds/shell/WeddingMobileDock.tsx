@@ -38,6 +38,7 @@ import {
   type WeddingSettingsSectionId,
 } from './WeddingProfileSettingsModal';
 import { performWeddingSignOut } from './WeddingAuthGate';
+import { WeddingDemoDataPanel } from './WeddingDemoDataPanel';
 
 const SALON_PARITY_DOCK_SLOTS: ReadonlyArray<{
   id: TabType;
@@ -415,6 +416,11 @@ export const WeddingMobileProfileView: React.FC<{
               <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             </button>
           )}
+
+          <div className="rounded-2xl bg-white/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] p-3 space-y-2">
+            <div className="text-xs font-semibold text-slate-900 dark:text-white">Demo Data</div>
+            <WeddingDemoDataPanel role={plannerIdentity?.role} />
+          </div>
         </section>
 
         <section className="space-y-3">

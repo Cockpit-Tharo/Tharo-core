@@ -26,6 +26,7 @@ import {
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { IPhone18ProFrame } from '@/components/weds/themes/IPhone18ProFrame';
+import { normalizeCampaignStatusLabel } from '../shared/weddingStatusCanonical';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
@@ -369,7 +370,9 @@ export function WeddingBroadcastView({
           : `Own Number · ${senderCfg.brandName}`
       }`,
       count: log.recipientCount,
-      status: wedding?.isDemo ? 'Demo Dispatched' : log.status === 'completed' ? 'Dispatched' : 'Queued',
+      status: wedding?.isDemo
+        ? 'Demo'
+        : normalizeCampaignStatusLabel(log.status).label,
       createdAt: log.createdAt,
       rawLog: log,
     }));
