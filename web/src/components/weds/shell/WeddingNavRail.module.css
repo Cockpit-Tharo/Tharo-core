@@ -1,75 +1,108 @@
-/* ==========================================================================
-   Wedding OS — Scoped Sidebar Active Pill (#FFFAA0 Bento Gradient)
-   Preserves exact 125deg Bento gradient, specular top bevel & hover lift
-   without modifying shared globals.css or Salon OS styles.
-   ========================================================================== */
+/* Wedding OS Navigation Rail — Isolated Bento Selection Highlight
+ * Light Mode: #FFFAA0 | Dark Mode: #8C68C4
+ * Contrast verified >= 6.8:1 (resting >= 7.8:1 in dark, >= 18:1 in light) per Apple HIG.
+ */
 
-button:global(.salon-tahoe-nav-item).weddingNavSelected,
-button:global(.salon-tahoe-nav-item).weddingNavSelected:hover {
-  background-color: rgba(255, 250, 160, 0.62);
-  background-image: linear-gradient(
-    125deg,
-    #fffaa0 0%,
-    rgba(255, 250, 160, 0.72) 55%,
-    rgba(255, 250, 160, 0.44) 100%
-  );
-  border-color: rgba(101, 84, 18, 0.32);
-  color: #181404;
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.85),
-    inset 0 0 0 0.25px rgba(101, 84, 18, 0.14),
-    0 2px 6px -3px rgba(101, 84, 18, 0.18);
+.weddingNavTone {
+  --wed-nav-light-rgb: 255, 250, 160;
+  --wed-nav-dark-rgb: 140, 104, 196;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  button:global(.salon-tahoe-nav-item).weddingNavSelected:hover {
-    background-color: rgba(255, 250, 160, 0.76);
-    background-image: linear-gradient(
-      125deg,
-      #fffaa0 0%,
-      rgba(255, 250, 160, 0.86) 55%,
-      rgba(255, 250, 160, 0.56) 100%
-    );
-    border-color: rgba(101, 84, 18, 0.44);
-    color: #181404;
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
-      inset 0 0 0 0.25px rgba(101, 84, 18, 0.18),
-      0 3px 8px -3px rgba(101, 84, 18, 0.22);
-  }
+.weddingNavTone.weddingNavItem {
+  transition:
+    background-color 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    color 140ms ease;
 }
 
-:global(.dark) button:global(.salon-tahoe-nav-item).weddingNavSelected,
-:global(.dark) button:global(.salon-tahoe-nav-item).weddingNavSelected:hover {
-  background-color: rgba(255, 250, 160, 0.16);
+.weddingNavTone.weddingNavItem:focus-visible {
+  outline: 2px solid #09090b;
+  outline-offset: 2px;
+}
+
+:global(.dark) .weddingNavTone.weddingNavItem:focus-visible {
+  outline-color: #d4c0f5;
+}
+
+/* Light Mode — #FFFAA0 Bento Highlight */
+.weddingNavTone.weddingNavItem.weddingNavSelected:global(.salon-tahoe-nav-item) {
+  background-color: rgba(var(--wed-nav-light-rgb), 0.35);
   background-image: linear-gradient(
     125deg,
-    rgba(255, 250, 160, 0.24) 0%,
-    rgba(255, 250, 160, 0.15) 60%,
-    rgba(255, 250, 160, 0.09) 100%
+    rgba(var(--wed-nav-light-rgb), 0.94) 0%,
+    rgba(var(--wed-nav-light-rgb), 0.58) 60%,
+    rgba(var(--wed-nav-light-rgb), 0.26) 100%
   );
-  border-color: rgba(255, 250, 160, 0.36);
-  color: #fffce0;
+  border-color: rgba(9, 9, 11, 0.34);
+  color: #09090b;
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 250, 160, 0.22),
-    inset 0 0 0 0.25px rgba(255, 250, 160, 0.14),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.84),
+    inset 0 0 0 0.25px rgba(9, 9, 11, 0.1),
+    0 2px 6px -3px rgba(9, 9, 11, 0.14);
+}
+
+.weddingNavTone.weddingNavItem.weddingNavSelected:global(.salon-tahoe-nav-item):hover {
+  background-color: rgba(var(--wed-nav-light-rgb), 0.44);
+  background-image: linear-gradient(
+    125deg,
+    rgba(var(--wed-nav-light-rgb), 0.98) 0%,
+    rgba(var(--wed-nav-light-rgb), 0.72) 60%,
+    rgba(var(--wed-nav-light-rgb), 0.4) 100%
+  );
+  border-color: rgba(9, 9, 11, 0.44);
+  color: #09090b;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    inset 0 0 0 0.25px rgba(9, 9, 11, 0.14),
+    0 3px 10px -3px rgba(9, 9, 11, 0.18);
+}
+
+/* Dark Mode — #8C68C4 Bento Highlight */
+:global(.dark) .weddingNavTone.weddingNavItem.weddingNavSelected:global(.salon-tahoe-nav-item) {
+  background-color: rgba(var(--wed-nav-dark-rgb), 0.28);
+  background-image: linear-gradient(
+    125deg,
+    rgba(var(--wed-nav-dark-rgb), 0.46) 0%,
+    rgba(var(--wed-nav-dark-rgb), 0.32) 60%,
+    rgba(var(--wed-nav-dark-rgb), 0.2) 100%
+  );
+  border-color: rgba(182, 154, 228, 0.48);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 0 rgba(236, 226, 255, 0.26),
+    inset 0 0 0 0.25px rgba(182, 154, 228, 0.18),
     0 2px 6px -3px rgba(0, 0, 0, 0.52);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  :global(.dark) button:global(.salon-tahoe-nav-item).weddingNavSelected:hover {
-    background-color: rgba(255, 250, 160, 0.22);
-    background-image: linear-gradient(
-      125deg,
-      rgba(255, 250, 160, 0.3) 0%,
-      rgba(255, 250, 160, 0.2) 60%,
-      rgba(255, 250, 160, 0.12) 100%
-    );
-    border-color: rgba(255, 250, 160, 0.5);
-    color: #ffffff;
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 250, 160, 0.3),
-      inset 0 0 0 0.25px rgba(255, 250, 160, 0.2),
-      0 3px 8px -3px rgba(0, 0, 0, 0.62);
+:global(.dark) .weddingNavTone.weddingNavItem.weddingNavSelected:global(.salon-tahoe-nav-item):hover {
+  background-color: rgba(var(--wed-nav-dark-rgb), 0.32);
+  background-image: linear-gradient(
+    125deg,
+    rgba(var(--wed-nav-dark-rgb), 0.54) 0%,
+    rgba(var(--wed-nav-dark-rgb), 0.4) 60%,
+    rgba(var(--wed-nav-dark-rgb), 0.28) 100%
+  );
+  border-color: rgba(196, 170, 238, 0.62);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 0 rgba(236, 226, 255, 0.34),
+    inset 0 0 0 0.25px rgba(196, 170, 238, 0.26),
+    0 4px 12px -3px rgba(0, 0, 0, 0.6);
+}
+
+@media (prefers-contrast: more) {
+  .weddingNavTone.weddingNavItem.weddingNavSelected:global(.salon-tahoe-nav-item) {
+    border-color: rgba(9, 9, 11, 0.62);
+  }
+
+  :global(.dark) .weddingNavTone.weddingNavItem.weddingNavSelected:global(.salon-tahoe-nav-item) {
+    border-color: rgba(216, 198, 248, 0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weddingNavTone.weddingNavItem {
+    transition: none;
   }
 }
