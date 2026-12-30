@@ -12,6 +12,7 @@ export interface PlannerLogisticsTabProps {
   households: any[];
   batches: any[];
   showKpiWidgets?: boolean;
+  headerWidgetSlot?: HTMLDivElement | null;
   isReadOnly?: boolean;
   isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
@@ -27,6 +28,7 @@ export function PlannerLogisticsTab({
   households,
   batches,
   showKpiWidgets = true,
+  headerWidgetSlot,
   isReadOnly = false,
   isRefreshing = false,
   onRefresh,
@@ -40,6 +42,7 @@ export function PlannerLogisticsTab({
         rooms={rooms}
         households={households}
         showKpiWidgets={showKpiWidgets}
+        headerWidgetSlot={headerWidgetSlot}
         isReadOnly={isReadOnly}
         isRefreshing={isRefreshing}
         onRefresh={onRefresh}
@@ -57,6 +60,7 @@ export function PlannerLogisticsTab({
       households={households}
       batches={batches}
       showKpiWidgets={showKpiWidgets}
+      headerWidgetSlot={headerWidgetSlot}
       isReadOnly={isReadOnly}
       isRefreshing={isRefreshing}
       onRefresh={onRefresh}

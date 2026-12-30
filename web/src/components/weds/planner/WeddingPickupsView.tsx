@@ -27,13 +27,7 @@ import {
 } from 'lucide-react';
 import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
-import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import {
-  WeddingAnimatedRouteTrack,
-  WeddingClickableSegmentBar,
-  WeddingFlightRadarVisual,
-  clampPct,
-} from './WeddingKpiVisuals';
+import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -92,6 +86,7 @@ export interface WeddingPickupsViewProps {
   households: any[];
   batches: any[];
   showKpiWidgets?: boolean;
+  headerWidgetSlot?: HTMLDivElement | null;
   isReadOnly?: boolean;
   isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
@@ -211,7 +206,7 @@ export function WeddingPickupsView({
   rooms,
   households,
   batches,
-  showKpiWidgets = true,
+  headerWidgetSlot,
   isReadOnly = false,
   isRefreshing = false,
   onRefresh,
@@ -529,7 +524,7 @@ export function WeddingPickupsView({
     rightInspectorSize: 'standard',
     deterministicTransition: true,
     extraTopOffset: 0,
-    hasKpiRow: showKpiWidgets,
+    hasKpiRow: false,
     tableRowHeight: 62,
     gridCardHeight: 224,
     mobileCardHeight: 170,
@@ -1345,129 +1340,81 @@ export function WeddingPickupsView({
   const dirEnRouteCount = directionBatches.filter((b) => b.status === 'en_route').length;
   const dirPickedUpCount = directionBatches.filter((b) => b.status === 'picked_up').length;
   const dirDroppedCount = directionBatches.filter((b) => b.status === 'dropped').length;
-  const dirCompletedCount = dirPickedUpCount + dirDroppedCount;
-  const dirCompletedPct = clampPct(dirCompletedCount, directionBatches.length);
-  const scheduledLegsCount =
-    queues.readyToCluster.length +
-    directionBatches.reduce((sum, b) => sum + (Array.isArray(b.memberStops) ? b.memberStops.length : 0), 0);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
-      <SalonKpiStrip visible={showKpiWidgets} columns={4}>
-        <SalonKpiCard
-          label={activeTab === 'departures' ? 'Departure Vehicles' : 'Arrival Vehicles'}
-          value={directionBatches.length}
-          subtext={`${batches.length} total fleet`}
-          tone="teal"
-          isActive={statusFilter === 'all'}
-          bottomVisual={
-            <WeddingClickableSegmentBar
-              ariaLabel="Filter vehicles by dispatch stage"
-              total={directionBatches.length}
-              segments={[
-                {
-                  id: 'scheduled',
-                  label: 'Sched',
-                  count: dirScheduledCount,
-                  tone: 'slate',
-                  isActive: statusFilter === 'scheduled',
-                  onSelect: () => {
-                    setStatusFilter((prev) => (prev === 'scheduled' ? 'all' : 'scheduled'));
-                    setCurrentPage(1);
-                  },
+      <WeddingHeaderSummaryWidget
+        sectionKey="pickups"
+        portalTarget={headerWidgetSlot}
+        title={activeTab === 'departures' ? 'Departure Vehicles' : 'Arrival Vehicles'}
+        total={directionBatches.length}
+        subtitle={`${batches.length} total fleet`}
+        isAllActive={statusFilter === 'all'}
+        onResetFilter={() => {
+          setStatusFilter('all');
+          setCurrentPage(1);
+        }}
+        secondaryAction={
+          queues.flightDetailsPending.length > 0
+            ? {
+                label: 'Pending Flights',
+                count: queues.flightDetailsPending.length,
+                tone: 'amber',
+                isActive: showQueuePanel && queueBucketTab === 'pending',
+                onClick: () => {
+                  setQueueBucketTab('pending');
+                  setShowQueuePanel(true);
                 },
-                {
-                  id: 'en_route',
-                  label: 'Route',
-                  count: dirEnRouteCount,
-                  tone: 'amber',
-                  isActive: statusFilter === 'en_route',
-                  onSelect: () => {
-                    setStatusFilter((prev) => (prev === 'en_route' ? 'all' : 'en_route'));
-                    setCurrentPage(1);
-                  },
-                },
-                {
-                  id: 'picked_up',
-                  label: 'Picked',
-                  count: dirPickedUpCount,
-                  tone: 'sky',
-                  isActive: statusFilter === 'picked_up',
-                  onSelect: () => {
-                    setStatusFilter((prev) => (prev === 'picked_up' ? 'all' : 'picked_up'));
-                    setCurrentPage(1);
-                  },
-                },
-                {
-                  id: 'dropped',
-                  label: 'Done',
-                  count: dirDroppedCount,
-                  tone: 'emerald',
-                  isActive: statusFilter === 'dropped',
-                  onSelect: () => {
-                    setStatusFilter((prev) => (prev === 'dropped' ? 'all' : 'dropped'));
-                    setCurrentPage(1);
-                  },
-                },
-              ]}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Live Route Progress"
-          value={`${dirCompletedCount} / ${directionBatches.length}`}
-          subtext={
-            directionBatches.length > 0
-              ? `${dirCompletedPct}% picked up or dropped`
-              : 'No vehicles dispatched yet'
-          }
-          tone="teal"
-          isActive={statusFilter === 'completed'}
-          onClick={() => {
-            setStatusFilter((prev) => (prev === 'completed' ? 'all' : 'completed'));
-            setCurrentPage(1);
-          }}
-          bottomVisual={
-            <WeddingAnimatedRouteTrack
-              direction={activeDirection}
-              completionPct={dirCompletedPct}
-              enRouteCount={dirEnRouteCount}
-              pickedUpCount={dirPickedUpCount}
-              droppedCount={dirDroppedCount}
-              scheduledCount={dirScheduledCount}
-              totalBatches={directionBatches.length}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Flight Details Pending"
-          value={queues.flightDetailsPending.length}
-          subtext="Needs pickup · send WhatsApp nudge"
-          tone="amber"
-          isActive={showQueuePanel && queueBucketTab === 'pending'}
-          onClick={() => {
-            setQueueBucketTab('pending');
-            setShowQueuePanel(true);
-          }}
-          microVisual={
-            <WeddingFlightRadarVisual
-              scheduledCount={scheduledLegsCount}
-              missingCount={queues.flightDetailsPending.length}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Ready to Assign"
-          value={queues.readyToCluster.length}
-          subtext="Confirmed timings awaiting vehicle"
-          tone="mint"
-          isActive={showQueuePanel && queueBucketTab === 'ready'}
-          onClick={() => {
-            setQueueBucketTab('ready');
-            setShowQueuePanel(true);
-          }}
-        />
-      </SalonKpiStrip>
+              }
+            : undefined
+        }
+        segments={[
+          {
+            id: 'scheduled',
+            label: 'Scheduled',
+            count: dirScheduledCount,
+            tone: 'slate',
+            isActive: statusFilter === 'scheduled',
+            onSelect: () => {
+              setStatusFilter((prev) => (prev === 'scheduled' ? 'all' : 'scheduled'));
+              setCurrentPage(1);
+            },
+          },
+          {
+            id: 'en_route',
+            label: 'En Route',
+            count: dirEnRouteCount,
+            tone: 'amber',
+            isActive: statusFilter === 'en_route',
+            onSelect: () => {
+              setStatusFilter((prev) => (prev === 'en_route' ? 'all' : 'en_route'));
+              setCurrentPage(1);
+            },
+          },
+          {
+            id: 'picked_up',
+            label: 'Picked Up',
+            count: dirPickedUpCount,
+            tone: 'sky',
+            isActive: statusFilter === 'picked_up',
+            onSelect: () => {
+              setStatusFilter((prev) => (prev === 'picked_up' ? 'all' : 'picked_up'));
+              setCurrentPage(1);
+            },
+          },
+          {
+            id: 'dropped',
+            label: 'Dropped Off',
+            count: dirDroppedCount,
+            tone: 'emerald',
+            isActive: statusFilter === 'dropped',
+            onSelect: () => {
+              setStatusFilter((prev) => (prev === 'dropped' ? 'all' : 'dropped'));
+              setCurrentPage(1);
+            },
+          },
+        ]}
+      />
 
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer

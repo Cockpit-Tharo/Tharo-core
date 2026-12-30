@@ -20,12 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import {
-  WeddingClickableSegmentBar,
-  WeddingOccupancyRing,
-  clampPct,
-} from './WeddingKpiVisuals';
+import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -73,7 +68,8 @@ import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './Wedd
 
 interface WeddingContactsViewProps {
   activeWedding: any | null;
-  showKpiWidgets: boolean;
+  showKpiWidgets?: boolean;
+  headerWidgetSlot?: HTMLDivElement | null;
   isReadOnly?: boolean;
   isRefreshing?: boolean;
   onRefresh?: () => Promise<void> | void;
@@ -92,7 +88,7 @@ const WAVE_OPTIONS = [
 
 export function WeddingContactsView({
   activeWedding,
-  showKpiWidgets,
+  headerWidgetSlot,
   isReadOnly = false,
   isRefreshing = false,
   onRefresh,
@@ -100,7 +96,6 @@ export function WeddingContactsView({
   onNavigateHouseholds,
 }: WeddingContactsViewProps) {
   const [allContacts, setAllContacts] = useState<any[]>([]);
-  const [totalServerCount, setTotalServerCount] = useState<number>(0);
   const [sourceFiles, setSourceFiles] = useState<string[]>([]);
   const [familyTags, setFamilyTags] = useState<string[]>([]);
   const [customTagsList, setCustomTagsList] = useState<string[]>([]);
@@ -190,7 +185,6 @@ export function WeddingContactsView({
       }
       const res = await weddingApiFetch(`/planner/contacts?${qs.toString()}`);
       setAllContacts(Array.isArray(res?.contacts) ? res.contacts : []);
-      setTotalServerCount(typeof res?.totalCount === 'number' ? res.totalCount : Array.isArray(res?.contacts) ? res.contacts.length : 0);
       setSourceFiles(Array.isArray(res?.sourceFiles) ? res.sourceFiles : []);
       setFamilyTags(Array.isArray(res?.familyTags) ? res.familyTags : []);
       setCustomTagsList(Array.isArray(res?.customTags) ? res.customTags : []);
@@ -274,7 +268,7 @@ export function WeddingContactsView({
     viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: filterController.isRightDocked,
-    hasKpiRow: showKpiWidgets,
+    hasKpiRow: false,
     tableRowHeight: 54,
     gridCardHeight: 196,
     mobileCardHeight: 162,
@@ -1066,89 +1060,46 @@ export function WeddingContactsView({
 
   return (
     <div data-wedding-surface="true" className="flex-1 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
-      <SalonKpiStrip visible={showKpiWidgets} columns={4}>
-        <SalonKpiCard
-          label={activeWedding?.isDemo ? 'Demo Phonebook' : 'Agency Phonebook'}
-          value={totalServerCount || allContacts.length}
-          subtext={activeWedding?.isDemo ? 'Isolated sample contacts (hidden on real weddings)' : 'Normalized E.164 contacts'}
-          tone="teal"
-          isActive={statusFilter === 'all'}
-          bottomVisual={
-            <WeddingClickableSegmentBar
-              ariaLabel="Filter contacts by promotion status"
-              total={allContacts.length}
-              segments={[
-                {
-                  id: 'unpromoted',
-                  label: 'Not Added',
-                  count: readyCount,
-                  tone: 'amber',
-                  isActive: statusFilter === 'unpromoted',
-                  onSelect: () => {
-                    setStatusFilter((prev) => (prev === 'unpromoted' ? 'all' : 'unpromoted'));
-                    setCurrentPage(1);
-                  },
-                },
-                {
-                  id: 'promoted',
-                  label: 'In Wedding',
-                  count: invitedCount,
-                  tone: 'teal',
-                  isActive: statusFilter === 'promoted',
-                  onSelect: () => {
-                    setStatusFilter((prev) => (prev === 'promoted' ? 'all' : 'promoted'));
-                    setCurrentPage(1);
-                  },
-                },
-              ]}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Ready to Promote"
-          value={readyCount}
-          subtext={activeWedding ? `Not yet in ${activeWedding.title}` : 'Select an active wedding'}
-          tone="amber"
-          isActive={statusFilter === 'unpromoted'}
-          onClick={() => {
-            setStatusFilter((prev) => (prev === 'unpromoted' ? 'all' : 'unpromoted'));
-            setCurrentPage(1);
-          }}
-          microVisual={
-            <WeddingOccupancyRing
-              pct={clampPct(readyCount, allContacts.length)}
-              tone="amber"
-              sizePx={40}
-              label={`${clampPct(readyCount, allContacts.length)}% not yet added`}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Already in Wedding"
-          value={invitedCount}
-          subtext="Linked to active Households"
-          tone="blue"
-          isActive={statusFilter === 'promoted'}
-          onClick={() => {
-            setStatusFilter((prev) => (prev === 'promoted' ? 'all' : 'promoted'));
-            setCurrentPage(1);
-          }}
-          microVisual={
-            <WeddingOccupancyRing
-              pct={clampPct(invitedCount, allContacts.length)}
-              tone="teal"
-              sizePx={40}
-              label={`${clampPct(invitedCount, allContacts.length)}% in wedding`}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Imported Lists"
-          value={sourceFiles.length}
-          subtext=".vcf, Google CSV & Excel files"
-          tone="blue"
-        />
-      </SalonKpiStrip>
+      <WeddingHeaderSummaryWidget
+        sectionKey="contacts"
+        portalTarget={headerWidgetSlot}
+        title={activeWedding?.isDemo ? 'Demo Phonebook' : 'Phonebook'}
+        total={allContacts.length}
+        subtitle={
+          sourceFiles.length > 0
+            ? `${sourceFiles.length} imported ${pluralize(sourceFiles.length, 'list')}`
+            : 'E.164 directory'
+        }
+        isAllActive={statusFilter === 'all'}
+        onResetFilter={() => {
+          setStatusFilter('all');
+          setCurrentPage(1);
+        }}
+        segments={[
+          {
+            id: 'unpromoted',
+            label: 'Not Added',
+            count: readyCount,
+            tone: 'amber',
+            isActive: statusFilter === 'unpromoted',
+            onSelect: () => {
+              setStatusFilter((prev) => (prev === 'unpromoted' ? 'all' : 'unpromoted'));
+              setCurrentPage(1);
+            },
+          },
+          {
+            id: 'promoted',
+            label: 'In Wedding',
+            count: invitedCount,
+            tone: 'teal',
+            isActive: statusFilter === 'promoted',
+            onSelect: () => {
+              setStatusFilter((prev) => (prev === 'promoted' ? 'all' : 'promoted'));
+              setCurrentPage(1);
+            },
+          },
+        ]}
+      />
 
       {notice && (
         <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">

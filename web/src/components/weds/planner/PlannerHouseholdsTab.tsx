@@ -35,12 +35,7 @@ import {
 } from '../shared/weddingStatusCanonical';
 import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
-import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import {
-  WeddingClickableSegmentBar,
-  WeddingOccupancyRing,
-  clampPct,
-} from './WeddingKpiVisuals';
+import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   paginateSalonItems,
@@ -139,6 +134,7 @@ interface PlannerHouseholdsTabProps {
   ceremonies?: any[];
   guestRequests?: any[];
   showKpiWidgets?: boolean;
+  headerWidgetSlot?: HTMLDivElement | null;
   isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
   onOpenIssues?: (householdId?: string) => void;
@@ -153,7 +149,7 @@ export function PlannerHouseholdsTab({
   households,
   ceremonies = [],
   guestRequests = [],
-  showKpiWidgets = true,
+  headerWidgetSlot,
   isReadOnly = false,
   isRefreshing = false,
   onRefresh,
@@ -1166,7 +1162,7 @@ export function PlannerHouseholdsTab({
     isRightInspectorOpen: filterController.isRightDocked,
     rightInspectorSize: 'wide',
     deterministicTransition: true,
-    hasKpiRow: showKpiWidgets,
+    hasKpiRow: false,
     tableRowHeight: 58,
     gridCardHeight: 204,
     mobileCardHeight: 162,
@@ -1670,103 +1666,53 @@ export function PlannerHouseholdsTab({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
-      <SalonKpiStrip visible={showKpiWidgets} columns={4}>
-        <SalonKpiCard
-          label="Total Households"
-          value={households.length}
-          subtext={pluralize(metrics.totalMembers, 'registered member')}
-          tone="teal"
-          isActive={rsvpFilter === 'all'}
-          bottomVisual={
-            <WeddingClickableSegmentBar
-              ariaLabel="Filter households by RSVP status"
-              total={households.length}
-              segments={[
-                {
-                  id: 'confirmed',
-                  label: 'Conf',
-                  count: metrics.confirmed,
-                  tone: 'teal',
-                  isActive: rsvpFilter === 'confirmed',
-                  onSelect: () => setRsvpFilter((r) => (r === 'confirmed' ? 'all' : 'confirmed')),
-                },
-                {
-                  id: 'pending',
-                  label: 'Pend',
-                  count: metrics.pending,
-                  tone: 'amber',
-                  isActive: rsvpFilter === 'pending' || rsvpFilter === 'pending_or_partial',
-                  onSelect: () => setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending')),
-                },
-                {
-                  id: 'declined',
-                  label: 'Decl',
-                  count: metrics.declined,
-                  tone: 'rose',
-                  isActive: rsvpFilter === 'declined',
-                  onSelect: () => setRsvpFilter((r) => (r === 'declined' ? 'all' : 'declined')),
-                },
-              ]}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Confirmed RSVP"
-          value={metrics.confirmed}
-          subtext={
-            households.length > 0
-              ? `${clampPct(metrics.confirmed, households.length)}% confirmed`
-              : 'No families yet'
-          }
-          tone="teal"
-          onClick={() => setRsvpFilter((r) => (r === 'confirmed' ? 'all' : 'confirmed'))}
-          isActive={rsvpFilter === 'confirmed'}
-          microVisual={
-            <WeddingOccupancyRing
-              pct={clampPct(metrics.confirmed, households.length)}
-              tone="teal"
-              sizePx={40}
-              label={`${clampPct(metrics.confirmed, households.length)}% confirmed`}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Pending RSVP"
-          value={metrics.pending}
-          subtext="Eligible for WhatsApp follow-up"
-          tone="amber"
-          onClick={() => setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending'))}
-          isActive={rsvpFilter === 'pending' || rsvpFilter === 'pending_or_partial'}
-          microVisual={
-            <WeddingOccupancyRing
-              pct={clampPct(metrics.pending, households.length)}
-              tone="amber"
-              sizePx={40}
-              label={`${clampPct(metrics.pending, households.length)}% pending`}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Declined RSVP"
-          value={metrics.declined}
-          subtext={
-            households.length > 0
-              ? `${clampPct(metrics.declined, households.length)}% unable to attend`
-              : 'No responses yet'
-          }
-          tone="coral"
-          onClick={() => setRsvpFilter((r) => (r === 'declined' ? 'all' : 'declined'))}
-          isActive={rsvpFilter === 'declined'}
-          microVisual={
-            <WeddingOccupancyRing
-              pct={clampPct(metrics.declined, households.length)}
-              tone="rose"
-              sizePx={40}
-              label={`${clampPct(metrics.declined, households.length)}% declined`}
-            />
-          }
-        />
-      </SalonKpiStrip>
+      <WeddingHeaderSummaryWidget
+        sectionKey="households"
+        portalTarget={headerWidgetSlot}
+        title="Households"
+        total={households.length}
+        subtitle={`${metrics.totalMembers} ${pluralize(metrics.totalMembers, 'member')}`}
+        isAllActive={rsvpFilter === 'all'}
+        onResetFilter={() => {
+          setRsvpFilter('all');
+          setCurrentPage(1);
+        }}
+        segments={[
+          {
+            id: 'confirmed',
+            label: 'Confirmed',
+            count: metrics.confirmed,
+            tone: 'teal',
+            isActive: rsvpFilter === 'confirmed',
+            onSelect: () => {
+              setRsvpFilter((r) => (r === 'confirmed' ? 'all' : 'confirmed'));
+              setCurrentPage(1);
+            },
+          },
+          {
+            id: 'pending',
+            label: 'Pending',
+            count: metrics.pending,
+            tone: 'amber',
+            isActive: rsvpFilter === 'pending' || rsvpFilter === 'pending_or_partial',
+            onSelect: () => {
+              setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending'));
+              setCurrentPage(1);
+            },
+          },
+          {
+            id: 'declined',
+            label: 'Declined',
+            count: metrics.declined,
+            tone: 'rose',
+            isActive: rsvpFilter === 'declined',
+            onSelect: () => {
+              setRsvpFilter((r) => (r === 'declined' ? 'all' : 'declined'));
+              setCurrentPage(1);
+            },
+          },
+        ]}
+      />
 
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         {/* Adaptive Left Filter Drawer (Matches SalonClientsView 1:1) */}

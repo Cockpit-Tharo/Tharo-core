@@ -2154,3 +2154,31 @@
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=5 files`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**. `en.json` ↔ `hi.json`: **652 / 652 (`0` missing)**.
   - Frozen zone check: **0** edits to `kernel-os/**`, Zone 1A, Zone 1B, or `.agents/rules/**`.
+
+---
+
+## Entry 059 — 2026-12-30 — Single Apple-Style Header Summary Widget Across Households, Rooms, Pickups & Contacts
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside Wedding writable scope (`web/src/components/weds/planner/**`, `WEDDING_CHANGELOG.md`). **0 edits** to `kernel-os/**`, Zone 1A (`salon`, `salon_shell`, `SalonKpiStrip.tsx`, `globals.css`, `tharo-platform.css`), Zone 1B (`web_theme`), `.agents/rules/**`, or KPI-free views (`WeddingCeremoniesView.tsx`, `WeddingBroadcastView.tsx`, `WeddingTopBarViews.tsx`, `WeddingAutomateCanvasView.tsx`, `PlannerThemeDesignTab.tsx`).
+- **Changes Delivered:**
+  1. **Compact Header Summary Widget (`WeddingHeaderSummaryWidget.tsx`):**
+     - Replaced the redundant 4-card `SalonKpiStrip` row across all 4 operational views with one crisp, opaque Apple HIG-compliant header summary card (`rounded-2xl`, `bg-white dark:bg-[#14151a]`, full-word clickable filter pills, `5px` segmented bar, clickable headline total reset, and optional secondary action chip).
+     - Added a stationary top-right **`···`** (`MoreHorizontal`) corner trigger (`-top-2 -right-2`) opening a clean `WeddingAnchoredPopover` menu with **`Hide Widget`**. Hiding smoothly crossfades (`180ms` Apple ease-out / reduced-motion safe) into a **`Show Widget`** pill right inside the header slot; persisted independently per section via `tharo_wedding_header_widget_visible_${sectionKey}`.
+  2. **Header Portal Slot (`WeddingPlannerHubView.tsx`, `PlannerLogisticsTab.tsx`):**
+     - Removed the old global `Hide Widgets ^` button (`showKpiWidgets` / `toggleKpiWidgets`) and replaced it with a right-aligned `@container/wedhub` (`@[780px]/wedhub`) header portal slot `subHeaderWidgetSlot` shared cleanly into Households, Rooms, Pickups, and Contacts.
+  3. **All 4 Views Upgraded with Full Unabbreviated Labels (`PlannerHouseholdsTab.tsx`, `WeddingRoomsView.tsx`, `WeddingPickupsView.tsx`, `WeddingContactsView.tsx`):**
+     - **Households & CSV:** `Households` (`{total}`, `{members} member(s)`), clickable full words **`Confirmed`**, **`Pending`**, **`Declined`**.
+     - **Rooms & Keys:** `Rooms` (`{total}`, `{properties} · {checkedIn} checked in`), clickable **`Allocated`**, **`Available`**, **`Maintenance`** (when `> 0`), plus **`Needs Room`** secondary pill.
+     - **Pickups & Vehicles:** `Arrival Vehicles` / `Departure Vehicles` (`{directionBatches}`, `{total} total fleet`), clickable **`Scheduled`**, **`En Route`**, **`Picked Up`**, **`Dropped Off`**, plus **`Pending Flights`** secondary pill.
+     - **Contacts:** `Phonebook` / `Demo Phonebook` (`{total}`), clickable **`Not Added`**, **`In Wedding`**.
+     - Set `hasKpiRow: false` across all 4 views so tables reclaim full vertical canvas height; pruned unused KPI helper components from `WeddingKpiVisuals.tsx`.
+- **Self-Audit Fixes Caught & Resolved:**
+  - Verified `overflow-visible` on the `<header>` and `subHeaderWidgetSlot` so the `-top-2 -right-2` `···` trigger stays unclipped within `<header>` padding across all viewports.
+  - Kept `metrics.draftCount` & `metrics.unfulfilledHampers` in `WeddingRoomsView.tsx` (used by `Publish Hidden` and filter disclosure), pruned only genuinely unused `hamper*` fields and `WeddingContactsView.tsx` unused `totalServerCount`.
+- **Verification Results (Observed 2026-12-30):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=8 files`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.
+  - Zero abbreviated labels, zero `<SalonKpiStrip` in upgraded views, zero edits to frozen/KPI-free files.

@@ -1,20 +1,17 @@
 'use client';
 
 import './WeddingPlannerDarkSurfaces.css';
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { DM_Sans, Plus_Jakarta_Sans } from 'next/font/google';
 import {
   AlertCircle,
-  ChevronDown,
-  ChevronUp,
   LayoutGrid,
   RefreshCw,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import { Tenant } from '@/types';
-import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import '@/styles/tharo-platform.css';
 import { WeddingWidgetGrid } from '@/components/weds/shell/WeddingWidgetGrid';
@@ -72,8 +69,6 @@ interface WeddingPlannerHubViewProps {
   host?: string;
 }
 
-const WEDDING_WIDGETS_VISIBLE_STORAGE_KEY = 'tharo_wedding_widgets_visible';
-const WEDDING_WIDGETS_STORAGE_EVENT = 'tharo-wedding-widgets-visible-change';
 const ACTIVE_WEDDING_STORAGE_KEY = 'tharo_wedding_active_id';
 
 const weddingDisplayFont = DM_Sans({
@@ -85,16 +80,6 @@ const weddingBodyFont = Plus_Jakarta_Sans({
   subsets: ['latin'],
   weight: ['400', '500'],
 });
-
-const subscribeWidgetsStorage = (callback: () => void) => {
-  if (typeof window === 'undefined') return () => {};
-  window.addEventListener('storage', callback);
-  window.addEventListener(WEDDING_WIDGETS_STORAGE_EVENT, callback);
-  return () => {
-    window.removeEventListener('storage', callback);
-    window.removeEventListener(WEDDING_WIDGETS_STORAGE_EVENT, callback);
-  };
-};
 
 const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: string }> = {
   dashboard: {
@@ -163,31 +148,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   ) as WeddingPlannerSubTab;
 
   const { subscribeToWeddingSse } = useActiveWeddingBundle({ skipCoreData: true });
-  const layout = useAdaptiveWorkspaceLayout('wedding-os-workspace');
   const dashboardHeaderRef = useRef<HTMLElement>(null);
   const [dashboardHeaderHeight, setDashboardHeaderHeight] = useState(78);
-
-  const showKpiWidgets = useSyncExternalStore(
-    subscribeWidgetsStorage,
-    () => {
-      try {
-        return window.localStorage.getItem(WEDDING_WIDGETS_VISIBLE_STORAGE_KEY) !== 'false';
-      } catch {
-        return true;
-      }
-    },
-    () => true
-  );
-
-  const toggleKpiWidgets = () => {
-    const next = !showKpiWidgets;
-    try {
-      window.localStorage.setItem(WEDDING_WIDGETS_VISIBLE_STORAGE_KEY, String(next));
-      window.dispatchEvent(new Event(WEDDING_WIDGETS_STORAGE_EVENT));
-    } catch {
-      // Ignore storage restrictions
-    }
-  };
+  const [subHeaderWidgetSlot, setSubHeaderWidgetSlot] = useState<HTMLDivElement | null>(null);
 
   const [host, setHost] = useState<string>(hostProp || '');
   const [bootstrapping, setBootstrapping] = useState(true);
@@ -1440,7 +1403,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           className={
             currentSubTab === 'dashboard'
               ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 salon-tahoe-header flex flex-col @[700px]/wedhub:flex-row @[700px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
-              : 'px-3 sm:px-5 lg:px-6 pt-2.5 sm:pt-3 pb-1.5 sm:pb-2 bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0 shrink-0'
+              : 'px-3 sm:px-5 lg:px-6 pt-2.5 sm:pt-3 pb-2 bg-transparent flex flex-col @[780px]/wedhub:flex-row @[780px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0 overflow-visible'
           }
         >
           {/* Left: Greeting Hero on Dashboard, Active Module Identity on Sub-Modules */}
@@ -1572,50 +1535,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             </div>
           )}
 
-          {currentSubTab !== 'dashboard' && (() => {
-            const tabHasKpiWidgets = [
-              'contacts',
-              'households',
-              'rooms',
-              'pickups',
-            ].includes(currentSubTab);
-            if (!tabHasKpiWidgets) return null;
-            const widgetTooltipLabel = showKpiWidgets ? 'Hide Widgets' : 'Show Widgets';
-            return (
-              <div className="flex items-center gap-1.5 shrink-0 pb-0.5 sm:pb-0">
-                <button
-                  type="button"
-                  onClick={toggleKpiWidgets}
-                  aria-pressed={showKpiWidgets}
-                  data-tahoe-tooltip={widgetTooltipLabel}
-                  aria-label={widgetTooltipLabel}
-                  className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer ${
-                    showKpiWidgets
-                      ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
-                      : 'salon-tahoe-control-pill ring-1 ring-slate-900/12 dark:ring-white/20 text-slate-900 dark:text-white'
-                  }`}
-                >
-                  <LayoutGrid
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      showKpiWidgets
-                        ? 'text-slate-600 dark:text-slate-300'
-                        : 'text-teal-600 dark:text-teal-400'
-                    }`}
-                  />
-                  {!layout.isPipoOpen && (
-                    <span className="hidden md:inline whitespace-nowrap">
-                      {showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
-                    </span>
-                  )}
-                  {showKpiWidgets ? (
-                    <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                  )}
-                </button>
-              </div>
-            );
-          })()}
+          {currentSubTab !== 'dashboard' &&
+            ['contacts', 'households', 'rooms', 'pickups'].includes(currentSubTab) && (
+              <div
+                ref={setSubHeaderWidgetSlot}
+                data-testid="subheader-summary-widget-slot"
+                className="flex items-center shrink-0 self-start @[780px]/wedhub:self-auto max-w-full overflow-visible"
+              />
+            )}
         </header>
 
         {/* ── WEDDING WORKSPACE ROOT + SCROLLABLE BODY (Matches #salon-os-workspace 1:1) ── */}
@@ -1953,7 +1880,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             {currentSubTab === 'contacts' && (
               <WeddingContactsView
                 activeWedding={activeWedding}
-                showKpiWidgets={showKpiWidgets}
+                headerWidgetSlot={subHeaderWidgetSlot}
                 isReadOnly={currentWeddingAccess === 'view'}
                 isRefreshing={refreshing}
                 onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
@@ -1970,7 +1897,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   households={households}
                   ceremonies={ceremonies}
                   guestRequests={guestRequests}
-                  showKpiWidgets={showKpiWidgets}
+                  headerWidgetSlot={subHeaderWidgetSlot}
                   isReadOnly={currentWeddingAccess === 'view'}
                   isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
@@ -2053,7 +1980,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   rooms={rooms}
                   households={households}
                   batches={batches}
-                  showKpiWidgets={showKpiWidgets}
+                  headerWidgetSlot={subHeaderWidgetSlot}
                   isReadOnly={currentWeddingAccess === 'view'}
                   isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
@@ -2072,7 +1999,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   rooms={rooms}
                   households={households}
                   batches={batches}
-                  showKpiWidgets={showKpiWidgets}
+                  headerWidgetSlot={subHeaderWidgetSlot}
                   isReadOnly={currentWeddingAccess === 'view'}
                   isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
