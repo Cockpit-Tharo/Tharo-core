@@ -3325,10 +3325,10 @@ async function main() {
       // [RETIRED-PHASE-1] /me/media/:postId/react retired in Phase 1
       console.log('[RETIRED-PHASE-1] Suite 13o /me/media/:postId/react toggle skipped.');
 
-      // Ensure demo wedding names were upgraded (zero Rajesh primary names & 4 games present)
+      // Ensure demo wedding names were upgraded (zero Rajesh primary names & zero retired games)
       const demoPostCount = await getWeddingGameModel().countDocuments({ weddingId: demoWedding._id });
       const demoRajeshPrimary = await getHouseholdModel().exists({ weddingId: demoWedding._id, 'members.0.fullName': /^Rajesh / });
-      assert.ok(demoPostCount >= 4, 'Demo wedding should have 4 seeded games');
+      assert.equal(demoPostCount, 0, 'Retired WeddingGame docs must NOT be seeded in demo wedding');
       assert.equal(Boolean(demoRajeshPrimary), false, 'Demo families should have diverse non-Rajesh primary names');
 
       console.log('✓ 13o. Entry 025.5 Phase 1 Backend Foundation (Auto-Slug, Manual Early Arrival, Crew Scopes, Games, Leaderboard & Updates) verified');
@@ -5553,7 +5553,7 @@ async function main() {
       const maybeRsvpEntry175 = rsvpMaybe175.members[0].ceremonyRsvps.find(
         (r: any) => String(r.ceremonyId) === String(cer15v._id)
       );
-      assert.equal(maybeRsvpEntry175?.status, 'maybe', 'submitGuestRsvp must persist maybeCeremonyIds');
+      assert.equal(maybeRsvpEntry175?.status, 'pending', 'submitGuestRsvp must normalize legacy maybeCeremonyIds into canonical pending');
 
       // (d) resolveHouseholdWhatsAppRecipients caps at 8 unique phones & Broadcast Group preview counts billablePhoneCount
       const tenMemberPhones175 = Array.from({ length: 10 }, (_, idx) => ({
@@ -6362,9 +6362,9 @@ async function main() {
         },
       ]);
       recomputeHouseholdRsvpStatusFromMembers(hhJainMulti);
-      assert.equal(hhJainMulti.rsvpStatus, 'partial', '1 attending + 1 pending must resolve to partial (not confirmed)');
+      assert.equal(hhJainMulti.rsvpStatus, 'confirmed', 'Option A: 1 attending + 1 pending resolves to confirmed');
       recomputeHouseholdRsvpStatusFromMembers(hhPartialDecline);
-      assert.equal(hhPartialDecline.rsvpStatus, 'partial', '1 declined + 1 pending must resolve to partial (not declined)');
+      assert.equal(hhPartialDecline.rsvpStatus, 'pending', 'Option A: 1 declined + 1 pending resolves to pending (not declined)');
 
       const mathCatering = await computeWeddingCateringSummary(String(mathWed._id));
       const cerSummary = mathCatering.perCeremony[0];
@@ -7123,7 +7123,7 @@ async function main() {
         }
       );
       assert.equal(maybeRes1711.status, 200);
-      assert.equal(((await maybeRes1711.json()) as any).household.rsvpStatus, 'maybe');
+      assert.equal(((await maybeRes1711.json()) as any).household.rsvpStatus, 'pending');
 
       const preserveTravelRes1711 = await fetch(
         `${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/rsvp`,
@@ -7154,13 +7154,13 @@ async function main() {
       const hhAfter1711 = await getHouseholdModel().findById(hh1711Id).lean();
       assert.equal(
         hhAfter1711?.rsvpStatus,
-        'maybe',
-        'mode: preserve must NOT clobber maybe RSVP back to confirmed on travel / early check-in save'
+        'pending',
+        'mode: preserve must NOT clobber pending RSVP back to confirmed on travel / early check-in save'
       );
       assert.equal(hhAfter1711?.earlyArrivalRequested, true);
       assert.equal(
         hhAfter1711?.members?.[0]?.ceremonyRsvps?.[0]?.status,
-        'maybe',
+        'pending',
         'mode: preserve must keep member ceremonyRsvps status intact'
       );
       assert.equal(hhAfter1711?.members?.[0]?.travelLegs?.length, 1);

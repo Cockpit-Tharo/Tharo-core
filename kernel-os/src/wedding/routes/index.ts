@@ -276,7 +276,9 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
 
-    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+      allowLocalDevBypass: Boolean(wedding.isDemo || wedding.status === 'draft'),
+    });
     const isDemoPlannerPreview = Boolean(
       (wedding.isDemo || wedding.status === 'draft') &&
         planner &&
@@ -592,7 +594,9 @@ weddingRouter.get('/:slug/session', async (req: Request, res: Response) => {
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
 
-    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+      allowLocalDevBypass: Boolean(wedding.isDemo || wedding.status === 'draft'),
+    });
     const isAgencyPlanner = Boolean(
       planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
     );
@@ -678,7 +682,9 @@ weddingRouter.get('/:slug/calendar.ics', async (req: Request, res: Response) => 
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).send('Wedding not found.');
 
-    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+      allowLocalDevBypass: Boolean(wedding.isDemo || wedding.status === 'draft'),
+    });
     const isPlannerOwner = Boolean(
       planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
     );
@@ -798,21 +804,30 @@ async function handleCatererSheetGet(req: Request, res: Response) {
     const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-    if (wedding.isDemo || wedding.status === 'draft') {
-      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
-      const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
-      if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
-    }
 
     const tokenParam = String(req.query.t || '').trim();
     const expectedToken = String(wedding.catererLinkToken || '').trim();
-    if (!wedding.catererLinkEnabled || !expectedToken || !tokenParam) {
-      return res.status(403).json({ error: 'Live caterer link is disabled or invalid.', code: 'CATERER_LINK_FORBIDDEN' });
-    }
     const a = Buffer.from(tokenParam, 'utf8');
     const b = Buffer.from(expectedToken, 'utf8');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      return res.status(403).json({ error: 'Invalid caterer access token.', code: 'CATERER_LINK_FORBIDDEN' });
+    const hasValidCatererToken =
+      Boolean(wedding.catererLinkEnabled && expectedToken && tokenParam) &&
+      a.length === b.length &&
+      crypto.timingSafeEqual(a, b);
+
+    if (!hasValidCatererToken) {
+      if (wedding.isDemo || wedding.status === 'draft') {
+        const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+          allowLocalDevBypass: true,
+        });
+        const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
+        if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
+      }
+      return res.status(403).json({
+        error: !wedding.catererLinkEnabled || !expectedToken || !tokenParam
+          ? 'Live caterer link is disabled or invalid.'
+          : 'Invalid caterer access token.',
+        code: 'CATERER_LINK_FORBIDDEN',
+      });
     }
 
     const [agencyDoc, summary] = await Promise.all([
@@ -909,25 +924,29 @@ async function resolveScopedHotelDeskAccess(req: Request, res: Response) {
     res.status(404).json({ error: 'Wedding not found.' });
     return null;
   }
-  if (wedding.isDemo || wedding.status === 'draft') {
-    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+  const tokenParam = String(req.query.t || req.headers['x-hotel-token'] || '').trim();
+  const tokBuf = tokenParam ? Buffer.from(tokenParam, 'utf8') : null;
+  const matchedLink = tokBuf
+    ? (wedding.hotelDeskLinks || []).find((l: any) => {
+        if (!l?.enabled || !l?.token) return false;
+        const expectedBuf = Buffer.from(String(l.token), 'utf8');
+        return tokBuf.length === expectedBuf.length && crypto.timingSafeEqual(tokBuf, expectedBuf);
+      })
+    : undefined;
+  if (!matchedLink && (wedding.isDemo || wedding.status === 'draft')) {
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+      allowLocalDevBypass: true,
+    });
     const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
     if (!isOwner) {
       res.status(404).json({ error: 'Wedding not found.' });
       return null;
     }
   }
-  const tokenParam = String(req.query.t || req.headers['x-hotel-token'] || '').trim();
   if (!tokenParam) {
     res.status(403).json({ error: 'Missing Hotel Desk access token.', code: 'HOTEL_LINK_FORBIDDEN' });
     return null;
   }
-  const tokBuf = Buffer.from(tokenParam, 'utf8');
-  const matchedLink = (wedding.hotelDeskLinks || []).find((l: any) => {
-    if (!l?.enabled || !l?.token) return false;
-    const expectedBuf = Buffer.from(String(l.token), 'utf8');
-    return tokBuf.length === expectedBuf.length && crypto.timingSafeEqual(tokBuf, expectedBuf);
-  });
   if (!matchedLink) {
     res.status(403).json({ error: 'Hotel Desk link is invalid or revoked.', code: 'HOTEL_LINK_FORBIDDEN' });
     return null;
@@ -997,7 +1016,12 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
         keyHandedOver: Boolean(r.keyHandedOver),
         keyHandedOverAt: r.keyHandedOverAt || null,
         hamperPlaced: Boolean(r.hamperPlaced),
-        hamperStatus: r.hamperStatus || (r.hamperPlaced ? 'placed_in_room' : 'pending'),
+        hamperStatus:
+          r.hamperStatus && r.hamperStatus !== 'not_needed'
+            ? r.hamperStatus
+            : r.hamperPlaced
+            ? 'placed_in_room'
+            : 'not_needed',
         hamperTier: r.hamperTier || '',
         hamperNotes: r.hamperNotes || '',
         hamperUpdatedAt: r.hamperUpdatedAt || null,

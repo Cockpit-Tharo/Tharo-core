@@ -16,6 +16,7 @@ import {
   MapPin,
   MousePointerClick,
   Palette,
+  RefreshCw,
   Save,
   Send,
   ShieldCheck,
@@ -41,6 +42,11 @@ import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiS
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
+import { openWeddingPreviewTab } from '@/weds/lib/weddingLifecycle';
+import {
+  formatWeddingSideParentsLine,
+  getWeddingParentSides,
+} from '../shared/consumerHelpers';
 import {
   InviteHeroVideoUploader,
   type InviteHeroVideoDraft,
@@ -81,6 +87,8 @@ interface PlannerThemeDesignTabProps {
   themes?: any[];
   tonePacks: any[];
   showKpiWidgets?: boolean;
+  isRefreshing?: boolean;
+  onRefresh?: () => Promise<void> | void;
   onPublished: () => Promise<void> | void;
 }
 
@@ -194,8 +202,11 @@ export function PlannerThemeDesignTab({
   themes = [],
   tonePacks,
   showKpiWidgets = true,
+  isRefreshing = false,
+  onRefresh,
   onPublished,
 }: PlannerThemeDesignTabProps) {
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const [inviteHeroMode, setInviteHeroMode] = useState<'video' | 'image_carousel' | 'web_theme'>(() => {
     if (wedding.inviteHeroMode === 'video' || wedding.inviteHeroMode === 'image_carousel' || wedding.inviteHeroMode === 'web_theme') {
       return wedding.inviteHeroMode;
@@ -224,8 +235,18 @@ export function PlannerThemeDesignTab({
   );
   const [partner1, setPartner1] = useState<string>(wedding.coupleNames?.partner1 || '');
   const [partner2, setPartner2] = useState<string>(wedding.coupleNames?.partner2 || '');
-  const [brideParents, setBrideParents] = useState<string>(wedding.parentsNames?.brideParents || '');
-  const [groomParents, setGroomParents] = useState<string>(wedding.parentsNames?.groomParents || '');
+  const [brideFather, setBrideFather] = useState<string>(
+    () => getWeddingParentSides(wedding).brideFather
+  );
+  const [brideMother, setBrideMother] = useState<string>(
+    () => getWeddingParentSides(wedding).brideMother
+  );
+  const [groomFather, setGroomFather] = useState<string>(
+    () => getWeddingParentSides(wedding).groomFather
+  );
+  const [groomMother, setGroomMother] = useState<string>(
+    () => getWeddingParentSides(wedding).groomMother
+  );
   const [etiquetteDraft, setEtiquetteDraft] = useState<RoyalHaveliEtiquetteDraft>(() =>
     hydrateRoyalHaveliEtiquetteDraft(wedding)
   );
@@ -341,8 +362,11 @@ export function PlannerThemeDesignTab({
     setThemeKey(resolvePlannerThemeKey(wedding.themePresetKey));
     setPartner1(wedding.coupleNames?.partner1 || '');
     setPartner2(wedding.coupleNames?.partner2 || '');
-    setBrideParents(wedding.parentsNames?.brideParents || '');
-    setGroomParents(wedding.parentsNames?.groomParents || '');
+    const parentSides = getWeddingParentSides(wedding);
+    setBrideFather(parentSides.brideFather);
+    setBrideMother(parentSides.brideMother);
+    setGroomFather(parentSides.groomFather);
+    setGroomMother(parentSides.groomMother);
     setEtiquetteDraft(hydrateRoyalHaveliEtiquetteDraft(wedding));
     setRoyalHaveliMediaDraft(hydrateRoyalHaveliMediaDraft(wedding));
     setInviteCardMode(
@@ -734,11 +758,14 @@ export function PlannerThemeDesignTab({
         );
       }
 
+      const savedParents = getWeddingParentSides(wedding);
       const coupleChanged =
         partner1.trim() !== String(wedding.coupleNames?.partner1 || '').trim() ||
         partner2.trim() !== String(wedding.coupleNames?.partner2 || '').trim() ||
-        brideParents.trim() !== String(wedding.parentsNames?.brideParents || '').trim() ||
-        groomParents.trim() !== String(wedding.parentsNames?.groomParents || '').trim();
+        brideFather.trim() !== savedParents.brideFather ||
+        brideMother.trim() !== savedParents.brideMother ||
+        groomFather.trim() !== savedParents.groomFather ||
+        groomMother.trim() !== savedParents.groomMother;
 
       if (coupleChanged) {
         await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}`, {
@@ -747,8 +774,16 @@ export function PlannerThemeDesignTab({
             ...(partner1.trim() ? { partner1: partner1.trim() } : {}),
             ...(partner2.trim() ? { partner2: partner2.trim() } : {}),
             parentsNames: {
-              brideParents: brideParents.trim(),
-              groomParents: groomParents.trim(),
+              brideFather: brideFather.trim(),
+              brideMother: brideMother.trim(),
+              groomFather: groomFather.trim(),
+              groomMother: groomMother.trim(),
+              ...(!brideFather.trim() && !brideMother.trim() && wedding.parentsNames?.brideParents
+                ? { brideParents: wedding.parentsNames.brideParents }
+                : {}),
+              ...(!groomFather.trim() && !groomMother.trim() && wedding.parentsNames?.groomParents
+                ? { groomParents: wedding.parentsNames.groomParents }
+                : {}),
             },
           }),
         });
@@ -826,6 +861,24 @@ export function PlannerThemeDesignTab({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={async () => {
+                setLocalRefreshing(true);
+                try {
+                  await Promise.resolve(onRefresh());
+                } finally {
+                  setLocalRefreshing(false);
+                }
+              }}
+              aria-label="Refresh theme studio"
+              data-tahoe-tooltip="Refresh"
+              className="tahoe-touch-target relative h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || localRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
           {wedding?.subdomainSlug && (
             <>
               <button
@@ -847,15 +900,20 @@ export function PlannerThemeDesignTab({
                   </>
                 )}
               </button>
-              <a
-                href={`/weds/${encodeURIComponent(wedding.subdomainSlug)}?replay=1`}
-                target="_blank"
-                rel="noreferrer"
-                className="tahoe-touch-target relative h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5"
+              <button
+                type="button"
+                onClick={() =>
+                  void openWeddingPreviewTab(
+                    wedding,
+                    typeof window !== 'undefined' ? window.location.host : '',
+                    'guest'
+                  )
+                }
+                className="tahoe-touch-target relative h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Preview as Guest</span>
                 <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              </button>
             </>
           )}
           <button
@@ -1142,49 +1200,81 @@ export function PlannerThemeDesignTab({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Partner 1 Name
+                    {wedding?.coupleNames?.partner1Role === 'groom'
+                      ? 'Groom Name'
+                      : wedding?.coupleNames?.partner1Role === 'partner'
+                        ? 'Partner 1 Name'
+                        : 'Bride Name'}
                   </span>
                   <input
                     type="text"
                     value={partner1}
                     onChange={(e) => setPartner1(e.target.value)}
-                    placeholder="e.g. Aarav"
+                    placeholder="e.g. Ananya"
                     className={WEDDING_SLATE_INPUT_CLASS}
                   />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Partner 2 Name
+                    {wedding?.coupleNames?.partner2Role === 'bride'
+                      ? 'Bride Name'
+                      : wedding?.coupleNames?.partner2Role === 'partner'
+                        ? 'Partner 2 Name'
+                        : 'Groom Name'}
                   </span>
                   <input
                     type="text"
                     value={partner2}
                     onChange={(e) => setPartner2(e.target.value)}
-                    placeholder="e.g. Diya"
+                    placeholder="e.g. Kabir"
                     className={WEDDING_SLATE_INPUT_CLASS}
                   />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Bride&rsquo;s Parents Line
+                    Bride&rsquo;s Father
                   </span>
                   <input
                     type="text"
-                    value={brideParents}
-                    onChange={(e) => setBrideParents(e.target.value)}
-                    placeholder="Smt. Sunita &amp; Shri Ramesh Sharma"
+                    value={brideFather}
+                    onChange={(e) => setBrideFather(e.target.value)}
+                    placeholder="e.g. Shri Ramesh Sharma"
                     className={WEDDING_SLATE_INPUT_CLASS}
                   />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Groom&rsquo;s Parents Line
+                    Bride&rsquo;s Mother
                   </span>
                   <input
                     type="text"
-                    value={groomParents}
-                    onChange={(e) => setGroomParents(e.target.value)}
-                    placeholder="Smt. Meera &amp; Shri Rajeev Patel"
+                    value={brideMother}
+                    onChange={(e) => setBrideMother(e.target.value)}
+                    placeholder="e.g. Smt. Sunita Sharma"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Groom&rsquo;s Father
+                  </span>
+                  <input
+                    type="text"
+                    value={groomFather}
+                    onChange={(e) => setGroomFather(e.target.value)}
+                    placeholder="e.g. Shri Rajeev Patel"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Groom&rsquo;s Mother
+                  </span>
+                  <input
+                    type="text"
+                    value={groomMother}
+                    onChange={(e) => setGroomMother(e.target.value)}
+                    placeholder="e.g. Smt. Meera Patel"
                     className={WEDDING_SLATE_INPUT_CLASS}
                   />
                 </label>
@@ -2067,15 +2157,20 @@ export function PlannerThemeDesignTab({
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 {wedding?.subdomainSlug && (
-                  <a
-                    href={`/weds/${encodeURIComponent(wedding.subdomainSlug)}?replay=1`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="tahoe-touch-target relative h-9 px-4 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white dark:bg-[#17181b] text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-[#1f2128] transition"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void openWeddingPreviewTab(
+                        wedding,
+                        typeof window !== 'undefined' ? window.location.host : '',
+                        'guest'
+                      )
+                    }
+                    className="tahoe-touch-target relative h-9 px-4 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white dark:bg-[#17181b] text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-[#1f2128] transition cursor-pointer"
                   >
                     <span>Preview as Guest</span>
                     <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  </button>
                 )}
                 <button
                   type="button"
@@ -2114,10 +2209,22 @@ export function PlannerThemeDesignTab({
                 normalizeThemeKey(themeKey) === 'royal_haveli' ||
                 normalizeThemeKey(themeKey) === 'royal_aangan_story' ? (
                   <RoyalHaveliInteractivePreview
-                    partner1={partner1 || wedding.coupleNames?.partner1 || 'Aarav'}
-                    partner2={partner2 || wedding.coupleNames?.partner2 || 'Diya'}
-                    brideParents={brideParents}
-                    groomParents={groomParents}
+                    partner1={partner1 || wedding.coupleNames?.partner1 || 'Ananya'}
+                    partner2={partner2 || wedding.coupleNames?.partner2 || 'Kabir'}
+                    brideParents={formatWeddingSideParentsLine(
+                      brideFather,
+                      brideMother,
+                      wedding.parentsNames?.brideParents
+                    )}
+                    groomParents={formatWeddingSideParentsLine(
+                      groomFather,
+                      groomMother,
+                      wedding.parentsNames?.groomParents
+                    )}
+                    brideFather={brideFather}
+                    brideMother={brideMother}
+                    groomFather={groomFather}
+                    groomMother={groomMother}
                     sacredCrest={sacredCrest}
                     venueCity={venueCity || wedding.venueCity || 'Udaipur'}
                     dateRangeLabel={dateRangeLabel}

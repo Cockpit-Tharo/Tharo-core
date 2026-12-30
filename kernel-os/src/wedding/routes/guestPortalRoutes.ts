@@ -183,7 +183,9 @@ async function resolveWeddingForGuestOrPlannerPreview(req: Request, slug: string
 
   if (wedding.isDemo || wedding.status === 'draft') {
     // Demo & Draft Guest Portals are 404 to the public, and render ONLY for a valid Planner session/preview.
-    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+      allowLocalDevBypass: true,
+    });
     if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
       return { wedding: null, isPlannerDemoPreview: false };
     }
@@ -218,7 +220,9 @@ router.get('/portal/resolve-token/:accessToken', async (req: Request, res: Respo
       return res.status(404).json({ error: 'Wedding not found.' });
     }
     if (wedding.isDemo || wedding.status === 'draft') {
-      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+        allowLocalDevBypass: true,
+      });
       if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
         return res.status(404).json({ error: 'Invitation link not found.' });
       }
@@ -429,20 +433,23 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
     // When `rsvpConfig.hidePrivateVenuesUntilRsvp` is ON, private ceremonies stay hidden
     // until the verified household has confirmed RSVP as well.
     const requireConfirmedForPrivate = Boolean(wedding?.rsvpConfig?.hidePrivateVenuesUntilRsvp);
-    const canRevealPrivateCeremonies =
-      isVerifiedSession && (!requireConfirmedForPrivate || household.rsvpStatus === 'confirmed');
-    const publicVisibleCeremonies = canRevealPrivateCeremonies
-      ? ceremonyView.visibleCeremonies
-      : (ceremonyView.visibleCeremonies || []).filter((c: any) => !c.isPrivate);
-    const hasPrivateCeremoniesCount = canRevealPrivateCeremonies
-      ? 0
-      : (ceremonyView.visibleCeremonies || []).filter((c: any) => Boolean(c.isPrivate)).length;
+    const { hasHouseholdAttendedCeremony } = await import('../utils/weddingStatusCanonical');
+    const canRevealPrivateCeremony = (c: any): boolean => {
+      if (!c?.isPrivate) return true;
+      if (!isVerifiedSession) return false;
+      if (!requireConfirmedForPrivate) return true;
+      return hasHouseholdAttendedCeremony(household, String(c._id));
+    };
+    const publicVisibleCeremonies = (ceremonyView.visibleCeremonies || []).filter(canRevealPrivateCeremony);
+    const hasPrivateCeremoniesCount = (ceremonyView.visibleCeremonies || []).filter(
+      (c: any) => !canRevealPrivateCeremony(c)
+    ).length;
     const publicOngoing =
-      canRevealPrivateCeremonies || !(ceremonyView.ongoingCeremony as any)?.isPrivate
+      !ceremonyView.ongoingCeremony || canRevealPrivateCeremony(ceremonyView.ongoingCeremony)
         ? ceremonyView.ongoingCeremony
         : null;
     const publicUpNext =
-      canRevealPrivateCeremonies || !(ceremonyView.upNextCeremony as any)?.isPrivate
+      !ceremonyView.upNextCeremony || canRevealPrivateCeremony(ceremonyView.upNextCeremony)
         ? ceremonyView.upNextCeremony
         : null;
     const [guestCoupleStory, guestRoyalHaveliMedia, guestCeremonyMediaMap] = await Promise.all([
@@ -1337,12 +1344,16 @@ router.get('/portal/:slug/g/:accessToken/calendar.ics', async (req: Request, res
   );
 
   const requireConfirmedForPrivateCal = Boolean(wedding?.rsvpConfig?.hidePrivateVenuesUntilRsvp);
+  const { hasHouseholdAttendedCeremony } = await import('../utils/weddingStatusCanonical');
+  const exportedCeremonies = (state.visibleCeremonies || []).filter((c: any) => {
+    if (!c?.isPrivate) return true;
+    if (!isVerifiedCalendarViewer) return false;
+    if (!requireConfirmedForPrivateCal) return true;
+    return hasHouseholdAttendedCeremony(household, String(c._id));
+  });
   const canRevealPrivateCal =
     isVerifiedCalendarViewer &&
-    (!requireConfirmedForPrivateCal || household.rsvpStatus === 'confirmed');
-  const exportedCeremonies = canRevealPrivateCal
-    ? state.visibleCeremonies
-    : (state.visibleCeremonies || []).filter((c: any) => !c.isPrivate);
+    (!requireConfirmedForPrivateCal || exportedCeremonies.some((c: any) => Boolean(c?.isPrivate)));
 
   const attendingOnly = req.query.attendingOnly === '1' || req.query.attendingOnly === 'true';
   const ics = buildHouseholdIcsCalendar(wedding, exportedCeremonies, {
@@ -1441,9 +1452,12 @@ async function resolveAuthenticatedPortalContext(req: Request, res: Response) {
     return null;
   }
 
-  const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+  const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+    allowLocalDevBypass: Boolean(wedding.isDemo || wedding.status === 'draft'),
+  });
   const isAgencyPlanner = Boolean(
-    planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
+    isPlannerDemoPreview ||
+      (planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)))
   );
   const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
 

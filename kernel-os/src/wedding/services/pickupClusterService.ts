@@ -1488,10 +1488,21 @@ export async function syncOfflineCrewActions(input: {
         continue;
       }
 
-      if (act.actionType === 'hamper_placed') room.hamperPlaced = true;
-      if (act.actionType === 'room_published') room.visibility = 'published';
-      if (act.actionType === 'room_checked_in') {
+      if (act.actionType === 'hamper_placed') {
+        room.hamperPlaced = true;
+        if (room.hamperStatus !== 'handed_over') {
+          room.hamperStatus = 'placed_in_room';
+        }
+        room.hamperUpdatedBy = pass.label || 'Crew Desk';
+        room.hamperUpdatedAt = new Date();
+      }
+      if (act.actionType === 'room_published' && room.visibility !== 'maintenance') {
+        room.visibility = 'published';
+      }
+      if (act.actionType === 'room_checked_in' && room.visibility !== 'maintenance') {
         room.visibility = 'checked_in';
+        room.keyHandedOver = true;
+        room.keyHandedOverAt = room.keyHandedOverAt || new Date();
         if (room.assignedHouseholdId) {
           touchedHouseholdIds.add(String(room.assignedHouseholdId));
         }

@@ -4,6 +4,7 @@ import type { PublicInviteCoverData } from '../../themes/types';
 import { weddingApiFetch, WeddingApiError } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { ROYAL_HAVELI_ASSETS } from './assets';
+import { getWeddingParentsLine } from '../../shared/consumerHelpers';
 import {
   EXTRA_CUSTOM_GALLERY_CHAPTERS,
   GALLERY_SLOT_PRESETS,
@@ -333,7 +334,14 @@ export interface RoyalHaveliPortalPayload {
     venueMapUrl?: string;
     audioUrl?: string;
     coupleNames?: { partner1?: string; partner2?: string };
-    parentsNames?: { brideParents?: string; groomParents?: string };
+    parentsNames?: {
+      brideFather?: string;
+      brideMother?: string;
+      groomFather?: string;
+      groomMother?: string;
+      brideParents?: string;
+      groomParents?: string;
+    };
     helpdeskContacts?: Array<{ role: string; name?: string; phoneE164: string }>;
     hospitalityDirectory?: {
       plannerConciergePhone?: string;
@@ -876,12 +884,8 @@ export function buildRoyalHaveliModel(params: {
   );
   const isPersonalized = Boolean(!scrubPersonalContext && (isVerified || hhNameRaw));
 
-  const parentsBride = weddingObj.parentsNames?.brideParents || '';
-  const parentsGroom = weddingObj.parentsNames?.groomParents || '';
   const parentsText =
-    parentsBride && parentsGroom
-      ? `${parentsBride} & ${parentsGroom}`
-      : parentsBride || parentsGroom || 'With the blessings of our elders and families';
+    getWeddingParentsLine(weddingObj) || 'With the blessings of our elders and families';
 
   // Media gallery construction (Explicit Royal Haveli slots -> Couple Story -> BTS Feed -> Cover Media -> Heirloom defaults)
   const rhMedia = weddingObj.royalHaveliMedia || cover.royalHaveliMedia || null;

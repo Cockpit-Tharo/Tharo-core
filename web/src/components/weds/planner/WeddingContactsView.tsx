@@ -10,6 +10,7 @@ import {
   PanelLeftClose,
   Pencil,
   Plus,
+  RefreshCw,
   Send,
   Sparkles,
   Trash2,
@@ -31,6 +32,7 @@ import {
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -60,7 +62,7 @@ import {
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
-import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
+import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { getWeddingStatusClass } from './WeddingStatusTheme';
 import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
@@ -69,6 +71,8 @@ interface WeddingContactsViewProps {
   activeWedding: any | null;
   showKpiWidgets: boolean;
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
+  onRefresh?: () => Promise<void> | void;
   onPromotedToWedding?: () => Promise<void> | void;
   onNavigateHouseholds?: () => void;
 }
@@ -86,6 +90,8 @@ export function WeddingContactsView({
   activeWedding,
   showKpiWidgets,
   isReadOnly = false,
+  isRefreshing = false,
+  onRefresh,
   onPromotedToWedding,
   onNavigateHouseholds,
 }: WeddingContactsViewProps) {
@@ -330,7 +336,7 @@ export function WeddingContactsView({
           title: c.fullName,
           subtitle: `${c.phoneE164}${c.familyTag ? ` · ${c.familyTag}` : ''}`,
           metric: `${sideLabel} · ${c.defaultOrigin || 'outstation'}`,
-          statusLabel: linked ? 'In Wedding' : 'Ready',
+          statusLabel: linked ? 'In Wedding' : 'Not Added',
           statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
           secondaryBadge: c.sourceFile || undefined,
           domainGroup: sideLabel,
@@ -669,308 +675,374 @@ export function WeddingContactsView({
     }
   };
 
-  const editContactBlocks: SalonPagedFormBlock[] = [
+  const editContactBlocks: WeddingPagedFormBlock[] = [
     {
-      id: 'edit-single-contact',
-      pageGroup: 0,
+      id: 'edit-c-name',
       content: (
-        <div className="space-y-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Full Name</span>
-            <input
-              type="text"
-              required
-              value={editName}
-              onChange={(e) => {
-                editDirtyRef.current = true;
-                setEditName(e.target.value);
-              }}
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">WhatsApp Mobile</span>
-            <input
-              type="tel"
-              required
-              value={editPhone}
-              onChange={(e) => {
-                editDirtyRef.current = true;
-                setEditPhone(e.target.value);
-              }}
-              placeholder="+91 98201 11222"
-              className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
-            />
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Side</span>
-              <SalonSelect
-                value={editSide}
-                onChange={(e) => {
-                  editDirtyRef.current = true;
-                  setEditSide(e.target.value as any);
-                }}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="bride">Bride Side</option>
-                <option value="groom">Groom Side</option>
-                <option value="both">Both</option>
-              </SalonSelect>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Origin Tier</span>
-              <SalonSelect
-                value={editOrigin}
-                onChange={(e) => {
-                  editDirtyRef.current = true;
-                  setEditOrigin(e.target.value as any);
-                }}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="outstation">Outstation</option>
-                <option value="nri">NRI</option>
-                <option value="local">Local</option>
-              </SalonSelect>
-            </label>
-          </div>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Tag</span>
-            <input
-              type="text"
-              value={editFamilyTag}
-              onChange={(e) => {
-                editDirtyRef.current = true;
-                setEditFamilyTag(e.target.value);
-              }}
-              placeholder="e.g. Mama Side, Jaipur Office"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-              Sub-Tags (comma-separated)
-            </span>
-            <input
-              type="text"
-              value={editCustomTags}
-              onChange={(e) => {
-                editDirtyRef.current = true;
-                setEditCustomTags(e.target.value);
-              }}
-              placeholder="e.g. Priority Flight, Haldi Dance"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Email</span>
-            <input
-              type="email"
-              value={editEmail}
-              onChange={(e) => {
-                editDirtyRef.current = true;
-                setEditEmail(e.target.value);
-              }}
-              placeholder="guest@example.com"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Notes</span>
-            <input
-              type="text"
-              value={editNotes}
-              onChange={(e) => {
-                editDirtyRef.current = true;
-                setEditNotes(e.target.value);
-              }}
-              placeholder="Relationship or hospitality note"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-        </div>
-      ),
-    },
-  ];
-
-  const promoteBlocks: SalonPagedFormBlock[] = [
-    {
-      id: 'promote-settings',
-      pageGroup: 0,
-      content: (
-        <div className="space-y-3">
-          <div className="rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 text-xs text-slate-700 dark:text-zinc-200">
-            Promoting <strong className="tabular-nums">{selectedIds.length}</strong> contacts into{' '}
-            <strong>{activeWedding?.title || 'Active Wedding'}</strong>.
-          </div>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-              Assign Invite Tier (Ceremonies &amp; Seat Cap)
-            </span>
-            <SalonSelect
-              aria-label="Invite Tier"
-              value={promoteTierId}
-              onChange={(e) => setPromoteTierId(e.target.value)}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-            >
-              <option value="">All Ceremonies (Default Sahparivar)</option>
-              {(activeWedding?.inviteTiers || []).map((t: any) => (
-                <option key={t.tierId} value={t.tierId}>
-                  {t.label}
-                </option>
-              ))}
-            </SalonSelect>
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-              WhatsApp Dispatch Wave
-            </span>
-            <SalonSelect
-              aria-label="WhatsApp Dispatch Wave"
-              value={promoteWave}
-              onChange={(e) => setPromoteWave(e.target.value)}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-            >
-              {WAVE_OPTIONS.map((w) => (
-                <option key={w.value} value={w.value}>
-                  {w.label}
-                </option>
-              ))}
-            </SalonSelect>
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                Side Override
-              </span>
-              <SalonSelect
-                aria-label="Side Override"
-                value={promoteSideOverride}
-                onChange={(e) => setPromoteSideOverride(e.target.value)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="">Keep Contact Default</option>
-                <option value="bride">Bride Side</option>
-                <option value="groom">Groom Side</option>
-                <option value="both">Both Families</option>
-              </SalonSelect>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                Guest Geography
-              </span>
-              <SalonSelect
-                aria-label="Origin Override"
-                value={promoteOriginOverride}
-                onChange={(e) => setPromoteOriginOverride(e.target.value)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="">Keep Contact Default</option>
-                <option value="outstation">Outstation</option>
-                <option value="nri">NRI / International</option>
-                <option value="local">Local / City</option>
-              </SalonSelect>
-            </label>
-          </div>
-          <WeddingTahoeToggle
-            compact
-            checked={groupSharedPhones}
-            onChange={setGroupSharedPhones}
-            label="Group shared mobile numbers into 1 Household"
-            description="Recommended for Indian families sharing one parent's WhatsApp number"
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Full Name</span>
+          <input
+            type="text"
+            required
+            value={editName}
+            onChange={(e) => {
+              editDirtyRef.current = true;
+              setEditName(e.target.value);
+            }}
+            className={WEDDING_SLATE_INPUT_CLASS}
           />
+        </label>
+      ),
+    },
+    {
+      id: 'edit-c-phone',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">WhatsApp Mobile</span>
+          <input
+            type="tel"
+            required
+            value={editPhone}
+            onChange={(e) => {
+              editDirtyRef.current = true;
+              setEditPhone(e.target.value);
+            }}
+            placeholder="+91 98201 11222"
+            className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'edit-c-side-origin',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Side</span>
+            <SalonSelect
+              value={editSide}
+              onChange={(e) => {
+                editDirtyRef.current = true;
+                setEditSide(e.target.value as any);
+              }}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="bride">Bride Side</option>
+              <option value="groom">Groom Side</option>
+              <option value="both">Both</option>
+            </SalonSelect>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Origin Tier</span>
+            <SalonSelect
+              value={editOrigin}
+              onChange={(e) => {
+                editDirtyRef.current = true;
+                setEditOrigin(e.target.value as any);
+              }}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="outstation">Outstation</option>
+              <option value="nri">NRI</option>
+              <option value="local">Local</option>
+            </SalonSelect>
+          </label>
         </div>
+      ),
+    },
+    {
+      id: 'edit-c-tag',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Tag</span>
+          <input
+            type="text"
+            value={editFamilyTag}
+            onChange={(e) => {
+              editDirtyRef.current = true;
+              setEditFamilyTag(e.target.value);
+            }}
+            placeholder="e.g. Mama Side, Jaipur Office"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'edit-c-subtags',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+            Sub-Tags (comma-separated)
+          </span>
+          <input
+            type="text"
+            value={editCustomTags}
+            onChange={(e) => {
+              editDirtyRef.current = true;
+              setEditCustomTags(e.target.value);
+            }}
+            placeholder="e.g. Priority Flight, Haldi Dance"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'edit-c-email',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Email</span>
+          <input
+            type="email"
+            value={editEmail}
+            onChange={(e) => {
+              editDirtyRef.current = true;
+              setEditEmail(e.target.value);
+            }}
+            placeholder="guest@example.com"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'edit-c-notes',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Notes</span>
+          <input
+            type="text"
+            value={editNotes}
+            onChange={(e) => {
+              editDirtyRef.current = true;
+              setEditNotes(e.target.value);
+            }}
+            placeholder="Relationship or hospitality note"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
       ),
     },
   ];
 
-  const addContactBlocks: SalonPagedFormBlock[] = [
+  const promoteBlocks: WeddingPagedFormBlock[] = [
     {
-      id: 'add-single-contact',
-      pageGroup: 0,
+      id: 'promote-banner',
       content: (
-        <div className="space-y-3">
+        <div className="rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 text-xs text-slate-700 dark:text-zinc-200">
+          Promoting <strong className="tabular-nums">{selectedIds.length}</strong> contacts into{' '}
+          <strong>{activeWedding?.title || 'Active Wedding'}</strong>.
+        </div>
+      ),
+    },
+    {
+      id: 'promote-tier',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+            Assign Invite Tier (Ceremonies &amp; Seat Cap)
+          </span>
+          <SalonSelect
+            aria-label="Invite Tier"
+            value={promoteTierId}
+            onChange={(e) => setPromoteTierId(e.target.value)}
+            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+          >
+            <option value="">All Ceremonies (Default Sahparivar)</option>
+            {(activeWedding?.inviteTiers || []).map((t: any) => (
+              <option key={t.tierId} value={t.tierId}>
+                {t.label}
+              </option>
+            ))}
+          </SalonSelect>
+        </label>
+      ),
+    },
+    {
+      id: 'promote-wave',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+            WhatsApp Dispatch Wave
+          </span>
+          <SalonSelect
+            aria-label="WhatsApp Dispatch Wave"
+            value={promoteWave}
+            onChange={(e) => setPromoteWave(e.target.value)}
+            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+          >
+            {WAVE_OPTIONS.map((w) => (
+              <option key={w.value} value={w.value}>
+                {w.label}
+              </option>
+            ))}
+          </SalonSelect>
+        </label>
+      ),
+    },
+    {
+      id: 'promote-overrides',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Full Name</span>
-            <input
-              type="text"
-              required
-              value={addName}
-              onChange={(e) => setAddName(e.target.value)}
-              placeholder="e.g. Rajesh Verma"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">WhatsApp Mobile</span>
-            <input
-              type="tel"
-              required
-              value={addPhone}
-              onChange={(e) => setAddPhone(e.target.value)}
-              placeholder="+91 98201 11222"
-              className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
-            />
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Side</span>
-              <SalonSelect
-                value={addSide}
-                onChange={(e) => setAddSide(e.target.value as any)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="bride">Bride Side</option>
-                <option value="groom">Groom Side</option>
-                <option value="both">Both</option>
-              </SalonSelect>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Origin Tier</span>
-              <SalonSelect
-                value={addOrigin}
-                onChange={(e) => setAddOrigin(e.target.value as any)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="outstation">Outstation</option>
-                <option value="nri">NRI</option>
-                <option value="local">Local</option>
-              </SalonSelect>
-            </label>
-          </div>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Tag (Optional)</span>
-            <input
-              type="text"
-              value={addTag}
-              onChange={(e) => setAddTag(e.target.value)}
-              placeholder="e.g. Mama Side, Jaipur Office, College Friends"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+              Side Override
+            </span>
+            <SalonSelect
+              aria-label="Side Override"
+              value={promoteSideOverride}
+              onChange={(e) => setPromoteSideOverride(e.target.value)}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="">Keep Contact Default</option>
+              <option value="bride">Bride Side</option>
+              <option value="groom">Groom Side</option>
+              <option value="both">Both Families</option>
+            </SalonSelect>
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-              Sub-Tags (Optional, comma-separated)
+              Guest Geography
             </span>
-            <input
-              type="text"
-              value={addCustomTags}
-              onChange={(e) => setAddCustomTags(e.target.value)}
-              placeholder="e.g. NRI Desk, Sangeet Lead"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Email (Optional)</span>
-            <input
-              type="email"
-              value={addEmail}
-              onChange={(e) => setAddEmail(e.target.value)}
-              placeholder="guest@example.com"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
+            <SalonSelect
+              aria-label="Origin Override"
+              value={promoteOriginOverride}
+              onChange={(e) => setPromoteOriginOverride(e.target.value)}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="">Keep Contact Default</option>
+              <option value="outstation">Outstation</option>
+              <option value="nri">NRI / International</option>
+              <option value="local">Local / City</option>
+            </SalonSelect>
           </label>
         </div>
+      ),
+    },
+    {
+      id: 'promote-group-phones',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={groupSharedPhones}
+          onChange={setGroupSharedPhones}
+          label="Group shared mobile numbers into 1 Household"
+          description="Recommended for Indian families sharing one parent's WhatsApp number"
+        />
+      ),
+    },
+  ];
+
+  const addContactBlocks: WeddingPagedFormBlock[] = [
+    {
+      id: 'add-c-name',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Full Name</span>
+          <input
+            type="text"
+            required
+            value={addName}
+            onChange={(e) => setAddName(e.target.value)}
+            placeholder="e.g. Rajesh Verma"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'add-c-phone',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">WhatsApp Mobile</span>
+          <input
+            type="tel"
+            required
+            value={addPhone}
+            onChange={(e) => setAddPhone(e.target.value)}
+            placeholder="+91 98201 11222"
+            className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'add-c-side-origin',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Side</span>
+            <SalonSelect
+              value={addSide}
+              onChange={(e) => setAddSide(e.target.value as any)}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="bride">Bride Side</option>
+              <option value="groom">Groom Side</option>
+              <option value="both">Both</option>
+            </SalonSelect>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Origin Tier</span>
+            <SalonSelect
+              value={addOrigin}
+              onChange={(e) => setAddOrigin(e.target.value as any)}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="outstation">Outstation</option>
+              <option value="nri">NRI</option>
+              <option value="local">Local</option>
+            </SalonSelect>
+          </label>
+        </div>
+      ),
+    },
+    {
+      id: 'add-c-tag',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Tag (Optional)</span>
+          <input
+            type="text"
+            value={addTag}
+            onChange={(e) => setAddTag(e.target.value)}
+            placeholder="e.g. Mama Side, Jaipur Office, College Friends"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'add-c-subtags',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+            Sub-Tags (Optional, comma-separated)
+          </span>
+          <input
+            type="text"
+            value={addCustomTags}
+            onChange={(e) => setAddCustomTags(e.target.value)}
+            placeholder="e.g. NRI Desk, Sangeet Lead"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'add-c-email',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Email (Optional)</span>
+          <input
+            type="email"
+            value={addEmail}
+            onChange={(e) => setAddEmail(e.target.value)}
+            placeholder="guest@example.com"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
       ),
     },
   ];
@@ -1131,7 +1203,7 @@ export function WeddingContactsView({
                 title="Wedding Status"
                 isOpen={statusOpen}
                 onToggle={() => setStatusOpen((v) => !v)}
-                summary={statusFilter === 'all' ? 'All' : statusFilter === 'unpromoted' ? 'Ready' : 'In Wedding'}
+                summary={statusFilter === 'all' ? 'All' : statusFilter === 'unpromoted' ? 'Not Added' : 'In Wedding'}
               >
                 <div className="space-y-1">
                   {[
@@ -1313,7 +1385,7 @@ export function WeddingContactsView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -1322,6 +1394,13 @@ export function WeddingContactsView({
                   activeCount={activeFilterCount}
                 />
               )}
+              <SalonToolbarSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search contacts, phone, or tag"
+                compact={filterController.isSearchCompact}
+                className="flex-1 min-w-0 max-w-[320px]"
+              />
               {!isReadOnly && filteredReadyCount > 0 && (
                 <button
                   type="button"
@@ -1332,13 +1411,7 @@ export function WeddingContactsView({
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
-              <SalonToolbarSearch
-                value={search}
-                onChange={setSearch}
-                placeholder="Search contacts, phone, or tag"
-                compact={filterController.isSearchCompact}
-              />
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={contacts.length}
                 currentPage={safePage}
@@ -1348,16 +1421,6 @@ export function WeddingContactsView({
               />
               <SalonToolbarOverflowMenu
                 compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                viewToggle={{
-                  layoutId: 'wedding-contacts-view',
-                  ariaLabel: 'Contacts layout',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ]),
-                }}
                 items={
                   !isReadOnly
                     ? [
@@ -1381,6 +1444,37 @@ export function WeddingContactsView({
                       ]
                     : []
                 }
+              />
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      loading || isRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh contacts"
+                title="Refresh contacts"
+                onClick={async () => {
+                  await Promise.all([
+                    loadContacts(),
+                    Promise.resolve(onRefresh ? onRefresh() : undefined),
+                  ]);
+                }}
+              />
+              <SalonToolbarOverflowMenu
+                compact={false}
+                viewToggle={{
+                  layoutId: 'wedding-contacts-view',
+                  ariaLabel: 'Contacts layout',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ]),
+                }}
+                items={[]}
               />
               {!isReadOnly && (selectedIds.length > 0 && activeWedding ? (
                 <SalonToolbarPrimaryButton
@@ -1620,7 +1714,7 @@ export function WeddingContactsView({
                                         : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
                                     }`}
                                   >
-                                    {linked ? 'In Wedding' : 'Ready'}
+                                    {linked ? 'In Wedding' : 'Not Added'}
                                   </span>
                                 </td>
                                 <td className="py-2.5 px-3 text-center align-middle">
@@ -1712,7 +1806,7 @@ export function WeddingContactsView({
                                     : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
                                 }`}
                               >
-                                {linked ? 'In Wedding' : 'Ready'}
+                                {linked ? 'In Wedding' : 'Not Added'}
                               </span>
                             </div>
                             <p className="text-[11px] capitalize text-slate-600 dark:text-zinc-300">
@@ -1941,7 +2035,7 @@ export function WeddingContactsView({
           )}
 
           {drawerMode === 'edit' && inspectingContact && (
-            <SalonPagedForm
+            <WeddingPagedForm
               resetKey={`edit-contact-${inspectingContact._id}`}
               blocks={editContactBlocks}
               onSubmit={handleEditContact}
@@ -2070,7 +2164,7 @@ export function WeddingContactsView({
           )}
 
           {drawerMode === 'promote' && (
-            <SalonPagedForm
+            <WeddingPagedForm
               resetKey={`promote-${selectedIds.length}`}
               blocks={promoteBlocks}
               onSubmit={handlePromoteSelected}
@@ -2083,7 +2177,7 @@ export function WeddingContactsView({
           )}
 
           {drawerMode === 'add' && (
-            <SalonPagedForm
+            <WeddingPagedForm
               resetKey={`add-contact-${drawerMode}`}
               blocks={addContactBlocks}
               onSubmit={handleAddSingleContact}

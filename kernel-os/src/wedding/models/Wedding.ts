@@ -378,11 +378,20 @@ export interface IWedding extends Document {
   coupleNames: {
     partner1: string;
     partner2: string;
+    partner1Role?: 'bride' | 'groom' | 'partner';
+    partner2Role?: 'bride' | 'groom' | 'partner';
   };
   parentsNames?: {
+    brideFather?: string;
+    brideMother?: string;
+    groomFather?: string;
+    groomMother?: string;
     brideParents?: string;
     groomParents?: string;
   };
+  hashtag?: string;
+  estimatedGuests?: number;
+  estimatedRoomBlocks?: number;
   subdomainSlug: string;
   customDomain?: string | null;
   startDate: Date;
@@ -391,6 +400,7 @@ export interface IWedding extends Document {
   community?: WeddingCommunity;
   customCommunityLabel?: string;
   dietaryPreset?: 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom';
+  dietaryPresets?: string[];
   venueCountry?: string;
   venueName?: string;
   venueMapUrl?: string;
@@ -432,6 +442,10 @@ export interface IWedding extends Document {
     status: 'not_started' | 'submitted' | 'applied';
     submittedAt?: Date;
     submittedByName?: string;
+    brideFather?: string;
+    brideMother?: string;
+    groomFather?: string;
+    groomMother?: string;
     brideParents?: string;
     groomParents?: string;
     sacredCrest?: string;
@@ -658,11 +672,20 @@ const WeddingSchema = new Schema<IWedding>(
     coupleNames: {
       partner1: { type: String, required: true, trim: true },
       partner2: { type: String, required: true, trim: true },
+      partner1Role: { type: String, enum: ['bride', 'groom', 'partner'], default: 'bride' },
+      partner2Role: { type: String, enum: ['bride', 'groom', 'partner'], default: 'groom' },
     },
     parentsNames: {
+      brideFather: { type: String, trim: true },
+      brideMother: { type: String, trim: true },
+      groomFather: { type: String, trim: true },
+      groomMother: { type: String, trim: true },
       brideParents: { type: String, trim: true },
       groomParents: { type: String, trim: true },
     },
+    hashtag: { type: String, trim: true, maxlength: 64 },
+    estimatedGuests: { type: Number, min: 0, max: 50000 },
+    estimatedRoomBlocks: { type: Number, min: 0, max: 10000 },
     subdomainSlug: { type: String, required: true, unique: true, lowercase: true, trim: true },
     customDomain: { type: String, default: undefined, lowercase: true, trim: true },
     startDate: { type: Date, required: true },
@@ -678,6 +701,10 @@ const WeddingSchema = new Schema<IWedding>(
       type: String,
       enum: ['pure_veg', 'jain', 'non_veg_bar', 'custom'],
       default: 'custom',
+    },
+    dietaryPresets: {
+      type: [String],
+      default: [],
     },
     venueCountry: { type: String, trim: true, uppercase: true, default: 'IN' },
     venueName: { type: String, trim: true },
@@ -794,6 +821,10 @@ const WeddingSchema = new Schema<IWedding>(
       },
       submittedAt: { type: Date },
       submittedByName: { type: String, trim: true },
+      brideFather: { type: String, trim: true },
+      brideMother: { type: String, trim: true },
+      groomFather: { type: String, trim: true },
+      groomMother: { type: String, trim: true },
       brideParents: { type: String, trim: true },
       groomParents: { type: String, trim: true },
       sacredCrest: { type: String, trim: true },

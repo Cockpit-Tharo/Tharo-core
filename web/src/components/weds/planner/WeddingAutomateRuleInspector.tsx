@@ -657,7 +657,6 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
                         >
                           <option value="all">All Non-Declined</option>
                           <option value="pending">Pending RSVP Only</option>
-                          <option value="maybe">Maybe RSVP Only</option>
                           <option value="confirmed">Confirmed Only</option>
                         </SalonSelect>
                       </label>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl } from '@/weds/lib/routing';
+import { doesHouseholdNeedRoom } from '../shared/weddingStatusCanonical';
 import {
   useActiveWeddingBundle,
   WEDDING_ACTIVE_CHANGED_EVENT,
@@ -288,10 +289,7 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
 
       const assignedRoom = roomByHouseholdId.get(hhId) || null;
       const assignedPickup = batchByHouseholdId.get(hhId) || null;
-      const needsRoomFlag =
-        !assignedRoom &&
-        (hh.needsRoom === 'yes' ||
-          (hh.needsRoom !== 'own_stay' && hh.needsRoom !== 'not_needed' && hh.guestOrigin !== 'local'));
+      const needsRoomFlag = !assignedRoom && doesHouseholdNeedRoom(hh);
       const needsPickupFlag = !assignedPickup && hh.needsPickup === 'yes';
 
       list.push({
@@ -559,9 +557,9 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
   );
 
   const applyRsvpStatus = useCallback(
-    async (thread: WeddingChatThread, mode: 'attending' | 'maybe' | 'declined', replyId?: string | null) => {
+    async (thread: WeddingChatThread, mode: 'attending' | 'pending' | 'declined', replyId?: string | null) => {
       if (!wedding?._id || !thread.householdId) return;
-      if (replyId) {
+      if (replyId && mode !== 'pending') {
         await weddingApiFetch(
           `/planner/weddings/${encodeURIComponent(wedding._id)}/replies/${encodeURIComponent(replyId)}/apply`,
           {
@@ -573,7 +571,7 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
           }
         );
       } else {
-        const rsvpStatus = mode === 'attending' ? 'confirmed' : mode === 'maybe' ? 'maybe' : 'declined';
+        const rsvpStatus = mode === 'attending' ? 'confirmed' : mode === 'pending' ? 'pending' : 'declined';
         await weddingApiFetch(
           `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(thread.householdId)}`,
           {

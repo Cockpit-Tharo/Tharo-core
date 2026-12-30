@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { getWeddingParentSides } from '../shared/consumerHelpers';
 
 export interface WeddingSetupProgressStripProps {
   wedding: any;
@@ -42,8 +43,9 @@ export function WeddingSetupProgressStrip({
       wedding.inviteHeroVideo?.storageKey ||
       (Array.isArray(wedding.inviteHeroSlides) && wedding.inviteHeroSlides.length > 0)
   );
+  const parentSides = getWeddingParentSides(wedding);
   const step2Done = Boolean(
-    (wedding.parentsNames?.brideParents || wedding.parentsNames?.groomParents) &&
+    (parentSides.brideDisplay || parentSides.groomDisplay) &&
       wedding.venueCity &&
       ceremoniesCount > 0 &&
       (wedding.hospitalityDirectory?.hotelDeskPhone ||

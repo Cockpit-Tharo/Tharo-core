@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { IPhone18ProFrame } from '../themes/IPhone18ProFrame';
 import { ROYAL_HAVELI_ASSETS } from '../guest/royal-haveli/assets';
+import { formatWeddingSideParentsLine } from '../shared/consumerHelpers';
 import { SHEHNAI_PRELUDE } from '../guest/royal-haveli/royalHaveliCopy';
 import type { RoyalHaveliEtiquetteDraft } from './PlannerRoyalHaveliEtiquettePanel';
 import type { RoyalHaveliMediaDraft } from './PlannerRoyalHaveliStudioPanel';
@@ -51,6 +52,10 @@ interface RoyalHaveliInteractivePreviewProps {
   partner2: string;
   brideParents?: string;
   groomParents?: string;
+  brideFather?: string;
+  brideMother?: string;
+  groomFather?: string;
+  groomMother?: string;
   sacredCrest: string;
   venueCity: string;
   dateRangeLabel: string;
@@ -102,6 +107,10 @@ export function RoyalHaveliInteractivePreview({
   partner2,
   brideParents,
   groomParents,
+  brideFather,
+  brideMother,
+  groomFather,
+  groomMother,
   sacredCrest,
   venueCity,
   dateRangeLabel,
@@ -126,10 +135,20 @@ export function RoyalHaveliInteractivePreview({
       ? etiquette.invocationLines.filter((l) => l.trim())
       : [sacredCrest.trim() || '|| श्री गणेशाय नमः ||'];
 
+  const resolvedBrideParents = formatWeddingSideParentsLine(
+    brideFather,
+    brideMother,
+    brideParents
+  );
+  const resolvedGroomParents = formatWeddingSideParentsLine(
+    groomFather,
+    groomMother,
+    groomParents
+  );
   const parentsSummary =
-    brideParents?.trim() && groomParents?.trim()
-      ? `${brideParents.trim()} & ${groomParents.trim()}`
-      : brideParents?.trim() || groomParents?.trim() || 'Together with their loving families';
+    resolvedBrideParents && resolvedGroomParents
+      ? `${resolvedBrideParents} & ${resolvedGroomParents}`
+      : resolvedBrideParents || resolvedGroomParents || 'Together with their loving families';
 
   const storyEyebrow = etiquette.storyEyebrow?.trim() || 'Our Story';
   const storyBody =

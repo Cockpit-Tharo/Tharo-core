@@ -768,6 +768,10 @@ export function sanitizeHospQuestionsInput(rawList: any[]): IHospQuestionConfig[
 export function buildDefaultRoyalHaveliEtiquette(opts: {
   partner1?: string;
   partner2?: string;
+  brideFather?: string;
+  brideMother?: string;
+  groomFather?: string;
+  groomMother?: string;
   brideParents?: string;
   groomParents?: string;
   venueCity?: string;
@@ -777,8 +781,20 @@ export function buildDefaultRoyalHaveliEtiquette(opts: {
   const p2 = String(opts.partner2 || 'Diya').trim() || 'Diya';
   const city = String(opts.venueCity || 'Udaipur').trim() || 'Udaipur';
   const crest = String(opts.sacredCrest || '|| श्री गणेशाय नमः ||').trim() || '|| श्री गणेशाय नमः ||';
-  const brideParents = String(opts.brideParents || 'Smt. Kavita & Shri Rajeshwar Singhania').trim();
-  const groomParents = String(opts.groomParents || 'Smt. Meenakshi & Shri Devendra Malhotra').trim();
+  const joinedBride =
+    opts.brideMother?.trim() && opts.brideFather?.trim()
+      ? `${opts.brideMother.trim()} & ${opts.brideFather.trim()}`
+      : opts.brideMother?.trim() || opts.brideFather?.trim() || '';
+  const joinedGroom =
+    opts.groomMother?.trim() && opts.groomFather?.trim()
+      ? `${opts.groomMother.trim()} & ${opts.groomFather.trim()}`
+      : opts.groomMother?.trim() || opts.groomFather?.trim() || '';
+  const brideParents = String(
+    joinedBride || opts.brideParents || 'Smt. Kavita & Shri Rajeshwar Singhania'
+  ).trim();
+  const groomParents = String(
+    joinedGroom || opts.groomParents || 'Smt. Meenakshi & Shri Devendra Malhotra'
+  ).trim();
 
   return {
     invocationLines: [crest, 'वक्रतुण्ड महाकाय सूर्यकोटि समप्रभ'],

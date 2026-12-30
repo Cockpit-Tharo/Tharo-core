@@ -41,6 +41,7 @@ import {
   SalonListPagination,
   SalonSortableHeader,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -69,7 +70,7 @@ import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspect
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
-import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
+import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { CeremonyAttireSwatches } from '../themes/sharedPrimitives';
@@ -94,6 +95,7 @@ interface WeddingCeremoniesViewProps {
   catering: any;
   showKpiWidgets: boolean;
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
 }
 
@@ -228,8 +230,10 @@ export function WeddingCeremoniesView({
   catering,
   showKpiWidgets,
   isReadOnly = false,
+  isRefreshing = false,
   onRefresh,
 }: WeddingCeremoniesViewProps) {
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const venueTimezone = String(wedding?.venueTimezone || 'Asia/Kolkata');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -462,9 +466,16 @@ export function WeddingCeremoniesView({
       if (privacyFilter === 'public' && c.isPrivate) return false;
       if (phaseFilter !== 'all' && String(c.phaseKey || 'custom') !== phaseFilter) return false;
       if (stateFilter !== 'all') {
-        const st = String(c.state || 'scheduled');
-        if (stateFilter === 'scheduled' && (st === 'live' || st === 'completed')) return false;
-        if (stateFilter !== 'scheduled' && st !== stateFilter) return false;
+        const rawSt = String(c.state || 'scheduled').toLowerCase();
+        const st =
+          rawSt === 'ended' || rawSt === 'completed'
+            ? 'completed'
+            : rawSt === 'live' || rawSt === 'ongoing' || rawSt === 'in_progress'
+            ? 'live'
+            : 'scheduled';
+        if (stateFilter === 'scheduled' && st !== 'scheduled') return false;
+        if (stateFilter === 'live' && st !== 'live') return false;
+        if (stateFilter === 'completed' && st !== 'completed') return false;
       }
       if (!q) return true;
       return (
@@ -527,8 +538,8 @@ export function WeddingCeremoniesView({
           }
         );
         const labelMap: Record<typeof payload.action, string> = {
-          live: 'Marked ceremony as Live Now.',
-          completed: 'Marked ceremony as Ended.',
+          live: 'Marked ceremony as Live.',
+          completed: 'Marked ceremony as Completed.',
           delay: `Delayed ceremony by +${payload.delayMinutes || 30} min${
             payload.notifyAttendingGuests ? ' and queued guest alerts.' : '.'
           }`,
@@ -767,11 +778,11 @@ export function WeddingCeremoniesView({
     setPureVegOnly(Boolean(ceremony.rsvpOverrides?.pureVegOnly));
     setServesFood(ceremony.servesFood !== false);
     const derivedServesBar =
-      !Boolean(ceremony.rsvpOverrides?.barDisabled) &&
-      (typeof ceremony.servesBar === 'boolean'
-        ? ceremony.servesBar
-        : ['sangeet', 'reception'].includes(String(ceremony.phaseKey || '')) &&
-          !Boolean(ceremony.isSolemnRitual));
+      typeof ceremony.servesBar === 'boolean'
+        ? ceremony.servesBar && !Boolean(ceremony.rsvpOverrides?.barDisabled)
+        : !Boolean(ceremony.rsvpOverrides?.barDisabled) &&
+          ['sangeet', 'reception'].includes(String(ceremony.phaseKey || '')) &&
+          !Boolean(ceremony.isSolemnRitual);
     setServesBar(derivedServesBar);
     setSkipRsvp(Boolean(ceremony.rsvpOverrides?.skipRsvp));
     setStrictStartTime(Boolean(ceremony.strictStartTime));
@@ -861,7 +872,7 @@ export function WeddingCeremoniesView({
         layoutStyle: layoutStyle || null,
         servesFood,
         servesBar,
-        rsvpOverrides: { pureVegOnly: servesFood ? pureVegOnly : false, barDisabled: !servesBar, skipRsvp },
+        rsvpOverrides: { pureVegOnly, barDisabled: !servesBar, skipRsvp },
         contingencies: cleanedContingencies,
       };
 
@@ -1021,23 +1032,27 @@ export function WeddingCeremoniesView({
     return { viewCer, cid, headcount, invitedFams, invitedMembersCount, matchingTiers };
   }, [drawerMode, editingId, ceremonies, cateringPerCeremonyById, ceremonyIndexMeta, wedding?.inviteTiers]);
 
-  const ceremonyFormBlocks: SalonPagedFormBlock[] = useMemo(() => [
+  const ceremonyFormBlocks: WeddingPagedFormBlock[] = useMemo(() => [
     {
-      id: 'ceremony-basics',
-      pageGroup: 0,
+      id: 'cer-title',
       content: (
-        <div className="space-y-2.5">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Ceremony Title</span>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Sunset Mehendi & Folk Hi-Tea"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Ceremony Title</span>
+          <input
+            type="text"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Sunset Mehendi & Folk Hi-Tea"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'cer-type-layout',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
           <div className="flex flex-col gap-1">
             <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
               Ceremony Type
@@ -1055,606 +1070,690 @@ export function WeddingCeremoniesView({
               <option value="custom">Custom Celebration</option>
             </SalonSelect>
           </div>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-              Poetic Subtitle (Optional)
-            </span>
-            <input
-              type="text"
-              value={poeticSubtitle}
-              onChange={(e) => setPoeticSubtitle(e.target.value)}
-              placeholder="e.g. A Ritual of Faith, Joy & Devotion"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
           <div className="flex flex-col gap-1">
             <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-              Royal Haveli Layout Style
+              Card Layout
             </span>
             <SalonSelect
               value={layoutStyle}
               onChange={(e) => setLayoutStyle(e.target.value as '' | 'arch' | 'silk_scroll')}
               className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
-              <option value="">Auto (Story Default)</option>
-              <option value="arch">Carved Sandstone Arch</option>
-              <option value="silk_scroll">Royal Silk Scroll Banner</option>
+              <option value="">Auto Default</option>
+              <option value="arch">Sandstone Arch</option>
+              <option value="silk_scroll">Silk Scroll</option>
             </SalonSelect>
           </div>
-          <div className="grid grid-cols-1 gap-2.5">
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Date &amp; Time</span>
-                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{venueTimezone}</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <SalonDatePicker
-                  value={startTimeInput.slice(0, 10)}
-                  onChange={(e) => {
-                    const nextDate = e.target.value;
-                    const t = startTimeInput.slice(11, 16) || '16:00';
-                    setStartTimeInput(`${nextDate}T${t}`);
-                    const endDatePart = endTimeInput.slice(0, 10);
-                    const endTimePart = endTimeInput.slice(11, 16) || '20:00';
-                    if (!endDatePart || endDatePart < nextDate) {
-                      setEndTimeInput(
-                        `${endTimePart <= t ? shiftDateOnlyString(nextDate, 1) : nextDate}T${endTimePart}`
-                      );
-                    }
-                  }}
-                  className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
-                />
-                <SalonTimePicker
-                  value={startTimeInput.slice(11, 16) || '16:00'}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const d = startTimeInput.slice(0, 10) || new Date().toISOString().slice(0, 10);
-                    setStartTimeInput(`${d}T${val}`);
-                  }}
-                  className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
-                />
-              </div>
-            </div>
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">End Date &amp; Time</span>
-                {startTimeInput.slice(0, 10) &&
-                  endTimeInput.slice(0, 10) &&
-                  endTimeInput.slice(0, 10) > startTimeInput.slice(0, 10) && (
-                    <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                      Next Day (Overnight)
-                    </span>
-                  )}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <SalonDatePicker
-                  value={endTimeInput.slice(0, 10)}
-                  onChange={(e) => {
-                    const t = endTimeInput.slice(11, 16) || '20:00';
-                    setEndTimeInput(`${e.target.value}T${t}`);
-                  }}
-                  className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
-                />
-                <SalonTimePicker
-                  value={endTimeInput.slice(11, 16) || '20:00'}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const startD = startTimeInput.slice(0, 10) || new Date().toISOString().slice(0, 10);
-                    const startT = startTimeInput.slice(11, 16) || '16:00';
-                    const currentEndD = endTimeInput.slice(0, 10) || startD;
-                    const nextEndD =
-                      currentEndD === startD && val <= startT
-                        ? shiftDateOnlyString(startD, 1)
-                        : currentEndD;
-                    setEndTimeInput(`${nextEndD}T${val}`);
-                  }}
-                  className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
-                />
-              </div>
-            </div>
+        </div>
+      ),
+    },
+    {
+      id: 'cer-poetic',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+            Poetic Subtitle (Optional)
+          </span>
+          <input
+            type="text"
+            value={poeticSubtitle}
+            onChange={(e) => setPoeticSubtitle(e.target.value)}
+            placeholder="e.g. A Ritual of Faith, Joy & Devotion"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'cer-start-dt',
+      content: (
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Date &amp; Time</span>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{venueTimezone}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <SalonDatePicker
+              value={startTimeInput.slice(0, 10)}
+              onChange={(e) => {
+                const nextDate = e.target.value;
+                const t = startTimeInput.slice(11, 16) || '16:00';
+                setStartTimeInput(`${nextDate}T${t}`);
+                const endDatePart = endTimeInput.slice(0, 10);
+                const endTimePart = endTimeInput.slice(11, 16) || '20:00';
+                if (!endDatePart || endDatePart < nextDate) {
+                  setEndTimeInput(
+                    `${endTimePart <= t ? shiftDateOnlyString(nextDate, 1) : nextDate}T${endTimePart}`
+                  );
+                }
+              }}
+              className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
+            />
+            <SalonTimePicker
+              value={startTimeInput.slice(11, 16) || '16:00'}
+              onChange={(e) => {
+                const val = e.target.value;
+                const d = startTimeInput.slice(0, 10) || new Date().toISOString().slice(0, 10);
+                setStartTimeInput(`${d}T${val}`);
+              }}
+              className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
+            />
           </div>
         </div>
       ),
     },
     {
-      id: 'ceremony-venue-mode',
-      pageGroup: 0,
+      id: 'cer-end-dt',
       content: (
-        <div className="space-y-2.5">
-          <div className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Venue Location Mode</span>
-            <SalonSegmentedControl
-              layoutId="ceremony-venue-mode"
-              ariaLabel="Ceremony venue mode"
-              value={venueMode}
-              onChange={(v) => setVenueMode(v as 'in_property' | 'external_map')}
-              options={[
-                { value: 'in_property', label: 'In-Property Hall / Lawn' },
-                { value: 'external_map', label: 'External Venue (Map)' },
-              ]}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">End Date &amp; Time</span>
+            {startTimeInput.slice(0, 10) &&
+              endTimeInput.slice(0, 10) &&
+              endTimeInput.slice(0, 10) > startTimeInput.slice(0, 10) && (
+                <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                  Next Day (Overnight)
+                </span>
+              )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <SalonDatePicker
+              value={endTimeInput.slice(0, 10)}
+              onChange={(e) => {
+                const t = endTimeInput.slice(11, 16) || '20:00';
+                setEndTimeInput(`${e.target.value}T${t}`);
+              }}
+              className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
+            />
+            <SalonTimePicker
+              value={endTimeInput.slice(11, 16) || '20:00'}
+              onChange={(e) => {
+                const val = e.target.value;
+                const startD = startTimeInput.slice(0, 10) || new Date().toISOString().slice(0, 10);
+                const startT = startTimeInput.slice(11, 16) || '16:00';
+                const currentEndD = endTimeInput.slice(0, 10) || startD;
+                const nextEndD =
+                  currentEndD === startD && val <= startT
+                    ? shiftDateOnlyString(startD, 1)
+                    : currentEndD;
+                setEndTimeInput(`${nextEndD}T${val}`);
+              }}
+              className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
             />
           </div>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-              {venueMode === 'in_property' ? 'Hall, Courtyard or Lawn Name' : 'External Venue Name'}
-            </span>
-            <input
-              type="text"
-              required
-              value={venueName}
-              onChange={(e) => setVenueName(e.target.value)}
-              placeholder={
-                venueMode === 'in_property'
-                  ? 'e.g. Lily Pond Courtyard, Heritage Wing'
-                  : 'e.g. City Palace Zenana Mahal, Udaipur'
-              }
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-              Full Venue Street Address (Optional)
-            </span>
-            <input
-              type="text"
-              value={fullAddress}
-              onChange={(e) => setFullAddress(e.target.value)}
-              placeholder="e.g. Pichola Palace Road, Udaipur, Rajasthan 313001"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          {venueMode === 'in_property' ? (
-            <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                Floor, Wing &amp; Lift Wayfinding
-              </span>
+        </div>
+      ),
+    },
+    {
+      id: 'cer-venue-mode',
+      content: (
+        <div className="flex flex-col gap-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Venue Location Mode</span>
+          <SalonSegmentedControl
+            layoutId="ceremony-venue-mode"
+            ariaLabel="Ceremony venue mode"
+            value={venueMode}
+            onChange={(v) => setVenueMode(v as 'in_property' | 'external_map')}
+            options={[
+              { value: 'in_property', label: 'In-Property Hall / Lawn' },
+              { value: 'external_map', label: 'External Venue (Map)' },
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      id: 'cer-venue-name',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+            {venueMode === 'in_property' ? 'Hall, Courtyard or Lawn Name' : 'External Venue Name'}
+          </span>
+          <input
+            type="text"
+            required
+            value={venueName}
+            onChange={(e) => setVenueName(e.target.value)}
+            placeholder={
+              venueMode === 'in_property'
+                ? 'e.g. Lily Pond Courtyard, Heritage Wing'
+                : 'e.g. City Palace Zenana Mahal, Udaipur'
+            }
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'cer-venue-address',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+            Full Venue Street Address (Optional)
+          </span>
+          <input
+            type="text"
+            value={fullAddress}
+            onChange={(e) => setFullAddress(e.target.value)}
+            placeholder="e.g. Pichola Palace Road, Udaipur, Rajasthan 313001"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'cer-wayfinding-or-map',
+      content: venueMode === 'in_property' ? (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+            Floor, Wing &amp; Lift Wayfinding
+          </span>
+          <input
+            type="text"
+            value={wayfindingNote}
+            onChange={(e) => setWayfindingNote(e.target.value)}
+            placeholder="e.g. Take South Lift to Poolside Level, turn right past Lobby"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ) : (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+            External Google Maps Link
+          </span>
+          <input
+            type="url"
+            value={venueMapUrl}
+            onChange={(e) => setVenueMapUrl(e.target.value)}
+            placeholder="https://maps.google.com"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'cer-backup-venue',
+      content: (
+        <div className="rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowBackupVenue((v) => !v)}
+            className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+          >
+            <span>Optional Backup / Rain Venue {backupVenueName ? `(${backupVenueName})` : ''}</span>
+            {showBackupVenue ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {showBackupVenue && (
+            <div className="px-3 pb-3 pt-1 border-t border-slate-200/60 dark:border-white/[0.06]">
               <input
                 type="text"
-                value={wayfindingNote}
-                onChange={(e) => setWayfindingNote(e.target.value)}
-                placeholder="e.g. Take South Lift to Poolside Level, turn right past Lobby"
+                value={backupVenueName}
+                onChange={(e) => setBackupVenueName(e.target.value)}
+                placeholder="Leave blank if not needed (e.g. Crystal AC Ballroom)"
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
-            </label>
-          ) : (
-            <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                External Google Maps Link
-              </span>
-              <input
-                type="url"
-                value={venueMapUrl}
-                onChange={(e) => setVenueMapUrl(e.target.value)}
-                placeholder="https://maps.google.com"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
+            </div>
           )}
-          <div className="rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowBackupVenue((v) => !v)}
-              className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-            >
-              <span>Optional Backup / Rain Venue {backupVenueName ? `(${backupVenueName})` : ''}</span>
-              {showBackupVenue ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-            {showBackupVenue && (
-              <div className="px-3 pb-3 pt-1 border-t border-slate-200/60 dark:border-white/[0.06]">
-                <input
-                  type="text"
-                  value={backupVenueName}
-                  onChange={(e) => setBackupVenueName(e.target.value)}
-                  placeholder="Leave blank if not needed (e.g. Crystal AC Ballroom)"
-                  className={WEDDING_SLATE_INPUT_CLASS}
-                />
-              </div>
-            )}
-          </div>
-          <div className="rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setContingenciesOpen((v) => !v)}
-              className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-            >
-              <span>Contingency Plans ({contingencies.length})</span>
-              {contingenciesOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-            {contingenciesOpen && (
-              <div className="px-3 pb-3 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] space-y-2.5">
-                {contingencySuggestions.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {contingencySuggestions.map((preset: any) => {
-                      const already = contingencies.some(
-                        (c) => c.label.toLowerCase() === String(preset.label || '').toLowerCase()
-                      );
-                      return (
-                        <button
-                          key={preset.planId || preset.label}
-                          type="button"
-                          disabled={already}
-                          onClick={() =>
-                            setContingencies((prev) => [
-                              ...prev,
-                              {
-                                planId: preset.planId || `plan_${Date.now()}`,
-                                label: String(preset.label || 'Backup Plan'),
-                                category: preset.category || 'custom',
-                                venueName: preset.venueName || backupVenueName || '',
-                                delayMinutes: Number(preset.delayMinutes || 0),
-                                guestNoticeTemplate: preset.guestNoticeTemplate || '',
-                              },
-                            ])
-                          }
-                          className="tahoe-touch-target relative h-8 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#14151a] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-teal-400 disabled:opacity-45 cursor-pointer"
-                        >
-                          + {preset.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                {contingencies.map((plan, pIdx) => (
-                  <div
-                    key={plan.planId || pIdx}
-                    className="rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14151a] p-2.5 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <input
-                        type="text"
-                        value={plan.label}
-                        onChange={(e) =>
-                          setContingencies((prev) =>
-                            prev.map((item, idx) => (idx === pIdx ? { ...item, label: e.target.value } : item))
-                          )
-                        }
-                        placeholder="Plan label (e.g. Rain Backup Ballroom)"
-                        className="flex-1 h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setContingencies((prev) => prev.filter((_, idx) => idx !== pIdx))}
-                        aria-label="Remove contingency plan"
-                        className="tahoe-touch-target relative w-8 h-8 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <SalonSelect
-                        value={plan.category || 'custom'}
-                        onChange={(e) =>
-                          setContingencies((prev) =>
-                            prev.map((item, idx) => (idx === pIdx ? { ...item, category: e.target.value } : item))
-                          )
-                        }
-                        className="h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
-                      >
-                        <option value="weather">Weather / Rain</option>
-                        <option value="heat">Heat / Shade</option>
-                        <option value="curfew">Sound Curfew</option>
-                        <option value="timing">Timing Delay</option>
-                        <option value="overflow">Crowd Overflow</option>
-                        <option value="custom">Custom</option>
-                      </SalonSelect>
-                      <input
-                        type="number"
-                        min={0}
-                        max={360}
-                        value={plan.delayMinutes ?? 0}
-                        onChange={(e) =>
-                          setContingencies((prev) =>
-                            prev.map((item, idx) =>
-                              idx === pIdx ? { ...item, delayMinutes: Number(e.target.value) || 0 } : item
-                            )
-                          )
-                        }
-                        placeholder="Delay (mins)"
-                        className="h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
-                      />
-                    </div>
-                    <input
-                      type="text"
-                      value={plan.venueName || ''}
-                      onChange={(e) =>
-                        setContingencies((prev) =>
-                          prev.map((item, idx) => (idx === pIdx ? { ...item, venueName: e.target.value } : item))
-                        )
-                      }
-                      placeholder="Override venue for this plan (optional)"
-                      className="w-full h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-                    />
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setContingencies((prev) => [
-                      ...prev,
-                      {
-                        planId: `plan_${Date.now()}_${prev.length + 1}`,
-                        label: '',
-                        category: 'weather',
-                        venueName: backupVenueName || '',
-                        delayMinutes: 0,
-                      },
-                    ])
-                  }
-                  className="tahoe-touch-target relative w-full h-9 rounded-lg border border-dashed border-slate-300 dark:border-white/20 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/8 cursor-pointer"
-                >
-                  + Add Custom Contingency Plan
-                </button>
-              </div>
-            )}
-          </div>
         </div>
       ),
     },
     {
-      id: 'ceremony-attire-notes',
-      pageGroup: 1,
+      id: 'cer-contingencies',
       content: (
-        <div className="space-y-2.5">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-              Dress Code Name
-            </span>
-            <input
-              type="text"
-              value={dressCode}
-              onChange={(e) => setDressCode(e.target.value)}
-              placeholder="Marigold Yellows & Ivory"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <div className="space-y-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-              Dress Code Color Swatches (Shown on Guest Schedule &amp; Home)
-            </span>
-            <WeddingDressSwatchesEditor
-              swatches={dressColorSwatches}
-              onChange={setDressColorSwatches}
-            />
-          </div>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-              Program Highlights &amp; Notes
-            </span>
-            <textarea
-              rows={2}
-              value={programNotes}
-              onChange={(e) => setProgramNotes(e.target.value)}
-              placeholder="Live folk music, bridal entry at 7:30 PM, chilled thandai bar"
-              className={WEDDING_SLATE_TEXTAREA_CLASS}
-            />
-          </label>
-
-          {/* Sub-Rituals Schedule (e.g. Varmala 4 PM, Pheras 6 PM) */}
-          <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                Sub-Ritual Timings ({subRituals.length}/8)
-              </span>
+        <div className="rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setContingenciesOpen((v) => !v)}
+            className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+          >
+            <span>Contingency Plans ({contingencies.length})</span>
+            {contingenciesOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {contingenciesOpen && (
+            <div className="px-3 pb-3 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] space-y-2.5">
+              {contingencySuggestions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {contingencySuggestions.map((preset: any) => {
+                    const already = contingencies.some(
+                      (c) => c.label.toLowerCase() === String(preset.label || '').toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={preset.planId || preset.label}
+                        type="button"
+                        disabled={already}
+                        onClick={() =>
+                          setContingencies((prev) => [
+                            ...prev,
+                            {
+                              planId: preset.planId || `plan_${Date.now()}`,
+                              label: String(preset.label || 'Backup Plan'),
+                              category: preset.category || 'custom',
+                              venueName: preset.venueName || backupVenueName || '',
+                              delayMinutes: Number(preset.delayMinutes || 0),
+                              guestNoticeTemplate: preset.guestNoticeTemplate || '',
+                            },
+                          ])
+                        }
+                        className="tahoe-touch-target relative h-8 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#14151a] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-teal-400 disabled:opacity-45 cursor-pointer"
+                      >
+                        + {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {contingencies.map((plan, pIdx) => (
+                <div
+                  key={plan.planId || pIdx}
+                  className="rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14151a] p-2.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value={plan.label}
+                      onChange={(e) =>
+                        setContingencies((prev) =>
+                          prev.map((item, idx) => (idx === pIdx ? { ...item, label: e.target.value } : item))
+                        )
+                      }
+                      placeholder="Plan label (e.g. Rain Backup Ballroom)"
+                      className="flex-1 h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setContingencies((prev) => prev.filter((_, idx) => idx !== pIdx))}
+                      aria-label="Remove contingency plan"
+                      className="tahoe-touch-target relative w-8 h-8 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <SalonSelect
+                      value={plan.category || 'custom'}
+                      onChange={(e) =>
+                        setContingencies((prev) =>
+                          prev.map((item, idx) => (idx === pIdx ? { ...item, category: e.target.value } : item))
+                        )
+                      }
+                      className="h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
+                    >
+                      <option value="weather">Weather / Rain</option>
+                      <option value="heat">Heat / Shade</option>
+                      <option value="curfew">Sound Curfew</option>
+                      <option value="timing">Timing Delay</option>
+                      <option value="overflow">Crowd Overflow</option>
+                      <option value="custom">Custom</option>
+                    </SalonSelect>
+                    <input
+                      type="number"
+                      min={0}
+                      max={360}
+                      value={plan.delayMinutes ?? 0}
+                      onChange={(e) =>
+                        setContingencies((prev) =>
+                          prev.map((item, idx) =>
+                            idx === pIdx ? { ...item, delayMinutes: Number(e.target.value) || 0 } : item
+                          )
+                        )
+                      }
+                      placeholder="Delay (mins)"
+                      className="h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={plan.venueName || ''}
+                    onChange={(e) =>
+                      setContingencies((prev) =>
+                        prev.map((item, idx) => (idx === pIdx ? { ...item, venueName: e.target.value } : item))
+                      )
+                    }
+                    placeholder="Override venue for this plan (optional)"
+                    className="w-full h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                  />
+                </div>
+              ))}
               <button
                 type="button"
                 onClick={() =>
-                  subRituals.length < 8 &&
-                  setSubRituals((prev) => [...prev, { label: '', time: '' }])
+                  setContingencies((prev) => [
+                    ...prev,
+                    {
+                      planId: `plan_${Date.now()}_${prev.length + 1}`,
+                      label: '',
+                      category: 'weather',
+                      venueName: backupVenueName || '',
+                      delayMinutes: 0,
+                    },
+                  ])
                 }
-                className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 cursor-pointer"
+                className="tahoe-touch-target relative w-full h-9 rounded-lg border border-dashed border-slate-300 dark:border-white/20 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/8 cursor-pointer"
               >
-                + Add Ritual
+                + Add Custom Contingency Plan
               </button>
             </div>
-            {subRituals.map((r, rIdx) => (
-              <div key={rIdx} className="grid grid-cols-5 gap-1.5 items-center">
-                <input
-                  type="text"
-                  value={r.label}
-                  onChange={(e) =>
-                    setSubRituals((prev) =>
-                      prev.map((item, idx) =>
-                        idx === rIdx ? { ...item, label: e.target.value } : item
-                      )
-                    )
-                  }
-                  placeholder="Ritual (e.g. Varmala)"
-                  className="col-span-3 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
-                />
-                <input
-                  type="text"
-                  value={r.time}
-                  onChange={(e) =>
-                    setSubRituals((prev) =>
-                      prev.map((item, idx) =>
-                        idx === rIdx ? { ...item, time: e.target.value } : item
-                      )
-                    )
-                  }
-                  placeholder="4:00 PM"
-                  className="col-span-1 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-1.5 text-base md:text-xs tabular-nums"
-                />
-                <button
-                  type="button"
-                  aria-label="Remove sub-ritual"
-                  onClick={() => setSubRituals((prev) => prev.filter((_, idx) => idx !== rIdx))}
-                  className="tahoe-touch-target relative text-[11px] font-semibold text-rose-600 dark:text-rose-400 cursor-pointer"
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {/* Per-Event Host Point of Contact + Ceremony Photos (up to 3) */}
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="text"
-              value={hostContactName}
-              onChange={(e) => setHostContactName(e.target.value)}
-              placeholder="Event RSVP Contact Name"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-            <input
-              type="text"
-              value={hostContactPhone}
-              onChange={(e) => setHostContactPhone(e.target.value)}
-              placeholder="Contact Phone"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </div>
-          <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                Ceremony Photos ({mediaKeys.length}/3)
-              </span>
-              {mediaKeys.length < 3 && (
-                <label className="tahoe-touch-target relative h-8 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold inline-flex items-center cursor-pointer">
-                  <span>{uploadingCerPhoto ? 'Uploading' : '+ Upload Photo'}</span>
-                  <input
-                    type="file"
-                    accept="image/webp,image/png,image/jpeg"
-                    className="hidden"
-                    disabled={uploadingCerPhoto}
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      e.currentTarget.value = '';
-                      if (!f) return;
-                      setUploadingCerPhoto(true);
-                      try {
-                        const mimeType = f.type || 'image/webp';
-                        const meta = await weddingApiFetch<{ uploadUrl: string; storageKey: string }>(
-                          `/planner/weddings/${encodeURIComponent(wedding._id)}/theme-artwork/upload-url`,
-                          {
-                            method: 'POST',
-                            body: JSON.stringify({
-                              slot: 'ceremony_photo',
-                              fileName: f.name,
-                              mimeType,
-                              fileSizeBytes: f.size,
-                            }),
-                          }
-                        );
-                        const putRes = await fetch(meta.uploadUrl, {
-                          method: 'PUT',
-                          headers: { 'Content-Type': mimeType },
-                          body: f,
-                        });
-                        if (!putRes.ok) throw new Error('Ceremony image upload failed');
-                        setMediaKeys((prev) => [...prev, meta.storageKey]);
-                        setMediaUrls((prev) => [...prev, URL.createObjectURL(f)]);
-                      } catch (err: any) {
-                        setNotice(err?.message || 'Unable to upload ceremony photo');
-                      } finally {
-                        setUploadingCerPhoto(false);
-                      }
-                    }}
-                  />
-                </label>
-              )}
-            </div>
-            {mediaUrls.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {mediaUrls.map((u, idx) => (
-                  <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-200 dark:border-white/15">
-                    <img src={u} alt={`Ceremony ${idx + 1}`} className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      aria-label={`Remove photo ${idx + 1}`}
-                      onClick={() => {
-                        setMediaUrls((prev) => prev.filter((_, i) => i !== idx));
-                        setMediaKeys((prev) => prev.filter((_, i) => i !== idx));
-                      }}
-                      className="tahoe-touch-target absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          )}
         </div>
       ),
     },
     {
-      id: 'ceremony-rules',
-      pageGroup: 2,
+      id: 'cer-dress-code',
       content: (
-        <div className="space-y-2">
-          <WeddingTahoeToggle
-            compact
-            checked={isPrivate}
-            onChange={setIsPrivate}
-            label="Selected Families Only"
-            description="Hidden from uninvited families across schedule and calendar"
+        <label className="flex flex-col gap-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+            Dress Code Name
+          </span>
+          <input
+            type="text"
+            value={dressCode}
+            onChange={(e) => setDressCode(e.target.value)}
+            placeholder="Marigold Yellows & Ivory"
+            className={WEDDING_SLATE_INPUT_CLASS}
           />
-          <WeddingTahoeToggle
-            compact
-            checked={isSolemnRitual}
-            onChange={setIsSolemnRitual}
-            label="Quiet Ceremony Mode"
-            description="Flags this ceremony as a quiet or sacred ritual window"
-          />
-          <WeddingTahoeToggle
-            compact
-            checked={strictStartTime}
-            onChange={setStrictStartTime}
-            label="Strict Start Time (Muhurat / Baraat)"
-            description="Require guest arrival before start time in travel filters"
-          />
-          <div className="rounded-xl bg-white/80 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
-              Custom Reminder Lead (mins)
-            </span>
-            <input
-              type="number"
-              min={15}
-              max={360}
-              value={customPrepLeadMinutes}
-              onChange={(e) => setCustomPrepLeadMinutes(e.target.value)}
-              placeholder="Inherit"
-              className="w-24 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
-            />
-          </div>
-          <WeddingTahoeToggle
-            compact
-            checked={servesFood}
-            onChange={setServesFood}
-            label="Serves Food & Dining"
-            description="Shows food meal preferences for guests on this ceremony"
-          />
-          {servesFood && (
-            <WeddingTahoeToggle
-              compact
-              checked={pureVegOnly}
-              onChange={setPureVegOnly}
-              label="Pure Veg Only"
-              description="Limits meal counts to Veg / Jain for this event"
-            />
-          )}
-          <WeddingTahoeToggle
-            compact
-            checked={servesBar}
-            onChange={setServesBar}
-            label="Serves Bar & Drinks"
-            description="Shows drink & bar preferences on the Kitchen Sheet for this event"
-          />
-          <WeddingTahoeToggle
-            compact
-            checked={skipRsvp}
-            onChange={setSkipRsvp}
-            label="Informational Only (Skip RSVP)"
-            description="Displays timing without per-person RSVP toggle"
+        </label>
+      ),
+    },
+    {
+      id: 'cer-swatches',
+      content: (
+        <div className="space-y-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+            Dress Code Color Swatches
+          </span>
+          <WeddingDressSwatchesEditor
+            swatches={dressColorSwatches}
+            onChange={setDressColorSwatches}
           />
         </div>
+      ),
+    },
+    {
+      id: 'cer-program-notes',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+            Program Highlights &amp; Notes
+          </span>
+          <textarea
+            rows={2}
+            value={programNotes}
+            onChange={(e) => setProgramNotes(e.target.value)}
+            placeholder="Live folk music, bridal entry at 7:30 PM, chilled thandai bar"
+            className={WEDDING_SLATE_TEXTAREA_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'cer-sub-rituals',
+      content: (
+        <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+              Sub-Ritual Timings ({subRituals.length}/8)
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                subRituals.length < 8 &&
+                setSubRituals((prev) => [...prev, { label: '', time: '' }])
+              }
+              className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 cursor-pointer"
+            >
+              + Add Ritual
+            </button>
+          </div>
+          {subRituals.map((r, rIdx) => (
+            <div key={rIdx} className="grid grid-cols-5 gap-1.5 items-center">
+              <input
+                type="text"
+                value={r.label}
+                onChange={(e) =>
+                  setSubRituals((prev) =>
+                    prev.map((item, idx) =>
+                      idx === rIdx ? { ...item, label: e.target.value } : item
+                    )
+                  )
+                }
+                placeholder="Ritual (e.g. Varmala)"
+                className="col-span-3 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
+              />
+              <input
+                type="text"
+                value={r.time}
+                onChange={(e) =>
+                  setSubRituals((prev) =>
+                    prev.map((item, idx) =>
+                      idx === rIdx ? { ...item, time: e.target.value } : item
+                    )
+                  )
+                }
+                placeholder="4:00 PM"
+                className="col-span-1 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-1.5 text-base md:text-xs tabular-nums"
+              />
+              <button
+                type="button"
+                aria-label="Remove sub-ritual"
+                onClick={() => setSubRituals((prev) => prev.filter((_, idx) => idx !== rIdx))}
+                className="tahoe-touch-target relative text-[11px] font-semibold text-rose-600 dark:text-rose-400 cursor-pointer"
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      ),
+    },
+    {
+      id: 'cer-poc',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            type="text"
+            value={hostContactName}
+            onChange={(e) => setHostContactName(e.target.value)}
+            placeholder="Event RSVP Contact"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+          <input
+            type="text"
+            value={hostContactPhone}
+            onChange={(e) => setHostContactPhone(e.target.value)}
+            placeholder="Contact Phone"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </div>
+      ),
+    },
+    {
+      id: 'cer-photos',
+      content: (
+        <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+              Ceremony Photos ({mediaKeys.length}/3)
+            </span>
+            {mediaKeys.length < 3 && (
+              <label className="tahoe-touch-target relative h-8 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold inline-flex items-center cursor-pointer">
+                <span>{uploadingCerPhoto ? 'Uploading…' : '+ Upload Photo'}</span>
+                <input
+                  type="file"
+                  accept="image/webp,image/png,image/jpeg"
+                  className="hidden"
+                  disabled={uploadingCerPhoto}
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.currentTarget.value = '';
+                    if (!f) return;
+                    setUploadingCerPhoto(true);
+                    try {
+                      const mimeType = f.type || 'image/webp';
+                      const meta = await weddingApiFetch<{ uploadUrl: string; storageKey: string }>(
+                        `/planner/weddings/${encodeURIComponent(wedding._id)}/theme-artwork/upload-url`,
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            slot: 'ceremony_photo',
+                            fileName: f.name,
+                            mimeType,
+                            fileSizeBytes: f.size,
+                          }),
+                        }
+                      );
+                      const putRes = await fetch(meta.uploadUrl, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': mimeType },
+                        body: f,
+                      });
+                      if (!putRes.ok) throw new Error('Ceremony image upload failed');
+                      setMediaKeys((prev) => [...prev, meta.storageKey]);
+                      setMediaUrls((prev) => [...prev, URL.createObjectURL(f)]);
+                    } catch (err: any) {
+                      setNotice(err?.message || 'Unable to upload ceremony photo.');
+                    } finally {
+                      setUploadingCerPhoto(false);
+                    }
+                  }}
+                />
+              </label>
+            )}
+          </div>
+          {mediaUrls.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {mediaUrls.map((u, idx) => (
+                <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-200 dark:border-white/15">
+                  <img src={u} alt={`Ceremony ${idx + 1}`} className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    aria-label={`Remove photo ${idx + 1}`}
+                    onClick={() => {
+                      setMediaUrls((prev) => prev.filter((_, i) => i !== idx));
+                      setMediaKeys((prev) => prev.filter((_, i) => i !== idx));
+                    }}
+                    className="tahoe-touch-target absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'cer-toggle-private',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={isPrivate}
+          onChange={setIsPrivate}
+          label="Selected Families Only"
+          description="Hidden from uninvited families across schedule and calendar"
+        />
+      ),
+    },
+    {
+      id: 'cer-toggle-solemn',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={isSolemnRitual}
+          onChange={setIsSolemnRitual}
+          label="Quiet Ceremony Mode"
+          description="Flags this ceremony as a quiet or sacred ritual window"
+        />
+      ),
+    },
+    {
+      id: 'cer-toggle-strict',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={strictStartTime}
+          onChange={setStrictStartTime}
+          label="Strict Start Time (Muhurat / Baraat)"
+          description="Require guest arrival before start time in travel filters"
+        />
+      ),
+    },
+    {
+      id: 'cer-custom-lead',
+      content: (
+        <div className="rounded-xl bg-white/80 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
+            Custom Reminder Lead (mins)
+          </span>
+          <input
+            type="number"
+            min={15}
+            max={360}
+            value={customPrepLeadMinutes}
+            onChange={(e) => setCustomPrepLeadMinutes(e.target.value)}
+            placeholder="Inherit"
+            className="w-24 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
+          />
+        </div>
+      ),
+    },
+    {
+      id: 'cer-toggle-serves-food',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={servesFood}
+          onChange={setServesFood}
+          label="Serves Food & Dining"
+          description="Shows food meal preferences for guests on this ceremony"
+        />
+      ),
+    },
+    ...(servesFood
+      ? [
+          {
+            id: 'cer-toggle-veg',
+            content: (
+              <WeddingTahoeToggle
+                compact
+                checked={pureVegOnly}
+                onChange={setPureVegOnly}
+                label="Pure Veg Only"
+                description="Limits meal counts to Veg / Jain for this event"
+              />
+            ),
+          } satisfies WeddingPagedFormBlock,
+        ]
+      : []),
+    {
+      id: 'cer-toggle-serves-bar',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={servesBar}
+          onChange={setServesBar}
+          label="Serves Bar & Drinks"
+          description="Shows drink & bar preferences on the Kitchen Sheet for this event"
+        />
+      ),
+    },
+    {
+      id: 'cer-toggle-skip',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={skipRsvp}
+          onChange={setSkipRsvp}
+          label="Informational Only (Skip RSVP)"
+          description="Displays timing without per-person RSVP toggle"
+        />
       ),
     },
     ...(households.length > 0
       ? [
           {
             id: 'ceremony-invited-households',
-            pageGroup: 3,
             content: (
               <div className="salon-tahoe-inset-well rounded-xl p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -1734,7 +1833,7 @@ export function WeddingCeremoniesView({
                 </div>
               </div>
             ),
-          },
+          } satisfies WeddingPagedFormBlock,
         ]
       : []),
   ], [
@@ -1829,9 +1928,9 @@ export function WeddingCeremoniesView({
           }
         />
         <SalonKpiCard
-          label="Live Now"
+          label="Live"
           value={liveCount}
-          subtext={`${quietCount} quiet · ${activeCount} active/upcoming`}
+          subtext={`${quietCount} quiet · ${activeCount} upcoming`}
           tone="amber"
           onClick={() => setStateFilter((s) => (s === 'live' ? 'all' : 'live'))}
           isActive={stateFilter === 'live'}
@@ -1996,15 +2095,15 @@ export function WeddingCeremoniesView({
                     : stateFilter === 'scheduled'
                     ? 'Upcoming'
                     : stateFilter === 'live'
-                    ? 'Live Now'
-                    : 'Ended'
+                    ? 'Live'
+                    : 'Completed'
                 }
               >
                 {[
                   { value: 'all' as const, label: 'All States' },
-                  { value: 'scheduled' as const, label: 'Scheduled / Upcoming' },
-                  { value: 'live' as const, label: 'Live Now' },
-                  { value: 'completed' as const, label: 'Ended' },
+                  { value: 'scheduled' as const, label: 'Upcoming' },
+                  { value: 'live' as const, label: 'Live' },
+                  { value: 'completed' as const, label: 'Completed' },
                 ].map((opt) => (
                   <button
                     key={opt.value}
@@ -2041,7 +2140,7 @@ export function WeddingCeremoniesView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={680}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -2050,8 +2149,15 @@ export function WeddingCeremoniesView({
                   activeCount={activeFiltersCount}
                 />
               )}
+              <SalonToolbarSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search ceremony, venue, dress code"
+                compact={filterController.isSearchCompact}
+                className="flex-1 min-w-0 max-w-[320px]"
+              />
               {privacyFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold">
+                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold shrink-0">
                   <span>{privacyFilter === 'public' ? 'All Guests' : 'Selected Families'}</span>
                   <button
                     type="button"
@@ -2064,13 +2170,7 @@ export function WeddingCeremoniesView({
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
-              <SalonToolbarSearch
-                value={search}
-                onChange={setSearch}
-                placeholder="Search ceremony, venue, dress code"
-                compact={filterController.isSearchCompact}
-              />
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filtered.length}
                 currentPage={safePage}
@@ -2143,8 +2243,27 @@ export function WeddingCeremoniesView({
                   </button>
                 )
               )}
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      isRefreshing || localRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh ceremonies"
+                title="Refresh ceremonies"
+                onClick={async () => {
+                  setLocalRefreshing(true);
+                  try {
+                    await Promise.resolve(onRefresh());
+                  } finally {
+                    setLocalRefreshing(false);
+                  }
+                }}
+              />
               <SalonToolbarOverflowMenu
-                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
+                compact={false}
                 viewToggle={{
                   layoutId: 'wedding-ceremonies-view',
                   ariaLabel: 'Ceremonies layout',
@@ -2604,7 +2723,7 @@ export function WeddingCeremoniesView({
                       <span
                         className={getWeddingStatusClass(fullCatererUrl ? 'emerald' : 'neutral')}
                       >
-                        {fullCatererUrl ? 'Live' : 'Paused'}
+                        {fullCatererUrl ? 'Link On' : 'Link Off'}
                       </span>
                     </div>
                     {fullCatererUrl ? (
@@ -2682,7 +2801,9 @@ export function WeddingCeremoniesView({
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {viewCer.state !== 'live' && viewCer.state !== 'completed' && (
+                        {String(viewCer.state || '').toLowerCase() !== 'live' &&
+                          String(viewCer.state || '').toLowerCase() !== 'completed' &&
+                          String(viewCer.state || '').toLowerCase() !== 'ended' && (
                           <button
                             type="button"
                             disabled={busy}
@@ -2744,7 +2865,8 @@ export function WeddingCeremoniesView({
                             <span>Restore Primary</span>
                           </button>
                         )}
-                        {viewCer.state !== 'completed' && (
+                        {String(viewCer.state || '').toLowerCase() !== 'completed' &&
+                          String(viewCer.state || '').toLowerCase() !== 'ended' && (
                           <button
                             type="button"
                             disabled={busy}
@@ -2754,15 +2876,15 @@ export function WeddingCeremoniesView({
                                 title: viewCer.title,
                                 action: 'completed',
                                 anchorEl: e.currentTarget,
-                                label: 'Mark Ended',
-                                description: `Mark "${viewCer.title}" as ended across guest and host schedules?`,
+                                label: 'Mark Completed',
+                                description: `Mark "${viewCer.title}" as completed across guest and host schedules?`,
                                 tone: 'primary',
                               })
                             }
                             className="tahoe-touch-target relative h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50 dark:bg-[#14151a] text-slate-800 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Mark Ended</span>
+                            <span>Mark Completed</span>
                           </button>
                         )}
                       </div>
@@ -3030,7 +3152,7 @@ export function WeddingCeremoniesView({
               </div>
             </div>
 
-            <SalonPagedForm
+            <WeddingPagedForm
               resetKey={`${drawerMode}-${editingId || 'new'}`}
               blocks={ceremonyFormBlocks}
               onSubmit={handleSave}

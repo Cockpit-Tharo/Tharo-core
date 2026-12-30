@@ -140,14 +140,22 @@ function filterAndSortSlides(
     .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0));
 }
 
-async function signVideo(video: IInviteHeroVideo): Promise<ResolvedHeroVideo> {
+async function signVideo(video: IInviteHeroVideo): Promise<ResolvedHeroVideo | null> {
   const storage = getStorageAdapter();
+  const safeSign = async (key?: string): Promise<string> => {
+    const clean = String(key || '').trim();
+    if (!clean) return '';
+    try {
+      return await storage.createPresignedDownloadUrl(clean, INVITE_HERO_SIGNED_GET_TTL_SECONDS);
+    } catch {
+      return '';
+    }
+  };
   const [url, posterUrl] = await Promise.all([
-    storage.createPresignedDownloadUrl(video.storageKey, INVITE_HERO_SIGNED_GET_TTL_SECONDS),
-    video.posterStorageKey
-      ? storage.createPresignedDownloadUrl(video.posterStorageKey, INVITE_HERO_SIGNED_GET_TTL_SECONDS)
-      : Promise.resolve(''),
+    safeSign(video.storageKey),
+    safeSign(video.posterStorageKey),
   ]);
+  if (!url) return null;
   return {
     storageKey: video.storageKey,
     url,
@@ -167,21 +175,31 @@ async function signVideo(video: IInviteHeroVideo): Promise<ResolvedHeroVideo> {
 
 async function signSlides(slides: IInviteHeroSlide[]): Promise<ResolvedHeroSlide[]> {
   const storage = getStorageAdapter();
-  return Promise.all(
-    slides.map(async (s) => ({
-      id: String(s.id),
-      order: Number(s.order ?? 0),
-      storageKey: s.storageKey,
-      url: await storage.createPresignedDownloadUrl(s.storageKey, INVITE_HERO_SIGNED_GET_TTL_SECONDS),
-      mimeType: s.mimeType || 'image/webp',
-      ...(s.width !== undefined ? { width: s.width } : {}),
-      ...(s.height !== undefined ? { height: s.height } : {}),
-      ...(s.sizeBytes !== undefined ? { sizeBytes: s.sizeBytes } : {}),
-      scope: s.scope,
-      ceremonyId: s.ceremonyId ? String(s.ceremonyId) : null,
-      ...(s.altText ? { altText: s.altText } : {}),
-    }))
+  const resolved: Array<ResolvedHeroSlide | null> = await Promise.all(
+    slides.map(async (s): Promise<ResolvedHeroSlide | null> => {
+      let url = '';
+      try {
+        url = await storage.createPresignedDownloadUrl(s.storageKey, INVITE_HERO_SIGNED_GET_TTL_SECONDS);
+      } catch {
+        url = '';
+      }
+      if (!url) return null;
+      return {
+        id: String(s.id),
+        order: Number(s.order ?? 0),
+        storageKey: s.storageKey,
+        url,
+        mimeType: s.mimeType || 'image/webp',
+        ...(s.width !== undefined ? { width: s.width } : {}),
+        ...(s.height !== undefined ? { height: s.height } : {}),
+        ...(s.sizeBytes !== undefined ? { sizeBytes: s.sizeBytes } : {}),
+        scope: s.scope,
+        ceremonyId: s.ceremonyId ? String(s.ceremonyId) : null,
+        ...(s.altText ? { altText: s.altText } : {}),
+      };
+    })
   );
+  return resolved.filter((x): x is ResolvedHeroSlide => x !== null);
 }
 
 /**
@@ -269,11 +287,13 @@ export async function resolveInviteHeroForHousehold(input: {
   ): Promise<ResolvedInviteHero | null> => {
     if (mode === 'video') {
       if (!video?.storageKey) return null;
+      const signedVideo = await signVideo(video);
+      if (!signedVideo) return null;
       return {
         heroMode: 'video',
         source,
         overrideId: overrideId || null,
-        video: await signVideo(video),
+        video: signedVideo,
         slides: [],
         expiresInSeconds: INVITE_HERO_SIGNED_GET_TTL_SECONDS,
       };
@@ -281,12 +301,14 @@ export async function resolveInviteHeroForHousehold(input: {
     if (mode === 'image_carousel') {
       const visibleSlides = filterAndSortSlides(slides, visibleCeremonyIds, allowAllCeremonies);
       if (visibleSlides.length === 0) return null;
+      const signedSlides = await signSlides(visibleSlides);
+      if (signedSlides.length === 0) return null;
       return {
         heroMode: 'image_carousel',
         source,
         overrideId: overrideId || null,
         video: null,
-        slides: await signSlides(visibleSlides),
+        slides: signedSlides,
         expiresInSeconds: INVITE_HERO_SIGNED_GET_TTL_SECONDS,
       };
     }

@@ -33,6 +33,7 @@ import {
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonFilterController,
@@ -298,15 +299,6 @@ export function WeddingAutomateView({
         <div className="flex flex-wrap items-center gap-2 self-start xl:self-auto">
           <button
             type="button"
-            disabled={syncing || !weddingId}
-            onClick={() => void loadAutomations()}
-            className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-          <button
-            type="button"
             disabled={effectiveReadOnly || syncing || !weddingId}
             onClick={() => void handleSyncOrDispatch(false)}
             className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -516,7 +508,7 @@ export function WeddingAutomateView({
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
             {/* Toolbar Bar with Category Filter Chips + Status + Search */}
             <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={780}>
-              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 {!filterController.isInlineDocked && (
                   <SalonFiltersToggleButton
                     isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -525,6 +517,13 @@ export function WeddingAutomateView({
                     activeCount={activeFilterCount}
                   />
                 )}
+                <SalonToolbarSearch
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Search rules or triggers"
+                  compact={filterController.isSearchCompact}
+                  className="flex-1 min-w-0 max-w-[260px]"
+                />
 
                 <div className="flex items-center gap-1 overflow-x-auto scrollbar-none min-w-0 py-0.5">
                   {(
@@ -554,7 +553,9 @@ export function WeddingAutomateView({
                     );
                   })}
                 </div>
+              </div>
 
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                 <div className="hidden sm:block shrink-0">
                   <SalonSegmentedControl
                     layoutId="wedding-automate-state"
@@ -569,14 +570,14 @@ export function WeddingAutomateView({
                     ]}
                   />
                 </div>
+                <SalonToolbarIconButton
+                  icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+                  label="Refresh rules"
+                  title="Refresh rules"
+                  disabled={syncing || !weddingId}
+                  onClick={() => void loadAutomations()}
+                />
               </div>
-
-              <SalonToolbarSearch
-                value={search}
-                onChange={setSearch}
-                placeholder="Search rules or triggers"
-                compact={filterController.isSearchCompact}
-              />
             </SalonToolbarBar>
 
             {/* Opaque Rule Cards Workspace */}

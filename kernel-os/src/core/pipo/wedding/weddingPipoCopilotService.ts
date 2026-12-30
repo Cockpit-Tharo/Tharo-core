@@ -14,6 +14,7 @@ import {
   WeddingPipoDraftActionType,
 } from './weddingPipoTools';
 import { recordWeddingAiUsage } from '../../../wedding/models/WeddingAiUsageLedger';
+import { getRsvpStatusLabel } from '../../../wedding/utils/weddingStatusCanonical';
 
 export interface WeddingPipoSuggestedAction {
   label: string;
@@ -193,16 +194,14 @@ export class MockWeddingPipoProvider {
         const pending = await toolListPendingHouseholds(scope);
         toolsUsed.push('listPendingHouseholds');
         return {
-          reply: `Read-only access: only Planners with edit permission can queue WhatsApp reminders. There are ${pending.totalCount} pending/maybe households in your scope.`,
+          reply: `Read-only access: only Planners with edit permission can queue WhatsApp reminders. There are ${pending.totalCount} pending households in your scope.`,
           provider: 'mock_wedding_pipo',
           toolsUsed,
           requiresConfirmation: false,
           suggestedActions: [{ label: 'Open Households', subTab: 'households' }],
         };
       }
-      const rsvpStatusFilter = /\bmaybe\b/.test(lower)
-        ? 'maybe'
-        : /\ball\b/.test(lower)
+      const rsvpStatusFilter = /\ball\b/.test(lower)
         ? 'all'
         : 'pending';
       const drafted = await toolDraftTargetedReminder(scope, { rsvpStatusFilter });
@@ -253,7 +252,7 @@ export class MockWeddingPipoProvider {
         .join('\n');
       return {
         reply:
-          `Rooms status: ${rooms.unassignedHouseholdsCount} stay-needing household(s) unassigned · ${rooms.inventory.availableCount} room(s) available, ${rooms.inventory.draftAssignedCount} hidden drafts, ${rooms.inventory.publishedCount} published.` +
+          `Rooms status: ${rooms.unassignedHouseholdsCount} stay-needing household(s) unassigned · ${rooms.inventory.availableCount} available, ${rooms.inventory.draftAssignedCount} assigned (hidden), ${rooms.inventory.publishedCount} shared, ${rooms.inventory.checkedInCount} checked in, ${rooms.inventory.maintenanceCount} maintenance.` +
           (previewList ? `\nPending rooms:\n${previewList}` : ''),
         provider: 'mock_wedding_pipo',
         toolsUsed,
@@ -335,7 +334,7 @@ export class MockWeddingPipoProvider {
       if (detail.found && detail.household) {
         const h = detail.household;
         return {
-          reply: `${h.salutation} ${h.householdName} (${h.side}): RSVP is ${h.rsvpStatus.toUpperCase()}, ${h.members.length} member(s), ${h.billablePhoneCount} WA phone(s), Chat Mode: ${h.pipoChatMode === 'human' ? 'Human' : 'Pipo 24x7'}.`,
+          reply: `${h.salutation} ${h.householdName} (${h.side}): RSVP is ${getRsvpStatusLabel(h.rsvpStatus)}, ${h.members.length} member(s), ${h.billablePhoneCount} WA phone(s), Chat Mode: ${h.pipoChatMode === 'human' ? 'Human' : 'Pipo 24x7'}.`,
           provider: 'mock_wedding_pipo',
           toolsUsed,
           requiresConfirmation: false,
@@ -350,7 +349,7 @@ export class MockWeddingPipoProvider {
     toolsUsed.push('getRsvpAndCateringSummary');
     return {
       reply:
-        `${summary.coupleNames} (${summary.venueCity}) — Households: ${summary.confirmedHouseholds}/${summary.householdsTotal} confirmed/partial, ${summary.maybeHouseholds} maybe, ${summary.pendingHouseholds} pending, ${summary.declinedHouseholds} declined.\n` +
+        `${summary.coupleNames} (${summary.venueCity}) — Households: ${summary.confirmedHouseholds}/${summary.householdsTotal} confirmed, ${(summary.pendingHouseholds || 0) + (summary.maybeHouseholds || 0)} pending, ${summary.declinedHouseholds} declined.\n` +
         `Attending Pax: ${summary.totalAttendingPax} total (Veg: ${summary.vegCount}, Jain: ${summary.jainCount}, Chauvihar: ${summary.chauviharCount}, Non-Veg: ${summary.nonVegCount}, Kids: ${summary.kidsCount}, Bar: ${summary.barGuestsCount}).`,
       provider: 'mock_wedding_pipo',
       toolsUsed,
@@ -430,7 +429,7 @@ const WRITE_DRAFT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
     parameters: {
       type: Type.OBJECT,
       properties: {
-        rsvpStatusFilter: { type: Type.STRING, enum: ['pending', 'maybe', 'all'] },
+        rsvpStatusFilter: { type: Type.STRING, enum: ['pending', 'all'] },
         side: { type: Type.STRING, enum: ['bride', 'groom'] },
         messageTemplate: { type: Type.STRING },
         reasonSummary: { type: Type.STRING },

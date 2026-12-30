@@ -543,10 +543,12 @@ async function processWeddingMetaAccountAndCoexChanges(payload: any): Promise<vo
                         agencyId: matchedHh.agencyId,
                         weddingId: matchedHh.weddingId,
                         householdId: matchedHh._id,
+                        channelPhoneNumberId: String(val?.metadata?.phone_number_id || 'coex_history'),
                         fromPhoneE164: peerNorm,
                         wamid: String(hm.id),
-                        messageType: 'text',
+                        replyType: 'text',
                         textBody: String(bodyText),
+                        whatsappOpenLink: `https://wa.me/${peerNorm.replace(/[^\d]/g, '')}`,
                         needsWeddingTag: false,
                         isUnlinkedNumber: false,
                         reviewStatus: 'unreviewed',
@@ -1216,7 +1218,7 @@ export async function getPlannerReplyTriage(input: {
       textBody: r?.textBody,
       voiceMeta: r?.voiceMeta || (replyType === 'audio' ? { isVoiceNote: true, mimeType: 'audio/ogg; codecs=opus', noAudioDownloadEnforced: true } : undefined),
       whatsappOpenLink: r?.whatsappOpenLink || (phone ? `https://wa.me/${String(phone).replace(/[^\d]/g, '')}` : undefined),
-      reviewStatus: r?.reviewStatus || (hh.hasUnreviewedReply ? 'unreviewed' : 'reviewed'),
+      reviewStatus: r?.reviewStatus || (hh.hasUnreviewedReply ? 'unreviewed' : 'applied'),
     };
   };
 

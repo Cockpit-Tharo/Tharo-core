@@ -306,13 +306,12 @@ export async function importRoomsFromFileBuffer(input: {
  */
 export function doesHouseholdNeedRoom(hh: {
   needsRoom?: string;
+  stayNeeded?: string;
   guestOrigin?: string;
   rsvpStatus?: string;
 }): boolean {
-  if (hh.rsvpStatus === 'declined') return false;
-  if (hh.needsRoom === 'yes') return true;
-  if (hh.needsRoom === 'own_stay' || hh.needsRoom === 'not_needed') return false;
-  return hh.guestOrigin !== 'local';
+  const { doesHouseholdNeedRoomCanonical } = require('../utils/weddingStatusCanonical');
+  return doesHouseholdNeedRoomCanonical(hh);
 }
 
 /**
@@ -347,7 +346,7 @@ export async function autoSuggestRoomAllotment(input: {
       rsvpStatus: { $in: ['confirmed', 'partial'] },
     }).lean(),
     Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId })
-      .select('startDate hotelCheckInHour')
+      .select('startDate rsvpConfig')
       .lean(),
   ]);
 
@@ -649,7 +648,14 @@ export async function assignOrUnassignRoom(input: {
     updateFields.hamperUpdatedAt = new Date();
   } else if (input.hamperPlaced !== undefined) {
     updateFields.hamperPlaced = Boolean(input.hamperPlaced);
-    updateFields.hamperStatus = input.hamperPlaced ? 'placed_in_room' : 'pending';
+    if (input.hamperPlaced) {
+      updateFields.hamperStatus = 'placed_in_room';
+    } else if (
+      currentRoom.hamperStatus === 'placed_in_room' ||
+      currentRoom.hamperStatus === 'handed_over'
+    ) {
+      updateFields.hamperStatus = 'packed';
+    }
     updateFields.hamperUpdatedBy = input.actorName || 'Planner';
     updateFields.hamperUpdatedAt = new Date();
   }
@@ -663,11 +669,21 @@ export async function assignOrUnassignRoom(input: {
     updateFields.hamperUpdatedBy = input.actorName || 'Planner';
     updateFields.hamperUpdatedAt = new Date();
   }
+  if (!effectiveAssignedId && currentRoom.assignedHouseholdId) {
+    updateFields.keyHandedOver = false;
+    updateFields.keyHandedOverAt = null;
+    if (input.hamperStatus === undefined && input.hamperPlaced === undefined) {
+      updateFields.hamperPlaced = false;
+      updateFields.hamperStatus = 'not_needed';
+      updateFields.hamperTier = '';
+      updateFields.hamperNotes = '';
+    }
+  }
   if (input.keyHandedOver !== undefined) {
     const keyHandedOver = Boolean(input.keyHandedOver);
     updateFields.keyHandedOver = keyHandedOver;
     updateFields.keyHandedOverAt = keyHandedOver ? new Date() : null;
-    if (keyHandedOver && effectiveAssignedId) {
+    if (keyHandedOver && effectiveAssignedId && effectiveVisibility !== 'maintenance') {
       updateFields.visibility = 'checked_in';
     } else if (!keyHandedOver && effectiveVisibility === 'checked_in' && effectiveAssignedId) {
       updateFields.visibility = 'published';

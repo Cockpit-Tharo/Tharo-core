@@ -294,9 +294,6 @@ export function getHouseholdStatusPill(hh: any): { label: string; tone: HostPill
   if (status === 'confirmed' || status === 'partial') {
     return { label: 'Confirmed', tone: 'positive' };
   }
-  if (status === 'maybe') {
-    return { label: 'Maybe', tone: 'waiting' };
-  }
   if (status === 'declined') {
     return { label: 'Declined', tone: 'alert' };
   }
@@ -323,21 +320,20 @@ export function getMemberCeremonyStatus(
   member: any,
   household: any,
   ceremonyId: string
-): 'attending' | 'maybe' | 'declined' | 'pending' {
+): 'attending' | 'declined' | 'pending' {
   const cid = String(ceremonyId || '');
   const entry = Array.isArray(member?.ceremonyRsvps)
     ? member.ceremonyRsvps.find((r: any) => String(r?.ceremonyId || '') === cid)
     : undefined;
   if (entry?.status) {
     const s = String(entry.status).toLowerCase();
-    if (s === 'attending' || s === 'maybe' || s === 'declined' || s === 'pending') {
-      return s;
-    }
+    if (s === 'attending' || s === 'confirmed') return 'attending';
+    if (s === 'declined' || s === 'cancelled' || s === 'rejected') return 'declined';
+    return 'pending';
   }
   const hhStatus = String(household?.rsvpStatus || 'pending').toLowerCase();
-  if (hhStatus === 'confirmed') return 'attending';
+  if (hhStatus === 'confirmed' || hhStatus === 'partial') return 'attending';
   if (hhStatus === 'declined') return 'declined';
-  if (hhStatus === 'maybe') return 'maybe';
   return 'pending';
 }
 
@@ -711,12 +707,13 @@ export function buildHostMetrics(
 
   for (const hh of households || []) {
     const status = String(hh?.rsvpStatus || 'pending').toLowerCase();
-    if (status !== 'pending') repliedFamiliesCount += 1;
+    if (status === 'confirmed' || status === 'partial' || status === 'declined') {
+      repliedFamiliesCount += 1;
+    }
     if (status === 'confirmed' || status === 'partial') confirmedFamiliesCount += 1;
     else if (status === 'declined') declinedFamiliesCount += 1;
     else {
       pendingFamiliesCount += 1;
-      if (status === 'maybe') maybeFamiliesCount += 1;
     }
 
     const members = Array.isArray(hh?.members) ? hh.members : [];
@@ -990,15 +987,15 @@ export function formatHostHamperLabel(
   const normalized = String(status || (placedFallback ? 'placed_in_room' : '')).toLowerCase();
   if (!normalized || normalized === 'not_needed') return null;
   if (normalized === 'handed_over') {
-    return { label: 'Hamper Delivered', tone: 'positive-rich', key: 'host_hamper_delivered' };
+    return { label: 'Delivered', tone: 'positive-rich', key: 'host_hamper_delivered' };
   }
   if (normalized === 'placed_in_room') {
-    return { label: 'Hamper In Room', tone: 'positive', key: 'host_hamper_placed' };
+    return { label: 'In Room', tone: 'positive', key: 'host_hamper_placed' };
   }
   if (normalized === 'packed') {
-    return { label: 'Hamper Packed', tone: 'bronze', key: 'host_hamper_packed' };
+    return { label: 'Packed', tone: 'bronze', key: 'host_hamper_packed' };
   }
-  return { label: 'Hamper Pending', tone: 'waiting', key: 'host_hamper_pending' };
+  return { label: 'Pending', tone: 'waiting', key: 'host_hamper_pending' };
 }
 
 export function formatIssueCategoryLabel(category?: string | null): string {

@@ -368,15 +368,8 @@ export const HostDashboardTab = React.memo(function HostDashboardTab({
                     {metrics.pendingFamiliesCount}
                   </p>
                   <p className="host-fs-meta text-[#57534E] host-tabular mt-0.5 truncate">
-                    {metrics.maybeFamiliesCount > 0 || metrics.declinedFamiliesCount > 0
-                      ? [
-                          metrics.maybeFamiliesCount > 0 ? `${metrics.maybeFamiliesCount} maybe` : '',
-                          metrics.declinedFamiliesCount > 0
-                            ? `${metrics.declinedFamiliesCount} declined`
-                            : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
+                    {metrics.declinedFamiliesCount > 0
+                      ? `${metrics.declinedFamiliesCount} declined`
                       : metrics.pendingFamiliesCount > 0
                       ? 'Families to respond'
                       : 'All replies received'}
@@ -707,10 +700,7 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
       {
         value: 'pending',
         label: 'Pending',
-        meta:
-          metrics.maybeFamiliesCount > 0
-            ? `${metrics.pendingFamiliesCount} (incl. ${metrics.maybeFamiliesCount} maybe)`
-            : `${metrics.pendingFamiliesCount} families`,
+        meta: `${metrics.pendingFamiliesCount} families`,
       },
       { value: 'declined', label: 'Declined', meta: `${metrics.declinedFamiliesCount} families` },
     ],
@@ -935,30 +925,25 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
                       const memberCeremonies = selectedCeremony
                         ? [selectedCeremony]
                         : invitedCeremonies;
-                      let mStatus: 'attending' | 'maybe' | 'declined' | 'pending' = 'pending';
+                      let mStatus: 'attending' | 'declined' | 'pending' = 'pending';
                       if (memberCeremonies.length > 0) {
                         const statuses = memberCeremonies.map((c) =>
                           getMemberCeremonyStatus(m, hh, String(c._id))
                         );
                         if (statuses.includes('attending')) mStatus = 'attending';
-                        else if (statuses.includes('maybe')) mStatus = 'maybe';
                         else if (statuses.every((s) => s === 'declined')) mStatus = 'declined';
                       } else {
                         mStatus =
-                          hh.rsvpStatus === 'confirmed'
+                          hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial'
                             ? 'attending'
                             : hh.rsvpStatus === 'declined'
                             ? 'declined'
-                            : hh.rsvpStatus === 'maybe'
-                            ? 'maybe'
                             : 'pending';
                       }
 
                       const mPill: { label: string; tone: HostPillTone } =
                         mStatus === 'attending'
-                          ? { label: 'Attending', tone: 'positive' }
-                          : mStatus === 'maybe'
-                          ? { label: 'Maybe', tone: 'waiting' }
+                          ? { label: 'Confirmed', tone: 'positive' }
                           : mStatus === 'declined'
                           ? { label: 'Declined', tone: 'alert' }
                           : { label: 'Pending', tone: 'neutral' };
@@ -1011,22 +996,17 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
                         const goingCount = statuses.filter((s) => s === 'attending').length;
                         const allDeclined =
                           statuses.length > 0 && statuses.every((s) => s === 'declined');
-                        const hasMaybe = statuses.includes('maybe');
                         const tone: HostPillTone =
                           goingCount > 0
                             ? 'positive'
                             : allDeclined
                             ? 'alert'
-                            : hasMaybe
-                            ? 'waiting'
                             : 'neutral';
                         const suffix =
                           goingCount > 0
                             ? `${goingCount}/${invitedMembers.length}`
                             : allDeclined
                             ? 'Declined'
-                            : hasMaybe
-                            ? 'Maybe'
                             : 'Pending';
 
                         return (

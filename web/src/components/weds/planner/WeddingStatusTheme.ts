@@ -38,8 +38,6 @@ export function getCeremonyStatusTone(status?: string | null): WeddingStatusTone
     case 'venue_changed':
     case 'backup_venue':
       return 'amber';
-    case 'cancelled':
-      return 'rose';
     case 'completed':
     case 'ended':
       return 'neutral';
@@ -59,26 +57,27 @@ export function getCeremonyStatusLabel(status?: string | null): string {
     case 'venue_changed':
     case 'backup_venue':
       return 'Backup Venue';
-    case 'cancelled':
-      return 'Cancelled';
     case 'completed':
     case 'ended':
-      return 'Ended';
+      return 'Completed';
     default:
-      return 'Scheduled';
+      return 'Upcoming';
   }
 }
 
-// Households / RSVP
+// Households / RSVP (strict 3-state canonical: Confirmed, Declined, Pending)
 export function getRsvpStatusTone(status?: string | null): WeddingStatusTone {
   switch (String(status || '').toLowerCase()) {
     case 'confirmed':
     case 'attending':
-      return 'emerald';
-    case 'maybe':
     case 'partial':
-      return 'amber';
+    case 'partially_attending':
+    case 'going':
+      return 'emerald';
     case 'declined':
+    case 'cancelled':
+    case 'rejected':
+    case 'unable':
       return 'rose';
     default:
       return 'neutral';
@@ -89,12 +88,14 @@ export function getRsvpStatusLabel(status?: string | null): string {
   switch (String(status || '').toLowerCase()) {
     case 'confirmed':
     case 'attending':
-      return 'Confirmed';
-    case 'maybe':
-      return 'Maybe';
     case 'partial':
-      return 'Partial';
+    case 'partially_attending':
+    case 'going':
+      return 'Confirmed';
     case 'declined':
+    case 'cancelled':
+    case 'rejected':
+    case 'unable':
       return 'Declined';
     default:
       return 'Pending';
@@ -109,6 +110,7 @@ export function getRoomVisibilityTone(visibility?: string | null): WeddingStatus
     case 'published':
       return 'teal';
     case 'draft_assigned':
+    case 'allocated':
       return 'amber';
     case 'maintenance':
       return 'rose';
@@ -117,19 +119,35 @@ export function getRoomVisibilityTone(visibility?: string | null): WeddingStatus
   }
 }
 
+export function getRoomVisibilityLabel(visibility?: string | null): string {
+  switch (String(visibility || '').toLowerCase()) {
+    case 'checked_in':
+      return 'Checked In';
+    case 'published':
+      return 'Shared';
+    case 'draft_assigned':
+    case 'allocated':
+      return 'Assigned (Hidden)';
+    case 'maintenance':
+      return 'Maintenance';
+    default:
+      return 'Available';
+  }
+}
+
 export const HAMPER_STATUS_OPTIONS = [
   { value: 'not_needed', label: 'Not Needed' },
   { value: 'pending', label: 'Pending' },
   { value: 'packed', label: 'Packed' },
-  { value: 'placed_in_room', label: 'Placed in Room' },
-  { value: 'handed_over', label: 'Handed Over' },
+  { value: 'placed_in_room', label: 'In Room' },
+  { value: 'handed_over', label: 'Delivered' },
 ] as const;
 
 export type HamperStatusValue = (typeof HAMPER_STATUS_OPTIONS)[number]['value'];
 
 export function getHamperStatusLabel(status?: string | null): string {
   const match = HAMPER_STATUS_OPTIONS.find((o) => o.value === status);
-  return match ? match.label : 'Pending';
+  return match ? match.label : 'Not Needed';
 }
 
 export function getHamperStatusTone(status?: string | null): WeddingStatusTone {
@@ -142,25 +160,29 @@ export function getHamperStatusTone(status?: string | null): WeddingStatusTone {
     case 'pending':
       return 'amber';
     case 'not_needed':
-      return 'neutral';
     default:
-      return 'amber';
+      return 'neutral';
   }
 }
 
-// Pickups (strict 5-stage lifecycle)
+// Pickups (canonical 4-state batch + derived unbatched display stages)
 export function getPickupStageMeta(stage?: string | null): {
   label: string;
   tone: WeddingStatusTone;
 } {
   switch (String(stage || '').toLowerCase()) {
-    case 'picked_up':
     case 'dropped':
+    case 'reached_hotel':
+    case 'arrived':
     case 'completed':
-      return { label: 'Picked Up / Dropped', tone: 'emerald' };
-    case 'dispatched':
+      return { label: 'Dropped Off', tone: 'emerald' };
+    case 'picked_up':
+      return { label: 'Picked Up', tone: 'amber' };
     case 'en_route':
-      return { label: 'Dispatched / En Route', tone: 'teal' };
+    case 'dispatched':
+      return { label: 'En Route', tone: 'teal' };
+    case 'scheduled':
+      return { label: 'Scheduled', tone: 'neutral' };
     case 'driver_assigned':
     case 'assigned':
       return { label: 'Driver Assigned', tone: 'teal' };

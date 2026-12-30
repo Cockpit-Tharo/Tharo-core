@@ -15,6 +15,7 @@ import {
   Globe,
   ImagePlus,
   MessageSquare,
+  Minus,
   Pencil,
   Plus,
   Receipt,
@@ -47,6 +48,7 @@ import {
   pluralize,
 } from './WeddingFormControls';
 import { WeddingBillingCheckoutPanel } from './WeddingBillingCheckoutPanel';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 
 const INDIAN_GST_STATE_OPTIONS: ReadonlyArray<{ code: string; name: string }> = [
   { code: '01', name: '01 — Jammu & Kashmir' },
@@ -1085,8 +1087,27 @@ export function WeddingOperationsDefaultsSettingsSection() {
 export function WeddingBillingCreditsSettingsSection() {
   const [loading, setLoading] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [isDevMode, setIsDevMode] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [customEventsInput, setCustomEventsInput] = useState<string>('3');
+  const [customGuestCap, setCustomGuestCap] = useState<number>(500);
+  const [planConfirm, setPlanConfirm] = useState<{
+    anchorEl: HTMLElement | null;
+    title: string;
+    description: string;
+    confirmLabel: string;
+    payload: {
+      action: 'select_plan' | 'add_custom_events' | 'dev_topup';
+      planType?: string;
+      customEventsCount?: number;
+      maxGuestsPerWedding?: number;
+    };
+    successLabel: string;
+  } | null>(null);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const [ledgerData, setLedgerData] = useState<any>(null);
+
+  const customEventsCount = Math.min(100, Math.max(1, Math.floor(Number(customEventsInput) || 1)));
 
   const loadBilling = useCallback(async () => {
     setLoading(true);
@@ -1097,12 +1118,41 @@ export function WeddingBillingCreditsSettingsSection() {
       ]);
       setLedgerData(res);
       setIsSuperAdmin(agRes?.user?.agencyRole === 'super_admin');
+      setIsDevMode(Boolean(agRes?.isDevMode));
     } catch (err: any) {
       setNotice({ text: err?.message || 'Unable to load wedding billing ledger', tone: 'error' });
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handlePlanControlUpdate = async (
+    payload: {
+      action: 'select_plan' | 'add_custom_events' | 'dev_topup';
+      planType?: string;
+      customEventsCount?: number;
+      maxGuestsPerWedding?: number;
+    },
+    successLabel: string
+  ) => {
+    setPlanBusy(true);
+    try {
+      await weddingApiFetch('/planner/agency/plan', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setNotice({ text: successLabel, tone: 'success' });
+      await loadBilling();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('tharo:wedding-agency-updated'));
+        window.dispatchEvent(new Event('tharo:wedding-billing-updated'));
+      }
+    } catch (err: any) {
+      setNotice({ text: err?.message || 'Unable to update wedding plan or credits', tone: 'error' });
+    } finally {
+      setPlanBusy(false);
+    }
+  };
 
   useEffect(() => {
     void loadBilling();
@@ -1183,6 +1233,200 @@ export function WeddingBillingCreditsSettingsSection() {
 
         {/* Live Checkout, INR Plans, Per-Wedding Add-Ons & GST Tax Invoices */}
         <WeddingBillingCheckoutPanel isSuperAdmin={isSuperAdmin} onEntitledChange={loadBilling} />
+
+        {/* Migrated Super-Admin Plan & Customized Event Credits Builder + Non-Prod Dev Controls */}
+        {isSuperAdmin && isDevMode && process.env.NODE_ENV !== 'production' && (
+          <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 space-y-3">
+            <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-teal-500/25 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h5 className="text-xs font-semibold text-teal-800 dark:text-teal-300 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Dev Studio Credit &amp; Plan Simulation</span>
+                  </h5>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-0.5">
+                    Grant instant dev credits, activate plans without checkout, or top up custom wedding events.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={planBusy}
+                    onClick={() =>
+                      void handlePlanControlUpdate(
+                        { action: 'dev_topup' },
+                        'Granted Dev Studio +10 event credits (Pro Agency capacity).'
+                      )
+                    }
+                    className="tahoe-touch-target relative h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    Grant +10 Dev Credits
+                  </button>
+                  <button
+                    type="button"
+                    disabled={planBusy}
+                    onClick={() =>
+                      void handlePlanControlUpdate(
+                        { action: 'select_plan', planType: 'single_event', customEventsCount: 1 },
+                        'Switched to 1-Event Plan with 1 Wedding Credit (test mode).'
+                      )
+                    }
+                    className="tahoe-touch-target relative h-8 px-3 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                  >
+                    Test 1-Event (1 Credit)
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1">
+                {[
+                  {
+                    key: 'single_event',
+                    name: '1-Event Plan',
+                    credits: '+1 Credit',
+                    meta: 'Up to 350 guests',
+                  },
+                  {
+                    key: 'season_pack',
+                    name: 'Season Pack (5)',
+                    credits: '+5 Credits',
+                    meta: 'Up to 600 guests',
+                  },
+                  {
+                    key: 'pro_agency',
+                    name: 'Agency Pro (15)',
+                    credits: '+15 Credits',
+                    meta: 'Up to 2,500 guests',
+                  },
+                ].map((p) => (
+                  <div
+                    key={p.key}
+                    className="rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{p.name}</p>
+                      <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                        {p.credits} · {p.meta}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={planBusy}
+                      onClick={(e) =>
+                        setPlanConfirm({
+                          anchorEl: e.currentTarget,
+                          title: `Activate ${p.name}?`,
+                          description: `Updates agency entitlements (${p.credits} · ${p.meta}).`,
+                          confirmLabel: 'Confirm Plan',
+                          payload: { action: 'select_plan', planType: p.key },
+                          successLabel: `Activated ${p.name} (${p.credits}).`,
+                        })
+                      }
+                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCustomEventsInput(String(Math.max(1, customEventsCount - 1)))}
+                    aria-label="Decrease custom events"
+                    className="w-8 h-8 rounded-lg salon-tahoe-control-pill flex items-center justify-center cursor-pointer"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={customEventsInput}
+                    onChange={(e) => setCustomEventsInput(e.target.value)}
+                    onBlur={() => setCustomEventsInput(String(customEventsCount))}
+                    className="w-16 h-8 text-center rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/15 text-base md:text-xs font-semibold tabular-nums text-slate-900 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCustomEventsInput(String(Math.min(100, customEventsCount + 1)))}
+                    aria-label="Increase custom events"
+                    className="w-8 h-8 rounded-lg salon-tahoe-control-pill flex items-center justify-center cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                  {[1, 3, 5, 10].map((presetQty) => (
+                    <button
+                      key={presetQty}
+                      type="button"
+                      onClick={() => setCustomEventsInput(String(presetQty))}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold tabular-nums cursor-pointer ${
+                        customEventsCount === presetQty
+                          ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                          : 'bg-slate-100 dark:bg-[#1c1c22] text-slate-700 dark:text-zinc-200'
+                      }`}
+                    >
+                      +{presetQty}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <SalonSelect
+                    aria-label="Custom Event Guest Capacity Tier"
+                    value={String(customGuestCap)}
+                    onChange={(e) => setCustomGuestCap(Number(e.target.value))}
+                    className="h-8 w-36 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/15 px-2 text-base md:text-xs tabular-nums"
+                  >
+                    <option value="250">250 Guests</option>
+                    <option value="500">500 Guests</option>
+                    <option value="1000">1,000 Guests</option>
+                    <option value="2500">2,500 Guests</option>
+                  </SalonSelect>
+                  <button
+                    type="button"
+                    disabled={planBusy}
+                    onClick={(e) =>
+                      setPlanConfirm({
+                        anchorEl: e.currentTarget,
+                        title: `Add +${customEventsCount} custom ${pluralize(customEventsCount, 'event')}?`,
+                        description: `Adds ${customEventsCount} event credits capped at ${customGuestCap.toLocaleString('en-IN')} guests per wedding.`,
+                        confirmLabel: `Add +${customEventsCount}`,
+                        payload: {
+                          action: 'add_custom_events',
+                          customEventsCount,
+                          maxGuestsPerWedding: customGuestCap,
+                        },
+                        successLabel: `Added +${customEventsCount} custom wedding ${pluralize(customEventsCount, 'credit')} (${customGuestCap} guest cap).`,
+                      })
+                    }
+                    className="tahoe-touch-target relative h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer tabular-nums disabled:opacity-50"
+                  >
+                    Add +{customEventsCount} Custom {pluralize(customEventsCount, 'Event')}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <TahoeConfirmPopover
+              open={Boolean(planConfirm)}
+              anchorEl={planConfirm?.anchorEl}
+              title={planConfirm?.title || ''}
+              description={planConfirm?.description}
+              confirmLabel={planConfirm?.confirmLabel || 'Confirm'}
+              tone="primary"
+              isBusy={planBusy}
+              onConfirm={async () => {
+                if (!planConfirm) return;
+                const c = planConfirm;
+                setPlanConfirm(null);
+                await handlePlanControlUpdate(c.payload, c.successLabel);
+              }}
+              onCancel={() => setPlanConfirm(null)}
+            />
+          </div>
+        )}
       </div>
 
       {/* Honest AI Usage Notice */}

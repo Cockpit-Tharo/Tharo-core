@@ -20,11 +20,9 @@ import {
   Zap,
   Send,
   FileCheck2,
-  SlidersHorizontal,
-  MessageSquare
+  SlidersHorizontal
 } from 'lucide-react';
 import { PipoAIIcon } from './PipoAIIcon';
-import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { apiClient, getAuthToken, getStoredTenantId } from '@/lib/api';
 import { runCashfreeAddonCheckout } from '@/lib/cashfreeClient';
 import { useBranch } from '@/context/BranchContext';
@@ -145,9 +143,6 @@ interface PipoAIDrawerProps {
   onNavigateSubTab?: (subTab: string) => void;
   onActionComplete?: () => void;
   isDarkMode?: boolean;
-  /** Desktop-only Salon companion switcher callback to flip Pipo -> Side WhatsApp */
-  onSwitchToWhatsApp?: () => void;
-  unreadWhatsAppCount?: number;
 }
 
 const STARTER_PROMPTS = [
@@ -310,9 +305,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   activeSubTab,
   onNavigateSubTab,
   onActionComplete,
-  isDarkMode = false,
-  onSwitchToWhatsApp,
-  unreadWhatsAppCount = 0
+  isDarkMode = false
 }) => {
   const { selectedBranchId, currentBranch, isSuperAdmin } = useBranch();
   const vKey = normalizeVerticalKey(vertical);
@@ -1193,48 +1186,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       {/* Unified Drawer Header */}
       <div className="h-11 px-2.5 flex items-center justify-between gap-1.5 border-b border-slate-200/70 dark:border-white/[0.08] shrink-0">
         <div className="flex items-center gap-1 min-w-0">
-          {onSwitchToWhatsApp && (
-            <div className="hidden lg:inline-flex shrink-0" data-testid="pipo-switch-whatsapp-btn">
-              <SalonSegmentedControl<'whatsapp' | 'pipo'>
-                layoutId="salon-right-companion-switch-pipo"
-                ariaLabel="Switch right companion panel"
-                compact={false}
-                shape="rect"
-                equalWidth={false}
-                value="pipo"
-                onChange={(next) => {
-                  if (next === 'whatsapp') onSwitchToWhatsApp();
-                }}
-                buttonClassName="px-2 text-[11px] whitespace-nowrap"
-                options={[
-                  {
-                    value: 'whatsapp',
-                    label: (
-                      <span className="inline-flex items-center gap-1">
-                        <MessageSquare className="w-3 h-3 text-[#008069] dark:text-emerald-400 shrink-0" />
-                        <span>WhatsApp</span>
-                        {unreadWhatsAppCount > 0 && (
-                          <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                        )}
-                      </span>
-                    ),
-                    title: 'Switch to Side WhatsApp',
-                  },
-                  {
-                    value: 'pipo',
-                    label: (
-                      <span className="inline-flex items-center gap-1">
-                        <PipoAIIcon className="w-3 h-3 shrink-0" />
-                        <span>Pipo AI</span>
-                      </span>
-                    ),
-                    title: 'Pipo AI Copilot',
-                  },
-                ]}
-              />
-            </div>
-          )}
-
           <button
             type="button"
             onClick={() => setShowHistory((prev) => !prev)}
@@ -1265,7 +1216,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             <Search className="w-4 h-4" />
           </button>
 
-          <span className={`${onSwitchToWhatsApp ? 'lg:hidden' : ''} ml-1 text-[13px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words line-clamp-1`}>
+          <span className="ml-1 text-[13px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words line-clamp-1">
             {activeThread.messages.length === 0 ? 'Pipo Assistant' : activeThread.title}
           </span>
         </div>

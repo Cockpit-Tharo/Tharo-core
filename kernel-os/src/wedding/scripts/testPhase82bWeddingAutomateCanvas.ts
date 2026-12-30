@@ -1096,13 +1096,24 @@ async function main() {
         );
       }
 
+      // Align trigger scheduleTimeLocal to current IST hour so the timezone-aware cron sweep executes deterministically
+      const currentIstHour = new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        hour12: false,
+        timeZone: 'Asia/Kolkata',
+      }).format(new Date());
+      const rsvpNodesForCron = (rsvpWf.nodes || []).map((n: any) =>
+        n.category === 'trigger'
+          ? { ...n, data: { ...(n.data || {}), scheduleTimeLocal: `${currentIstHour}:00` } }
+          : n
+      );
       // Activate a scheduled workflow and verify POST /cron/tick reports workflowStats
       const activateRes = await httpJson(
         baseUrl,
         'PATCH',
         `/planner/weddings/${wedAId}/workflows/${rsvpWf._id}`,
         { Cookie: plannerCookieA },
-        { status: 'active' }
+        { status: 'active', nodes: rsvpNodesForCron }
       );
       assert.equal(activateRes.status, 200);
       assert.equal(activateRes.data.workflow.status, 'active');

@@ -9,6 +9,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  RefreshCw,
   Save,
   ShieldCheck,
   Tag,
@@ -32,6 +33,8 @@ interface WeddingInviteConfigPanelProps {
   ceremonies: any[];
   themes?: any[];
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
+  onRefresh?: () => Promise<void> | void;
   onNavigateSubTab?: (subTab: string) => void;
   onSaved: () => Promise<void> | void;
 }
@@ -181,8 +184,11 @@ export function WeddingInviteConfigPanel({
   wedding,
   ceremonies,
   isReadOnly = false,
+  isRefreshing = false,
+  onRefresh,
   onSaved,
 }: WeddingInviteConfigPanelProps) {
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<ConfigureSubTab>('rsvp_meals');
   const [tiers, setTiers] = useState<any[]>(() =>
     Array.isArray(wedding?.inviteTiers) ? wedding.inviteTiers : []
@@ -590,16 +596,36 @@ export function WeddingInviteConfigPanel({
             ]}
           />
         </div>
-        <button
-          type="button"
-          data-wedding-mutating="true"
-          disabled={saving || isReadOnly}
-          onClick={() => void handleSaveAll()}
-          className="tahoe-touch-target relative h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-        >
-          <Save className="w-3.5 h-3.5" />
-          <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={async () => {
+                setLocalRefreshing(true);
+                try {
+                  await Promise.resolve(onRefresh());
+                } finally {
+                  setLocalRefreshing(false);
+                }
+              }}
+              aria-label="Refresh wedding setup"
+              data-tahoe-tooltip="Refresh"
+              className="tahoe-touch-target relative h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || localRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+          <button
+            type="button"
+            data-wedding-mutating="true"
+            disabled={saving || isReadOnly}
+            onClick={() => void handleSaveAll()}
+            className="tahoe-touch-target relative h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
+          </button>
+        </div>
       </div>
 
       <fieldset disabled={isReadOnly} className="space-y-3 min-w-0">

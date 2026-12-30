@@ -33,7 +33,7 @@ interface WeddingFamilyDrawerProps {
   thread: WeddingChatThread;
   households: any[];
   onClose: () => void;
-  onApplyRsvp: (mode: 'attending' | 'maybe' | 'declined') => Promise<void>;
+  onApplyRsvp: (mode: 'attending' | 'pending' | 'declined') => Promise<void>;
   onSaveMeta: (patch: { deskTag?: string; notes?: string }) => Promise<void>;
   onLinkOrCreate: (payload: {
     mode: 'link' | 'create';
@@ -98,16 +98,16 @@ export function WeddingFamilyDrawer({
     onToast(`${label} copied`);
   };
 
-  const handleRsvp = async (mode: 'attending' | 'maybe' | 'declined') => {
+  const handleRsvp = async (mode: 'attending' | 'pending' | 'declined') => {
     if (isReadOnly) return;
     setBusy(true);
     try {
       await onApplyRsvp(mode);
       onToast(
         mode === 'attending'
-          ? 'Marked as Attending'
-          : mode === 'maybe'
-          ? 'Marked as Maybe / Deciding'
+          ? 'Marked as Confirmed'
+          : mode === 'pending'
+          ? 'Marked as Pending'
           : 'Marked as Declined'
       );
     } catch (err: any) {
@@ -313,11 +313,11 @@ export function WeddingFamilyDrawer({
                 emphasis
                 value={
                   <span className="capitalize text-teal-700 dark:text-teal-300">
-                    {thread.rsvpStatus === 'confirmed'
-                      ? 'Attending'
-                      : thread.rsvpStatus === 'maybe'
-                      ? 'Maybe'
-                      : thread.rsvpStatus}
+                    {thread.rsvpStatus === 'confirmed' || thread.rsvpStatus === 'partial'
+                      ? 'Confirmed'
+                      : thread.rsvpStatus === 'declined'
+                      ? 'Declined'
+                      : 'Pending'}
                   </span>
                 }
               />
@@ -350,21 +350,21 @@ export function WeddingFamilyDrawer({
                   }`}
                 >
                   <CheckCircle2 className="w-3 h-3" />
-                  <span>Going</span>
+                  <span>Confirmed</span>
                 </button>
                 <button
                   type="button"
                   disabled={busy || isReadOnly}
                   data-wedding-mutating="true"
-                  onClick={() => void handleRsvp('maybe')}
+                  onClick={() => void handleRsvp('pending')}
                   className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-50 ${
-                    thread.rsvpStatus === 'maybe'
+                    thread.rsvpStatus === 'pending' || thread.rsvpStatus === 'maybe'
                       ? 'bg-amber-600 text-white'
                       : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-amber-50 dark:hover:bg-amber-500/15'
                   }`}
                 >
                   <HelpCircle className="w-3 h-3" />
-                  <span>Maybe</span>
+                  <span>Pending</span>
                 </button>
                 <button
                   type="button"
@@ -492,13 +492,10 @@ export function WeddingFamilyDrawer({
                   <div className="space-y-1.5">
                     {members.map((m: any, idx: number) => {
                       const rsvps: any[] = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
-                      const hasGoing = rsvps.some((r) => r.status === 'attending');
-                      const hasMaybe = rsvps.some((r) => r.status === 'maybe');
+                      const hasGoing = rsvps.some((r) => r.status === 'attending' || r.status === 'confirmed');
                       const allDeclined = rsvps.length > 0 && rsvps.every((r) => r.status === 'declined');
                       const memberRsvp = hasGoing
-                        ? 'Going'
-                        : hasMaybe
-                        ? 'Maybe'
+                        ? 'Confirmed'
                         : allDeclined
                         ? 'Declined'
                         : 'Pending';
@@ -521,7 +518,7 @@ export function WeddingFamilyDrawer({
                             </span>
                             <span
                               className={`text-[10.5px] font-semibold shrink-0 ${
-                                memberRsvp === 'Going'
+                                memberRsvp === 'Confirmed'
                                   ? 'text-teal-700 dark:text-teal-300'
                                   : memberRsvp === 'Declined'
                                   ? 'text-rose-600 dark:text-rose-400'

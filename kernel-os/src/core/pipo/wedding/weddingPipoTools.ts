@@ -175,7 +175,7 @@ export async function toolListPendingHouseholds(
   const filter: Record<string, any> = {
     agencyId: scope.agencyId,
     weddingId: scope.weddingId,
-    rsvpStatus: { $in: ['pending', 'partial', 'maybe'] },
+    rsvpStatus: { $in: ['pending', 'maybe'] },
     ...buildSideFilter(scope.viewerHostSide),
   };
   if (!scope.viewerHostSide && opts?.side && ['bride', 'groom'].includes(opts.side)) {
@@ -371,6 +371,7 @@ export async function toolListUnassignedRooms(
   let draftAssignedCount = 0;
   let publishedCount = 0;
   let checkedInCount = 0;
+  let maintenanceCount = 0;
   const availableSample: Array<{
     roomId: string;
     hotelName: string;
@@ -398,6 +399,8 @@ export async function toolListUnassignedRooms(
       publishedCount += 1;
     } else if (r.visibility === 'checked_in') {
       checkedInCount += 1;
+    } else if (r.visibility === 'maintenance') {
+      maintenanceCount += 1;
     }
   }
 
@@ -426,6 +429,7 @@ export async function toolListUnassignedRooms(
       draftAssignedCount,
       publishedCount,
       checkedInCount,
+      maintenanceCount,
       availableSample,
     },
   };
@@ -610,12 +614,10 @@ export async function toolDraftTargetedReminder(
   };
   if (Array.isArray(input.householdIds) && input.householdIds.length > 0) {
     filter._id = { $in: input.householdIds.filter((id) => Types.ObjectId.isValid(id)) };
-  } else if (input.rsvpStatusFilter === 'maybe') {
-    filter.rsvpStatus = 'maybe';
   } else if (input.rsvpStatusFilter === 'all') {
     filter.rsvpStatus = { $ne: 'declined' };
   } else {
-    filter.rsvpStatus = { $in: ['pending', 'partial'] };
+    filter.rsvpStatus = { $in: ['pending', 'maybe'] };
   }
   if (!scope.viewerHostSide && input.side && ['bride', 'groom'].includes(input.side)) {
     filter.side = { $in: [input.side, 'both'] };

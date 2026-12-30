@@ -40,40 +40,19 @@ export interface GuestImportRow {
   preferredLocale?: string;
 }
 
+import {
+  BEVERAGE_INTENT_REGEX,
+  HAMPER_STATUS_LABELS,
+  computeCanonicalHouseholdRsvpStatus,
+  normalizeCeremonyState,
+  normalizeHamperStatus,
+  normalizeRsvpStatus,
+} from '../utils/weddingStatusCanonical';
+
 export { resolveCountryIso2 };
 
 export function recomputeHouseholdRsvpStatusFromMembers(hh: any): void {
-  let anyAttending = false;
-  let anyMaybe = false;
-  let anyDeclined = false;
-  let anyPending = false;
-
-  for (const m of hh?.members || []) {
-    const rsvps = Array.isArray(m?.ceremonyRsvps) ? m.ceremonyRsvps : [];
-    const rsvpByCid = new Map<string, string>();
-    for (const r of rsvps) {
-      if (!r?.ceremonyId) continue;
-      const status = String(r.status || 'pending');
-      rsvpByCid.set(String(r.ceremonyId), status);
-      if (status === 'attending') anyAttending = true;
-      else if (status === 'maybe') anyMaybe = true;
-      else if (status === 'declined') anyDeclined = true;
-      else anyPending = true;
-    }
-    const invitedIds = Array.isArray(m?.invitedCeremonyIds) ? m.invitedCeremonyIds : [];
-    for (const cid of invitedIds) {
-      if (!rsvpByCid.has(String(cid))) {
-        anyPending = true;
-      }
-    }
-  }
-
-  if (anyAttending && !anyPending && !anyMaybe && !anyDeclined) hh.rsvpStatus = 'confirmed';
-  else if (anyAttending) hh.rsvpStatus = 'partial';
-  else if (anyMaybe) hh.rsvpStatus = 'maybe';
-  else if (anyDeclined && !anyPending) hh.rsvpStatus = 'declined';
-  else if (anyDeclined && anyPending) hh.rsvpStatus = 'partial';
-  else hh.rsvpStatus = 'pending';
+  hh.rsvpStatus = computeCanonicalHouseholdRsvpStatus(hh);
 }
 
 /**
@@ -843,22 +822,30 @@ export async function submitGuestRsvp(input: {
     household.rsvpSource = input.source || 'portal';
     household.declineBlessingNote = input.declineBlessingNote?.trim() || undefined;
     for (const member of household.members) {
+      const seenCids = new Set<string>();
       for (const r of member.ceremonyRsvps) {
         r.status = 'declined';
+        if (r.ceremonyId) seenCids.add(String(r.ceremonyId));
+      }
+      for (const cid of member.invitedCeremonyIds || []) {
+        if (!seenCids.has(String(cid))) {
+          member.ceremonyRsvps.push({ ceremonyId: cid, status: 'declined' as const });
+        }
       }
     }
   } else if (input.mode === 'maybe') {
-    household.rsvpStatus = 'maybe';
+    // Legacy 'maybe' normalized strictly into canonical 'pending' (Decision 1).
+    household.rsvpStatus = 'pending';
     household.rsvpSource = input.source || 'portal';
     for (const member of household.members) {
       if (member.ceremonyRsvps.length > 0) {
         for (const r of member.ceremonyRsvps) {
-          r.status = 'maybe';
+          r.status = 'pending';
         }
       } else {
         member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => ({
           ceremonyId: cid,
-          status: 'maybe' as const,
+          status: 'pending' as const,
         }));
       }
       const upd = input.memberUpdates?.find((u) => u.memberId === String(member._id));
@@ -964,7 +951,7 @@ export async function submitGuestRsvp(input: {
             status: chosenAttending.has(cidStr)
               ? 'attending'
               : chosenMaybe.has(cidStr)
-              ? 'maybe'
+              ? 'pending'
               : 'declined',
           };
         });
@@ -1098,11 +1085,14 @@ export async function submitGuestRsvp(input: {
   if (input.cribNeeded !== undefined) {
     household.cribNeeded = Boolean(input.cribNeeded);
   }
-  if (input.stayNeeded && ['hotel_room', 'own_stay', 'undecided'].includes(input.stayNeeded)) {
-    household.stayNeeded = input.stayNeeded;
+  if (input.stayNeeded && ['hotel_room', 'own_stay', 'undecided', 'yes', 'no', 'not_needed'].includes(input.stayNeeded)) {
+    const rawStay = String(input.stayNeeded).toLowerCase();
+    household.stayNeeded =
+      rawStay === 'yes' ? 'hotel_room' : rawStay === 'no' ? 'not_needed' : input.stayNeeded;
     if (!input.needsRoom) {
-      if (input.stayNeeded === 'hotel_room') household.needsRoom = 'yes';
-      else if (input.stayNeeded === 'own_stay') household.needsRoom = 'own_stay';
+      if (rawStay === 'hotel_room' || rawStay === 'yes') household.needsRoom = 'yes';
+      else if (rawStay === 'own_stay') household.needsRoom = 'own_stay';
+      else if (rawStay === 'no' || rawStay === 'not_needed') household.needsRoom = 'not_needed';
     }
   }
   let normalizedHouseholdDrinks: string[] | undefined;
@@ -1674,6 +1664,7 @@ export async function computeWeddingCateringSummary(
       counts: {
         confirmed: number;
         pending: number;
+        declined: number;
         cancelled: number;
         totalInvited: number;
       };
@@ -1715,7 +1706,7 @@ export async function computeWeddingCateringSummary(
       startTime: c.startTime,
       endTime: c.endTime,
       delayMinutes: Number(c.delayMinutes || 0),
-      state: String(c.state || 'upcoming'),
+      state: normalizeCeremonyState(c.state),
       venueName: c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName,
       usingBackupVenue: Boolean(c.usingBackupVenue),
       ...(rawServingStyle && rawServingStyle !== 'buffet' ? { servingStyle: rawServingStyle } : {}),
@@ -1731,6 +1722,7 @@ export async function computeWeddingCateringSummary(
       counts: {
         confirmed: 0,
         pending: 0,
+        declined: 0,
         cancelled: 0,
         totalInvited: 0,
       },
@@ -1750,9 +1742,9 @@ export async function computeWeddingCateringSummary(
   }
 
   for (const hh of households) {
-    if (hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial') confirmedHouseholds += 1;
-    else if (hh.rsvpStatus === 'maybe') maybeHouseholds += 1;
-    else if (hh.rsvpStatus === 'declined') declinedHouseholds += 1;
+    const normHhStatus = normalizeRsvpStatus(hh.rsvpStatus);
+    if (normHhStatus === 'confirmed') confirmedHouseholds += 1;
+    else if (normHhStatus === 'declined') declinedHouseholds += 1;
     else pendingHouseholds += 1;
 
     const householdFallbackDrink =
@@ -1828,46 +1820,48 @@ export async function computeWeddingCateringSummary(
               entry.configuredDietaryCounts[matchedOptionKey] =
                 (entry.configuredDietaryCounts[matchedOptionKey] || 0) + 1;
             }
-          }
 
-          const cerAllergyMap = perCeremonyAllergyMaps.get(cidStr);
-          if (cerAllergyMap && memberAllergyHits.length > 0) {
-            for (const hit of memberAllergyHits) {
-              const prev = cerAllergyMap.get(hit.key);
-              if (prev) prev.count += 1;
-              else cerAllergyMap.set(hit.key, { key: hit.key, label: hit.label, count: 1 });
+            const cerAllergyMap = perCeremonyAllergyMaps.get(cidStr);
+            if (cerAllergyMap && memberAllergyHits.length > 0) {
+              for (const hit of memberAllergyHits) {
+                const prev = cerAllergyMap.get(hit.key);
+                if (prev) prev.count += 1;
+                else cerAllergyMap.set(hit.key, { key: hit.key, label: hit.label, count: 1 });
+              }
+            }
+
+            if (rawTags.length > 0) {
+              const effectiveCeremonyTags = dedupeDietaryTagsForMember(
+                ceremonyObj?.rsvpOverrides?.pureVegOnly
+                  ? rawTags.map((t: string) =>
+                      isNonVegDietaryTag(String(t || '').toLowerCase(), nonVegKeys)
+                        ? vegSafeFallbackTag
+                        : t
+                    )
+                  : rawTags
+              );
+
+              let isChauvihar = false;
+              let isJain = false;
+              let isNonVeg = false;
+              for (const tag of effectiveCeremonyTags) {
+                entry.dietarySplit[tag] = (entry.dietarySplit[tag] || 0) + 1;
+                const lower = tag.toLowerCase();
+                if (chauviharKeys.has(lower) || lower.includes('chauvihar')) {
+                  isChauvihar = true;
+                }
+                if (lower.includes('jain')) {
+                  isJain = true;
+                } else if (isNonVegDietaryTag(lower, nonVegKeys)) {
+                  isNonVeg = true;
+                }
+              }
+              if (isChauvihar) entry.chauviharCount += 1;
+              if (isJain) entry.jainCount += 1;
+              else if (isNonVeg) entry.nonVegCount += 1;
+              else entry.vegCount += 1;
             }
           }
-
-          const effectiveCeremonyTags = dedupeDietaryTagsForMember(
-            ceremonyObj?.rsvpOverrides?.pureVegOnly
-              ? rawTags.map((t: string) =>
-                  isNonVegDietaryTag(String(t || '').toLowerCase(), nonVegKeys)
-                    ? vegSafeFallbackTag
-                    : t
-                )
-              : rawTags
-          );
-
-          let isChauvihar = false;
-          let isJain = false;
-          let isNonVeg = false;
-          for (const tag of effectiveCeremonyTags) {
-            entry.dietarySplit[tag] = (entry.dietarySplit[tag] || 0) + 1;
-            const lower = tag.toLowerCase();
-            if (chauviharKeys.has(lower) || lower.includes('chauvihar')) {
-              isChauvihar = true;
-            }
-            if (lower.includes('jain')) {
-              isJain = true;
-            } else if (isNonVegDietaryTag(lower, nonVegKeys)) {
-              isNonVeg = true;
-            }
-          }
-          if (isChauvihar) entry.chauviharCount += 1;
-          if (isJain) entry.jainCount += 1;
-          else if (isNonVeg) entry.nonVegCount += 1;
-          else entry.vegCount += 1;
 
           const effectiveMemberDrink = String(m.beverageChoice || householdFallbackDrink || '').trim();
           if (entry.servesBar && effectiveMemberDrink) {
@@ -1878,9 +1872,7 @@ export async function computeWeddingCateringSummary(
             if (matchedDrink && drinkMap) {
               drinkMap[matchedDrink.key] = (drinkMap[matchedDrink.key] || 0) + 1;
               entry.barCount += 1;
-            } else if (
-              /\b(bar|alcohol|cocktail|spirits|wine|beer|mocktail|soft)\b/i.test(effectiveMemberDrink)
-            ) {
+            } else if (BEVERAGE_INTENT_REGEX.test(effectiveMemberDrink)) {
               entry.barCount += 1;
             }
           }
@@ -1926,10 +1918,10 @@ export async function computeWeddingCateringSummary(
         else if (isNonVeg) nonVegCount += 1;
         else vegCount += 1;
 
-        if (effectiveRsvp.beverageConfig.enabled && m.beverageChoice) {
+        const hasBarCeremony = Array.from(perCeremonyMap.values()).some((cer) => cer.servesBar);
+        if (effectiveRsvp.beverageConfig.enabled && hasBarCeremony && m.beverageChoice) {
           beverageTotals[m.beverageChoice] = (beverageTotals[m.beverageChoice] || 0) + 1;
-          const bevLower = String(m.beverageChoice).toLowerCase();
-          if (bevLower.includes('bar') || bevLower.includes('alcohol') || bevLower.includes('cocktail') || bevLower.includes('spirits')) {
+          if (BEVERAGE_INTENT_REGEX.test(String(m.beverageChoice))) {
             barGuestsCount += 1;
           }
         }
@@ -1947,12 +1939,13 @@ export async function computeWeddingCateringSummary(
       : [];
     const confirmed = row.attendingCount;
     const pending = row.pendingCount + row.maybeCount;
-    const cancelled = row.declinedCount;
+    const declined = row.declinedCount;
     row.counts = {
       confirmed,
       pending,
-      cancelled,
-      totalInvited: confirmed + pending + cancelled,
+      declined,
+      cancelled: declined,
+      totalInvited: confirmed + pending + declined,
     };
     row.foodBreakdown =
       row.servesFood && configuredDietaryOptions.length > 0
@@ -1980,12 +1973,14 @@ export async function computeWeddingCateringSummary(
   const dashboardAllCeremonies = {
     confirmed: 0,
     pending: 0,
+    declined: 0,
     cancelled: 0,
     totalInvited: 0,
   };
   for (const row of perCeremony) {
     dashboardAllCeremonies.confirmed += row.counts.confirmed;
     dashboardAllCeremonies.pending += row.counts.pending;
+    dashboardAllCeremonies.declined += row.counts.declined;
     dashboardAllCeremonies.cancelled += row.counts.cancelled;
     dashboardAllCeremonies.totalInvited += row.counts.totalInvited;
   }
@@ -2087,7 +2082,7 @@ export async function generateSafeOperationalExport(input: {
       'Private',
       'Confirmed Pax',
       'Pending Pax',
-      'Cancelled Pax',
+      'Declined Pax',
       ...dynamicTagKeys.map((k) => sanitizeSpreadsheetCell(k)),
       ...dynamicBeverageKeys.map((b) => sanitizeSpreadsheetCell(`Drink: ${b}`)),
       'Dietary Split Summary',
@@ -2133,18 +2128,19 @@ export async function generateSafeOperationalExport(input: {
         ];
       });
     } else {
-      columns = ['Room #', 'Wing', 'Household', 'Dietary / Accessibility', 'Hamper Placed', 'Primary Phone'];
+      columns = ['Room #', 'Wing', 'Household', 'Dietary / Accessibility', 'Hamper Status', 'Primary Phone'];
       rows = rooms
         .filter((r) => Boolean(r.assignedHouseholdId))
         .map((r) => {
           const hh = hhMap.get(String(r.assignedHouseholdId));
           const dietary = Array.from(new Set((hh?.members || []).flatMap((m) => m.dietaryTags || []))).join(', ');
+          const effHamper = normalizeHamperStatus(r.hamperStatus, r.hamperPlaced);
           return [
             sanitizeSpreadsheetCell(r.roomNumber),
             sanitizeSpreadsheetCell(r.wing),
             sanitizeSpreadsheetCell(hh?.householdName || ''),
             sanitizeSpreadsheetCell(dietary),
-            r.hamperPlaced ? 'Yes' : 'No',
+            sanitizeSpreadsheetCell(HAMPER_STATUS_LABELS[effHamper]),
             sanitizeSpreadsheetCell(hh?.primaryPhoneE164 || ''),
           ];
         });

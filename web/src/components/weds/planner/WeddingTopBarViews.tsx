@@ -201,6 +201,7 @@ export function WeddingTemplatesView({
     tone?: 'info' | 'success' | 'error';
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [tplRefreshing, setTplRefreshing] = useState(false);
   const [sampleOverrides, setSampleOverrides] = useState<Record<string, string>>({});
   const [deleteTarget, setDeleteTarget] = useState<{
     id: string;
@@ -745,7 +746,17 @@ export function WeddingTemplatesView({
                         : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
-                    <span>{st === 'ALL' ? 'All Statuses' : st.replace(/_/g, ' ').toLowerCase()}</span>
+                    <span>
+                      {st === 'ALL'
+                        ? 'All Statuses'
+                        : st === 'APPROVED'
+                        ? 'Approved'
+                        : st === 'PENDING_META'
+                        ? 'Pending Meta'
+                        : st === 'DRAFT'
+                        ? 'Draft'
+                        : 'Rejected'}
+                    </span>
                   </button>
                 ))}
               </SalonFilterDisclosureSection>
@@ -783,7 +794,7 @@ export function WeddingTemplatesView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -792,9 +803,6 @@ export function WeddingTemplatesView({
                   activeCount={activeFiltersCount}
                 />
               )}
-            </div>
-
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={(val) => {
@@ -803,7 +811,11 @@ export function WeddingTemplatesView({
                 }}
                 placeholder="Search templates"
                 compact={filterController.isSearchCompact}
+                className="flex-1 min-w-0 max-w-[320px]"
               />
+            </div>
+
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filtered.length}
                 currentPage={safePage}
@@ -811,8 +823,39 @@ export function WeddingTemplatesView({
                 onPageChange={setPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
+              {!effectiveReadOnly && (
+                <SalonToolbarOverflowMenu
+                  compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
+                  items={[
+                    {
+                      id: 'sync-meta-templates',
+                      label: savingTpl ? 'Syncing Meta' : 'Sync Meta Statuses',
+                      icon: <RefreshCw className="w-3.5 h-3.5" />,
+                      disabled: savingTpl,
+                      onClick: () => void handleSyncMetaTemplates(),
+                    },
+                  ]}
+                />
+              )}
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${tplRefreshing || savingTpl ? 'animate-spin' : ''}`}
+                  />
+                }
+                label="Refresh templates"
+                title="Refresh templates"
+                onClick={async () => {
+                  setTplRefreshing(true);
+                  try {
+                    await silentReload();
+                  } finally {
+                    setTplRefreshing(false);
+                  }
+                }}
+              />
               <SalonToolbarOverflowMenu
-                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
+                compact={false}
                 viewToggle={{
                   layoutId: 'wedding-templates-layout',
                   ariaLabel: 'Templates layout',
@@ -823,19 +866,7 @@ export function WeddingTemplatesView({
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                   ]),
                 }}
-                items={
-                  effectiveReadOnly
-                    ? []
-                    : [
-                        {
-                          id: 'sync-meta-templates',
-                          label: savingTpl ? 'Syncing Meta' : 'Sync Meta Statuses',
-                          icon: <RefreshCw className="w-3.5 h-3.5" />,
-                          disabled: savingTpl,
-                          onClick: () => void handleSyncMetaTemplates(),
-                        },
-                      ]
-                }
+                items={[]}
               />
               {!effectiveReadOnly && (
                 <SalonToolbarPrimaryButton
@@ -2139,7 +2170,7 @@ export function WeddingConnectorsView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880} className="shrink-0">
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!connectorFilterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={connectorFilterController.mode !== 'docked' && connectorFilterController.isOverlayOpen}
@@ -2148,17 +2179,27 @@ export function WeddingConnectorsView({
                   activeCount={category !== 'all' ? 1 : 0}
                 />
               )}
-            </div>
-
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Search connectors"
                 compact={connectorFilterController.isSearchCompact}
+                className="flex-1 min-w-0 max-w-[320px]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+              <SalonToolbarIconButton
+                icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+                label="Refresh connector status"
+                title="Refresh connector status"
+                onClick={() => {
+                  formDirtyRef.current = false;
+                  void reload();
+                }}
               />
               <SalonToolbarOverflowMenu
-                compact={connectorFilterController.isToolbarCompact || connectorFilterController.isRightDocked ? true : undefined}
+                compact={false}
                 viewToggle={{
                   layoutId: 'wedding-connectors-view',
                   ariaLabel: 'Connectors view layout',
@@ -2170,15 +2211,6 @@ export function WeddingConnectorsView({
                   ]),
                 }}
                 items={[]}
-              />
-              <SalonToolbarIconButton
-                icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-                label="Refresh connector status"
-                title="Refresh connector status"
-                onClick={() => {
-                  formDirtyRef.current = false;
-                  void reload();
-                }}
               />
             </div>
           </SalonToolbarBar>
@@ -3219,7 +3251,7 @@ function getWeddingSuggestionCategoryMeta(category: SuggestionItem['category']) 
       };
     case 'Templates':
       return {
-        squircleClass: 'bg-sky-600 text-white shadow-[0_2px_6px_rgba(2,132,199,0.22)]',
+        squircleClass: 'bg-teal-700 text-white shadow-[0_2px_6px_rgba(15,118,110,0.22)]',
         Icon: FileText,
       };
     case 'Contacts':

@@ -329,10 +329,11 @@ async function tryApplyBoundedInChatRsvpUpdate(input: {
       ? mentionedCeremonies.map((c) => c.title).join(', ')
       : 'your invited ceremonies';
   const dietaryNote = wantsJain ? ' with Jain dietary preference noted' : wantsVeg ? ' with Pure Veg preference noted' : '';
-  const verb = wantsDecline ? 'marked Unable to Attend for' : wantsAttend ? 'confirmed RSVP for' : 'updated preferences on';
+  const { getRsvpStatusLabel } = await import('../../../wedding/utils/weddingStatusCanonical');
+  const verb = wantsDecline ? 'marked Declined for' : wantsAttend ? 'confirmed RSVP for' : 'updated preferences on';
   return {
     updated: true,
-    summaryText: `Done! I've ${verb} ${labelNames}${dietaryNote} (current family status: ${hh.rsvpStatus.toUpperCase()}).`,
+    summaryText: `Done! I've ${verb} ${labelNames}${dietaryNote} — your family RSVP is now ${getRsvpStatusLabel(hh.rsvpStatus)}.`,
   };
 }
 
@@ -660,6 +661,7 @@ export async function handleWeddingGuestConciergeInbound(
         agencyId: input.agencyId,
         weddingId: input.weddingId,
         'memberStops.householdId': household._id,
+        status: { $ne: 'dropped' },
       })
       .select('batchLabel vehicleLabel driverName windowStart status')
       .lean(),

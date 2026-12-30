@@ -711,7 +711,7 @@ export default function LiveCatererSheetPage() {
 
                   <div className={`rounded-2xl border p-3 sm:p-4 min-w-0 ${cardCls}`}>
                     <div className={`text-[11px] sm:text-xs font-semibold leading-tight ${mutedTextCls}`}>
-                      Cancelled
+                      Declined
                     </div>
                     <div
                       className={`text-xl min-[380px]:text-2xl sm:text-[26px] font-bold mt-1.5 leading-none ${
@@ -897,7 +897,7 @@ export default function LiveCatererSheetPage() {
                     if (!isOnlyDryDrinksView && !isOnlyNoFoodView) {
                       metricTiles.push({
                         id: 'attending',
-                        label: 'Attending',
+                        label: 'Confirmed',
                         count: cerCounts.confirmed,
                         accent: 'primary',
                       });
@@ -968,7 +968,7 @@ export default function LiveCatererSheetPage() {
                                   nightMode ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-500/15 text-amber-800'
                                 }`}
                               >
-                                Venue Swapped
+                                Backup Venue
                               </span>
                             )}
                             {row.pureVegOnly && cerServesFood && (
@@ -1137,7 +1137,7 @@ export default function LiveCatererSheetPage() {
               <div className="text-lg font-bold text-slate-950">{printCountsSummary.pending}</div>
             </div>
             <div className="border border-slate-300 rounded-xl p-2.5">
-              <div className="text-[11px] font-semibold text-slate-600">Cancelled</div>
+              <div className="text-[11px] font-semibold text-slate-600">Declined</div>
               <div className="text-lg font-bold text-slate-950">{printCountsSummary.cancelled}</div>
             </div>
             <div className="border border-slate-300 rounded-xl p-2.5">
@@ -1158,7 +1158,7 @@ export default function LiveCatererSheetPage() {
                     <th className="px-2.5 py-2 font-semibold">Ceremony &amp; Venue</th>
                     <th className="px-2 py-2 font-semibold text-right">Confirmed</th>
                     <th className="px-2 py-2 font-semibold text-right">Pending</th>
-                    <th className="px-2 py-2 font-semibold text-right">Cancelled</th>
+                    <th className="px-2 py-2 font-semibold text-right">Declined</th>
                     {printFoodColumns.map((col) => (
                       <th key={`pf:${col.key}`} className="px-2 py-2 font-semibold text-right">
                         {col.label}

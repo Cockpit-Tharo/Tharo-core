@@ -3,52 +3,44 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
-  Check,
   ChevronDown,
   ChevronUp,
-  CreditCard,
   ExternalLink,
+  Hash,
   LayoutGrid,
   List,
   MapPin,
-  Minus,
   PanelLeftClose,
   Pencil,
   Plus,
   RefreshCw,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import {
+  matchesPortfolioLifecycleFilter,
   openWeddingPreviewTab,
-  resolveWeddingLifecycleStage,
-  WEDDING_LIFECYCLE_META,
-  type WeddingLifecycleStage,
+  resolvePortfolioStageBucket,
+  WEDDING_PORTFOLIO_STAGE_META,
+  type WeddingPortfolioFilterStage,
 } from '@/weds/lib/weddingLifecycle';
 import {
-  COMMUNITY_TONE_RECOMMENDATIONS,
-  VENUE_SETTING_OPTIONS,
-  WeddingVenueSetting,
-} from '@/weds/lib/themeEngine';
-import {
   WEDDING_COUNTRY_TIMEZONES,
-  WeddingDietaryPresetKey,
   detectCountryFromTimezone,
   getTimezoneForCountry,
 } from '@/weds/lib/weddingSetupConstants';
-import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
-  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -75,14 +67,29 @@ import {
   SalonInspectorOverviewCard,
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
-import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
-import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
-import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle, pluralize } from './WeddingFormControls';
-import { WeddingBillingCheckoutPanel } from './WeddingBillingCheckoutPanel';
+import { getWeddingParentSides } from '../shared/consumerHelpers';
+import {
+  WEDDING_SLATE_INPUT_CLASS,
+  WeddingReadOnlyGuard,
+  WeddingTahoeToggle,
+} from './WeddingFormControls';
+import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
+import {
+  collectAgencyDietaryPool,
+  mergeDedupeDietaryLabels,
+  resolveWeddingDietaryLabels,
+  WeddingDietaryMultiSelect,
+} from './WeddingDietaryMultiSelect';
+import {
+  computeWeddingInclusiveDays,
+  formatWeddingDateSpan,
+  WeddingPortfolioCard,
+} from './WeddingPortfolioCard';
+import { WeddingPortfolioMobileSwipeDeck } from './WeddingPortfolioMobileSwipeDeck';
 
 type WeddingCommunityKey =
   | 'hindu'
@@ -93,89 +100,77 @@ type WeddingCommunityKey =
   | 'interfaith'
   | 'other';
 
+type PartnerRoleKey = 'bride' | 'groom' | 'partner';
+
+const RESERVED_PORTFOLIO_SLUGS = new Set([
+  'admin',
+  'api',
+  'host',
+  'g',
+  'caterer',
+  'hotel',
+  'login',
+  'logout',
+  'auth',
+  'moments',
+  'upload',
+  'crew',
+  'planner',
+  'planner-live',
+  'weds',
+  'hq',
+  'settings',
+  'demo',
+  'assets',
+  '_next',
+  'static',
+  'favicon',
+  'manifest',
+  'robots',
+  'sitemap',
+]);
+
 const COMMUNITY_OPTIONS: Array<{
   key: WeddingCommunityKey;
   label: string;
   ceremoniesHint: string;
-  defaultTonePack: string;
-  defaultTheme: string;
-  defaultCrest: string;
 }> = [
   {
     key: 'hindu',
     label: 'Hindu',
     ceremoniesHint: 'Haldi, Mehendi, Sangeet, Pheras & Reception',
-    defaultTonePack: 'pack_marwari_roman',
-    defaultTheme: 'royal_haveli',
-    defaultCrest: '|| श्री गणेशाय नमः ||',
   },
   {
     key: 'jain',
     label: 'Jain',
     ceremoniesHint: 'Pithi, Mehendi, Sangeet, Hast Melap & Reception',
-    defaultTonePack: 'pack_jain_gujarati',
-    defaultTheme: 'royal_haveli',
-    defaultCrest: '|| Jai Jinendra ||',
   },
   {
     key: 'sikh',
     label: 'Sikh',
     ceremoniesHint: 'Maiyan, Chooda, Jaggo, Anand Karaj & Reception',
-    defaultTonePack: 'pack_punjabi_warm',
-    defaultTheme: 'royal_haveli',
-    defaultCrest: '|| Ik Onkar ||',
   },
   {
     key: 'muslim',
     label: 'Muslim',
     ceremoniesHint: 'Dholki, Mehendi, Nikah & Walima',
-    defaultTonePack: 'pack_nikah_adaab',
-    defaultTheme: 'royal_haveli',
-    defaultCrest: 'Bismillah-ir-Rahman-ir-Rahim',
   },
   {
     key: 'christian',
     label: 'Christian',
     ceremoniesHint: 'Roce / Toast, Church Ceremony & Reception',
-    defaultTonePack: 'pack_modern_en',
-    defaultTheme: 'royal_haveli',
-    defaultCrest: 'With God’s Blessings',
   },
   {
     key: 'interfaith',
     label: 'Interfaith / Fusion',
     ceremoniesHint: 'Welcome Soiree, Dual Ceremonies & Reception',
-    defaultTonePack: 'pack_modern_en',
-    defaultTheme: 'royal_haveli',
-    defaultCrest: 'With Love & Blessings',
   },
   {
     key: 'other',
     label: 'Other / Custom',
     ceremoniesHint: 'Welcome, Main Ceremony & Celebration Dinner',
-    defaultTonePack: 'pack_modern_en',
-    defaultTheme: 'royal_haveli',
-    defaultCrest: '',
   },
 ];
-
-interface WeddingPortfolioViewProps {
-  agency: any;
-  currentUser?: any;
-  isDevMode?: boolean;
-  weddings: any[];
-  demoWedding?: any | null;
-  activeWeddingId: string | null;
-  demoVisibility: any;
-  tonePacks: any[];
-  host: string;
-  showKpiWidgets: boolean;
-  onSelectWedding: (weddingId: string) => void;
-  onWeddingCreated?: (wedding: any) => void;
-  onOpenDemoWorkspace?: (demoWedding: any) => void;
-  onRefresh: () => Promise<void> | void;
-  onNavigateSubTab: (subTab: string) => void;
-}
 
 const PLAN_LABELS: Record<string, string> = {
   free_sandbox: 'Free Sandbox',
@@ -185,28 +180,60 @@ const PLAN_LABELS: Record<string, string> = {
   custom_plan: 'Custom Plan',
 };
 
+const PORTFOLIO_GRID_BREAKPOINTS: ReadonlyArray<{ minWidth: number; cols: number }> = [
+  { minWidth: 1080, cols: 4 },
+  { minWidth: 580, cols: 2 },
+];
+
+const PORTFOLIO_GRID_COLS_CLASS =
+  'grid grid-cols-1 @[580px]:grid-cols-2 @[1080px]:grid-cols-4 gap-3 px-0.5 pt-1 pb-2.5';
+
+interface WeddingPortfolioViewProps {
+  agency: any;
+  currentUser?: any;
+  isDevMode?: boolean;
+  weddings: any[];
+  activeWeddingId: string | null;
+  tonePacks?: any[];
+  host: string;
+  onSelectWedding: (weddingId: string) => void;
+  onWeddingCreated?: (wedding: any) => void;
+  onRefresh: () => Promise<void> | void;
+  isRefreshing?: boolean;
+  onNavigateSubTab: (subTab: string) => void;
+}
+
+function resolveRoleLabel(role: PartnerRoleKey | undefined, fallback: string): string {
+  if (role === 'bride') return 'Bride Name';
+  if (role === 'groom') return 'Groom Name';
+  if (role === 'partner') return fallback;
+  return fallback;
+}
+
+function resolvePortfolioEditStatus(w: any): 'live' | 'upcoming' | 'completed' {
+  const bucket = resolvePortfolioStageBucket(w);
+  if (bucket === 'live') return 'live';
+  if (bucket === 'completed') return 'completed';
+  return 'upcoming';
+}
+
 export function WeddingPortfolioView({
   agency,
   currentUser,
-  isDevMode = false,
   weddings,
-  demoWedding: demoWeddingProp = null,
   activeWeddingId,
-  demoVisibility,
-  tonePacks,
   host,
-  showKpiWidgets,
   onSelectWedding,
   onWeddingCreated,
-  onOpenDemoWorkspace,
   onRefresh,
-  onNavigateSubTab,
+  isRefreshing = false,
 }: WeddingPortfolioViewProps) {
   const isAgencySuperAdmin = Boolean(
     currentUser && (currentUser.agencyRole || '') === 'super_admin'
   );
+
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | WeddingLifecycleStage>('all');
+  const [statusFilter, setStatusFilter] = useState<WeddingPortfolioFilterStage>('all');
   const [accessFilter, setAccessFilter] = useState<'all' | 'edit' | 'view'>('all');
   const [sortBy, setSortBy] = useState<'upcoming' | 'title' | 'recent'>('upcoming');
   const [stageOpen, setStageOpen] = useState(true);
@@ -214,28 +241,22 @@ export function WeddingPortfolioView({
   const [sortOpen, setSortOpen] = useState(true);
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('grid');
   const [currentPage, setCurrentPage] = useState(1);
-  const [rightDrawer, setRightDrawer] = useState<'view' | 'create' | 'plan' | 'edit' | 'demo' | null>(null);
+  const [swipeFocusId, setSwipeFocusId] = useState<string | null>(null);
+  const [rightDrawer, setRightDrawer] = useState<'view' | 'create' | 'edit' | null>(null);
   const [viewingWedding, setViewingWedding] = useState<any | null>(null);
-  const [localDemoWedding, setLocalDemoWedding] = useState<any | null>(demoWeddingProp);
-  const [demoLoading, setDemoLoading] = useState(false);
   const [editingWedding, setEditingWedding] = useState<any | null>(null);
   const [slugTouched, setSlugTouched] = useState(false);
   const [showAdvancedSlug, setShowAdvancedSlug] = useState(false);
+  const [showRoleSelector, setShowRoleSelector] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [planConfirm, setPlanConfirm] = useState<{
-    anchorEl: HTMLElement | null;
-    title: string;
-    description: string;
-    confirmLabel: string;
-    payload: {
-      action: 'select_plan' | 'add_custom_events' | 'dev_topup' | 'reset_demo';
-      planType?: string;
-      customEventsCount?: number;
-      maxGuestsPerWedding?: number;
-    };
-    successLabel: string;
+  const [deleteTarget, setDeleteTarget] = useState<{
+    wedding: any;
+    anchorEl?: HTMLElement | null;
+    anchorRect?: DOMRect | null;
   } | null>(null);
+
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   const filterCtrl = useSalonFilterController(
@@ -258,92 +279,80 @@ export function WeddingPortfolioView({
     onZoomIn: () => setViewMode('grid'),
   });
 
-  // Create / Edit Wedding drawer fields (SalonPagedForm — zero long scroll)
+  // Create / Edit Wedding drawer fields
   const [partner1, setPartner1] = useState('');
   const [partner2, setPartner2] = useState('');
-  const [brideParents, setBrideParents] = useState('');
-  const [groomParents, setGroomParents] = useState('');
+  const [partner1Role, setPartner1Role] = useState<PartnerRoleKey>('bride');
+  const [partner2Role, setPartner2Role] = useState<PartnerRoleKey>('groom');
+  const [brideFather, setBrideFather] = useState('');
+  const [brideMother, setBrideMother] = useState('');
+  const [groomFather, setGroomFather] = useState('');
+  const [groomMother, setGroomMother] = useState('');
+  const [hashtag, setHashtag] = useState('');
+  const [estimatedGuests, setEstimatedGuests] = useState('');
+  const [estimatedRoomBlocks, setEstimatedRoomBlocks] = useState('');
   const [subdomainSlug, setSubdomainSlug] = useState('');
-  const [weddingMode, setWeddingMode] = useState<'destination' | 'local'>('destination');
-  const [venueCity, setVenueCity] = useState('Udaipur');
+  const [weddingMode, setWeddingMode] = useState<'destination' | 'local' | ''>('');
+  const [venueCity, setVenueCity] = useState('');
   const [venueCountry, setVenueCountry] = useState('IN');
   const [venueTimezone, setVenueTimezone] = useState('Asia/Kolkata');
   const [venueName, setVenueName] = useState('');
   const [venueMapUrl, setVenueMapUrl] = useState('');
-  const [venueSetting, setVenueSetting] = useState<WeddingVenueSetting>('palace_fort');
   const [community, setCommunity] = useState<WeddingCommunityKey>('hindu');
   const [customCommunityLabel, setCustomCommunityLabel] = useState('');
-  const [dietaryPreset, setDietaryPreset] = useState<WeddingDietaryPresetKey>('non_veg_bar');
+  const [dietaryPresets, setDietaryPresets] = useState<string[]>([]);
+  const [sessionCustomDietary, setSessionCustomDietary] = useState<string[]>([]);
   const [autoSeedCeremonies, setAutoSeedCeremonies] = useState(true);
-  const [tonePackKey, setTonePackKey] = useState('pack_marwari_roman');
-  const [themePresetKey, setThemePresetKey] = useState('royal_haveli');
-  const [sacredCrest, setSacredCrest] = useState('');
-  // Lead Partner (persisted to Wedding + WeddingUser) & Optional First Family Host
   const [agencyTeamAdmins, setAgencyTeamAdmins] = useState<any[]>([]);
   const [leadPartnerName, setLeadPartnerName] = useState('');
   const [leadPartnerPhone, setLeadPartnerPhone] = useState('');
-  const [initialHostName, setInitialHostName] = useState('');
-  const [initialHostPhone, setInitialHostPhone] = useState('');
-  const [editStatus, setEditStatus] = useState<'draft' | 'active' | 'live' | 'post_wedding' | 'archived'>('active');
-
-  // Plan & Customized Events Builder state
-  const [customEventsInput, setCustomEventsInput] = useState<string>('3');
-  const customEventsCount = Math.min(100, Math.max(1, Number(customEventsInput) || 1));
-  const [customGuestCap, setCustomGuestCap] = useState<number>(500);
+  const [editStatus, setEditStatus] = useState<'live' | 'upcoming' | 'completed'>('upcoming');
   const [startDate, setStartDate] = useState(() =>
     new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
   );
   const [endDate, setEndDate] = useState(() =>
     new Date(Date.now() + 16 * 86400000).toISOString().slice(0, 10)
   );
+  const [discardConfirm, setDiscardConfirm] = useState<{
+    anchorEl?: HTMLElement | null;
+    onDiscard: () => void;
+  } | null>(null);
+  const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const initialFormSnapshotRef = useRef<string>('');
+  const formDirtyRef = useRef<boolean>(false);
 
-  useEffect(() => {
-    setLocalDemoWedding(demoWeddingProp || null);
-  }, [demoWeddingProp]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const ord = new URLSearchParams(window.location.search).get('wedding_order_id');
-      if (ord && ord.startsWith('wed_ord_')) {
-        setRightDrawer('plan');
-      }
-    } catch {
-      // Ignore query parse issues
-    }
-  }, []);
-
+  // Sync live viewing wedding snapshot if background refresh runs (never resets active Add/Edit inputs)
   useEffect(() => {
     if (!viewingWedding?._id) return;
-    const allKnown = (localDemoWedding || weddings.find((w) => w.isDemo))
-      ? [...weddings, localDemoWedding || weddings.find((w) => w.isDemo)]
-      : weddings;
-    const fresh = allKnown.find((w: any) => w && String(w._id) === String(viewingWedding._id));
+    const fresh = weddings.find((w: any) => w && String(w._id) === String(viewingWedding._id));
     if (fresh) {
       setViewingWedding(fresh);
     } else {
       setViewingWedding(null);
       setRightDrawer((prev) => (prev === 'view' ? null : prev));
     }
-  }, [weddings, localDemoWedding, viewingWedding?._id]);
+  }, [weddings, viewingWedding?._id]);
+
+  // Update editingWedding reference silently on background SSE without resetting form drafts when dirty
+  useEffect(() => {
+    if (rightDrawer !== 'edit' || !editingWedding?._id || formDirtyRef.current) return;
+    const fresh = weddings.find((w: any) => w && String(w._id) === String(editingWedding._id));
+    if (fresh && fresh !== editingWedding) {
+      setEditingWedding(fresh);
+    }
+  }, [weddings, rightDrawer, editingWedding]);
 
   const realWeddings = useMemo(() => weddings.filter((w) => !w.isDemo), [weddings]);
-  const demoWedding = localDemoWedding || weddings.find((w) => w.isDemo) || null;
-  const demoModeAvailable =
-    process.env.NODE_ENV !== 'production' &&
-    Boolean(demoVisibility?.demoModeAvailable ?? demoVisibility?.demoVisible ?? isDevMode);
 
   const lifecycleCounts = useMemo(() => {
-    const counts: Record<'all' | WeddingLifecycleStage, number> = {
+    const counts: Record<WeddingPortfolioFilterStage, number> = {
       all: realWeddings.length,
       live: 0,
-      active: 0,
       upcoming: 0,
-      draft: 0,
       completed: 0,
     };
     realWeddings.forEach((w) => {
-      const st = resolveWeddingLifecycleStage(w);
+      const st = resolvePortfolioStageBucket(w);
       counts[st] = (counts[st] || 0) + 1;
     });
     return counts;
@@ -352,17 +361,23 @@ export function WeddingPortfolioView({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = realWeddings.filter((w) => {
-      const stage = resolveWeddingLifecycleStage(w);
-      if (statusFilter !== 'all' && stage !== statusFilter) return false;
+      if (!matchesPortfolioLifecycleFilter(w, statusFilter)) return false;
       if (accessFilter === 'view' && w.myAccess !== 'view') return false;
       if (accessFilter === 'edit' && w.myAccess === 'view') return false;
       if (!q) return true;
+      const p = w.parentsNames || {};
       return (
         String(w.title || '').toLowerCase().includes(q) ||
         String(w.subdomainSlug || '').toLowerCase().includes(q) ||
         String(w.venueCity || '').toLowerCase().includes(q) ||
+        String(w.venueName || '').toLowerCase().includes(q) ||
+        String(w.hashtag || '').toLowerCase().includes(q) ||
         String(w.coupleNames?.partner1 || '').toLowerCase().includes(q) ||
-        String(w.coupleNames?.partner2 || '').toLowerCase().includes(q)
+        String(w.coupleNames?.partner2 || '').toLowerCase().includes(q) ||
+        String(p.brideFather || '').toLowerCase().includes(q) ||
+        String(p.brideMother || '').toLowerCase().includes(q) ||
+        String(p.groomFather || '').toLowerCase().includes(q) ||
+        String(p.groomMother || '').toLowerCase().includes(q)
       );
     });
     return [...list].sort((a, b) => {
@@ -370,7 +385,10 @@ export function WeddingPortfolioView({
         return String(a.title || '').localeCompare(String(b.title || ''));
       }
       if (sortBy === 'recent') {
-        return new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime();
+        return (
+          new Date(b.updatedAt || b.createdAt || 0).getTime() -
+          new Date(a.updatedAt || a.createdAt || 0).getTime()
+        );
       }
       return new Date(a.startDate || 0).getTime() - new Date(b.startDate || 0).getTime();
     });
@@ -379,37 +397,31 @@ export function WeddingPortfolioView({
   const atlasWeddingItems = useMemo(
     () =>
       filtered.map((w, index) => {
-        const stage = resolveWeddingLifecycleStage(w);
-        const lifecycle = WEDDING_LIFECYCLE_META[stage];
+        const bucket = resolvePortfolioStageBucket(w);
+        const stageMeta = WEDDING_PORTFOLIO_STAGE_META[bucket];
         const statusSurface =
-          stage === 'live'
+          bucket === 'live'
             ? SALON_BENTO_STATUS_SURFACES.teal
-            : stage === 'active' || stage === 'upcoming'
+            : bucket === 'upcoming'
             ? SALON_BENTO_STATUS_SURFACES.cerulean
-            : stage === 'completed'
-            ? SALON_BENTO_STATUS_SURFACES.sage
-            : SALON_BENTO_STATUS_SURFACES.pastelYellow;
+            : SALON_BENTO_STATUS_SURFACES.sage;
+        const hashLabel = w.hashtag ? `${w.hashtag} · ` : '';
         return {
           id: String(w._id),
           index,
-          title: `${w.coupleNames?.partner1 || ''} & ${w.coupleNames?.partner2 || ''}`.trim() || w.title,
-          subtitle: `${w.venueCity || 'Destination'} · weds.tharo.tech/${w.subdomainSlug}`,
-          metric: new Date(w.startDate).toLocaleDateString('en-IN', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-          }),
-          statusLabel: lifecycle.label,
+          title:
+            `${w.coupleNames?.partner1 || ''} & ${w.coupleNames?.partner2 || ''}`.trim() || w.title,
+          subtitle: `${hashLabel}${w.venueCity || 'Destination'} · /${w.subdomainSlug}`,
+          metric: formatWeddingDateSpan(w.startDate, w.endDate),
+          statusLabel: stageMeta.label,
           statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
           secondaryBadge: w.myAccess === 'view' ? 'View Only' : 'Full Edit',
-          domainGroup: lifecycle.label,
+          domainGroup: stageMeta.label,
           dateValue: w.startDate,
-          isSelected:
-            (rightDrawer === 'view' && String(viewingWedding?._id) === String(w._id)) ||
-            String(w._id) === activeWeddingId,
+          isSelected: String(w._id) === activeWeddingId,
         };
       }),
-    [filtered, rightDrawer, viewingWedding?._id, activeWeddingId]
+    [filtered, activeWeddingId]
   );
 
   const resetAllPortfolioFilters = () => {
@@ -420,16 +432,10 @@ export function WeddingPortfolioView({
     setCurrentPage(1);
   };
 
-  const isDemoWorkspaceActive = Boolean(
-    demoWedding && activeWeddingId && String(demoWedding._id) === String(activeWeddingId)
-  );
-
   const ent = agency?.entitlements || {};
   const credits = ent.eventCreditsRemaining ?? 0;
   const planType = ent.planType || 'free_sandbox';
   const planLabel = PLAN_LABELS[planType] || 'Custom Plan';
-  const maxGuests = ent.maxGuestsPerWedding || 250;
-  const realCount = realWeddings.length;
 
   useEffect(() => {
     setCurrentPage(1);
@@ -445,15 +451,17 @@ export function WeddingPortfolioView({
   }, [rightDrawer]);
 
   const pageSize = useSalonDynamicPageSize({
-    layoutKey: 'wedding-portfolio',
+    layoutKey: 'wedding-portfolio-dossier',
     viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterCtrl.isInlineDocked,
     isRightInspectorOpen: filterCtrl.isRightDocked,
-    hasKpiRow: showKpiWidgets,
-    tableRowHeight: 60,
-    gridCardHeight: 236,
-    mobileCardHeight: 170,
-    maxGridCols: 3,
+    hasKpiRow: false,
+    tableRowHeight: 78,
+    gridCardHeight: 495,
+    mobileCardHeight: 240,
+    maxGridCols: 4,
+    minRows: 1,
+    gridBreakpoints: PORTFOLIO_GRID_BREAKPOINTS,
     containerRef: listContainerRef,
   });
 
@@ -465,7 +473,10 @@ export function WeddingPortfolioView({
   useSalonAnchorPage({
     items: filtered,
     getItemId: (item) => String(item._id),
-    activeId: viewingWedding?._id ? String(viewingWedding._id) : activeWeddingId,
+    activeId:
+      viewMode === 'table' && viewingWedding?._id
+        ? String(viewingWedding._id)
+        : activeWeddingId,
     pageSize,
     currentPage: safePage,
     onPageChange: setCurrentPage,
@@ -475,72 +486,31 @@ export function WeddingPortfolioView({
   useSalonScrollSelectedIntoView(
     listContainerRef,
     viewingWedding?._id ? String(viewingWedding._id) : null,
-    rightDrawer !== null && viewMode !== 'atlas'
+    rightDrawer !== null && viewMode === 'table'
   );
 
-  const handlePlanUpdate = async (payload: {
-    action: 'select_plan' | 'add_custom_events' | 'dev_topup';
-    planType?: string;
-    customEventsCount?: number;
-    maxGuestsPerWedding?: number;
-  }, successLabel: string) => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      await weddingApiFetch('/planner/agency/plan', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      setNotice(successLabel);
-      await onRefresh();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to update wedding plan');
-    } finally {
-      setBusy(false);
-    }
+  const normalizeSlugInput = (raw: string, allowExistingDots = false) => {
+    const cleaned = String(raw || '')
+      .toLowerCase()
+      .replace(allowExistingDots ? /[^a-z0-9.-]+/g : /[^a-z0-9-]+/g, '-')
+      .replace(/-{2,}/g, '-');
+    return allowExistingDots ? cleaned.replace(/\.{2,}/g, '.') : cleaned;
   };
 
-  const openDemoModeDrawer = async () => {
-    if (process.env.NODE_ENV === 'production' || !isAgencySuperAdmin || !demoModeAvailable) return;
-    setRightDrawer('demo');
-    if (demoWedding) return;
-    setDemoLoading(true);
-    try {
-      const res = await weddingApiFetch('/planner/demo');
-      if (res?.wedding) {
-        setLocalDemoWedding(res.wedding);
-        await onRefresh();
-      }
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to load local sandbox workspace');
-    } finally {
-      setDemoLoading(false);
-    }
-  };
-
-  const handleResetDemo = async () => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await weddingApiFetch('/planner/demo/reset', { method: 'POST' });
-      if (res?.wedding) setLocalDemoWedding(res.wedding);
-      setNotice('Local Udaipur sandbox reset cleanly (40 households, 5 ceremonies, 15 rooms). Real weddings untouched.');
-      await onRefresh();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to reset sandbox wedding');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const finalizeSlugValue = (raw: string) =>
+    String(raw || '')
+      .toLowerCase()
+      .trim()
+      .replace(/^[.-]+|[.-]+$/g, '');
 
   const autoBuildSlug = (p1: string, p2: string, dateStr?: string) => {
     const clean = (s: string) =>
       s
         .toLowerCase()
-        .replace(/[^a-z0-9.-]+/g, '')
-        .replace(/\.{2,}/g, '.')
-        .replace(/^[.-]+|[.-]+$/g, '')
-        .slice(0, 12);
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/-{2,}/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 14);
     const c1 = clean(p1);
     const c2 = clean(p2);
     const yr = (dateStr || startDate || '').slice(0, 4);
@@ -549,122 +519,429 @@ export function WeddingPortfolioView({
     return c1 && c2 ? `${c1}-${c2}${yearSuffix}` : `${c1 || c2}${yearSuffix}`;
   };
 
+  const buildFormSnapshot = (vals: {
+    partner1: string;
+    partner2: string;
+    partner1Role: PartnerRoleKey;
+    partner2Role: PartnerRoleKey;
+    brideFather: string;
+    brideMother: string;
+    groomFather: string;
+    groomMother: string;
+    hashtag: string;
+    estimatedGuests: string;
+    estimatedRoomBlocks: string;
+    subdomainSlug: string;
+    weddingMode: 'destination' | 'local' | '';
+    venueCity: string;
+    venueCountry: string;
+    venueTimezone: string;
+    venueName: string;
+    venueMapUrl: string;
+    community: WeddingCommunityKey;
+    customCommunityLabel: string;
+    dietaryPresets: string[];
+    autoSeedCeremonies: boolean;
+    leadPartnerName: string;
+    leadPartnerPhone: string;
+    editStatus: 'live' | 'upcoming' | 'completed';
+    startDate: string;
+    endDate: string;
+  }) => JSON.stringify(vals);
+
+  const currentFormSnapshot = useMemo(
+    () =>
+      buildFormSnapshot({
+        partner1,
+        partner2,
+        partner1Role,
+        partner2Role,
+        brideFather,
+        brideMother,
+        groomFather,
+        groomMother,
+        hashtag,
+        estimatedGuests,
+        estimatedRoomBlocks,
+        subdomainSlug,
+        weddingMode,
+        venueCity,
+        venueCountry,
+        venueTimezone,
+        venueName,
+        venueMapUrl,
+        community,
+        customCommunityLabel,
+        dietaryPresets,
+        autoSeedCeremonies,
+        leadPartnerName,
+        leadPartnerPhone,
+        editStatus,
+        startDate,
+        endDate,
+      }),
+    [
+      partner1,
+      partner2,
+      partner1Role,
+      partner2Role,
+      brideFather,
+      brideMother,
+      groomFather,
+      groomMother,
+      hashtag,
+      estimatedGuests,
+      estimatedRoomBlocks,
+      subdomainSlug,
+      weddingMode,
+      venueCity,
+      venueCountry,
+      venueTimezone,
+      venueName,
+      venueMapUrl,
+      community,
+      customCommunityLabel,
+      dietaryPresets,
+      autoSeedCeremonies,
+      leadPartnerName,
+      leadPartnerPhone,
+      editStatus,
+      startDate,
+      endDate,
+    ]
+  );
+
+  const isDrawerDirty =
+    (rightDrawer === 'create' || rightDrawer === 'edit') &&
+    initialFormSnapshotRef.current !== '' &&
+    currentFormSnapshot !== initialFormSnapshotRef.current;
+
+  useEffect(() => {
+    formDirtyRef.current = isDrawerDirty;
+  }, [isDrawerDirty]);
+
+  const confirmIfDirty = (action: () => void, anchorEl?: HTMLElement | null) => {
+    if (!isDrawerDirty) {
+      action();
+      return;
+    }
+    setDiscardConfirm({
+      anchorEl: anchorEl || drawerCloseBtnRef.current,
+      onDiscard: () => {
+        setDiscardConfirm(null);
+        action();
+      },
+    });
+  };
+
+  const availableDietaryOptions = useMemo(
+    () => collectAgencyDietaryPool(agency, weddings, dietaryPresets, sessionCustomDietary),
+    [agency, weddings, dietaryPresets, sessionCustomDietary]
+  );
+
   const openCreateDrawer = () => {
+    const defStart = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+    const defEnd = new Date(Date.now() + 16 * 86400000).toISOString().slice(0, 10);
     setEditingWedding(null);
     setPartner1('');
     setPartner2('');
-    setBrideParents('');
-    setGroomParents('');
+    setPartner1Role('bride');
+    setPartner2Role('groom');
+    setShowRoleSelector(false);
+    setBrideFather('');
+    setBrideMother('');
+    setGroomFather('');
+    setGroomMother('');
+    setHashtag('');
+    setEstimatedGuests('');
+    setEstimatedRoomBlocks('');
     setSubdomainSlug('');
     setSlugTouched(false);
     setShowAdvancedSlug(false);
-    setWeddingMode('destination');
-    setVenueCity('Udaipur');
+    setWeddingMode('');
+    setVenueCity('');
     setVenueCountry('IN');
     setVenueTimezone('Asia/Kolkata');
     setVenueName('');
     setVenueMapUrl('');
-    setVenueSetting('palace_fort');
     setCommunity('hindu');
     setCustomCommunityLabel('');
-    setDietaryPreset('non_veg_bar');
+    setDietaryPresets([]);
     setAutoSeedCeremonies(true);
-    setTonePackKey('pack_marwari_roman');
-    setThemePresetKey('royal_haveli');
-    setSacredCrest('');
     setLeadPartnerName('');
     setLeadPartnerPhone('');
-    setInitialHostName('');
-    setInitialHostPhone('');
+    setEditStatus('upcoming');
+    setStartDate(defStart);
+    setEndDate(defEnd);
     setNotice(null);
+    initialFormSnapshotRef.current = buildFormSnapshot({
+      partner1: '',
+      partner2: '',
+      partner1Role: 'bride',
+      partner2Role: 'groom',
+      brideFather: '',
+      brideMother: '',
+      groomFather: '',
+      groomMother: '',
+      hashtag: '',
+      estimatedGuests: '',
+      estimatedRoomBlocks: '',
+      subdomainSlug: '',
+      weddingMode: '',
+      venueCity: '',
+      venueCountry: 'IN',
+      venueTimezone: 'Asia/Kolkata',
+      venueName: '',
+      venueMapUrl: '',
+      community: 'hindu',
+      customCommunityLabel: '',
+      dietaryPresets: [],
+      autoSeedCeremonies: true,
+      leadPartnerName: '',
+      leadPartnerPhone: '',
+      editStatus: 'upcoming',
+      startDate: defStart,
+      endDate: defEnd,
+    });
     setRightDrawer('create');
   };
 
   const openViewDrawer = (w: any) => {
-    setViewingWedding(w);
-    setNotice(null);
-    setRightDrawer('view');
+    confirmIfDirty(() => {
+      setViewingWedding(w);
+      setNotice(null);
+      setRightDrawer('view');
+    });
   };
 
   const openEditDrawer = (w: any) => {
-    setEditingWedding(w);
-    setPartner1(w.coupleNames?.partner1 || '');
-    setPartner2(w.coupleNames?.partner2 || '');
-    setBrideParents(w.parentsNames?.brideParents || '');
-    setGroomParents(w.parentsNames?.groomParents || '');
-    setWeddingMode(w.weddingMode === 'local' ? 'local' : 'destination');
-    setVenueCity(w.venueCity || 'Udaipur');
-    setVenueCountry(detectCountryFromTimezone(w.venueTimezone, w.venueCountry));
-    setVenueTimezone(w.venueTimezone || 'Asia/Kolkata');
-    setVenueName(w.venueName || '');
-    setVenueMapUrl(w.venueMapUrl || '');
-    setVenueSetting((w.venueSetting as WeddingVenueSetting) || 'palace_fort');
-    setCommunity((w.community as WeddingCommunityKey) || 'hindu');
-    setCustomCommunityLabel(w.customCommunityLabel || '');
-    setDietaryPreset((w.dietaryPreset as WeddingDietaryPresetKey) || 'non_veg_bar');
-    setSacredCrest(w.sacredCrest || '');
-    setStartDate(
-      w.startDate
+    confirmIfDirty(() => {
+      const parents = getWeddingParentSides(w);
+      const p1 = w.coupleNames?.partner1 || '';
+      const p2 = w.coupleNames?.partner2 || '';
+      const p1r = (w.coupleNames?.partner1Role as PartnerRoleKey) || 'bride';
+      const p2r = (w.coupleNames?.partner2Role as PartnerRoleKey) || 'groom';
+      const nextEstGuests =
+        w.estimatedGuests !== undefined && w.estimatedGuests !== null ? String(w.estimatedGuests) : '';
+      const nextEstRooms =
+        w.estimatedRoomBlocks !== undefined && w.estimatedRoomBlocks !== null
+          ? String(w.estimatedRoomBlocks)
+          : '';
+      const nextMode: 'destination' | 'local' | '' =
+        w.weddingMode === 'local' ? 'local' : w.weddingMode === 'destination' ? 'destination' : '';
+      const nextCity = w.venueCity || '';
+      const nextCountry = detectCountryFromTimezone(w.venueTimezone, w.venueCountry);
+      const nextTz = w.venueTimezone || 'Asia/Kolkata';
+      const nextVenueName = w.venueName || '';
+      const nextVenueMap = w.venueMapUrl || '';
+      const nextComm = (w.community as WeddingCommunityKey) || 'hindu';
+      const nextCustomComm = w.customCommunityLabel || '';
+      const nextDietary = resolveWeddingDietaryLabels(w);
+      const nextSlug = String(w.subdomainSlug || '');
+      const nextStart = w.startDate
         ? new Date(w.startDate).toISOString().slice(0, 10)
-        : new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
-    );
-    setEndDate(
-      w.endDate
+        : new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+      const nextEnd = w.endDate
         ? new Date(w.endDate).toISOString().slice(0, 10)
-        : w.startDate
-          ? new Date(w.startDate).toISOString().slice(0, 10)
-          : new Date(Date.now() + 16 * 86400000).toISOString().slice(0, 10)
+        : nextStart;
+      const nextLeadName = w.leadPartnerName || '';
+      const nextLeadPhone = w.leadPartnerPhoneE164 || '';
+      const nextStatus = resolvePortfolioEditStatus(w);
+
+      setEditingWedding(w);
+      setPartner1(p1);
+      setPartner2(p2);
+      setPartner1Role(p1r);
+      setPartner2Role(p2r);
+      setShowRoleSelector(p1r !== 'bride' || p2r !== 'groom');
+      setBrideFather(parents.brideFather);
+      setBrideMother(parents.brideMother);
+      setGroomFather(parents.groomFather);
+      setGroomMother(parents.groomMother);
+      setHashtag(w.hashtag || '');
+      setEstimatedGuests(nextEstGuests);
+      setEstimatedRoomBlocks(nextEstRooms);
+      setSubdomainSlug(nextSlug);
+      setSlugTouched(false);
+      setShowAdvancedSlug(false);
+      setWeddingMode(nextMode);
+      setVenueCity(nextCity);
+      setVenueCountry(nextCountry);
+      setVenueTimezone(nextTz);
+      setVenueName(nextVenueName);
+      setVenueMapUrl(nextVenueMap);
+      setCommunity(nextComm);
+      setCustomCommunityLabel(nextCustomComm);
+      setDietaryPresets(nextDietary);
+      setStartDate(nextStart);
+      setEndDate(nextEnd);
+      setLeadPartnerName(nextLeadName);
+      setLeadPartnerPhone(nextLeadPhone);
+      setEditStatus(nextStatus);
+      setNotice(null);
+
+      initialFormSnapshotRef.current = buildFormSnapshot({
+        partner1: p1,
+        partner2: p2,
+        partner1Role: p1r,
+        partner2Role: p2r,
+        brideFather: parents.brideFather,
+        brideMother: parents.brideMother,
+        groomFather: parents.groomFather,
+        groomMother: parents.groomMother,
+        hashtag: w.hashtag || '',
+        estimatedGuests: nextEstGuests,
+        estimatedRoomBlocks: nextEstRooms,
+        subdomainSlug: nextSlug,
+        weddingMode: nextMode,
+        venueCity: nextCity,
+        venueCountry: nextCountry,
+        venueTimezone: nextTz,
+        venueName: nextVenueName,
+        venueMapUrl: nextVenueMap,
+        community: nextComm,
+        customCommunityLabel: nextCustomComm,
+        dietaryPresets: nextDietary,
+        autoSeedCeremonies,
+        leadPartnerName: nextLeadName,
+        leadPartnerPhone: nextLeadPhone,
+        editStatus: nextStatus,
+        startDate: nextStart,
+        endDate: nextEnd,
+      });
+      setRightDrawer('edit');
+    });
+  };
+
+  const slugValidationError = useMemo(() => {
+    const raw = finalizeSlugValue(subdomainSlug);
+    if (!raw) {
+      return rightDrawer === 'edit' ? 'Custom URL slug cannot be blank.' : null;
+    }
+    if (raw.length < 2 || raw.length > 80) {
+      return 'Use 2 to 80 lowercase letters, numbers, or hyphens.';
+    }
+    const allowExistingDotSlug =
+      rightDrawer === 'edit' &&
+      raw === String(editingWedding?.subdomainSlug || '').toLowerCase().trim();
+    const pattern = allowExistingDotSlug
+      ? /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/
+      : /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+    if (!pattern.test(raw)) {
+      return 'Use lowercase letters, numbers, and single hyphens between words.';
+    }
+    if (RESERVED_PORTFOLIO_SLUGS.has(raw)) {
+      return 'This URL slug is reserved by Wedding OS. Choose another slug.';
+    }
+    const duplicate = weddings.find(
+      (item) =>
+        item &&
+        String(item._id) !== String(editingWedding?._id || '') &&
+        String(item.subdomainSlug || '').toLowerCase().trim() === raw
     );
-    setLeadPartnerName(w.leadPartnerName || '');
-    setLeadPartnerPhone(w.leadPartnerPhoneE164 || '');
-    setEditStatus(w.status || 'active');
-    setNotice(null);
-    setRightDrawer('edit');
+    if (duplicate) {
+      return 'This URL slug is already used by another wedding in your studio.';
+    }
+    return null;
+  }, [subdomainSlug, rightDrawer, editingWedding?._id, editingWedding?.subdomainSlug, weddings]);
+
+  const validateNumericBounds = (): string | null => {
+    if (estimatedGuests.trim() !== '') {
+      const g = Number(estimatedGuests);
+      if (!Number.isInteger(g) || g < 0 || g > 50000) {
+        return 'Estimated guests must be a whole number between 0 and 50,000.';
+      }
+    }
+    if (estimatedRoomBlocks.trim() !== '') {
+      const r = Number(estimatedRoomBlocks);
+      if (!Number.isInteger(r) || r < 0 || r > 10000) {
+        return 'Estimated room blocks must be a whole number between 0 and 10,000.';
+      }
+    }
+    return null;
   };
 
   const handleSaveEditWedding = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingWedding?._id) return;
+    if (!partner1.trim() || !partner2.trim()) {
+      setNotice('Please enter both partner names.');
+      return;
+    }
+    if (!weddingMode) {
+      setNotice('Please select a Wedding Type.');
+      return;
+    }
+    if (!venueCity.trim()) {
+      setNotice('Please enter the primary city.');
+      return;
+    }
+    const numErr = validateNumericBounds();
+    if (numErr) {
+      setNotice(numErr);
+      return;
+    }
+    if (slugValidationError) {
+      setShowAdvancedSlug(true);
+      setNotice(slugValidationError);
+      return;
+    }
+
     setBusy(true);
     setNotice(null);
     try {
       const clampedEnd = endDate < startDate ? startDate : endDate;
       const cleanLeadPhone = leadPartnerPhone.trim();
-      const res = await weddingApiFetch(`/planner/weddings/${encodeURIComponent(editingWedding._id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          partner1: partner1.trim(),
-          partner2: partner2.trim(),
-          parentsNames: {
-            brideParents: brideParents.trim(),
-            groomParents: groomParents.trim(),
-          },
-          title: `${partner1.trim()} & ${partner2.trim()} Wedding`,
-          startDate,
-          endDate: clampedEnd,
-          weddingMode,
-          community,
-          customCommunityLabel: community === 'other' ? customCommunityLabel.trim() : '',
-          dietaryPreset,
-          venueCity: venueCity.trim(),
-          venueCountry,
-          venueTimezone: venueTimezone.trim() || 'Asia/Kolkata',
-          venueName: venueName.trim(),
-          venueMapUrl: venueMapUrl.trim(),
-          venueSetting,
-          sacredCrest,
-          status: editStatus,
-          leadPartnerName: leadPartnerName.trim(),
-          leadPartnerPhone: cleanLeadPhone,
-          leadPartnerPhoneE164: cleanLeadPhone,
-        }),
-      });
+      const finalizedSlug = finalizeSlugValue(subdomainSlug);
+      const res = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(editingWedding._id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            partner1: partner1.trim(),
+            partner2: partner2.trim(),
+            coupleRoles: { partner1Role, partner2Role },
+            parentsNames: {
+              brideFather: brideFather.trim(),
+              brideMother: brideMother.trim(),
+              groomFather: groomFather.trim(),
+              groomMother: groomMother.trim(),
+            },
+            hashtag: hashtag.trim(),
+            estimatedGuests:
+              estimatedGuests.trim() === '' ? null : Math.round(Number(estimatedGuests)),
+            estimatedRoomBlocks:
+              estimatedRoomBlocks.trim() === '' ? null : Math.round(Number(estimatedRoomBlocks)),
+            ...(finalizedSlug && finalizedSlug !== String(editingWedding.subdomainSlug || '')
+              ? { subdomainSlug: finalizedSlug }
+              : {}),
+            title: `${partner1.trim()} & ${partner2.trim()} Wedding`,
+            startDate,
+            endDate: clampedEnd,
+            weddingMode,
+            community,
+            customCommunityLabel: community === 'other' ? customCommunityLabel.trim() : '',
+            dietaryPresets,
+            venueCity: venueCity.trim(),
+            venueCountry,
+            venueTimezone: venueTimezone.trim() || 'Asia/Kolkata',
+            venueName: venueName.trim(),
+            venueMapUrl: venueMapUrl.trim(),
+            status: editStatus,
+            leadPartnerName: leadPartnerName.trim(),
+            leadPartnerPhone: cleanLeadPhone,
+            leadPartnerPhoneE164: cleanLeadPhone,
+          }),
+        }
+      );
       if (res?.wedding && String(viewingWedding?._id) === String(editingWedding._id)) {
         setViewingWedding(res.wedding);
       }
+      initialFormSnapshotRef.current = '';
+      formDirtyRef.current = false;
       setRightDrawer(null);
       setEditingWedding(null);
-      setNotice('Wedding details and Lead Partner updated.');
+      setNotice('Wedding details updated.');
       await onRefresh();
     } catch (err: any) {
       setNotice(err?.message || 'Unable to update wedding details');
@@ -679,53 +956,71 @@ export function WeddingPortfolioView({
       setNotice('Please enter both partner names.');
       return;
     }
+    if (!weddingMode) {
+      setNotice('Please select a Wedding Type.');
+      return;
+    }
+    if (!venueCity.trim()) {
+      setNotice('Please enter the primary city.');
+      return;
+    }
+    const numErr = validateNumericBounds();
+    if (numErr) {
+      setNotice(numErr);
+      return;
+    }
+    const cleanedSlugInput = finalizeSlugValue(subdomainSlug);
+    if (slugTouched && cleanedSlugInput && slugValidationError) {
+      setShowAdvancedSlug(true);
+      setNotice(slugValidationError);
+      return;
+    }
+
     setBusy(true);
     setNotice(null);
     try {
       const clampedEnd = endDate < startDate ? startDate : endDate;
-      const customSlug = slugTouched && subdomainSlug.trim() ? subdomainSlug.trim().toLowerCase() : 'auto';
+      const customSlug = slugTouched && cleanedSlugInput ? cleanedSlugInput : 'auto';
       const res = await weddingApiFetch('/planner/weddings', {
         method: 'POST',
         body: JSON.stringify({
           partner1: partner1.trim(),
           partner2: partner2.trim(),
+          coupleRoles: { partner1Role, partner2Role },
           parentsNames: {
-            brideParents: brideParents.trim() || undefined,
-            groomParents: groomParents.trim() || undefined,
+            brideFather: brideFather.trim() || undefined,
+            brideMother: brideMother.trim() || undefined,
+            groomFather: groomFather.trim() || undefined,
+            groomMother: groomMother.trim() || undefined,
           },
+          hashtag: hashtag.trim() || undefined,
+          estimatedGuests:
+            estimatedGuests.trim() !== '' ? Math.round(Number(estimatedGuests)) : undefined,
+          estimatedRoomBlocks:
+            estimatedRoomBlocks.trim() !== '' ? Math.round(Number(estimatedRoomBlocks)) : undefined,
           title: `${partner1.trim()} & ${partner2.trim()} Wedding`,
           subdomainSlug: customSlug,
           startDate,
           endDate: clampedEnd,
           weddingMode,
           community,
-          customCommunityLabel: community === 'other' ? customCommunityLabel.trim() || undefined : undefined,
-          dietaryPreset,
+          customCommunityLabel:
+            community === 'other' ? customCommunityLabel.trim() || undefined : undefined,
+          dietaryPresets,
           autoSeedCeremonies,
           venueCity: venueCity.trim(),
           venueCountry,
           venueTimezone: venueTimezone.trim() || 'Asia/Kolkata',
           venueName: venueName.trim() || undefined,
           venueMapUrl: venueMapUrl.trim() || undefined,
-          venueSetting,
-          tonePackKey,
-          themePresetKey,
-          sacredCrest,
           leadPartnerName: leadPartnerName.trim() || undefined,
           leadPartnerPhone: leadPartnerPhone.trim() || undefined,
           isDemo: false,
         }),
       });
       const created = res?.wedding;
-      if (created?._id && initialHostName.trim() && initialHostPhone.trim()) {
-        await weddingApiFetch(`/planner/weddings/${encodeURIComponent(created._id)}/hosts/invite`, {
-          method: 'POST',
-          body: JSON.stringify({
-            name: initialHostName.trim(),
-            phone: initialHostPhone.trim(),
-          }),
-        }).catch(() => {});
-      }
+      initialFormSnapshotRef.current = '';
+      formDirtyRef.current = false;
       setRightDrawer(null);
       setNotice(`Created "${created?.title}" — workspace is ready.`);
       if (created?._id && onWeddingCreated) {
@@ -741,450 +1036,234 @@ export function WeddingPortfolioView({
     }
   };
 
-  const hasCreationCapacity =
-    planType === 'pro_agency' ||
-    credits > 0;
+  const handleConfirmDeleteWedding = async () => {
+    const targetWedding = deleteTarget?.wedding;
+    if (!targetWedding?._id) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await weddingApiFetch<{
+        deleted: boolean;
+        title?: string;
+        creditRefunded?: boolean;
+      }>(`/planner/weddings/${encodeURIComponent(String(targetWedding._id))}`, {
+        method: 'DELETE',
+      });
+      setDeleteTarget(null);
+      if (String(viewingWedding?._id) === String(targetWedding._id)) {
+        setViewingWedding(null);
+        setRightDrawer(null);
+      }
+      if (String(editingWedding?._id) === String(targetWedding._id)) {
+        setEditingWedding(null);
+        setRightDrawer(null);
+      }
+      setNotice(
+        res?.creditRefunded
+          ? `Deleted "${res?.title || targetWedding.title}" and refunded 1 unused event credit.`
+          : `Deleted "${res?.title || targetWedding.title}".`
+      );
+      await onRefresh();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to delete wedding');
+    } finally {
+      setBusy(false);
+    }
+  };
 
+  const hasCreationCapacity = planType === 'pro_agency' || credits > 0;
   const selectedCommunityMeta =
     COMMUNITY_OPTIONS.find((c) => c.key === community) || COMMUNITY_OPTIONS[0];
   const autoSlugPreview =
-    (slugTouched && subdomainSlug.trim()) || autoBuildSlug(partner1, partner2, startDate) || 'couple-weds-2026';
+    finalizeSlugValue(subdomainSlug) ||
+    autoBuildSlug(partner1, partner2, startDate) ||
+    '';
 
-  const editWeddingBlocks: SalonPagedFormBlock[] = editingWedding
-    ? [
-        {
-          id: 'edit-couple',
-          pageGroup: 0,
-          content: (
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 1</span>
-                  <input
-                    type="text"
-                    required
-                    value={partner1}
-                    onChange={(e) => setPartner1(e.target.value)}
-                    className={WEDDING_SLATE_INPUT_CLASS}
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 2</span>
-                  <input
-                    type="text"
-                    required
-                    value={partner2}
-                    onChange={(e) => setPartner2(e.target.value)}
-                    className={WEDDING_SLATE_INPUT_CLASS}
-                  />
-                </label>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Bride&apos;s Parents</span>
-                  <input
-                    type="text"
-                    value={brideParents}
-                    onChange={(e) => setBrideParents(e.target.value)}
-                    placeholder="Mrs. & Mr. Verma"
-                    className={WEDDING_SLATE_INPUT_CLASS}
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Groom&apos;s Parents</span>
-                  <input
-                    type="text"
-                    value={groomParents}
-                    onChange={(e) => setGroomParents(e.target.value)}
-                    placeholder="Mrs. & Mr. Kapoor"
-                    className={WEDDING_SLATE_INPUT_CLASS}
-                  />
-                </label>
-              </div>
+  const p1FieldLabel = resolveRoleLabel(partner1Role, 'Partner 1 Name');
+  const p2FieldLabel = resolveRoleLabel(partner2Role, 'Partner 2 Name');
+
+  // Unified Add & Edit drawer form blocks packed sequentially so Page 1 fills cleanly
+  const buildWeddingFormBlocks = (mode: 'create' | 'edit'): WeddingPagedFormBlock[] => {
+    const effectiveSlugPreview =
+      mode === 'edit'
+        ? finalizeSlugValue(subdomainSlug)
+        : finalizeSlugValue(subdomainSlug) || autoSlugPreview;
+    const allowExistingEditDots =
+      mode === 'edit' && String(editingWedding?.subdomainSlug || '').includes('.');
+
+    return [
+      {
+        id: `${mode}-couple-row`,
+        content: (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400 dark:text-zinc-500">
+                {mode === 'edit' ? 'Couple Details' : 'Couple Identity'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowRoleSelector((v) => !v)}
+                className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+              >
+                {showRoleSelector ? 'Hide Roles' : 'Customize Roles'}
+              </button>
             </div>
-          ),
-        },
-        {
-          id: 'edit-dates-mode',
-          pageGroup: 0,
-          content: (
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Start Date</span>
-                  <SalonDatePicker
-                    value={startDate}
-                    onChange={(e) => {
-                      const nextStart = e.target.value;
-                      setStartDate(nextStart);
-                      if (endDate < nextStart) setEndDate(nextStart);
-                    }}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">End Date</span>
-                  <SalonDatePicker
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value < startDate ? startDate : e.target.value)}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs"
-                  />
-                </label>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Celebration Format</span>
-                <SalonSegmentedControl
-                  layoutId="edit-wedding-mode"
-                  ariaLabel="Celebration format"
-                  value={weddingMode}
-                  onChange={(v) => setWeddingMode(v as 'destination' | 'local')}
-                  options={[
-                    { value: 'destination', label: 'Destination' },
-                    { value: 'local', label: 'Local / City' },
-                  ]}
-                />
-              </div>
-            </div>
-          ),
-        },
-        {
-          id: 'edit-venue',
-          pageGroup: 1,
-          strictPageBreak: true,
-          content: (
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Country &amp; Timezone</span>
-                  <SalonSelect
-                    aria-label="Edit Wedding Country"
-                    value={venueCountry}
-                    onChange={(e) => {
-                      const code = e.target.value;
-                      setVenueCountry(code);
-                      if (code !== 'CUSTOM') {
-                        setVenueTimezone(getTimezoneForCountry(code, venueTimezone));
-                      }
-                    }}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-                  >
-                    {WEDDING_COUNTRY_TIMEZONES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">City</span>
-                  <input
-                    type="text"
-                    required
-                    value={venueCity}
-                    onChange={(e) => setVenueCity(e.target.value)}
-                    className={WEDDING_SLATE_INPUT_CLASS}
-                  />
-                </label>
-              </div>
-              {venueCountry === 'CUSTOM' ? (
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                    Custom IANA Timezone
-                  </span>
-                  <input
-                    type="text"
-                    value={venueTimezone}
-                    onChange={(e) => setVenueTimezone(e.target.value)}
-                    placeholder="e.g. Europe/Zurich"
-                    className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
-                  />
-                </label>
-              ) : (
-                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                  Auto-mapped timezone: <span className="font-mono text-slate-700 dark:text-zinc-200">{venueTimezone}</span>
-                </p>
-              )}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Status</span>
-                  <SalonSelect
-                    aria-label="Wedding status"
-                    value={editStatus}
-                    onChange={(e) => setEditStatus(e.target.value as any)}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-                  >
-                    <option value="draft">Draft</option>
-                    <option value="active">Active</option>
-                    <option value="live">Live Now</option>
-                    <option value="post_wedding">Post-Wedding Memories</option>
-                    <option value="archived">Archived</option>
-                  </SalonSelect>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Venue Setting</span>
-                  <SalonSelect
-                    aria-label="Edit Venue Setting"
-                    value={venueSetting}
-                    onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-                  >
-                    {VENUE_SETTING_OPTIONS.map((o) => (
-                      <option key={o.key} value={o.key}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
-              </div>
-              <label className="flex flex-col gap-1">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Primary Venue / Hotel Name</span>
-                <input
-                  type="text"
-                  value={venueName}
-                  onChange={(e) => setVenueName(e.target.value)}
-                  placeholder="e.g. Taj Lake Palace, Udaipur"
-                  className={WEDDING_SLATE_INPUT_CLASS}
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Primary Venue Google Maps Link</span>
-                <input
-                  type="url"
-                  value={venueMapUrl}
-                  onChange={(e) => setVenueMapUrl(e.target.value)}
-                  placeholder="https://maps.google.com"
-                  className={WEDDING_SLATE_INPUT_CLASS}
-                />
-              </label>
-            </div>
-          ),
-        },
-        {
-          id: 'edit-tradition-culture',
-          pageGroup: 2,
-          strictPageBreak: true,
-          content: (
-            <div className="space-y-2.5">
-              <div className="flex flex-col gap-1">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                  Community Tradition
-                </span>
+            {showRoleSelector && (
+              <div className="grid grid-cols-2 gap-2">
                 <SalonSelect
-                  aria-label="Edit Community Tradition"
-                  value={community}
-                  onChange={(e) => {
-                    const nextComm = e.target.value as WeddingCommunityKey;
-                    setCommunity(nextComm);
-                    const meta = COMMUNITY_OPTIONS.find((c) => c.key === nextComm);
-                    if (meta && !sacredCrest.trim()) setSacredCrest(meta.defaultCrest);
-                  }}
-                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                  aria-label="Partner 1 Role"
+                  hoverHighlightTone="mint"
+                  value={partner1Role}
+                  onChange={(e) => setPartner1Role(e.target.value as PartnerRoleKey)}
+                  className="h-8 w-full rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                 >
-                  {COMMUNITY_OPTIONS.map((c) => (
-                    <option key={c.key} value={c.key}>
-                      {c.label}
-                    </option>
-                  ))}
+                  <option value="bride">Role: Bride</option>
+                  <option value="groom">Role: Groom</option>
+                  <option value="partner">Role: Partner 1</option>
+                </SalonSelect>
+                <SalonSelect
+                  aria-label="Partner 2 Role"
+                  hoverHighlightTone="mint"
+                  value={partner2Role}
+                  onChange={(e) => setPartner2Role(e.target.value as PartnerRoleKey)}
+                  className="h-8 w-full rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
+                >
+                  <option value="groom">Role: Groom</option>
+                  <option value="bride">Role: Bride</option>
+                  <option value="partner">Role: Partner 2</option>
                 </SalonSelect>
               </div>
-              {community === 'other' && (
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                    Custom Tradition Label
-                  </span>
-                  <input
-                    type="text"
-                    value={customCommunityLabel}
-                    onChange={(e) => setCustomCommunityLabel(e.target.value)}
-                    placeholder="e.g. Parsi, Sindhi, Buddhist"
-                    className={WEDDING_SLATE_INPUT_CLASS}
-                  />
-                </label>
-              )}
-              <div className="flex flex-col gap-1">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                  Family Dietary Preset
-                </span>
-                <SalonSegmentedControl
-                  layoutId="edit-wedding-dietary-preset"
-                  ariaLabel="Edit Family Dietary Preset"
-                  value={dietaryPreset}
-                  onChange={(v) => setDietaryPreset(v as WeddingDietaryPresetKey)}
-                  options={[
-                    { value: 'pure_veg', label: 'Pure Veg' },
-                    { value: 'jain', label: 'Jain' },
-                    { value: 'non_veg_bar', label: 'Non-Veg + Bar' },
-                    ...(dietaryPreset === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
-                  ]}
-                />
-              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                  Sacred Crest Line
+                  {p1FieldLabel} <span className="text-rose-500">*</span>
                 </span>
                 <input
                   type="text"
-                  value={sacredCrest}
-                  onChange={(e) => setSacredCrest(e.target.value)}
-                  placeholder="|| Shree Ganeshay Namah ||"
-                  className={WEDDING_SLATE_INPUT_CLASS}
-                />
-              </label>
-            </div>
-          ),
-        },
-        {
-          id: 'edit-lead-partner',
-          pageGroup: 2,
-          content: (
-            <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                  Lead Partner Assignment
-                </p>
-                {(leadPartnerName || leadPartnerPhone) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLeadPartnerName('');
-                      setLeadPartnerPhone('');
-                    }}
-                    className="tahoe-touch-target relative text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                  >
-                    Clear Lead
-                  </button>
-                )}
-              </div>
-              {agencyTeamAdmins.length > 0 && (
-                <SalonSelect
-                  aria-label="Quick-Pick Agency Lead Planner (Edit)"
-                  value=""
+                  required
+                  value={partner1}
                   onChange={(e) => {
-                    const chosen = agencyTeamAdmins.find(
-                      (a) => String(a.userId || a._id) === e.target.value
-                    );
-                    if (chosen) {
-                      setLeadPartnerName(String(chosen.name || ''));
-                      setLeadPartnerPhone(String(chosen.phoneE164 || ''));
+                    const v = e.target.value;
+                    setPartner1(v);
+                    if (mode === 'create' && !slugTouched) {
+                      setSubdomainSlug(autoBuildSlug(v, partner2, startDate));
                     }
                   }}
-                  className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-                >
-                  <option value="">Quick-pick from Agency Team</option>
-                  {agencyTeamAdmins.map((adm) => {
-                    const id = String(adm.userId || adm._id);
-                    return (
-                      <option key={id} value={id}>
-                        {adm.name} · {adm.phoneE164 || adm.email || 'Planner'}
-                      </option>
-                    );
-                  })}
-                </SalonSelect>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300">Partner Name</span>
-                  <input
-                    type="text"
-                    value={leadPartnerName}
-                    onChange={(e) => setLeadPartnerName(e.target.value)}
-                    placeholder="e.g. Riya Kapoor"
-                    className={WEDDING_SLATE_INPUT_CLASS}
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300">WhatsApp Phone</span>
-                  <input
-                    type="tel"
-                    value={leadPartnerPhone}
-                    onChange={(e) => setLeadPartnerPhone(e.target.value)}
-                    placeholder="+91 98201 11222"
-                    className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                  />
-                </label>
-              </div>
+                  placeholder="Enter partner name"
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                  {p2FieldLabel} <span className="text-rose-500">*</span>
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={partner2}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setPartner2(v);
+                    if (mode === 'create' && !slugTouched) {
+                      setSubdomainSlug(autoBuildSlug(partner1, v, startDate));
+                    }
+                  }}
+                  placeholder="Enter partner name"
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
             </div>
-          ),
-        },
-      ]
-    : [];
-
-  const createWeddingBlocks: SalonPagedFormBlock[] = [
-    {
-      id: 'create-couple-parents',
-      pageGroup: 0,
-      content: (
-        <div className="space-y-2.5">
+          </div>
+        ),
+      },
+      {
+        id: `${mode}-bride-parents-row`,
+        content: (
           <div className="grid grid-cols-2 gap-2.5">
             <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 1</span>
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Bride&apos;s Father
+              </span>
               <input
                 type="text"
-                required
-                value={partner1}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setPartner1(v);
-                  if (!slugTouched) setSubdomainSlug(autoBuildSlug(v, partner2, startDate));
-                }}
-                placeholder="Priya"
+                value={brideFather}
+                onChange={(e) => setBrideFather(e.target.value)}
+                placeholder="Enter father's name"
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 2</span>
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Bride&apos;s Mother
+              </span>
               <input
                 type="text"
-                required
-                value={partner2}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setPartner2(v);
-                  if (!slugTouched) setSubdomainSlug(autoBuildSlug(partner1, v, startDate));
-                }}
-                placeholder="Pravin"
+                value={brideMother}
+                onChange={(e) => setBrideMother(e.target.value)}
+                placeholder="Enter mother's name"
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
           </div>
+        ),
+      },
+      {
+        id: `${mode}-groom-parents-row`,
+        content: (
           <div className="grid grid-cols-2 gap-2.5">
             <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Bride&apos;s Parents</span>
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Groom&apos;s Father
+              </span>
               <input
                 type="text"
-                value={brideParents}
-                onChange={(e) => setBrideParents(e.target.value)}
-                placeholder="Mrs. & Mr. Verma"
+                value={groomFather}
+                onChange={(e) => setGroomFather(e.target.value)}
+                placeholder="Enter father's name"
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Groom&apos;s Parents</span>
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Groom&apos;s Mother
+              </span>
               <input
                 type="text"
-                value={groomParents}
-                onChange={(e) => setGroomParents(e.target.value)}
-                placeholder="Mrs. & Mr. Kapoor"
+                value={groomMother}
+                onChange={(e) => setGroomMother(e.target.value)}
+                placeholder="Enter mother's name"
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
           </div>
+        ),
+      },
+      {
+        id: `${mode}-dates-row`,
+        content: (
           <div className="grid grid-cols-2 gap-2.5">
             <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Start Date</span>
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Start Date
+              </span>
               <SalonDatePicker
                 value={startDate}
                 onChange={(e) => {
                   const nextStart = e.target.value;
                   setStartDate(nextStart);
                   if (endDate < nextStart) setEndDate(nextStart);
-                  if (!slugTouched) setSubdomainSlug(autoBuildSlug(partner1, partner2, nextStart));
+                  if (mode === 'create' && !slugTouched) {
+                    setSubdomainSlug(autoBuildSlug(partner1, partner2, nextStart));
+                  }
                 }}
                 className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs text-slate-900 dark:text-white"
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">End Date</span>
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                End Date
+              </span>
               <SalonDatePicker
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value < startDate ? startDate : e.target.value)}
@@ -1192,187 +1271,314 @@ export function WeddingPortfolioView({
               />
             </label>
           </div>
-        </div>
-      ),
-    },
-    {
-      id: 'create-venue-tradition',
-      pageGroup: 1,
-      strictPageBreak: true,
-      content: (
-        <div className="space-y-2.5">
+        ),
+      },
+      {
+        id: `${mode}-wedding-type-row`,
+        content: (
           <div className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Celebration Mode</span>
-            <SalonSegmentedControl
-              layoutId="create-wedding-mode"
-              ariaLabel="Celebration mode"
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+              Wedding Type <span className="text-rose-500">*</span>
+            </span>
+            <SalonSelect
+              aria-label="Wedding Type"
+              required
+              hoverHighlightTone="mint"
               value={weddingMode}
-              onChange={(v) => setWeddingMode(v as 'destination' | 'local')}
-              options={[
-                { value: 'destination', label: 'Destination' },
-                { value: 'local', label: 'Local / City' },
-              ]}
-            />
+              onChange={(e) => setWeddingMode(e.target.value as 'destination' | 'local' | '')}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="">Select wedding type</option>
+              <option value="destination">Destination Wedding</option>
+              <option value="local">Local Wedding</option>
+            </SalonSelect>
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Country &amp; Timezone</span>
-              <SalonSelect
-                aria-label="Wedding Country"
-                value={venueCountry}
-                onChange={(e) => {
-                  const code = e.target.value;
-                  setVenueCountry(code);
-                  if (code !== 'CUSTOM') {
-                    setVenueTimezone(getTimezoneForCountry(code, venueTimezone));
-                  }
-                }}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                {WEDDING_COUNTRY_TIMEZONES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.label}
-                  </option>
-                ))}
-              </SalonSelect>
+        ),
+      },
+      {
+        id: `${mode}-hashtag-status-row`,
+        content:
+          mode === 'edit' ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                  #WeddingHashtag
+                </span>
+                <input
+                  type="text"
+                  value={hashtag}
+                  onChange={(e) => setHashtag(e.target.value)}
+                  placeholder="Enter hashtag (optional)"
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+              <div className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                  Status
+                </span>
+                <SalonSelect
+                  aria-label="Wedding status"
+                  hoverHighlightTone="mint"
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as 'live' | 'upcoming' | 'completed')}
+                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                >
+                  <option value="live">Live</option>
+                  <option value="upcoming">Upcoming</option>
+                  <option value="completed">Completed</option>
+                </SalonSelect>
+              </div>
             </div>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">City</span>
-              <input
-                type="text"
-                required
-                value={venueCity}
-                onChange={(e) => setVenueCity(e.target.value)}
-                placeholder="Udaipur"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-          </div>
-          {venueCountry === 'CUSTOM' ? (
+          ) : (
             <label className="flex flex-col gap-1">
               <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                Custom IANA Timezone
+                #WeddingHashtag
               </span>
               <input
                 type="text"
-                value={venueTimezone}
-                onChange={(e) => setVenueTimezone(e.target.value)}
-                placeholder="e.g. Europe/Zurich"
-                className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
+                value={hashtag}
+                onChange={(e) => setHashtag(e.target.value)}
+                placeholder="Enter hashtag (optional)"
+                className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
-          ) : (
-            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-              Auto-mapped timezone: <span className="font-mono text-slate-700 dark:text-zinc-200">{venueTimezone}</span>
-            </p>
-          )}
+          ),
+      },
+      {
+        id: `${mode}-scale-row`,
+        content: (
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Est. Guest Count
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={50000}
+                step={1}
+                value={estimatedGuests}
+                onChange={(e) => setEstimatedGuests(e.target.value)}
+                placeholder="Enter estimated guests"
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Est. Room Blocks
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={10000}
+                step={1}
+                value={estimatedRoomBlocks}
+                onChange={(e) => setEstimatedRoomBlocks(e.target.value)}
+                placeholder="Enter room blocks"
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+          </div>
+        ),
+      },
+      {
+        id: `${mode}-country-city-row`,
+        content: (
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                  Country &amp; Timezone
+                </span>
+                <SalonSelect
+                  aria-label="Wedding Country"
+                  hoverHighlightTone="mint"
+                  value={venueCountry}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    setVenueCountry(code);
+                    if (code !== 'CUSTOM') {
+                      setVenueTimezone(getTimezoneForCountry(code, venueTimezone));
+                    }
+                  }}
+                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                >
+                  {WEDDING_COUNTRY_TIMEZONES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.label}
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                  City <span className="text-rose-500">*</span>
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={venueCity}
+                  onChange={(e) => setVenueCity(e.target.value)}
+                  placeholder="Enter primary city"
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+            </div>
+            {venueCountry === 'CUSTOM' && (
+              <label className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                  Custom IANA Timezone
+                </span>
+                <input
+                  type="text"
+                  value={venueTimezone}
+                  onChange={(e) => setVenueTimezone(e.target.value)}
+                  placeholder="Enter IANA timezone"
+                  className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
+                />
+              </label>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: `${mode}-venue-name-row`,
+        content: (
           <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Primary Venue / Hotel Name</span>
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+              Primary Venue / Hotel Name
+            </span>
             <input
               type="text"
               value={venueName}
               onChange={(e) => setVenueName(e.target.value)}
-              placeholder="e.g. Taj Lake Palace, Udaipur"
+              placeholder="Enter primary venue or hotel name"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
+        ),
+      },
+      {
+        id: `${mode}-venue-map-row`,
+        content: (
           <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Google Maps Link (Optional)</span>
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+              Google Maps Link (Optional)
+            </span>
             <input
               type="url"
               value={venueMapUrl}
               onChange={(e) => setVenueMapUrl(e.target.value)}
-              placeholder="https://maps.google.com"
+              placeholder="Enter Google Maps URL (optional)"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
-          <div className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-              Community Tradition (Starter Ceremonies)
-            </span>
-            <SalonSelect
-              aria-label="Community Tradition"
-              value={community}
-              onChange={(e) => {
-                const nextComm = e.target.value as WeddingCommunityKey;
-                setCommunity(nextComm);
-                if (nextComm === 'jain') setDietaryPreset('jain');
-                const meta = COMMUNITY_OPTIONS.find((c) => c.key === nextComm);
-                if (meta) {
-                  setTonePackKey(meta.defaultTonePack);
-                  setThemePresetKey(meta.defaultTheme);
-                  setSacredCrest(meta.defaultCrest);
-                }
-              }}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-            >
-              {COMMUNITY_OPTIONS.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.label}
-                </option>
-              ))}
-            </SalonSelect>
-            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-              Suggested starter ceremonies: {selectedCommunityMeta.ceremoniesHint}
-            </p>
-          </div>
-          {community === 'other' && (
-            <label className="flex flex-col gap-1">
+        ),
+      },
+      {
+        id: `${mode}-tradition-row`,
+        content: (
+          <div className="space-y-2">
+            <div className="flex flex-col gap-1">
               <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                Custom Tradition Label
+                Community Tradition
               </span>
-              <input
-                type="text"
-                value={customCommunityLabel}
-                onChange={(e) => setCustomCommunityLabel(e.target.value)}
-                placeholder="e.g. Parsi, Sindhi, Buddhist, Destination Fusion"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-          )}
-          <div className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-              Family Dietary Preset
-            </span>
-            <SalonSegmentedControl
-              layoutId="create-wedding-dietary-preset"
-              ariaLabel="Family Dietary Preset"
-              value={dietaryPreset === 'custom' ? 'non_veg_bar' : dietaryPreset}
-              onChange={(v) => setDietaryPreset(v as WeddingDietaryPresetKey)}
-              options={[
-                { value: 'pure_veg', label: 'Pure Veg' },
-                { value: 'jain', label: 'Jain' },
-                { value: 'non_veg_bar', label: 'Non-Veg + Bar' },
-              ]}
-            />
+              <SalonSelect
+                aria-label="Community Tradition"
+                hoverHighlightTone="mint"
+                value={community}
+                onChange={(e) => setCommunity(e.target.value as WeddingCommunityKey)}
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+              >
+                {COMMUNITY_OPTIONS.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.label}
+                  </option>
+                ))}
+              </SalonSelect>
+              {mode === 'create' && autoSeedCeremonies && (
+                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                  Starter ceremonies: {selectedCommunityMeta.ceremoniesHint}
+                </p>
+              )}
+            </div>
+            {community === 'other' && (
+              <label className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                  Custom Tradition Label
+                </span>
+                <input
+                  type="text"
+                  value={customCommunityLabel}
+                  onChange={(e) => setCustomCommunityLabel(e.target.value)}
+                  placeholder="Enter custom tradition"
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+            )}
           </div>
-          <WeddingTahoeToggle
-            compact
-            checked={autoSeedCeremonies}
-            onChange={setAutoSeedCeremonies}
-            label="Auto-create starter ceremonies for this tradition"
-          />
-        </div>
-      ),
-    },
-    {
-      id: 'create-team-advanced',
-      pageGroup: 2,
-      strictPageBreak: true,
-      content: (
-        <div className="space-y-2.5">
+        ),
+      },
+      {
+        id: `${mode}-dietary-row`,
+        content: (
+          <div className="space-y-2">
+            <div className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Dietary Options
+              </span>
+              <WeddingDietaryMultiSelect
+                value={dietaryPresets}
+                availableOptions={availableDietaryOptions}
+                onChange={setDietaryPresets}
+                onAddCustomOption={(label) =>
+                  setSessionCustomDietary((prev) => mergeDedupeDietaryLabels(prev, [label]))
+                }
+                placeholder="Select or add dietary options"
+                ariaLabel="Dietary Options"
+              />
+            </div>
+            {mode === 'create' && (
+              <WeddingTahoeToggle
+                compact
+                checked={autoSeedCeremonies}
+                onChange={setAutoSeedCeremonies}
+                label="Auto-create starter ceremonies for this tradition"
+              />
+            )}
+          </div>
+        ),
+      },
+      {
+        id: `${mode}-lead-partner-card`,
+        content: (
           <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
-            <div>
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                Lead Partner / Coordinator (Optional)
-              </h4>
-              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                Pick an existing Agency Planner or enter Name + WhatsApp Phone below.
-              </p>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Lead Partner / Coordinator (Optional)
+                </h4>
+                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                  Pick from Agency Team or enter coordinator name and phone.
+                </p>
+              </div>
+              {(leadPartnerName || leadPartnerPhone) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeadPartnerName('');
+                    setLeadPartnerPhone('');
+                  }}
+                  className="tahoe-touch-target relative text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer shrink-0"
+                >
+                  Clear Lead
+                </button>
+              )}
             </div>
             {agencyTeamAdmins.length > 0 && (
               <SalonSelect
                 aria-label="Quick-Pick Agency Lead Planner"
+                hoverHighlightTone="mint"
                 value=""
                 onChange={(e) => {
                   const chosen = agencyTeamAdmins.find(
@@ -1401,271 +1607,119 @@ export function WeddingPortfolioView({
                 type="text"
                 value={leadPartnerName}
                 onChange={(e) => setLeadPartnerName(e.target.value)}
-                placeholder="Name (e.g. Riya Kapoor)"
+                placeholder="Enter coordinator name"
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
               <input
                 type="tel"
                 value={leadPartnerPhone}
                 onChange={(e) => setLeadPartnerPhone(e.target.value)}
-                placeholder="+91 98201 11222"
+                placeholder="Enter WhatsApp phone"
                 className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
               />
             </div>
           </div>
-
-          <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
-            <div>
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                First Family Host (Optional)
-              </h4>
-              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                Parent or sibling invited to review theme proof and track RSVPs.
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={initialHostName}
-                onChange={(e) => setInitialHostName(e.target.value)}
-                placeholder="e.g. Rajesh Verma"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-              <input
-                type="tel"
-                value={initialHostPhone}
-                onChange={(e) => setInitialHostPhone(e.target.value)}
-                placeholder="+91 98201 00001"
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-              />
-            </div>
-          </div>
-
-          {/* Advanced collapsible section: Custom URL Slug + Sacred Crest */}
+        ),
+      },
+      {
+        id: `${mode}-advanced-card`,
+        content: (
           <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 overflow-hidden">
             <button
               type="button"
+              aria-expanded={showAdvancedSlug}
               onClick={() => setShowAdvancedSlug((v) => !v)}
-              className="tahoe-touch-target relative w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+              className="tahoe-touch-target relative w-full px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
             >
-              <span className="truncate">
-                Advanced · Link auto-generated (<span className="font-mono font-normal">/{autoSlugPreview}</span>)
+              <span>Advanced</span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-normal text-slate-500 dark:text-zinc-400 shrink-0">
+                <span>URL slug</span>
+                {showAdvancedSlug ? (
+                  <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                )}
               </span>
-              {showAdvancedSlug ? (
-                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-              )}
             </button>
             {showAdvancedSlug && (
-              <div className="px-3 pb-3 pt-1 space-y-2 border-t border-slate-200/60 dark:border-white/[0.06]">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Custom URL Slug (Leave blank to auto-generate)
+              <div className="px-3 pb-3 pt-2 space-y-2 border-t border-slate-200/60 dark:border-white/[0.06]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                    Custom URL Slug
                   </span>
-                  <input
-                    type="text"
-                    value={subdomainSlug}
-                    onChange={(e) => {
-                      setSlugTouched(true);
-                      setSubdomainSlug(
-                        e.target.value
-                          .toLowerCase()
-                          .replace(/[^a-z0-9.-]/g, '')
-                          .replace(/\.{2,}/g, '.')
-                      );
-                    }}
-                    placeholder={autoSlugPreview}
-                    className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs font-mono text-slate-900 dark:text-white"
-                  />
-                </label>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Venue Setting
-                  </span>
-                  <SalonSelect
-                    aria-label="Venue Setting"
-                    value={venueSetting}
-                    onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
-                    className="h-8 w-full rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
-                  >
-                    {VENUE_SETTING_OPTIONS.map((o) => (
-                      <option key={o.key} value={o.key}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </SalonSelect>
+                  {mode === 'create' && slugTouched && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSlugTouched(false);
+                        setSubdomainSlug(autoBuildSlug(partner1, partner2, startDate));
+                      }}
+                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    >
+                      Reset to auto
+                    </button>
+                  )}
                 </div>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Sacred Crest Line
-                  </span>
-                  <input
-                    type="text"
-                    value={sacredCrest}
-                    onChange={(e) => setSacredCrest(e.target.value)}
-                    placeholder="|| Shree Ganeshay Namah ||"
-                    className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
-                  />
-                </label>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Greeting Tone Pack
-                  </span>
-                  <SalonSelect
-                    aria-label="Greeting Tone Pack"
-                    value={tonePackKey}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setTonePackKey(val);
-                      const rec = COMMUNITY_TONE_RECOMMENDATIONS[val];
-                      if (rec) {
-                        setThemePresetKey(rec.themeKey);
-                        setSacredCrest(rec.sacredCrest);
-                      }
-                    }}
-                    className="h-8 w-full rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
-                  >
-                    {(tonePacks.length > 0
-                      ? tonePacks
-                      : Object.keys(COMMUNITY_TONE_RECOMMENDATIONS).map((k) => ({ packKey: k, name: k }))
-                    ).map((p: any) => (
-                      <option key={p.packKey} value={p.packKey}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
+                <input
+                  type="text"
+                  aria-label="Custom URL Slug"
+                  value={subdomainSlug}
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    setSubdomainSlug(normalizeSlugInput(e.target.value, allowExistingEditDots));
+                  }}
+                  placeholder={autoSlugPreview || 'Enter custom URL slug'}
+                  className="w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] px-3 text-base md:text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition"
+                />
+                {slugValidationError ? (
+                  <p role="alert" className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                    {slugValidationError}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 break-all leading-relaxed">
+                    {effectiveSlugPreview ? (
+                      <>
+                        Portal link:{' '}
+                        <span className="font-mono text-slate-700 dark:text-zinc-200">
+                          weds.tharo.tech/{effectiveSlugPreview}
+                        </span>
+                      </>
+                    ) : (
+                      'Slug generates automatically from couple names and wedding year.'
+                    )}
+                  </p>
+                )}
               </div>
             )}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-            Invite Theme &amp; Stationery design is chosen right after setup so the family can confirm it in Host Lounge.
-          </p>
-        </div>
-      ),
-    },
-  ];
+        ),
+      },
+    ];
+  };
 
-  const activeOrLiveCount = realWeddings.filter((w) => {
-    const st = resolveWeddingLifecycleStage(w);
-    return st === 'live' || st === 'active' || st === 'upcoming';
-  }).length;
-  const draftCount = realWeddings.filter((w) => resolveWeddingLifecycleStage(w) === 'draft').length;
-  const completedCount = Math.max(0, realCount - activeOrLiveCount - draftCount);
+  const editWeddingBlocks: WeddingPagedFormBlock[] = editingWedding
+    ? buildWeddingFormBlocks('edit')
+    : [];
+
+  // Create Wedding Drawer blocks: granular per-row packing fills Page 1 completely with zero blank gaps
+  const createWeddingBlocks: WeddingPagedFormBlock[] = buildWeddingFormBlocks('create');
+
+  const deleteConfirmDescription = (() => {
+    if (!deleteTarget?.wedding) return '';
+    const w = deleteTarget.wedding;
+    const hhCount = Number(w.stats?.householdsCount || 0);
+    const willRefund = !w.isDemo && !w.isPublished && hhCount === 0;
+    return willRefund
+      ? 'Permanently deletes this wedding and all setup items. Since it is unpublished with 0 families, 1 event credit will be refunded to your studio.'
+      : 'Permanently deletes this wedding, guest families, ceremonies, rooms, pickups, and uploaded media. Event credit is not refunded once families exist or invites are published.';
+  })();
+
+  const viewingParents = viewingWedding ? getWeddingParentSides(viewingWedding) : null;
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="shrink-0 mb-2.5 overflow-x-auto scrollbar-none">
-        <SalonSegmentedControl
-          layoutId="wedding-portfolio-lifecycle-tabs"
-          ariaLabel="Filter weddings by lifecycle stage"
-          equalWidth={false}
-          buttonClassName="px-3 whitespace-nowrap"
-          value={statusFilter}
-          onChange={(next) => {
-            setStatusFilter(next as 'all' | WeddingLifecycleStage);
-            setCurrentPage(1);
-          }}
-          options={[
-            { value: 'all', label: `All (${lifecycleCounts.all})` },
-            { value: 'live', label: `Live (${lifecycleCounts.live})` },
-            { value: 'active', label: `Active (${lifecycleCounts.active})` },
-            { value: 'upcoming', label: `Upcoming (${lifecycleCounts.upcoming})` },
-            { value: 'draft', label: `Draft (${lifecycleCounts.draft})` },
-            { value: 'completed', label: `Completed (${lifecycleCounts.completed})` },
-          ]}
-        />
-      </div>
-
-      <SalonKpiStrip visible={showKpiWidgets} columns={4}>
-        <SalonKpiCard
-          label="Live Now"
-          value={lifecycleCounts.live}
-          subtext={lifecycleCounts.live > 0 ? 'Events happening live today' : 'No ceremony live right now'}
-          tone="teal"
-          isActive={statusFilter === 'live'}
-          onClick={() => {
-            setStatusFilter((s) => (s === 'live' ? 'all' : 'live'));
-            setCurrentPage(1);
-          }}
-        />
-        <SalonKpiCard
-          label="Active & Upcoming"
-          value={lifecycleCounts.active + lifecycleCounts.upcoming}
-          subtext={`${lifecycleCounts.active} active · ${lifecycleCounts.upcoming} upcoming`}
-          tone="blue"
-          isActive={statusFilter === 'active' || statusFilter === 'upcoming'}
-          onClick={() => {
-            setStatusFilter((s) =>
-              s === 'active' ? 'upcoming' : s === 'upcoming' ? 'all' : 'active'
-            );
-            setCurrentPage(1);
-          }}
-          bottomVisual={
-            realCount > 0 ? (
-              <MicroProportionalTrack
-                segments={[
-                  {
-                    label: 'Active / Live',
-                    pct: Math.round((activeOrLiveCount / realCount) * 100),
-                    tone: 'blue',
-                  },
-                  {
-                    label: 'Draft',
-                    pct: Math.round((draftCount / realCount) * 100),
-                    tone: 'amber',
-                  },
-                  ...(completedCount > 0
-                    ? [
-                        {
-                          label: 'Completed',
-                          pct: Math.max(
-                            1,
-                            100 -
-                              Math.round((activeOrLiveCount / realCount) * 100) -
-                              Math.round((draftCount / realCount) * 100)
-                          ),
-                          tone: 'slate' as const,
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            ) : (
-              <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />
-            )
-          }
-        />
-        <SalonKpiCard
-          label="Setup Drafts"
-          value={lifecycleCounts.draft}
-          subtext={`${lifecycleCounts.draft} preparing invite setup`}
-          tone="amber"
-          isActive={statusFilter === 'draft'}
-          onClick={() => {
-            setStatusFilter((s) => (s === 'draft' ? 'all' : 'draft'));
-            setCurrentPage(1);
-          }}
-        />
-        <SalonKpiCard
-          label="Completed / Credits Left"
-          value={`${completedCount} · ${credits} cr`}
-          subtext={`${planLabel} · Up to ${maxGuests.toLocaleString('en-IN')} guests (Manage)`}
-          tone={credits > 0 ? 'teal' : 'amber'}
-          onClick={isAgencySuperAdmin ? () => setRightDrawer('plan') : undefined}
-          microVisual={
-            <MicroGradientRing
-              pct={credits > 0 ? Math.min(100, credits * 10) : 0}
-              tone={credits > 0 ? 'teal' : 'amber'}
-              sizePx={36}
-            />
-          }
-        />
-      </SalonKpiStrip>
-
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
-        {/* Strict Salon OS Left Filter Drawer — Lifecycle Stage, Access & Sort */}
+        {/* Left Filter Drawer — Strictly 4 Lifecycle Stages (All | Live | Upcoming | Completed) */}
         <SalonAdaptiveFilterDrawer
           mode={filterCtrl.mode}
           isDockedOpen={filterCtrl.isDockedOpen}
@@ -1691,7 +1745,11 @@ export function WeddingPortfolioView({
                 {filterCtrl.mode !== 'overlay' && (
                   <button
                     type="button"
-                    onClick={filterCtrl.mode === 'docked' ? filterCtrl.toggleFilters : filterCtrl.closeOverlay}
+                    onClick={
+                      filterCtrl.mode === 'docked'
+                        ? filterCtrl.toggleFilters
+                        : filterCtrl.closeOverlay
+                    }
                     aria-label="Hide Filters Panel"
                     title="Hide Filters Panel"
                     className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
@@ -1718,18 +1776,20 @@ export function WeddingPortfolioView({
                 title="Lifecycle Stage"
                 isOpen={stageOpen}
                 onToggle={() => setStageOpen((v) => !v)}
-                summary={statusFilter === 'all' ? 'All' : WEDDING_LIFECYCLE_META[statusFilter].label}
+                summary={
+                  statusFilter === 'all'
+                    ? 'All'
+                    : WEDDING_PORTFOLIO_STAGE_META[statusFilter].label
+                }
               >
                 <div className="space-y-0.5">
                   {(
                     [
                       { key: 'all', label: 'All Weddings', count: lifecycleCounts.all },
-                      { key: 'live', label: 'Live Now', count: lifecycleCounts.live },
-                      { key: 'active', label: 'Active', count: lifecycleCounts.active },
+                      { key: 'live', label: 'Live', count: lifecycleCounts.live },
                       { key: 'upcoming', label: 'Upcoming', count: lifecycleCounts.upcoming },
-                      { key: 'draft', label: 'Draft', count: lifecycleCounts.draft },
                       { key: 'completed', label: 'Completed', count: lifecycleCounts.completed },
-                    ] as Array<{ key: 'all' | WeddingLifecycleStage; label: string; count: number }>
+                    ] as Array<{ key: WeddingPortfolioFilterStage; label: string; count: number }>
                   ).map((opt) => {
                     const active = statusFilter === opt.key;
                     return (
@@ -1755,7 +1815,13 @@ export function WeddingPortfolioView({
                 title="Permission Scope"
                 isOpen={accessOpen}
                 onToggle={() => setAccessOpen((v) => !v)}
-                summary={accessFilter === 'all' ? 'All' : accessFilter === 'edit' ? 'Full Edit' : 'View Only'}
+                summary={
+                  accessFilter === 'all'
+                    ? 'All'
+                    : accessFilter === 'edit'
+                    ? 'Full Edit'
+                    : 'View Only'
+                }
               >
                 <div className="space-y-0.5">
                   {[
@@ -1783,7 +1849,13 @@ export function WeddingPortfolioView({
                 title="Sort By"
                 isOpen={sortOpen}
                 onToggle={() => setSortOpen((v) => !v)}
-                summary={sortBy === 'upcoming' ? 'Event Date' : sortBy === 'title' ? 'Couple Name' : 'Updated'}
+                summary={
+                  sortBy === 'upcoming'
+                    ? 'Event Date'
+                    : sortBy === 'title'
+                    ? 'Couple Name'
+                    : 'Updated'
+                }
               >
                 <div className="space-y-0.5">
                   {[
@@ -1812,7 +1884,7 @@ export function WeddingPortfolioView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={840}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterCtrl.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterCtrl.mode !== 'docked' && filterCtrl.isOverlayOpen}
@@ -1821,74 +1893,65 @@ export function WeddingPortfolioView({
                   activeCount={activeFilterCount}
                 />
               )}
-              {statusFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold shrink-0">
-                  <span>{WEDDING_LIFECYCLE_META[statusFilter].label}</span>
-                  <button
-                    type="button"
-                    onClick={() => setStatusFilter('all')}
-                    aria-label="Clear lifecycle filter"
-                    className="tahoe-touch-target relative w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
                 compact={filterCtrl.isSearchCompact}
-                placeholder="Search couple, city, slug"
+                placeholder="Search couple, hashtag, city, slug"
+                className="flex-1 min-w-0 max-w-[320px]"
               />
-              <SalonListPagination
-                totalItems={filtered.length}
-                currentPage={safePage}
-                pageSize={pageSize}
-                onPageChange={setCurrentPage}
-                onOpenAtlas={() => setViewMode('atlas')}
-                isAtlasMode={viewMode === 'atlas'}
-                atlasClusterCount={new Set(atlasWeddingItems.map((i) => i.domainGroup)).size}
+            </div>
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+              <div className={viewMode === 'grid' ? 'hidden md:flex items-center' : 'flex items-center'}>
+                <SalonListPagination
+                  totalItems={filtered.length}
+                  currentPage={safePage}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  onOpenAtlas={() => setViewMode('atlas')}
+                  isAtlasMode={viewMode === 'atlas'}
+                  atlasClusterCount={new Set(atlasWeddingItems.map((i) => i.domainGroup)).size}
+                />
+              </div>
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      isRefreshing || localRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh weddings"
+                title="Refresh weddings"
+                onClick={async () => {
+                  setLocalRefreshing(true);
+                  try {
+                    await Promise.resolve(onRefresh());
+                  } finally {
+                    setLocalRefreshing(false);
+                  }
+                }}
               />
               <SalonToolbarOverflowMenu
-                compact={filterCtrl.isToolbarCompact || filterCtrl.isRightDocked ? true : undefined}
+                compact={false}
                 viewToggle={{
                   layoutId: 'wedding-portfolio-view',
                   ariaLabel: 'Weddings layout',
                   value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  onChange: (next) => {
+                    const nv = next as 'table' | 'grid' | 'atlas';
+                    setViewMode(nv);
+                    if (nv !== 'table' && rightDrawer === 'view') {
+                      setRightDrawer(null);
+                      setViewingWedding(null);
+                    }
+                  },
                   options: appendAtlasViewOption([
                     { value: 'table', label: 'List View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                   ]),
                 }}
-                items={[
-                  ...(isAgencySuperAdmin
-                    ? [
-                        {
-                          id: 'manage-plan-credits',
-                          label: `Plan & Credits (${credits})`,
-                          title: 'Select plan or add custom wedding credits',
-                          icon: <CreditCard className="w-3.5 h-3.5 shrink-0" />,
-                          isActive: rightDrawer === 'plan',
-                          onClick: () => setRightDrawer(rightDrawer === 'plan' ? null : 'plan'),
-                        },
-                      ]
-                    : []),
-                  ...(process.env.NODE_ENV !== 'production' && isAgencySuperAdmin && demoModeAvailable
-                    ? [
-                        {
-                          id: 'open-local-sandbox',
-                          label: isDemoWorkspaceActive ? 'Local Sandbox (Active)' : 'Local Sandbox Tools',
-                          title: 'Open isolated 40-family Udaipur dev sandbox',
-                          icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
-                          isActive: rightDrawer === 'demo',
-                          onClick: () => void openDemoModeDrawer(),
-                        },
-                      ]
-                    : []),
-                ]}
+                items={[]}
               />
               {isAgencySuperAdmin && rightDrawer !== 'create' && (
                 <SalonToolbarPrimaryButton
@@ -1905,7 +1968,12 @@ export function WeddingPortfolioView({
           {notice && rightDrawer !== 'create' && rightDrawer !== 'edit' && (
             <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
               <span>{notice}</span>
-              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice" className="tahoe-touch-target relative cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss notice"
+                className="tahoe-touch-target relative cursor-pointer"
+              >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1927,7 +1995,11 @@ export function WeddingPortfolioView({
             {filtered.length === 0 ? (
               <SalonEmptyState
                 icon={<Sparkles className="w-5 h-5 text-teal-600 dark:text-teal-400" />}
-                title={activeFilterCount > 0 || search.trim() ? 'No matching weddings' : 'No real client weddings yet'}
+                title={
+                  activeFilterCount > 0 || search.trim()
+                    ? 'No matching weddings'
+                    : 'No client weddings yet'
+                }
                 hint={
                   activeFilterCount > 0 || search.trim()
                     ? 'Try clearing your search or lifecycle filters.'
@@ -1962,322 +2034,416 @@ export function WeddingPortfolioView({
                 gridPageSize={pageSize}
                 items={atlasWeddingItems}
                 onSelectItem={(item, targetPage) => {
-                  const target = filtered[item.index];
                   setCurrentPage(targetPage);
+                  setSwipeFocusId(item.id);
                   setViewMode('grid');
                   triggerWeddingPulse(item.id);
-                  if (target) openViewDrawer(target);
                 }}
                 onFocusGroup={(groupKey) => {
-                  const matchedEntry = (Object.entries(WEDDING_LIFECYCLE_META) as Array<[WeddingLifecycleStage, any]>).find(
-                    ([, meta]) => meta.label === groupKey
-                  );
-                  if (matchedEntry) {
-                    setStatusFilter(matchedEntry[0]);
+                  const lower = String(groupKey || '').toLowerCase();
+                  if (lower === 'live' || lower === 'upcoming' || lower === 'completed') {
+                    setStatusFilter(lower as WeddingPortfolioFilterStage);
                     setCurrentPage(1);
                   }
                   setViewMode('grid');
                 }}
                 onExitAtlas={() => setViewMode('grid')}
               />
-            ) : (
+            ) : viewMode === 'table' ? (
               <>
-                {viewMode === 'table' && (
-                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                        <thead className="sticky top-0 z-10">
-                          <tr>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Couple &amp; Slug
-                            </th>
-                            <th className="hidden @[700px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              City &amp; Dates
-                            </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Status
-                            </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Actions
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {pagedWeddings.map((w) => {
-                            const isSelected = String(w._id) === activeWeddingId;
-                            const isViewing = rightDrawer === 'view' && String(viewingWedding?._id) === String(w._id);
-                            const rowHighlighted = isViewing || (isSelected && rightDrawer === null);
-                            const lifecycle = WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(w)];
-                            return (
-                              <tr
-                                key={String(w._id)}
-                                data-salon-selected={rowHighlighted ? 'true' : undefined}
-                                onClick={() => openViewDrawer(w)}
-                                className={`cursor-pointer ${
-                                  rowHighlighted ? 'salon-row-selected' : ''
-                                }`}
-                              >
-                                <td className="py-2.5 px-3 align-middle text-left">
-                                  <div className="flex items-center gap-2">
-                                    <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                      {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
-                                    </p>
-                                    {isSelected && (
-                                      <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10px] font-semibold shrink-0">
-                                        Active
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
-                                    weds.tharo.tech/{w.subdomainSlug}
+                {/* Desktop 6-Column Rich Table (Zero Horizontal Scroll + Row Click -> View Drawer) */}
+                <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                  <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                    <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                      <thead className="sticky top-0 z-10">
+                        <tr>
+                          <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            Couple &amp; Identity
+                          </th>
+                          <th className="hidden @[780px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            Families (Parents)
+                          </th>
+                          <th className="hidden @[580px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            Venue &amp; Dates
+                          </th>
+                          <th className="hidden @[960px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            Tradition &amp; Ops
+                          </th>
+                          <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            Lead &amp; Status
+                          </th>
+                          <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            Actions
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pagedWeddings.map((w) => {
+                          const isSelected = String(w._id) === activeWeddingId;
+                          const isViewing =
+                            rightDrawer === 'view' && String(viewingWedding?._id) === String(w._id);
+                          const rowHighlighted = isViewing || (isSelected && rightDrawer === null);
+                          const stageBucket = resolvePortfolioStageBucket(w);
+                          const stageMeta = WEDDING_PORTFOLIO_STAGE_META[stageBucket];
+                          const parents = getWeddingParentSides(w);
+                          const daysCount = computeWeddingInclusiveDays(w);
+                          const dateSpan = formatWeddingDateSpan(w.startDate, w.endDate);
+                          const stats = w.stats || {};
+                          const canEdit =
+                            (isAgencySuperAdmin || w.myAccess === 'edit') &&
+                            w.myAccess !== 'view';
+
+                          return (
+                            <tr
+                              key={String(w._id)}
+                              data-salon-selected={rowHighlighted ? 'true' : undefined}
+                              onClick={() => openViewDrawer(w)}
+                              className={`cursor-pointer ${
+                                rowHighlighted ? 'salon-row-selected' : ''
+                              }`}
+                            >
+                              <td className="py-2.5 px-3 align-middle text-left">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                    {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
                                   </p>
-                                </td>
-                                <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-slate-700 dark:text-zinc-300">
-                                  {w.venueCity} ·{' '}
-                                  {new Date(w.startDate).toLocaleDateString('en-IN', {
-                                    day: 'numeric',
-                                    month: 'short',
-                                    year: 'numeric',
-                                  })}
-                                </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
-                                  <div className="flex flex-col items-center gap-0.5">
-                                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${lifecycle.badgeClass}`}>
-                                      {lifecycle.label}
+                                  {isSelected && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10px] font-semibold shrink-0">
+                                      Active
                                     </span>
-                                    <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
-                                      {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                                  {w.hashtag && (
+                                    <span className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300">
+                                      {w.hashtag}
+                                    </span>
+                                  )}
+                                  <span className="text-[10.5px] font-mono text-slate-500 dark:text-zinc-400">
+                                    /{w.subdomainSlug}
+                                  </span>
+                                </div>
+                                {/* Zero-data-loss @container inline summaries when drawers dock */}
+                                <div className="@[580px]:hidden text-[10.5px] text-slate-600 dark:text-zinc-300 mt-1">
+                                  Venue &amp; Dates: {w.venueCity} · {dateSpan}
+                                </div>
+                                <div className="@[780px]:hidden text-[10.5px] text-slate-600 dark:text-zinc-300">
+                                  Parents: {parents.brideDisplay || '—'} / {parents.groomDisplay || '—'}
+                                </div>
+                                <div className="@[960px]:hidden text-[10.5px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                                  Ops: {Number(stats.ceremoniesCount || 0)} Events ·{' '}
+                                  {Number(stats.confirmedGuests || 0)} RSVP ·{' '}
+                                  {Number(stats.roomsAssigned || 0)}/{Number(stats.roomsTotal || 0)} Rooms
+                                </div>
+                              </td>
+
+                              <td className="hidden @[780px]:table-cell py-2.5 px-3 align-middle text-left">
+                                <div className="space-y-1 text-[11px] leading-snug">
+                                  <div className="whitespace-normal break-words">
+                                    <span className="font-semibold text-slate-500 dark:text-zinc-400">
+                                      Bride:{' '}
+                                    </span>
+                                    <span className="text-slate-800 dark:text-zinc-200">
+                                      {parents.brideFather || parents.brideMother
+                                        ? [
+                                            parents.brideFather ? `F: ${parents.brideFather}` : '',
+                                            parents.brideMother ? `M: ${parents.brideMother}` : '',
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' · ')
+                                        : parents.brideDisplay || '—'}
                                     </span>
                                   </div>
-                                </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
-                                  <div className="inline-flex items-center justify-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onSelectWedding(String(w._id));
-                                      }}
-                                      className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:border-teal-300 hover:bg-teal-50/80 dark:hover:bg-teal-500/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-                                    >
-                                      {isSelected ? 'Open' : 'Switch'}
-                                    </button>
-                                    {w.subdomainSlug && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            void openWeddingPreviewTab(w, host, 'guest');
-                                          }}
-                                          aria-label={`Preview as Guest for ${w.title}`}
-                                          data-tahoe-tooltip="Preview as Guest"
-                                          className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#202227] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                                        >
-                                          <span>Guest</span>
-                                          <ExternalLink className="w-2.5 h-2.5 opacity-60" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            void openWeddingPreviewTab(w, host, 'host');
-                                          }}
-                                          aria-label={`Preview as Host for ${w.title}`}
-                                          data-tahoe-tooltip="Preview as Family Host"
-                                          className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#202227] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                                        >
-                                          <span>Host</span>
-                                          <ExternalLink className="w-2.5 h-2.5 opacity-60" />
-                                        </button>
-                                      </>
-                                    )}
-                                    {(isAgencySuperAdmin || w.myAccess === 'edit') && w.myAccess !== 'view' && (
+                                  <div className="whitespace-normal break-words">
+                                    <span className="font-semibold text-slate-500 dark:text-zinc-400">
+                                      Groom:{' '}
+                                    </span>
+                                    <span className="text-slate-800 dark:text-zinc-200">
+                                      {parents.groomFather || parents.groomMother
+                                        ? [
+                                            parents.groomFather ? `F: ${parents.groomFather}` : '',
+                                            parents.groomMother ? `M: ${parents.groomMother}` : '',
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' · ')
+                                        : parents.groomDisplay || '—'}
+                                    </span>
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="hidden @[580px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                                <div className="font-medium text-slate-800 dark:text-zinc-200">
+                                  {w.venueCity}
+                                  {w.venueCountry && w.venueCountry !== 'CUSTOM'
+                                    ? `, ${w.venueCountry}`
+                                    : ''}
+                                </div>
+                                {w.venueName && (
+                                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                                    {w.venueName}
+                                  </div>
+                                )}
+                                <div className="text-[10.5px] text-slate-600 dark:text-zinc-300 mt-0.5">
+                                  {dateSpan} ({daysCount}d)
+                                </div>
+                              </td>
+
+                              <td className="hidden @[960px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                                <div className="text-[11px] font-medium text-slate-800 dark:text-zinc-200 capitalize">
+                                  {w.community === 'other' && w.customCommunityLabel
+                                    ? w.customCommunityLabel
+                                    : w.community || 'Hindu'}{' '}
+                                  · {w.weddingMode === 'local' ? 'Local Wedding' : 'Destination Wedding'}
+                                </div>
+                                <div className="text-[10.5px] text-slate-600 dark:text-zinc-300 mt-0.5">
+                                  {Number(stats.ceremoniesCount || 0)} Events ·{' '}
+                                  {Number(stats.confirmedGuests || 0)}/
+                                  {Number(stats.totalGuests || w.estimatedGuests || 0)} RSVP ·{' '}
+                                  {Number(stats.roomsAssigned || 0)}/
+                                  {Number(stats.roomsTotal || w.estimatedRoomBlocks || 0)} Rooms
+                                </div>
+                              </td>
+
+                              <td className="py-2.5 px-3 align-middle text-center">
+                                <div className="flex flex-col items-center gap-0.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${stageMeta.badgeClass}`}
+                                  >
+                                    {stageMeta.label}
+                                  </span>
+                                  <span className="text-[10.5px] font-medium text-slate-600 dark:text-zinc-300">
+                                    {w.leadPartnerName || 'No Lead Assigned'}
+                                  </span>
+                                  <span className="text-[10px] text-slate-500 dark:text-zinc-400">
+                                    {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
+                                  </span>
+                                </div>
+                              </td>
+
+                              <td className="py-2.5 px-3 align-middle text-center">
+                                <div className="inline-flex items-center justify-center gap-1 flex-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onSelectWedding(String(w._id));
+                                    }}
+                                    className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:border-teal-300 hover:bg-teal-50/80 dark:hover:bg-teal-500/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                                  >
+                                    {isSelected ? 'Open' : 'Switch'}
+                                  </button>
+                                  {w.subdomainSlug && (
+                                    <>
                                       <button
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          openEditDrawer(w);
+                                          void openWeddingPreviewTab(w, host, 'guest');
                                         }}
-                                        aria-label={`Edit ${w.title}`}
-                                        data-tahoe-tooltip="Edit Wedding & Lead Partner"
-                                        className="tahoe-touch-target relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#202227] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                                        aria-label={`Preview as Guest for ${w.title}`}
+                                        data-tahoe-tooltip="Preview as Guest"
+                                        className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#202227] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                                       >
-                                        <Pencil className="w-3.5 h-3.5" />
+                                        <span>Guest</span>
+                                        <ExternalLink className="w-2.5 h-2.5 opacity-60" />
                                       </button>
-                                    )}
-                                    <SalonViewActionButton
-                                      isSelected={isViewing}
-                                      label={`Inspect ${w.title}`}
-                                      tooltip="Inspect Wedding"
-                                      onClick={() => openViewDrawer(w)}
-                                    />
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void openWeddingPreviewTab(w, host, 'host');
+                                        }}
+                                        aria-label={`Preview as Host for ${w.title}`}
+                                        data-tahoe-tooltip="Preview as Family Host"
+                                        className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#202227] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <span>Host</span>
+                                        <ExternalLink className="w-2.5 h-2.5 opacity-60" />
+                                      </button>
+                                    </>
+                                  )}
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openEditDrawer(w);
+                                      }}
+                                      aria-label={`Edit ${w.title}`}
+                                      data-tahoe-tooltip="Edit Wedding"
+                                      className="tahoe-touch-target relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#202227] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                  <SalonViewActionButton
+                                    isSelected={isViewing}
+                                    label={`Inspect ${w.title}`}
+                                    tooltip="Inspect Wedding"
+                                    onClick={() => openViewDrawer(w)}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                )}
+                </div>
 
-                <SalonZoomCanvas modeKey="wedding-portfolio-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
-                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
-                    {pagedWeddings.map((w) => {
-                      const isSelected = String(w._id) === activeWeddingId;
-                      const isViewing = rightDrawer === 'view' && String(viewingWedding?._id) === String(w._id);
-                      const cardHighlighted = isViewing || (isSelected && rightDrawer === null);
-                      const lifecycle = WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(w)];
-                      return (
-                        <article
-                          key={String(w._id)}
-                          data-salon-selected={cardHighlighted ? 'true' : undefined}
-                          onClick={() => openViewDrawer(w)}
-                          className={`h-full rounded-2xl salon-tahoe-grid-card p-4 flex flex-col justify-between gap-3.5 cursor-pointer ${
-                            cardHighlighted ? 'salon-card-selected' : ''
-                          } ${highlightedWeddingId === String(w._id) ? 'salon-atlas-target-ring' : ''}`}
+                {/* < 1024px Card Stack for List View toggle (tapping opens Viewing Drawer) */}
+                <div className={`lg:hidden ${SALON_MOBILE_CARD_GRID_CLASS}`}>
+                  {pagedWeddings.map((w) => {
+                    const isSelected = String(w._id) === activeWeddingId;
+                    const isViewing =
+                      rightDrawer === 'view' && String(viewingWedding?._id) === String(w._id);
+                    const stageMeta = WEDDING_PORTFOLIO_STAGE_META[resolvePortfolioStageBucket(w)];
+                    const canEdit =
+                      (isAgencySuperAdmin || w.myAccess === 'edit') && w.myAccess !== 'view';
+                    return (
+                      <article
+                        key={String(w._id)}
+                        data-salon-selected={isViewing || isSelected ? 'true' : undefined}
+                        onClick={() => openViewDrawer(w)}
+                        className={`rounded-2xl salon-tahoe-grid-card p-3.5 space-y-2.5 cursor-pointer ${
+                          isViewing || isSelected ? 'salon-card-selected' : ''
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-bold text-slate-950 dark:text-white leading-snug">
+                              {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
+                            </h3>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                              {w.hashtag ? `${w.hashtag} · ` : ''}
+                              {w.venueCity}
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${stageMeta.badgeClass}`}
+                          >
+                            {stageMeta.label}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                          {formatWeddingDateSpan(w.startDate, w.endDate)} ·{' '}
+                          {Number(w.stats?.ceremoniesCount || 0)} Events ·{' '}
+                          {Number(w.stats?.confirmedGuests || 0)} RSVP
+                        </div>
+                        <div
+                          className="flex items-center gap-1.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.08]"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="space-y-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <h3 className="text-sm font-semibold text-slate-950 dark:text-white leading-snug whitespace-normal break-words">
-                                  {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
-                                </h3>
-                                <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5 break-all">
-                                  weds.tharo.tech/{w.subdomainSlug}
-                                </p>
-                              </div>
-                              <div className="text-right shrink-0 space-y-0.5">
-                                <span className={`inline-block px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${lifecycle.badgeClass}`}>
-                                  {lifecycle.label}
-                                </span>
-                                <span className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
-                                  {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
-                                </span>
-                              </div>
-                            </div>
+                          <button
+                            type="button"
+                            onClick={() => onSelectWedding(String(w._id))}
+                            className="tahoe-touch-target relative flex-1 min-h-[40px] rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                          >
+                            {isSelected ? 'Open' : 'Switch'}
+                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEditDrawer(w)}
+                              aria-label={`Edit ${w.title}`}
+                              className="tahoe-touch-target relative min-h-[40px] w-10 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <SalonViewActionButton
+                            isSelected={isViewing}
+                            label={`Inspect ${w.title}`}
+                            tooltip="Inspect Wedding"
+                            onClick={() => openViewDrawer(w)}
+                          />
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Phone (< 768px): Hinge / Bumble-Style Stacked Horizontal Swipe Deck */}
+                <div className="md:hidden">
+                  <WeddingPortfolioMobileSwipeDeck
+                    weddings={filtered}
+                    host={host}
+                    activeWeddingId={activeWeddingId}
+                    highlightedWeddingId={highlightedWeddingId}
+                    isAgencySuperAdmin={isAgencySuperAdmin}
+                    focusWeddingId={swipeFocusId}
+                    onSelectWedding={onSelectWedding}
+                    onEditWedding={openEditDrawer}
+                    onRequestDeleteWedding={(w, anchorRect) =>
+                      setDeleteTarget({ wedding: w, anchorRect })
+                    }
+                  />
+                </div>
 
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-zinc-400">
-                              <span className="inline-flex items-center gap-1">
-                                <MapPin className="w-3.5 h-3.5 opacity-70" />
-                                {w.venueCity}
-                              </span>
-                              <span className="inline-flex items-center gap-1 tabular-nums">
-                                <CalendarDays className="w-3.5 h-3.5 opacity-70" />
-                                {new Date(w.startDate).toLocaleDateString('en-IN', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                  year: 'numeric',
-                                })}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2">
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onSelectWedding(String(w._id));
-                                }}
-                                className={`tahoe-touch-target relative flex-1 h-8 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white'
-                                    : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
-                                }`}
-                              >
-                                {isSelected && <Check className="w-3.5 h-3.5" />}
-                                <span>{isSelected ? 'Active Workspace' : 'Open Workspace'}</span>
-                              </button>
-                              {(isAgencySuperAdmin || w.myAccess === 'edit') && w.myAccess !== 'view' && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openEditDrawer(w);
-                                  }}
-                                  aria-label={`Edit ${w.title}`}
-                                  data-tahoe-tooltip="Edit details & Lead Partner"
-                                  className="tahoe-touch-target relative h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer shrink-0"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              <SalonViewActionButton
-                                isSelected={isViewing}
-                                label={`Inspect ${w.title}`}
-                                tooltip="Inspect Wedding"
-                                onClick={() => openViewDrawer(w)}
-                              />
-                            </div>
-                            {w.subdomainSlug && (
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void openWeddingPreviewTab(w, host, 'guest');
-                                  }}
-                                  className="tahoe-touch-target relative h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-slate-50/90 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#202227] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
-                                >
-                                  <span>Preview Guest</span>
-                                  <ExternalLink className="w-2.5 h-2.5 opacity-60" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void openWeddingPreviewTab(w, host, 'host');
-                                  }}
-                                  className="tahoe-touch-target relative h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-slate-50/90 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#202227] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
-                                >
-                                  <span>Preview Host</span>
-                                  <ExternalLink className="w-2.5 h-2.5 opacity-60" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </SalonZoomCanvas>
+                {/* Tablet & Expanded Desktop (>= 768px): 4-Across Elongated Full-Dossier Cards (Zero View Drawer) */}
+                <div className="hidden md:block">
+                  <SalonZoomCanvas modeKey="wedding-portfolio-grid">
+                    <div className={PORTFOLIO_GRID_COLS_CLASS}>
+                      {pagedWeddings.map((w) => {
+                        const isSelected = String(w._id) === activeWeddingId;
+                        const canEdit =
+                          (isAgencySuperAdmin || w.myAccess === 'edit') &&
+                          w.myAccess !== 'view';
+                        return (
+                          <WeddingPortfolioCard
+                            key={String(w._id)}
+                            wedding={w}
+                            host={host}
+                            isSelected={isSelected}
+                            isHighlighted={highlightedWeddingId === String(w._id)}
+                            isAgencySuperAdmin={isAgencySuperAdmin}
+                            canEdit={canEdit}
+                            onSelectWedding={onSelectWedding}
+                            onEditWedding={openEditDrawer}
+                            onRequestDeleteWedding={(target, anchorRect) =>
+                              setDeleteTarget({ wedding: target, anchorRect })
+                            }
+                          />
+                        );
+                      })}
+                    </div>
+                  </SalonZoomCanvas>
+                </div>
               </>
             )}
           </div>
         </div>
 
-        {/* Non-Blocking Tahoe Right Split Inspector: View Inspector, Create Wedding, Edit Wedding, Plan & Credits, or Local Sandbox */}
+        {/* Right Split Inspector: List View Viewing Drawer (with Edit & Delete), Create Wedding, or Edit Wedding */}
         <SalonSplitInspector
           isOpen={rightDrawer !== null}
           panelKey={
             rightDrawer === 'view'
               ? `wedding-view-${viewingWedding?._id || 'none'}`
-              : rightDrawer === 'plan'
-              ? 'wedding-plan-credits'
-              : rightDrawer === 'demo'
-              ? 'wedding-local-sandbox'
               : rightDrawer === 'edit'
               ? `wedding-edit-${editingWedding?._id || 'none'}`
               : 'wedding-create'
           }
           onClose={() => {
-            setRightDrawer(null);
-            setViewingWedding(null);
-            setPlanConfirm(null);
+            if (rightDrawer === 'view') {
+              setRightDrawer(null);
+              setViewingWedding(null);
+              return;
+            }
+            confirmIfDirty(() => {
+              setRightDrawer(null);
+              setEditingWedding(null);
+            }, drawerCloseBtnRef.current);
           }}
           size="standard"
           workspaceId="wedding-os-workspace"
           ariaLabel={
             rightDrawer === 'view'
               ? 'Wedding Overview'
-              : rightDrawer === 'plan'
-              ? 'Plan and event credits'
-              : rightDrawer === 'demo'
-              ? 'Local Sandbox Tools'
               : rightDrawer === 'edit'
               ? 'Edit Wedding Details'
               : 'New Wedding'
@@ -2290,19 +2456,28 @@ export function WeddingPortfolioView({
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white truncate">
                     {viewingWedding.coupleNames?.partner1} &amp; {viewingWedding.coupleNames?.partner2}
                   </h3>
-                  <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 truncate">
-                    weds.tharo.tech/{viewingWedding.subdomainSlug}
-                  </p>
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                    {viewingWedding.hashtag && (
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-teal-700 dark:text-teal-300">
+                        <Hash className="w-2.5 h-2.5" />
+                        {String(viewingWedding.hashtag).replace(/^#+/, '')}
+                      </span>
+                    )}
+                    <span className="font-mono truncate">
+                      weds.tharo.tech/{viewingWedding.subdomainSlug}
+                    </span>
+                  </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <SalonDrawerActionsMenu
                     ariaLabel="Wedding actions"
                     actions={[
-                      ...(((isAgencySuperAdmin || viewingWedding.myAccess === 'edit') && viewingWedding.myAccess !== 'view')
+                      ...((isAgencySuperAdmin || viewingWedding.myAccess === 'edit') &&
+                      viewingWedding.myAccess !== 'view'
                         ? [
                             {
                               id: 'edit-wedding',
-                              label: 'Edit Details & Lead Partner',
+                              label: 'Edit Wedding Details',
                               icon: <Pencil className="w-3.5 h-3.5" />,
                               onSelect: () => openEditDrawer(viewingWedding),
                             },
@@ -2320,6 +2495,21 @@ export function WeddingPortfolioView({
                         icon: <ExternalLink className="w-3.5 h-3.5" />,
                         onSelect: () => void openWeddingPreviewTab(viewingWedding, host, 'host'),
                       },
+                      ...(isAgencySuperAdmin && !viewingWedding.isDemo
+                        ? [
+                            {
+                              id: 'delete-wedding',
+                              label: 'Delete Wedding',
+                              icon: <Trash2 className="w-3.5 h-3.5" />,
+                              tone: 'danger' as const,
+                              onSelect: (anchorRect: DOMRect | null) =>
+                                setDeleteTarget({
+                                  wedding: viewingWedding,
+                                  anchorRect,
+                                }),
+                            },
+                          ]
+                        : []),
                     ]}
                   />
                   <button
@@ -2341,433 +2531,173 @@ export function WeddingPortfolioView({
                 <SalonInspectorOverviewCard title="Wedding Overview" className="dark:!bg-[#17181b]">
                   <SalonInspectorKvRow
                     label="Lifecycle"
-                    value={WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(viewingWedding)].label}
+                    value={
+                      WEDDING_PORTFOLIO_STAGE_META[resolvePortfolioStageBucket(viewingWedding)].label
+                    }
                     emphasis
                   />
                   <SalonInspectorKvRow
-                    label="Access"
-                    value={viewingWedding.myAccess === 'view' ? 'View Only' : 'Full Edit'}
+                    label="Hashtag"
+                    value={viewingWedding.hashtag || '—'}
                   />
                   <SalonInspectorKvRow
-                    label="Format"
-                    value={viewingWedding.weddingMode === 'local' ? 'Local / City' : 'Destination'}
+                    label="Wedding Type"
+                    value={
+                      viewingWedding.weddingMode === 'local'
+                        ? 'Local Wedding'
+                        : 'Destination Wedding'
+                    }
                   />
-                  <SalonInspectorKvRow label="City" value={viewingWedding.venueCity} />
-                  <SalonInspectorKvRow label="Primary Venue" value={viewingWedding.venueName} />
+                  <SalonInspectorKvRow
+                    label="Tradition"
+                    value={
+                      viewingWedding.community === 'other' && viewingWedding.customCommunityLabel
+                        ? viewingWedding.customCommunityLabel
+                        : String(viewingWedding.community || 'Hindu')
+                    }
+                  />
+                  <SalonInspectorKvRow
+                    label="Dietary Options"
+                    value={resolveWeddingDietaryLabels(viewingWedding).join(', ') || 'None specified'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Location"
+                    value={`${viewingWedding.venueCity}${
+                      viewingWedding.venueCountry && viewingWedding.venueCountry !== 'CUSTOM'
+                        ? `, ${viewingWedding.venueCountry}`
+                        : ''
+                    }`}
+                  />
+                  <SalonInspectorKvRow label="Primary Venue" value={viewingWedding.venueName || '—'} />
                   <SalonInspectorKvRow
                     label="Dates"
                     tabular
-                    value={`${new Date(viewingWedding.startDate).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    })} – ${new Date(viewingWedding.endDate || viewingWedding.startDate).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    })}`}
+                    value={`${formatWeddingDateSpan(
+                      viewingWedding.startDate,
+                      viewingWedding.endDate
+                    )} (${computeWeddingInclusiveDays(viewingWedding)}d)`}
                   />
-                  <SalonInspectorKvRow label="Timezone" value={viewingWedding.venueTimezone || 'Asia/Kolkata'} />
-                  <SalonInspectorKvRow label="Lead Partner" value={viewingWedding.leadPartnerName} />
-                  <SalonInspectorKvRow label="Lead Phone" value={viewingWedding.leadPartnerPhoneE164} tabular />
+                  <SalonInspectorKvRow
+                    label="Timezone"
+                    value={viewingWedding.venueTimezone || 'Asia/Kolkata'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Est. Scale"
+                    tabular
+                    value={`${viewingWedding.estimatedGuests ?? '—'} Guests · ${
+                      viewingWedding.estimatedRoomBlocks ?? '—'
+                    } Rooms`}
+                  />
+                  <SalonInspectorKvRow
+                    label="Lead Partner"
+                    value={viewingWedding.leadPartnerName || '—'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Lead Phone"
+                    value={viewingWedding.leadPartnerPhoneE164 || '—'}
+                    tabular
+                  />
                 </SalonInspectorOverviewCard>
 
-                {(viewingWedding.parentsNames?.brideParents || viewingWedding.parentsNames?.groomParents) && (
-                  <SalonInspectorOverviewCard title="Families" className="dark:!bg-[#17181b]">
-                    <SalonInspectorKvRow label="Bride's Parents" value={viewingWedding.parentsNames?.brideParents} />
-                    <SalonInspectorKvRow label="Groom's Parents" value={viewingWedding.parentsNames?.groomParents} />
-                  </SalonInspectorOverviewCard>
-                )}
+                <SalonInspectorOverviewCard title="Live Ops Summary" className="dark:!bg-[#17181b]">
+                  <SalonInspectorKvRow
+                    label="Ceremonies"
+                    value={`${Number(viewingWedding.stats?.ceremoniesCount || 0)} Events`}
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Guest RSVPs"
+                    value={`${Number(viewingWedding.stats?.confirmedGuests || 0)} / ${Number(
+                      viewingWedding.stats?.totalGuests || viewingWedding.estimatedGuests || 0
+                    )}`}
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Rooms Allotted"
+                    value={`${Number(viewingWedding.stats?.roomsAssigned || 0)} / ${Number(
+                      viewingWedding.stats?.roomsTotal || viewingWedding.estimatedRoomBlocks || 0
+                    )}`}
+                    tabular
+                  />
+                </SalonInspectorOverviewCard>
+
+                <SalonInspectorOverviewCard title="Families & Parents" className="dark:!bg-[#17181b]">
+                  <SalonInspectorKvRow
+                    label="Bride's Father"
+                    value={viewingParents?.brideFather || viewingParents?.brideDisplay || '—'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Bride's Mother"
+                    value={viewingParents?.brideMother || '—'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Groom's Father"
+                    value={viewingParents?.groomFather || viewingParents?.groomDisplay || '—'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Groom's Mother"
+                    value={viewingParents?.groomMother || '—'}
+                  />
+                </SalonInspectorOverviewCard>
               </div>
 
               <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    onSelectWedding(String(viewingWedding._id));
-                  }}
+                  onClick={() => onSelectWedding(String(viewingWedding._id))}
                   className="tahoe-touch-target relative flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
                 >
-                  Open Wedding Cockpit
+                  Open Cockpit
                 </button>
-                {(isAgencySuperAdmin || viewingWedding.myAccess === 'edit') && viewingWedding.myAccess !== 'view' && (
+                {(isAgencySuperAdmin || viewingWedding.myAccess === 'edit') &&
+                  viewingWedding.myAccess !== 'view' && (
+                    <button
+                      type="button"
+                      onClick={() => openEditDrawer(viewingWedding)}
+                      className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                  )}
+                {isAgencySuperAdmin && !viewingWedding.isDemo && (
                   <button
                     type="button"
-                    onClick={() => openEditDrawer(viewingWedding)}
-                    className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                    onClick={(e) =>
+                      setDeleteTarget({ wedding: viewingWedding, anchorEl: e.currentTarget })
+                    }
+                    aria-label="Delete wedding"
+                    data-tahoe-tooltip="Delete Wedding"
+                    className="tahoe-touch-target relative h-9 w-9 rounded-xl border border-rose-200/80 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100/80 inline-flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    Edit
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 )}
               </div>
             </div>
-          ) : rightDrawer === 'demo' && process.env.NODE_ENV !== 'production' && isAgencySuperAdmin && demoModeAvailable ? (
-            <div className="flex flex-col flex-1 min-h-0 p-4 gap-3.5 overflow-y-auto scrollbar-none">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    Local Sandbox Tools
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Isolated 40-family Udaipur dev sandbox — never mixed into client weddings
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRightDrawer(null)}
-                  aria-label="Close"
-                  data-tahoe-tooltip="Close"
-                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 p-3 text-[11.5px] text-amber-950 dark:text-amber-100 leading-relaxed">
-                Creating or running real client weddings never hides or deletes this local sandbox. Unauthenticated outsiders always receive 404 on sandbox links.
-              </div>
-
-              {demoLoading ? (
-                <div className="rounded-2xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-5 text-center space-y-2">
-                  <RefreshCw className="w-4 h-4 mx-auto animate-spin text-teal-600" />
-                  <p className="text-xs font-medium text-slate-600 dark:text-zinc-300">
-                    Preparing 40-household Udaipur sandbox...
-                  </p>
-                </div>
-              ) : demoWedding ? (
-                <div className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 p-4 space-y-3">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
-                        Sample Sandbox Wedding
-                      </span>
-                      {isDemoWorkspaceActive && (
-                        <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-bold uppercase">
-                          Active
-                        </span>
-                      )}
-                    </div>
-                    <h4 className="text-sm font-bold text-slate-950 dark:text-white mt-0.5">
-                      {demoWedding.coupleNames?.partner1} &amp; {demoWedding.coupleNames?.partner2}
-                    </h4>
-                    <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5 break-all">
-                      weds.tharo.tech/{demoWedding.subdomainSlug}
-                    </p>
-                    <p className="text-[11px] text-slate-600 dark:text-zinc-300 mt-1">
-                      {demoWedding.venueCity || 'Udaipur'} · 40 families · 5 ceremonies · 15 rooms
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void openWeddingPreviewTab(demoWedding, host, 'guest')}
-                      className="tahoe-touch-target relative h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Preview as Guest</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void openWeddingPreviewTab(demoWedding, host, 'host')}
-                      className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Preview as Host</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRightDrawer(null);
-                        if (onOpenDemoWorkspace) {
-                          onOpenDemoWorkspace(demoWedding);
-                        } else {
-                          onSelectWedding(String(demoWedding._id));
-                        }
-                      }}
-                      className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Open Sandbox Planner Workspace</span>
-                    </button>
-                  </div>
-
-                  <div className="pt-2.5 border-t border-slate-200/75 dark:border-white/10">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={(e) =>
-                        setPlanConfirm({
-                          anchorEl: e.currentTarget,
-                          title: 'Restore Udaipur sandbox?',
-                          description: 'Resets only the isolated sandbox wedding to 40 households, 5 ceremonies, and 15 rooms.',
-                          confirmLabel: 'Restore Sandbox',
-                          payload: { action: 'reset_demo' },
-                          successLabel: 'Local Udaipur sandbox reset cleanly.',
-                        })
-                      }
-                      className="tahoe-touch-target relative w-full h-8 px-3 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/75 dark:bg-[#17181b] hover:bg-white dark:hover:bg-[#202227] text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
-                      <span>{busy ? 'Restoring...' : 'Restore Udaipur Sandbox Data'}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleResetDemo}
-                  className="tahoe-touch-target relative h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Initialize Udaipur Sandbox</span>
-                </button>
-              )}
-            </div>
-          ) : rightDrawer === 'plan' ? (
-            <div className="flex flex-col flex-1 min-h-0 p-4 gap-3.5 overflow-y-auto scrollbar-none">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    Plan &amp; Wedding Credits
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                    Active: {planLabel} · {credits} {credits === 1 ? 'credit' : 'credits'} remaining · Max {maxGuests.toLocaleString('en-IN')} guests
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRightDrawer(null);
-                    setPlanConfirm(null);
-                  }}
-                  aria-label="Close"
-                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Live Cashfree v2026-01-01 Checkout, Add-Ons & GST Tax Invoices */}
-              <WeddingBillingCheckoutPanel
-                compact
-                preselectedWeddingId={activeWeddingId}
-                onEntitledChange={onRefresh}
-              />
-
-              {isDevMode && process.env.NODE_ENV !== 'production' && (
-                <div className="rounded-xl bg-white/85 dark:bg-[#17181b] border border-teal-500/25 p-3 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Development Mode Credit Controls</span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 dark:text-zinc-300">
-                    Grant unlimited dev credits for testing, or switch to exact 1-Event Plan to verify production billing behavior.
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        handlePlanUpdate(
-                          { action: 'dev_topup' },
-                          'Granted Dev Studio +10 event credits (Pro Agency capacity)'
-                        )
-                      }
-                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
-                    >
-                      Grant +10 Dev Credits
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        handlePlanUpdate(
-                          { action: 'select_plan', planType: 'single_event', customEventsCount: 1 },
-                          'Set to 1-Event Plan with 1 Wedding Credit (test mode)'
-                        )
-                      }
-                      className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-                    >
-                      Test 1-Event (1 Credit)
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Dev/Sandbox Direct Entitlement Controls (Non-Production Only) */}
-              {isDevMode && process.env.NODE_ENV !== 'production' && (
-              <>
-              {/* Standard SaaS Event Plans */}
-              <div className="space-y-2">
-                <p className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                  Choose or Upgrade Plan
-                </p>
-                <div className="space-y-2">
-                  {[
-                    {
-                      key: 'single_event',
-                      name: '1-Event Plan',
-                      credits: '+1 Wedding Credit',
-                      meta: 'Up to 350 guests · Single celebration',
-                    },
-                    {
-                      key: 'season_pack',
-                      name: 'Season Pack (5 Events)',
-                      credits: '+5 Wedding Credits',
-                      meta: 'Up to 600 guests · Multi-wedding bundle',
-                    },
-                    {
-                      key: 'pro_agency',
-                      name: 'Agency Pro Studio',
-                      credits: '+15 Wedding Credits',
-                      meta: 'Up to 2,500 guests · Full concurrency',
-                    },
-                  ].map((p) => (
-                    <div
-                      key={p.key}
-                      className={`rounded-xl bg-white/82 dark:bg-[#17181b] border p-3 flex items-center justify-between gap-2 ${
-                        planType === p.key
-                          ? 'border-teal-600/60 dark:border-teal-400/50'
-                          : 'border-slate-200/85 dark:border-white/10'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 dark:text-white">{p.name}</p>
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">{p.credits} · {p.meta}</p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        data-wedding-mutating="true"
-                        onClick={(e) =>
-                          setPlanConfirm({
-                            anchorEl: e.currentTarget,
-                            title: `Activate ${p.name}?`,
-                            description: `Updates agency entitlements (${p.credits} · ${p.meta}).`,
-                            confirmLabel: 'Confirm Plan',
-                            payload: { action: 'select_plan', planType: p.key },
-                            successLabel: `Activated ${p.name} (${p.credits})`,
-                          })
-                        }
-                        className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
-                      >
-                        Add Plan
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Customized Extra Events Top-Up */}
-              <div className="rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
-                <div>
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Customized Event Top-Up
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Need to increase wedding capacity? Add any exact number of events to your balance
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCustomEventsInput(String(Math.max(1, customEventsCount - 1)))}
-                    aria-label="Decrease custom events"
-                    className="w-8 h-8 rounded-lg salon-tahoe-control-pill flex items-center justify-center cursor-pointer"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={customEventsInput}
-                    onChange={(e) => setCustomEventsInput(e.target.value)}
-                    onBlur={() => setCustomEventsInput(String(customEventsCount))}
-                    className="w-20 h-8 text-center rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/15 text-base md:text-xs font-semibold tabular-nums text-slate-900 dark:text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setCustomEventsInput(String(Math.min(100, customEventsCount + 1)))}
-                    aria-label="Increase custom events"
-                    className="w-8 h-8 rounded-lg salon-tahoe-control-pill flex items-center justify-center cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                  <div className="flex items-center gap-1 ml-auto">
-                    {[1, 3, 5, 10].map((presetQty) => (
-                      <button
-                        key={presetQty}
-                        type="button"
-                        onClick={() => setCustomEventsInput(String(presetQty))}
-                        className={`px-2 py-1 rounded-md text-[11px] font-semibold tabular-nums cursor-pointer ${
-                          customEventsCount === presetQty
-                            ? 'bg-teal-700 dark:bg-teal-600 text-white'
-                            : 'bg-slate-100 dark:bg-[#1c1c22] text-slate-700 dark:text-zinc-200'
-                        }`}
-                      >
-                        +{presetQty}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Guest Capacity Tier
-                  </span>
-                  <SalonSelect
-                    value={String(customGuestCap)}
-                    onChange={(e) => setCustomGuestCap(Number(e.target.value))}
-                    className="h-8 w-36 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/15 px-2 text-base md:text-xs tabular-nums"
-                  >
-                    <option value="250">250 Guests</option>
-                    <option value="500">500 Guests</option>
-                    <option value="1000">1,000 Guests</option>
-                    <option value="2500">2,500 Guests</option>
-                  </SalonSelect>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={busy}
-                  data-wedding-mutating="true"
-                  onClick={(e) =>
-                    setPlanConfirm({
-                      anchorEl: e.currentTarget,
-                      title: `Add +${customEventsCount} custom ${pluralize(customEventsCount, 'event')}?`,
-                      description: `Adds ${customEventsCount} event credits capped at ${customGuestCap.toLocaleString('en-IN')} guests per wedding.`,
-                      confirmLabel: `Add +${customEventsCount} Events`,
-                      payload: {
-                        action: 'add_custom_events',
-                        customEventsCount,
-                        maxGuestsPerWedding: customGuestCap,
-                      },
-                      successLabel: `Added +${customEventsCount} custom wedding ${customEventsCount === 1 ? 'credit' : 'credits'} (${customGuestCap} guest cap)`,
-                    })
-                  }
-                  className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer tabular-nums"
-                >
-                  Add +{customEventsCount} Custom {customEventsCount === 1 ? 'Event' : 'Events'}
-                </button>
-              </div>
-              </>
-              )}
-            </div>
           ) : rightDrawer === 'edit' && editingWedding ? (
-            <div className="flex flex-col flex-1 min-h-0">
+            <WeddingReadOnlyGuard
+              isReadOnly={
+                editingWedding.myAccess === 'view' ||
+                (!isAgencySuperAdmin && editingWedding.myAccess !== 'edit')
+              }
+              className="flex flex-col flex-1 min-h-0"
+            >
               <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
                 <div className="min-w-0">
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">Edit Wedding</h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono truncate">
-                    /{editingWedding.subdomainSlug}
+                    weds.tharo.tech/{editingWedding.subdomainSlug}
                   </p>
                 </div>
                 <button
+                  ref={drawerCloseBtnRef}
                   type="button"
-                  onClick={() => setRightDrawer(null)}
+                  onClick={(e) =>
+                    confirmIfDirty(() => {
+                      setRightDrawer(null);
+                      setEditingWedding(null);
+                    }, e.currentTarget)
+                  }
                   aria-label="Close"
                   data-tahoe-tooltip="Close"
                   className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
@@ -2775,15 +2705,21 @@ export function WeddingPortfolioView({
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <SalonPagedForm
+              <WeddingPagedForm
                 resetKey={`edit-${editingWedding._id}`}
                 blocks={editWeddingBlocks}
                 onSubmit={handleSaveEditWedding}
-                onCancel={() => setRightDrawer(null)}
+                onCancel={() =>
+                  confirmIfDirty(() => {
+                    setRightDrawer(null);
+                    setEditingWedding(null);
+                  }, drawerCloseBtnRef.current)
+                }
                 cancelLabel="Cancel"
                 submitLabel="Save Changes"
                 submittingLabel="Saving"
                 isSubmitting={busy}
+                submitDisabled={!partner1.trim() || !partner2.trim()}
                 bodyClassName="px-4 py-2"
                 footerClassName="!bg-transparent !border-t-0 px-4 py-3"
                 topBanner={
@@ -2794,23 +2730,23 @@ export function WeddingPortfolioView({
                   ) : undefined
                 }
               />
-            </div>
+            </WeddingReadOnlyGuard>
           ) : rightDrawer === 'create' ? (
-            <div className="flex flex-col flex-1 min-h-0">
+            <WeddingReadOnlyGuard
+              isReadOnly={!isAgencySuperAdmin}
+              className="flex flex-col flex-1 min-h-0"
+            >
               <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
                 <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    New Wedding
-                  </h3>
+                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">New Wedding</h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Couple, Parents, Venue &amp; Starter Ceremonies
+                    Couple, Parents, Venue &amp; Scale
                   </p>
                 </div>
                 <button
+                  ref={drawerCloseBtnRef}
                   type="button"
-                  onClick={() => {
-                    setRightDrawer(null);
-                  }}
+                  onClick={(e) => confirmIfDirty(() => setRightDrawer(null), e.currentTarget)}
                   aria-label="Close"
                   data-tahoe-tooltip="Close"
                   className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
@@ -2819,87 +2755,75 @@ export function WeddingPortfolioView({
                 </button>
               </div>
 
-              <SalonPagedForm
-                  resetKey={`create-${rightDrawer}`}
-                  blocks={createWeddingBlocks}
-                  onSubmit={handleCreateWedding}
-                  onCancel={() => setRightDrawer(null)}
-                  cancelLabel="Cancel"
-                  submitLabel="Create Wedding"
-                  submittingLabel="Launching"
-                  isSubmitting={busy}
-                  submitDisabled={!partner1.trim() || !partner2.trim() || !hasCreationCapacity}
-                  bodyClassName="px-4 py-2"
-                  footerClassName="!bg-transparent !border-t-0 px-4 py-3"
-                  topBanner={
-                    !hasCreationCapacity ? (
-                      <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 p-3 space-y-2 text-xs text-amber-950 dark:text-amber-200">
-                        <p className="font-semibold">No wedding credits remaining on {planLabel}</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setRightDrawer('plan')}
-                            className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
-                          >
-                            Add Plan / Credits
-                          </button>
-                          {isDevMode && process.env.NODE_ENV !== 'production' && (
-                            <button
-                              type="button"
-                              onClick={(e) =>
-                                setPlanConfirm({
-                                  anchorEl: e.currentTarget,
-                                  title: 'Grant +10 dev credits?',
-                                  description: 'Local development mode only — adds 10 sandbox event credits.',
-                                  confirmLabel: 'Grant +10',
-                                  payload: { action: 'dev_topup' },
-                                  successLabel: 'Granted +10 Dev Credits',
-                                })
-                              }
-                              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white dark:bg-[#17181b] border border-amber-300/70 text-[11px] font-semibold cursor-pointer"
-                            >
-                              Grant +10 Dev Credits
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ) : notice ? (
-                      <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
-                        {notice}
-                      </div>
-                    ) : undefined
-                  }
-                />
-            </div>
+              <WeddingPagedForm
+                resetKey={`create-${rightDrawer}`}
+                blocks={createWeddingBlocks}
+                onSubmit={handleCreateWedding}
+                onCancel={() =>
+                  confirmIfDirty(() => setRightDrawer(null), drawerCloseBtnRef.current)
+                }
+                cancelLabel="Cancel"
+                submitLabel="Create Wedding"
+                submittingLabel="Launching"
+                isSubmitting={busy}
+                submitDisabled={!partner1.trim() || !partner2.trim() || !hasCreationCapacity}
+                bodyClassName="px-4 py-2"
+                footerClassName="!bg-transparent !border-t-0 px-4 py-3"
+                topBanner={
+                  !hasCreationCapacity ? (
+                    <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 p-3 space-y-2 text-xs text-amber-950 dark:text-amber-200">
+                      <p className="font-semibold">No wedding credits remaining on {planLabel}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRightDrawer(null);
+                          if (typeof window !== 'undefined') {
+                            window.dispatchEvent(
+                              new CustomEvent('tharo:open-wedding-settings', {
+                                detail: { section: 'billing', anchorId: 'wedding-billing-credits' },
+                              })
+                            );
+                          }
+                        }}
+                        className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Open Billing &amp; Credits in Settings
+                      </button>
+                    </div>
+                  ) : notice ? (
+                    <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
+                      {notice}
+                    </div>
+                  ) : undefined
+                }
+              />
+            </WeddingReadOnlyGuard>
           ) : null}
         </SalonSplitInspector>
+
         <TahoeConfirmPopover
-          open={Boolean(planConfirm)}
-          anchorEl={planConfirm?.anchorEl}
-          title={planConfirm?.title || ''}
-          description={planConfirm?.description}
-          confirmLabel={planConfirm?.confirmLabel || 'Confirm'}
-          tone="primary"
+          open={Boolean(deleteTarget)}
+          anchorEl={deleteTarget?.anchorEl}
+          anchorRect={deleteTarget?.anchorRect}
+          title={`Delete "${deleteTarget?.wedding?.title || 'Wedding'}"?`}
+          description={deleteConfirmDescription}
+          confirmLabel="Delete Wedding"
+          tone="danger"
           isBusy={busy}
-          onConfirm={async () => {
-            if (!planConfirm) return;
-            const c = planConfirm;
-            setPlanConfirm(null);
-            if (c.payload.action === 'reset_demo') {
-              await handleResetDemo();
-              return;
-            }
-            await handlePlanUpdate(
-              {
-                action: c.payload.action,
-                planType: c.payload.planType,
-                customEventsCount: c.payload.customEventsCount,
-                maxGuestsPerWedding: c.payload.maxGuestsPerWedding,
-              },
-              c.successLabel
-            );
-          }}
-          onCancel={() => setPlanConfirm(null)}
+          onConfirm={() => void handleConfirmDeleteWedding()}
+          onCancel={() => setDeleteTarget(null)}
+        />
+
+        <TahoeConfirmPopover
+          open={Boolean(discardConfirm)}
+          anchorEl={discardConfirm?.anchorEl}
+          title="Discard Unsaved Changes?"
+          description="You have unsaved changes in this wedding form. Closing now will discard them."
+          cancelLabel="Keep Editing"
+          confirmLabel="Discard"
+          tone="warning"
+          onConfirm={() => discardConfirm?.onDiscard()}
+          onCancel={() => setDiscardConfirm(null)}
         />
       </div>
     </div>
