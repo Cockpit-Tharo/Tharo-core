@@ -520,6 +520,10 @@ export async function ensureSystemPresetsSeeded(): Promise<void> {
  *    real weddings live strictly in `All Weddings` (`isDemo: false`), while Demo lives in
  *    the isolated Pre-Sale Demo Mode (`GET /planner/demo`, disabled in production by default).
  */
+export function isWeddingDemoModeAvailable(): boolean {
+  return process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEMO_IN_PROD === '1';
+}
+
 export async function getAgencyDemoVisibility(agencyId: string): Promise<{
   demoVisible: boolean;
   demoModeAvailable: boolean;
@@ -532,8 +536,7 @@ export async function getAgencyDemoVisibility(agencyId: string): Promise<{
     isDemo: false,
     status: { $in: ['active', 'live'] },
   });
-  const demoModeAvailable =
-    process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEMO_IN_PROD === '1';
+  const demoModeAvailable = isWeddingDemoModeAvailable();
 
   return {
     demoVisible: demoModeAvailable,

@@ -658,6 +658,7 @@ router.get('/agency', async (req: Request, res: Response) => {
     return res.json({
       agency: await serializeAgencyForClient(agency),
       user: req.weddingUser,
+      demoModeAvailable: demoVis.demoModeAvailable,
       demoVisibility: demoVis,
       isDevMode,
       maxAdminSeats: getAgencyMaxAdminSeats(agency?.entitlements),
@@ -1385,15 +1386,23 @@ router.get('/demo', requireWeddingSuperAdmin, async (req: Request, res: Response
     if (!demoVis.demoModeAvailable) {
       return res.status(403).json({
         code: 'DEMO_DISABLED_IN_PRODUCTION',
+        demoModeAvailable: false,
+        demoVisibility: demoVis,
         error: 'Pre-Sale Demo Mode is disabled in production.',
       });
     }
-    const demoWedding = await ensureDemoWeddingForAgency(agencyId);
+    const readonly = req.query.readonly === '1';
+    const demoWedding = readonly
+      ? await getWeddingModelDef().findOne({ agencyId, isDemo: true })
+      : await ensureDemoWeddingForAgency(agencyId);
     return res.json({
-      wedding: {
-        ...demoWedding.toObject(),
-        myAccess: 'edit' as const,
-      },
+      wedding: demoWedding
+        ? {
+            ...demoWedding.toObject(),
+            myAccess: 'edit' as const,
+          }
+        : null,
+      demoModeAvailable: demoVis.demoModeAvailable,
       demoVisibility: demoVis,
     });
   } catch (err: any) {
@@ -1429,6 +1438,8 @@ router.post('/demo/load', requireWeddingSuperAdmin, async (req: Request, res: Re
     if (!demoVis.demoModeAvailable) {
       return res.status(403).json({
         code: 'DEMO_DISABLED_IN_PRODUCTION',
+        demoModeAvailable: false,
+        demoVisibility: demoVis,
         error: 'Demo Data sandbox is disabled in production.',
       });
     }
@@ -1438,6 +1449,7 @@ router.post('/demo/load', requireWeddingSuperAdmin, async (req: Request, res: Re
         ...demoWedding.toObject(),
         myAccess: 'edit' as const,
       },
+      demoModeAvailable: demoVis.demoModeAvailable,
       demoVisibility: demoVis,
     });
   } catch (err: any) {

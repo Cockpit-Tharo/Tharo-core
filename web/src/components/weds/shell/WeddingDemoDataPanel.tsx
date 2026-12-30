@@ -9,6 +9,8 @@ export const WEDDING_DEMO_UPDATED_EVENT = 'tharo:wedding-demo-updated';
 
 export interface WeddingDemoStatus {
   demoModeAvailable: boolean;
+  permissionDenied: boolean;
+  errorText: string | null;
   hasDemoWedding: boolean;
   demoWedding: {
     _id: string;
@@ -18,33 +20,94 @@ export interface WeddingDemoStatus {
   } | null;
 }
 
+function readDemoModeAvailable(payload: any): boolean {
+  if (typeof payload?.demoModeAvailable === 'boolean') return payload.demoModeAvailable;
+  if (typeof payload?.demoVisibility?.demoModeAvailable === 'boolean') {
+    return payload.demoVisibility.demoModeAvailable;
+  }
+  return false;
+}
+
 export function useWeddingDemoStatus(enabled: boolean) {
   const [status, setStatus] = useState<WeddingDemoStatus | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(enabled);
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
     setLoading(true);
     try {
-      const res = await weddingApiFetch<any>('/planner/demo');
+      const agencyRes = await weddingApiFetch<any>('/planner/agency');
+      const envAvailable = readDemoModeAvailable(agencyRes);
+      if (!envAvailable) {
+        setStatus({
+          demoModeAvailable: false,
+          permissionDenied: false,
+          errorText: null,
+          hasDemoWedding: false,
+          demoWedding: null,
+        });
+        return;
+      }
+
+      const roleFromAgency = String(agencyRes?.user?.agencyRole || '').toLowerCase();
+      if (roleFromAgency && roleFromAgency !== 'super_admin') {
+        setStatus({
+          demoModeAvailable: true,
+          permissionDenied: true,
+          errorText: null,
+          hasDemoWedding: false,
+          demoWedding: null,
+        });
+        return;
+      }
+
+      const res = await weddingApiFetch<any>('/planner/demo?readonly=1');
+      const demoAvailable = readDemoModeAvailable(res);
       setStatus({
-        demoModeAvailable: Boolean(res?.demoModeAvailable),
+        demoModeAvailable: demoAvailable,
+        permissionDenied: false,
+        errorText: null,
         hasDemoWedding: Boolean(res?.wedding),
         demoWedding: res?.wedding
           ? {
               _id: String(res.wedding._id),
               title: res.wedding.title,
-              coupleNames: res.wedding.coupleNames,
+              coupleNames:
+                typeof res.wedding.coupleNames === 'string'
+                  ? res.wedding.coupleNames
+                  : res.wedding.coupleNames?.partner1 && res.wedding.coupleNames?.partner2
+                  ? `${res.wedding.coupleNames.partner1} & ${res.wedding.coupleNames.partner2}`
+                  : undefined,
               subdomainSlug: res.wedding.subdomainSlug,
             }
           : null,
       });
-    } catch {
-      setStatus({
-        demoModeAvailable: false,
-        hasDemoWedding: false,
-        demoWedding: null,
-      });
+    } catch (err: any) {
+      if (err?.code === 'DEMO_DISABLED_IN_PRODUCTION') {
+        setStatus({
+          demoModeAvailable: false,
+          permissionDenied: false,
+          errorText: null,
+          hasDemoWedding: false,
+          demoWedding: null,
+        });
+      } else if (err?.status === 403) {
+        setStatus({
+          demoModeAvailable: true,
+          permissionDenied: true,
+          errorText: null,
+          hasDemoWedding: false,
+          demoWedding: null,
+        });
+      } else {
+        setStatus({
+          demoModeAvailable: false,
+          permissionDenied: false,
+          errorText: err?.message || 'Unable to check demo workspace status.',
+          hasDemoWedding: false,
+          demoWedding: null,
+        });
+      }
     } finally {
       setLoading(false);
     }
@@ -75,21 +138,46 @@ export const WeddingDemoDataPanel: React.FC<WeddingDemoDataPanelProps> = ({
   const [confirmAction, setConfirmAction] = useState<'reset' | 'clear' | null>(null);
   const [confirmAnchorEl, setConfirmAnchorEl] = useState<HTMLElement | null>(null);
 
-  const isSuperAdmin = !role || role === 'super_admin';
+  const isSuperAdmin = !status?.permissionDenied && (!role || role === 'super_admin');
 
-  if (loading && !status) {
+  if (!status || (loading && !status.errorText)) {
     return (
-      <div className="flex items-center gap-2 px-2 py-2.5 text-[11.5px] text-slate-500 dark:text-zinc-400">
-        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-        <span>Checking demo workspace...</span>
+      <div className="space-y-2 p-1" role="status" aria-label="Checking demo workspace">
+        <div className="h-12 rounded-xl bg-slate-200/70 dark:bg-white/[0.06] animate-pulse" />
+        <div className="h-9 rounded-xl bg-slate-200/70 dark:bg-white/[0.06] animate-pulse" />
       </div>
     );
   }
 
-  if (!status?.demoModeAvailable) {
+  if (status.errorText) {
+    return (
+      <div className="space-y-2 px-1 py-1.5">
+        <p className="text-[11.5px] text-rose-700 dark:text-rose-300 leading-snug">
+          {status.errorText}
+        </p>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          className="w-full min-h-[44px] lg:min-h-[34px] px-3 rounded-xl bg-slate-900/6 hover:bg-slate-900/10 dark:bg-white/10 dark:hover:bg-white/15 text-slate-900 dark:text-zinc-100 text-xs font-semibold cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (!status.demoModeAvailable) {
     return (
       <div className="px-2.5 py-2 text-[11.5px] text-slate-500 dark:text-zinc-400 leading-snug">
         Demo data controls are only enabled in sandbox/development environments.
+      </div>
+    );
+  }
+
+  if (status.permissionDenied) {
+    return (
+      <div className="px-2.5 py-2 text-[11.5px] text-amber-700 dark:text-amber-300 leading-snug">
+        Super Admin access required to load, reset, or clear demo data.
       </div>
     );
   }
