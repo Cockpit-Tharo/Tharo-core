@@ -15,6 +15,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.29-dev (30 December 2026)
+
+### Salon-Only Desktop Side-by-Side WhatsApp Companion Drawer + P1.2 CI Test Fixture Fix (`web` + `kernel-os`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 30 December 2026
+* **Feature / Modification (`web`, `kernel-os`)**:
+  - **Salon Desktop Side-by-Side WhatsApp Companion Drawer (`web/src/components/salon/SalonWhatsAppSideDrawer.tsx`, `ChatsView.tsx`, `CustomerDrawer.tsx`, `PipoAIDrawer.tsx`, `Header.tsx`, `SalonAppShell.tsx`, `SalonHubView.tsx`, `SalonClientsView.tsx`, `SalonSplitInspector.tsx`, `SalonToolbarPrimitives.tsx`):**
+    - Added desktop-only (`>= 1024px`), strictly Salon OS (`activeVertical === 'salon'`) side-by-side WhatsApp companion drawer occupying the exact same right-dock geometry (`w-[348px] xl:w-[368px] 2xl:w-[392px]`) as `PipoAIDrawer`, synchronized with `resolveTargetDrawerWidths` (`pipoW`) and `data-pipo-open` / `tharo-pipo-state-change` so toolbars, pagination, and POS grids adapt smoothly across Windows laptops and wide MacBooks.
+    - Added `compactDrawerMode`, `initialSearchQuery`, `onOpenContacts`, and `CustomerDrawer` `compactOverlay` so the side drawer renders a phone-style single-column drill-down inbox (list → active thread with `←` back arrow, un-crushed client name header, icon-only automation/call controls, single-line `"Message or /snippet"` composer, and `"Add / Import Contact"` CTA on empty inbox/search states).
+    - Mounted official Tahoe `SalonSegmentedControl` (`WhatsApp | Pipo AI`) in both drawer headers plus a desktop top-bar toggle, with strict unmount guard (`effectiveOpen = isOpen && !isFullChatsActive`) so two live `ChatsView` instances never coexist.
+    - Wired direct client chat resolution (`handleOpenSalonClientChat`) across Salon Clients (row/card double-click + Chat buttons), Schedule, and Invoices — auto-creating/upserting the `Customer` via `POST /api/customers` when missing, and auto-closing `SalonSplitInspector` on `< 1440px` viewports while allowing both open on `1440px+` displays.
+  - **P1.2 CI Test Fixture Alignment (`kernel-os/src/scripts/testP12MultiWorkspaceSsoAndCheckout.ts`):**
+    - Added `branchId: 'main'` on `secondTenant` (`Glow Studio Salon`) owner membership and `priya.rep@example.com` (`role: 'agent'`) invite payload to align with `944d3dd` (`assertSalonPerBranchLoginQuota` `400 BRANCH_REQUIRED` for Salon non-owner invites). Zero production code or Wedding OS edits.
+* **Verification**:
+  - **Zone Guard (`UNLOCK_ZONES=salon,salon_shell ACTIVE_OS=salon npm run verify:zone`)**: PASS.
+  - **Backend (`kernel-os`)**: `CASHFREE_APP_ID="" CASHFREE_SECRET_KEY="" npx ts-node src/scripts/testP12MultiWorkspaceSsoAndCheckout.ts` PASS (`exit 0`), `npm run type-check` PASS (`exit 0`).
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS (`0` errors), `npm run build` PASS (`19/19` pages built).
+* **Why Added / Business Necessity**: Enables Salon front-desk staff to view and reply to live WhatsApp chats right alongside Appointments, Clients, Invoices, and POS without losing page context, while restoring green CI across `develop` after `944d3dd` RBAC hardening.
+* **Decision Rationale & Architecture**: Reuses `ChatsView` via `compactDrawerMode` and drives the existing right-dock layout signals (`data-pipo-open`) so zero duplicate chat code or layout math is introduced, while keeping `Wedding`, `Clinic`, `Real Estate`, and `.agents/rules/**` 100% untouched.
+
+---
+
 ## Release: v3.14.28-dev (29 December 2026)
 
 ### Platform-Wide Meta Graph API `v24.0` to `v27.0` Upgrade, Dynamic Resolver & `v27.0` Hardening (`kernel-os` + `web` + `uncomplic8`)
