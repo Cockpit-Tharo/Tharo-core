@@ -1,18 +1,24 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeftRight,
+  Ban,
   BedDouble,
   Building2,
   Check,
+  ChevronDown,
   Copy,
   Download,
+  ExternalLink,
+  FileSpreadsheet,
   Gift,
   LayoutGrid,
   Link2,
   List,
+  Loader2,
   Lock,
   MessageCircle,
   PanelLeftClose,
@@ -20,13 +26,13 @@ import {
   Plus,
   RefreshCw,
   Trash2,
-  Unlock,
   Upload,
-  Wand2,
   X,
 } from 'lucide-react';
-import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
+import { weddingApiDownload, weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
 import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
+import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
   paginateSalonItems,
@@ -72,6 +78,7 @@ import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle, pluralize } from './WeddingFormControls';
 import {
   HAMPER_STATUS_OPTIONS,
+  WEDDING_STATUS_TONE_CLASSES,
   getHamperStatusLabel,
   getHamperStatusTone,
   getRoomVisibilityTone,
@@ -105,7 +112,7 @@ function normalizeWaPhone(raw?: string): string {
 
 type StayUnitType = 'room' | 'villa' | 'cottage' | 'suite' | 'tent';
 type RoomPreferredSide = 'any' | 'bride' | 'groom';
-type RoomStatusFilter = 'all' | 'published' | 'draft' | 'allocated' | 'available' | 'checked_in' | 'early' | 'maintenance';
+type RoomStatusFilter = 'all' | 'allocated' | 'available' | 'checked_in' | 'maintenance';
 
 const UNIT_TYPE_LABELS: Record<StayUnitType, string> = {
   room: 'Room',
@@ -137,16 +144,15 @@ function getRoomStatusDisplay(room: any): { label: string; badgeClass: string } 
       badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
     };
   }
-  if (room.visibility === 'published') {
+  if (
+    room.visibility === 'published' ||
+    room.visibility === 'draft_assigned' ||
+    room.visibility === 'allocated' ||
+    room.assignedHouseholdId
+  ) {
     return {
       label: CANONICAL_ROOM_VISIBILITY_LABELS.published,
       badgeClass: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
-    };
-  }
-  if (room.visibility === 'draft_assigned') {
-    return {
-      label: CANONICAL_ROOM_VISIBILITY_LABELS.draft_assigned,
-      badgeClass: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
     };
   }
   return {
@@ -166,6 +172,7 @@ export function WeddingRoomsView({
   onOpenIssues,
   openIssuesCount = 0,
 }: WeddingRoomsViewProps) {
+  const { t } = useWeddingLocale();
   const [busy, setBusy] = useState(false);
   const [localRefreshing, setLocalRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -194,6 +201,9 @@ export function WeddingRoomsView({
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
+  const sheetsMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const deskChevronRef = useRef<HTMLButtonElement | null>(null);
+  const deskCopyTimerRef = useRef<number | null>(null);
 
   // Swap mode & Drawer state (strict View vs Edit separation)
   const [swapMode, setSwapMode] = useState(false);
@@ -201,8 +211,10 @@ export function WeddingRoomsView({
   const [drawerMode, setDrawerMode] = useState<'view' | 'edit' | 'add_range' | 'needs_queue' | 'hotel_id_zip' | 'hotel_desk_links' | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; label: string; anchorEl: HTMLElement } | null>(null);
+  const [sheetsMenuAnchorEl, setSheetsMenuAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [downloadingRooming, setDownloadingRooming] = useState(false);
 
-  // Phase 8B: Hotel-Ready ID ZIP & Read-Only Hotel Front-Desk Links state
+  // Phase 8B: Hotel-Ready ID ZIP & Read-Only Hospitality Desk Links state
   const [zipHotelFilter, setZipHotelFilter] = useState<string>('all');
   const [zipTowerFilter, setZipTowerFilter] = useState<string>('');
   const [zipDownloading, setZipDownloading] = useState(false);
@@ -214,6 +226,15 @@ export function WeddingRoomsView({
   const [deskPinInput, setDeskPinInput] = useState<string>('');
   const [deskCopiedId, setDeskCopiedId] = useState<string | null>(null);
   const [revokeDeskTarget, setRevokeDeskTarget] = useState<{ id: string; label: string; anchorEl: HTMLElement } | null>(null);
+  const [deskMenuAnchorEl, setDeskMenuAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [deskSelectedHotel, setDeskSelectedHotel] = useState<string>('');
+  const [deskPopoverCopied, setDeskPopoverCopied] = useState<boolean>(false);
+  const [deskConfirmTarget, setDeskConfirmTarget] = useState<{
+    action: 'rotate' | 'disable';
+    hotelName: string;
+    linkId?: string;
+    anchorEl: HTMLElement;
+  } | null>(null);
 
   // Add Room Range / Specific Numbers state
   const [rangeInputType, setRangeInputType] = useState<'range' | 'list'>('range');
@@ -224,7 +245,19 @@ export function WeddingRoomsView({
     setDrawerMode(null);
     setSelectedRoomId(null);
     setDeleteTarget(null);
+    setSheetsMenuAnchorEl(null);
+    setDeskMenuAnchorEl(null);
+    setDeskConfirmTarget(null);
+    setDeskSelectedHotel('');
   }, [wedding?._id]);
+
+  useEffect(() => {
+    return () => {
+      if (deskCopyTimerRef.current) {
+        window.clearTimeout(deskCopyTimerRef.current);
+      }
+    };
+  }, []);
   const [addWing, setAddWing] = useState('Main Wing');
   const [addFloor, setAddFloor] = useState('1st Floor');
   const [addUnitType, setAddUnitType] = useState<StayUnitType>('room');
@@ -247,7 +280,7 @@ export function WeddingRoomsView({
   const [editUnitType, setEditUnitType] = useState<StayUnitType>('room');
   const [editCategory, setEditCategory] = useState<'standard' | 'deluxe' | 'suite'>('deluxe');
   const [editAssignedHhId, setEditAssignedHhId] = useState('');
-  const [editVisibility, setEditVisibility] = useState<'available' | 'draft_assigned' | 'published' | 'checked_in' | 'maintenance'>('draft_assigned');
+  const [editVisibility, setEditVisibility] = useState<'available' | 'published' | 'checked_in' | 'maintenance'>('published');
   const [editElderFriendly, setEditElderFriendly] = useState(false);
   const [editAccessible, setEditAccessible] = useState(false);
   const [editEarlyReserved, setEditEarlyReserved] = useState(false);
@@ -293,10 +326,9 @@ export function WeddingRoomsView({
   );
 
   const metrics = useMemo(() => {
-    const allocated = rooms.filter((r) => Boolean(r.assignedHouseholdId)).length;
+    const allocated = rooms.filter((r) => Boolean(r.assignedHouseholdId) && r.visibility !== 'maintenance').length;
     const maintenance = rooms.filter((r) => r.visibility === 'maintenance').length;
     const available = rooms.filter((r) => !r.assignedHouseholdId && r.visibility !== 'maintenance').length;
-    const draftCount = rooms.filter((r) => r.visibility === 'draft_assigned').length;
     const checkedInCount = rooms.filter((r) => r.visibility === 'checked_in' || r.keyHandedOver).length;
     const unfulfilledHampers = rooms.filter(
       (r) => r.hamperStatus === 'pending' || r.hamperStatus === 'packed'
@@ -306,7 +338,6 @@ export function WeddingRoomsView({
       allocated,
       available,
       maintenance,
-      draftCount,
       checkedInCount,
       unfulfilledHampers,
       needsQueueCount: needsRoomQueue.length,
@@ -342,9 +373,7 @@ export function WeddingRoomsView({
       if (elderOnlyFilter && !r.elderFriendly) return false;
       if (earlyOnlyFilter && !r.earlyArrivalReserved) return false;
       if (maintenanceOnlyFilter && r.visibility !== 'maintenance') return false;
-      if (statusFilter === 'published' && r.visibility !== 'published') return false;
-      if (statusFilter === 'draft' && r.visibility !== 'draft_assigned') return false;
-      if (statusFilter === 'allocated' && !r.assignedHouseholdId) return false;
+      if (statusFilter === 'allocated' && (!r.assignedHouseholdId || r.visibility === 'maintenance')) return false;
       if (statusFilter === 'available' && (Boolean(r.assignedHouseholdId) || r.visibility === 'maintenance')) return false;
       if (statusFilter === 'checked_in' && !(r.visibility === 'checked_in' || r.keyHandedOver)) return false;
       if (statusFilter === 'maintenance' && r.visibility !== 'maintenance') return false;
@@ -428,14 +457,22 @@ export function WeddingRoomsView({
       filteredRooms.map((r, index) => {
         const hh = r.assignedHouseholdId ? householdById.get(String(r.assignedHouseholdId)) : null;
         const vis = String(r.visibility || 'available');
+        const statusLabel =
+          vis === 'maintenance'
+            ? CANONICAL_ROOM_VISIBILITY_LABELS.maintenance
+            : vis === 'checked_in' || r.keyHandedOver
+            ? CANONICAL_ROOM_VISIBILITY_LABELS.checked_in
+            : vis === 'published' || vis === 'draft_assigned' || vis === 'allocated' || r.assignedHouseholdId
+            ? CANONICAL_ROOM_VISIBILITY_LABELS.published
+            : CANONICAL_ROOM_VISIBILITY_LABELS.available;
         return {
           id: String(r._id),
           index,
           title: `${formatUnitType(r.unitType)} ${r.roomNumber}`,
           subtitle: hh ? `${hh.householdName} · ${r.hotelName}` : `${r.hotelName} · Open Unit`,
           metric: r.wing || undefined,
-          statusLabel: vis === 'draft_assigned' ? 'Hidden' : vis === 'published' ? 'Visible' : vis.replace(/_/g, ' '),
-          statusBadgeClass: getWeddingStatusClass(getRoomVisibilityTone(vis)),
+          statusLabel,
+          statusBadgeClass: getWeddingStatusClass(getRoomVisibilityTone(vis === 'draft_assigned' ? 'published' : vis)),
           secondaryBadge: r.elderFriendly ? 'Elder Friendly' : undefined,
           domainGroup: String(r.hotelName || 'Main Property'),
           isSelected: selectedRoomId === String(r._id) && drawerMode !== null,
@@ -463,10 +500,14 @@ export function WeddingRoomsView({
         ? String(room.assignedHouseholdId)
         : ''
     );
+    const normalizedVis =
+      room.visibility === 'draft_assigned' || room.visibility === 'allocated'
+        ? 'published'
+        : (room.visibility as 'available' | 'published' | 'checked_in' | 'maintenance' | undefined);
     setEditVisibility(
       prefillHouseholdId
-        ? 'draft_assigned'
-        : room.visibility || (room.assignedHouseholdId ? 'draft_assigned' : 'available')
+        ? 'published'
+        : normalizedVis || (room.assignedHouseholdId ? 'published' : 'available')
     );
     setEditElderFriendly(Boolean(room.elderFriendly));
     setEditAccessible(Boolean(room.isAccessible));
@@ -483,6 +524,7 @@ export function WeddingRoomsView({
   };
 
   const loadHotelDeskLinks = async () => {
+    if (!wedding?._id) return;
     try {
       const res = await weddingApiFetch<{ hotelNames: string[]; links: any[] }>(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links`
@@ -493,7 +535,99 @@ export function WeddingRoomsView({
         setDeskTargetHotel(res.hotelNames?.[0] || hotels[0] || '');
       }
     } catch (err: any) {
-      setNotice(err?.message || 'Could not load hotel front-desk links.');
+      setNotice(err?.message || 'Could not load hospitality desk links.');
+    }
+  };
+
+  useEffect(() => {
+    if (wedding?._id) {
+      void loadHotelDeskLinks();
+    }
+  }, [wedding?._id]);
+
+  const markDeskPopoverCopied = () => {
+    setDeskPopoverCopied(true);
+    if (deskCopyTimerRef.current) {
+      window.clearTimeout(deskCopyTimerRef.current);
+    }
+    deskCopyTimerRef.current = window.setTimeout(() => {
+      setDeskPopoverCopied(false);
+      deskCopyTimerRef.current = null;
+    }, 1800);
+  };
+
+  const getHospitalityDeskUrl = (token?: string) => {
+    if (!token || !wedding?.subdomainSlug) return '';
+    const hostVal = typeof window !== 'undefined' ? window.location.host : 'weds.localhost';
+    const path = buildWeddingHref(hostVal, wedding.subdomainSlug, `hotel?t=${encodeURIComponent(token)}`);
+    return typeof window !== 'undefined' ? `${window.location.origin}${path}` : path;
+  };
+
+  const availableDeskHotels = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...deskHotelNames,
+          ...hotels,
+          ...deskLinks.map((l) => String(l.hotelName || '').trim()).filter(Boolean),
+        ])
+      ).sort(),
+    [deskHotelNames, hotels, deskLinks]
+  );
+
+  const resolvedDeskHotel = useMemo(() => {
+    if (deskSelectedHotel && availableDeskHotels.includes(deskSelectedHotel)) {
+      return deskSelectedHotel;
+    }
+    if (hotelFilter !== 'all' && availableDeskHotels.includes(hotelFilter)) {
+      return hotelFilter;
+    }
+    const firstEnabled = deskLinks.find((l) => l.enabled && l.token)?.hotelName;
+    if (firstEnabled) return firstEnabled;
+    return availableDeskHotels[0] || '';
+  }, [deskSelectedHotel, availableDeskHotels, hotelFilter, deskLinks]);
+
+  const activeDeskLink = useMemo(
+    () =>
+      deskLinks.find(
+        (l) => String(l.hotelName || '').toLowerCase() === String(resolvedDeskHotel || '').toLowerCase()
+      ) || null,
+    [deskLinks, resolvedDeskHotel]
+  );
+
+  const activeDeskUrl = useMemo(
+    () => (activeDeskLink?.enabled && activeDeskLink?.token ? getHospitalityDeskUrl(activeDeskLink.token) : ''),
+    [activeDeskLink, wedding?.subdomainSlug]
+  );
+
+  const copyActiveDeskLink = async () => {
+    if (!activeDeskUrl) return;
+    if (await copyTextSafe(activeDeskUrl)) {
+      markDeskPopoverCopied();
+      setNotice(`Hospitality desk link copied for ${resolvedDeskHotel || 'hotel property'}.`);
+    }
+  };
+
+  const handleDownloadRoomingXlsx = async () => {
+    if (!wedding?._id || downloadingRooming) return;
+    setDownloadingRooming(true);
+    setNotice(null);
+    try {
+      const slugSafe =
+        String(wedding?.subdomainSlug || wedding?.title || 'wedding')
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/^-|-$/g, '') || 'wedding';
+      await weddingApiDownload(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/exports/hotel?format=xlsx`,
+        `${slugSafe}-rooming-sheet.xlsx`
+      );
+      setSheetsMenuAnchorEl(null);
+      setNotice('Downloaded Rooming Sheet (.xlsx).');
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not download Rooming Sheet (.xlsx).');
+    } finally {
+      setDownloadingRooming(false);
     }
   };
 
@@ -514,7 +648,7 @@ export function WeddingRoomsView({
       );
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        throw new Error(j?.error || 'Could not generate Hotel-Ready ID ZIP.');
+        throw new Error(j?.error || 'Could not generate Hotel Check-In & ID Pack ZIP.');
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -526,16 +660,21 @@ export function WeddingRoomsView({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setNotice('Downloaded Hotel-Ready ID Pack ZIP with check-in manifest.');
+      setNotice('Downloaded Hotel Check-In & ID Pack ZIP with check-in manifest & DPDP notice.');
     } catch (err: any) {
-      setNotice(err?.message || 'Could not download Hotel-Ready ID ZIP.');
+      setNotice(err?.message || 'Could not download Hotel Check-In & ID Pack ZIP.');
     } finally {
       setZipDownloading(false);
     }
   };
 
-  const handleSaveHotelDeskLink = async (opts?: { hotelName?: string; rotate?: boolean; clearPin?: boolean }) => {
-    const target = (opts?.hotelName || deskTargetHotel || hotels[0] || '').trim();
+  const handleSaveHotelDeskLink = async (opts?: {
+    hotelName?: string;
+    rotate?: boolean;
+    clearPin?: boolean;
+    copyAfter?: boolean;
+  }) => {
+    const target = (opts?.hotelName || deskTargetHotel || resolvedDeskHotel || hotels[0] || '').trim();
     if (!target) return;
     setBusy(true);
     try {
@@ -543,43 +682,60 @@ export function WeddingRoomsView({
       if (opts?.rotate) payload.rotate = true;
       if (opts?.clearPin) payload.clearPin = true;
       else if (deskPinInput.trim()) payload.pin = deskPinInput.trim();
-      await weddingApiFetch(
+      const saved = await weddingApiFetch<{ link?: { token?: string } }>(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links`,
         { method: 'POST', body: JSON.stringify(payload) }
       );
       setDeskPinInput('');
-      setNotice(`Hotel front-desk link updated for ${target}.`);
+      if (opts?.copyAfter && saved?.link?.token) {
+        const newUrl = getHospitalityDeskUrl(saved.link.token);
+        if (newUrl && (await copyTextSafe(newUrl))) {
+          markDeskPopoverCopied();
+          setNotice(
+            opts?.rotate
+              ? `Hospitality desk link rotated and copied for ${target}.`
+              : `Hospitality desk link copied for ${target}.`
+          );
+        } else {
+          setNotice(`Hospitality desk link updated for ${target}.`);
+        }
+      } else if (opts?.rotate) {
+        setNotice(`Previous hospitality desk link expired and a new link was issued for ${target}.`);
+      } else {
+        setNotice(`Hospitality desk link enabled for ${target}.`);
+      }
+      setDeskConfirmTarget(null);
       await loadHotelDeskLinks();
     } catch (err: any) {
-      setNotice(err?.message || 'Could not update hotel front-desk link.');
+      setNotice(err?.message || 'Could not update hospitality desk link.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleRevokeHotelDeskLink = async () => {
-    if (!revokeDeskTarget) return;
+  const handleRevokeHotelDeskLink = async (overrideTarget?: { id: string; label: string }) => {
+    const target = overrideTarget || revokeDeskTarget;
+    if (!target) return;
     setBusy(true);
     try {
       await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links/${encodeURIComponent(revokeDeskTarget.id)}`,
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links/${encodeURIComponent(target.id)}`,
         { method: 'DELETE' }
       );
-      setNotice(`Revoked front-desk link for ${revokeDeskTarget.label}.`);
+      setNotice(`Disabled hospitality desk link for ${target.label}.`);
       setRevokeDeskTarget(null);
+      setDeskConfirmTarget(null);
       await loadHotelDeskLinks();
     } catch (err: any) {
-      setNotice(err?.message || 'Could not revoke hotel link.');
+      setNotice(err?.message || 'Could not disable hospitality desk link.');
     } finally {
       setBusy(false);
     }
   };
 
   const handleCopyHotelDeskUrl = async (link: { _id: string; token?: string }) => {
-    if (!link.token) return;
-    const hostVal = typeof window !== 'undefined' ? window.location.host : 'weds.localhost';
-    const path = buildWeddingHref(hostVal, wedding?.subdomainSlug || '', `hotel?t=${encodeURIComponent(link.token)}`);
-    const full = typeof window !== 'undefined' ? `${window.location.origin}${path}` : path;
+    const full = getHospitalityDeskUrl(link.token);
+    if (!full) return;
     if (await copyTextSafe(full)) {
       setDeskCopiedId(link._id);
       setTimeout(() => setDeskCopiedId(null), 1800);
@@ -672,46 +828,6 @@ export function WeddingRoomsView({
     }
   };
 
-  const handleAutoSuggestRooms = async () => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/rooms/auto-suggest`,
-        { method: 'POST', body: JSON.stringify({}) }
-      );
-      const skippedEarly = Number(res.skippedEarlyArrivalCount || 0);
-      const skippedLocal = Number(res.skippedNotNeedingRoomCount || 0);
-      setNotice(
-        `Auto-suggested ${res.assignedCount || 0} rooms (saved Hidden from Guests).` +
-          (skippedEarly > 0 ? ` ${skippedEarly} Early Check-In families kept manual.` : '') +
-          (skippedLocal > 0 ? ` ${skippedLocal} Local/Own-Stay families excluded.` : '')
-      );
-      await onRefresh();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to run Auto-Suggest Rooms.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handlePublishRooms = async (roomIds?: string[]) => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/rooms/publish`,
-        { method: 'POST', body: JSON.stringify(roomIds ? { roomIds } : {}) }
-      );
-      setNotice(`Published ${res.publishedCount || 0} ${pluralize(res.publishedCount || 0, 'room')} — now Visible to Guests.`);
-      await onRefresh();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to publish rooms.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleQuickPatchRoom = async (
     room: any,
     patch: Record<string, any>,
@@ -761,7 +877,13 @@ export function WeddingRoomsView({
         extraBedCount: Math.max(0, Math.min(4, Number(editExtraBedsInput) || 0)),
         preferredSide: editPreferredSide,
         assignedHouseholdId: editAssignedHhId || null,
-        visibility: editAssignedHhId ? (editVisibility === 'available' ? 'draft_assigned' : editVisibility) : editVisibility === 'maintenance' ? 'maintenance' : 'available',
+        visibility: editAssignedHhId
+          ? editVisibility === 'available'
+            ? 'published'
+            : editVisibility
+          : editVisibility === 'maintenance'
+          ? 'maintenance'
+          : 'available',
         elderFriendly: editElderFriendly,
         isAccessible: editAccessible,
         earlyArrivalReserved: editEarlyReserved,
@@ -1044,8 +1166,8 @@ export function WeddingRoomsView({
           compact
           checked={addEarlyManual}
           onChange={setAddEarlyManual}
-          label="Early Check-In Hold (Manual Only)"
-          description="Strictly excluded from Auto-Suggest — assigned manually by Planner"
+          label="Early Check-In Hold"
+          description="Flagged for families arriving before standard hotel check-in time"
         />
       ),
     },
@@ -1079,15 +1201,14 @@ export function WeddingRoomsView({
       id: 'edit-room-vis',
       content: (
         <label className="flex flex-col gap-1">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Room &amp; Guest Visibility</span>
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Room Status</span>
           <SalonSelect
             value={editVisibility}
             onChange={(e) => setEditVisibility(e.target.value as any)}
             className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
           >
             <option value="available">Available</option>
-            <option value="draft_assigned">Hidden from Guests (Draft)</option>
-            <option value="published">Visible to Guests</option>
+            <option value="published">Assigned</option>
             <option value="checked_in">Checked In (Key Handed Over)</option>
             <option value="maintenance">Maintenance Hold</option>
           </SalonSelect>
@@ -1301,23 +1422,101 @@ export function WeddingRoomsView({
     },
   ];
 
-  return (
-    <div className="flex-1 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".csv,.xlsx,.xls"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) void handleUploadRoomSheet(f);
-          e.currentTarget.value = '';
-        }}
-      />
+  const isDeskPopoverOpen = Boolean(
+    deskMenuAnchorEl && deskChevronRef.current && deskMenuAnchorEl === deskChevronRef.current
+  );
+  const deskStatusBadgeClass = `inline-flex items-center justify-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold border whitespace-nowrap shrink-0 leading-tight ${
+    WEDDING_STATUS_TONE_CLASSES[activeDeskUrl ? 'emerald' : 'neutral']
+  }`;
+  const deskWhatsAppHref = activeDeskUrl
+    ? `https://wa.me/?text=${encodeURIComponent(
+        `Namaste! Here is the live Hospitality Desk Check-In link${
+          resolvedDeskHotel ? ` for ${resolvedDeskHotel}` : ''
+        } (${wedding?.title || 'Wedding'}): ${activeDeskUrl}${
+          activeDeskLink?.hasPin ? ' (4-digit PIN protected)' : ''
+        }`
+      )}`
+    : '';
 
+  const deskHeaderSplitPill = (
+    <div
+      data-testid="rooms-hospitality-desk-split-pill"
+      className="inline-flex items-stretch max-w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/[0.11] shadow-[0_1px_3px_rgba(15,23,42,0.05)] dark:shadow-none shrink-0"
+    >
+      {activeDeskUrl ? (
+        <a
+          href={activeDeskUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => setDeskMenuAnchorEl(null)}
+          data-testid="rooms-hospitality-desk-open-btn"
+          data-tahoe-tooltip={t('cta_open_hospitality_desk')}
+          className="tahoe-touch-target relative focus:z-10 h-9 px-3 rounded-l-xl inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-zinc-100 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] active:bg-slate-900/[0.07] dark:active:bg-white/[0.10] transition-colors whitespace-nowrap min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+        >
+          <Building2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+          <span className="truncate">{t('cta_open_hospitality_desk')}</span>
+          <ExternalLink className="w-3 h-3 text-slate-400 dark:text-zinc-400 shrink-0" />
+        </a>
+      ) : (
+        <button
+          type="button"
+          data-tahoe-popover-child={isDeskPopoverOpen ? 'true' : undefined}
+          onClick={() => {
+            const trigger = deskChevronRef.current;
+            if (!trigger) return;
+            setSheetsMenuAnchorEl(null);
+            setDeskMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+          }}
+          data-testid="rooms-hospitality-desk-open-btn"
+          data-tahoe-tooltip={t('msg_hospitality_desk_disabled_hint')}
+          className="tahoe-touch-target relative focus:z-10 h-9 px-3 rounded-l-xl inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 dark:text-zinc-500 hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] transition-colors whitespace-nowrap min-w-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+        >
+          <Building2 className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+          <span className="truncate">{t('cta_open_hospitality_desk')}</span>
+          <ExternalLink className="w-3 h-3 opacity-50 shrink-0" />
+        </button>
+      )}
+      <div
+        aria-hidden="true"
+        className="w-px self-stretch bg-slate-200/85 dark:bg-white/[0.10] shrink-0"
+      />
+      <button
+        ref={deskChevronRef}
+        type="button"
+        disabled={busy}
+        aria-haspopup="menu"
+        aria-expanded={isDeskPopoverOpen}
+        aria-controls={isDeskPopoverOpen ? 'rooms-hospitality-desk-popover-menu' : undefined}
+        aria-label={t('tooltip_hospitality_desk_actions')}
+        data-tahoe-tooltip={t('tooltip_hospitality_desk_actions')}
+        data-testid="rooms-hospitality-desk-chevron-btn"
+        onClick={() => {
+          const trigger = deskChevronRef.current;
+          if (!trigger) return;
+          setSheetsMenuAnchorEl(null);
+          setDeskMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+        }}
+        className={`tahoe-touch-target relative focus:z-10 h-9 w-9 [@media(pointer:coarse)]:min-w-[44px] rounded-r-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
+          isDeskPopoverOpen
+            ? 'bg-slate-900/[0.07] dark:bg-white/[0.12] text-slate-950 dark:text-white'
+            : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white'
+        }`}
+      >
+        <ChevronDown
+          className={`w-3.5 h-3.5 transition-transform duration-150 ${
+            isDeskPopoverOpen ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+    </div>
+  );
+
+  const headerWidgetContent = (
+    <div className="flex flex-wrap items-center justify-end gap-2.5 max-w-full">
+      {deskHeaderSplitPill}
       <WeddingHeaderSummaryWidget
         sectionKey="rooms"
-        portalTarget={headerWidgetSlot}
+        portalTarget={undefined}
         title="Rooms"
         total={metrics.total}
         subtitle={`${hotels.length} ${pluralize(hotels.length, 'property', 'properties')} · ${metrics.checkedInCount} checked in`}
@@ -1385,6 +1584,31 @@ export function WeddingRoomsView({
             : []),
         ]}
       />
+    </div>
+  );
+
+  const headerWidgetPortal =
+    headerWidgetSlot === undefined
+      ? headerWidgetContent
+      : headerWidgetSlot
+      ? createPortal(headerWidgetContent, headerWidgetSlot)
+      : null;
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".csv,.xlsx,.xls"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleUploadRoomSheet(f);
+          e.currentTarget.value = '';
+        }}
+      />
+
+      {headerWidgetPortal}
 
       {notice && (
         <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
@@ -1467,27 +1691,19 @@ export function WeddingRoomsView({
                 summary={
                   statusFilter === 'all'
                     ? 'All'
-                    : statusFilter === 'published'
-                    ? CANONICAL_ROOM_VISIBILITY_LABELS.published
-                    : statusFilter === 'draft'
-                    ? CANONICAL_ROOM_VISIBILITY_LABELS.draft_assigned
                     : statusFilter === 'allocated'
-                    ? 'Allocated'
+                    ? CANONICAL_ROOM_VISIBILITY_LABELS.published
                     : statusFilter === 'available'
                     ? CANONICAL_ROOM_VISIBILITY_LABELS.available
                     : statusFilter === 'checked_in'
                     ? CANONICAL_ROOM_VISIBILITY_LABELS.checked_in
-                    : statusFilter === 'early'
-                    ? 'Early Check-In'
                     : CANONICAL_ROOM_VISIBILITY_LABELS.maintenance
                 }
               >
                 {(
                   [
                     { value: 'all', label: 'All Rooms' },
-                    { value: 'allocated', label: 'Allocated' },
-                    { value: 'published', label: CANONICAL_ROOM_VISIBILITY_LABELS.published },
-                    { value: 'draft', label: CANONICAL_ROOM_VISIBILITY_LABELS.draft_assigned },
+                    { value: 'allocated', label: CANONICAL_ROOM_VISIBILITY_LABELS.published },
                     { value: 'checked_in', label: CANONICAL_ROOM_VISIBILITY_LABELS.checked_in },
                     { value: 'available', label: CANONICAL_ROOM_VISIBILITY_LABELS.available },
                     { value: 'maintenance', label: CANONICAL_ROOM_VISIBILITY_LABELS.maintenance },
@@ -1669,7 +1885,11 @@ export function WeddingRoomsView({
               />
               {statusFilter !== 'all' && (
                 <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize shrink-0">
-                  <span>{statusFilter === 'draft' ? 'Hidden' : statusFilter === 'published' ? 'Visible' : statusFilter === 'allocated' ? 'Allocated' : statusFilter.replace(/_/g, ' ')}</span>
+                  <span>
+                    {statusFilter === 'allocated'
+                      ? CANONICAL_ROOM_VISIBILITY_LABELS.published
+                      : statusFilter.replace(/_/g, ' ')}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setStatusFilter('all')}
@@ -1690,97 +1910,34 @@ export function WeddingRoomsView({
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
-              <SalonToolbarOverflowMenu
-                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                label="Room actions"
-                items={[
-                  ...(!isReadOnly && rooms.length > 0
-                    ? [
-                        {
-                          id: 'auto-suggest',
-                          label: 'Auto-Suggest Rooms',
-                          icon: <Wand2 className="w-3.5 h-3.5" />,
-                          onClick: () => void handleAutoSuggestRooms(),
-                        },
-                        {
-                          id: 'publish-all',
-                          label: `Publish Hidden (${metrics.draftCount})`,
-                          icon: <Unlock className="w-3.5 h-3.5" />,
-                          onClick: () => void handlePublishRooms(),
-                        },
-                        {
-                          id: 'swap-mode',
-                          label: swapMode ? 'Exit Swap Mode' : 'Swap 2 Rooms',
-                          icon: <ArrowLeftRight className="w-3.5 h-3.5" />,
-                          onClick: () => {
-                            setSwapMode((v) => !v);
-                            setSwapSelection([]);
-                          },
-                        },
-                      ]
-                    : []),
-                  ...(!isReadOnly
-                    ? [
-                        {
-                          id: 'upload-sheet',
-                          label: 'Upload Rooming Sheet (.xlsx/.csv)',
-                          icon: <Upload className="w-3.5 h-3.5" />,
-                          onClick: () => fileInputRef.current?.click(),
-                        },
-                      ]
-                    : []),
-                  {
-                    id: 'export-rooming',
-                    label: 'Export Rooming Sheet (.xlsx)',
-                    icon: <Download className="w-3.5 h-3.5" />,
-                    onClick: () =>
-                      window.open(
-                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/hotel?format=xlsx`,
-                        '_blank',
-                        'noopener,noreferrer'
-                      ),
-                  },
-                  {
-                    id: 'export-hotel-pack',
-                    label: 'Export Hotel Check-In Pack (ZIP)',
-                    icon: <Download className="w-3.5 h-3.5" />,
-                    onClick: () =>
-                      window.open(
-                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/hotel-pack`,
-                        '_blank',
-                        'noopener,noreferrer'
-                      ),
-                  },
-                  {
-                    id: 'hotel-id-zip',
-                    label: 'Download Hotel-Ready ID ZIP',
-                    icon: <Download className="w-3.5 h-3.5" />,
-                    onClick: () => {
-                      setZipHotelFilter(hotelFilter !== 'all' ? hotelFilter : 'all');
-                      setDrawerMode('hotel_id_zip');
-                    },
-                  },
-                  ...(!isReadOnly
-                    ? [
-                        {
-                          id: 'hotel-desk-links',
-                          label: 'Hotel Front-Desk Links',
-                          icon: <Link2 className="w-3.5 h-3.5" />,
-                          onClick: () => {
-                            setDrawerMode('hotel_desk_links');
-                            void loadHotelDeskLinks();
-                          },
-                        },
-                      ]
-                    : []),
-                  {
-                    id: 'sample-sheet',
-                    label: 'Download Sample Sheet',
-                    icon: <Download className="w-3.5 h-3.5" />,
-                    onClick: handleDownloadSampleSheet,
-                  },
-                ]}
-              />
+              {!isReadOnly && rooms.length >= 2 && (
+                <button
+                  type="button"
+                  data-wedding-mutating="true"
+                  data-tahoe-tooltip={swapMode ? 'Exit Swap Mode' : 'Swap 2 assigned rooms'}
+                  data-testid="rooms-swap-mode-btn"
+                  onClick={() => {
+                    setSwapMode((v) => !v);
+                    setSwapSelection([]);
+                  }}
+                  className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                    swapMode
+                      ? 'bg-teal-700 text-white dark:bg-teal-600'
+                      : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
+                  }`}
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                  <span
+                    className={
+                      filterController.isToolbarCompact || filterController.isRightDocked
+                        ? 'hidden'
+                        : 'hidden sm:inline whitespace-nowrap tabular-nums'
+                    }
+                  >
+                    {swapMode ? `Swapping (${swapSelection.length}/2)` : 'Swap Rooms'}
+                  </span>
+                </button>
+              )}
               <SalonToolbarIconButton
                 icon={
                   <RefreshCw
@@ -1815,6 +1972,47 @@ export function WeddingRoomsView({
                 }}
                 items={[]}
               />
+              <button
+                ref={sheetsMenuBtnRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={Boolean(sheetsMenuAnchorEl)}
+                aria-controls={sheetsMenuAnchorEl ? 'rooms-sheets-exports-menu' : undefined}
+                aria-label={t('cta_sheets_exports')}
+                data-tahoe-tooltip={t('cta_sheets_exports')}
+                data-testid="rooms-sheets-exports-btn"
+                onClick={() => {
+                  const trigger = sheetsMenuBtnRef.current;
+                  if (!trigger) return;
+                  setDeskMenuAnchorEl(null);
+                  setSheetsMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+                }}
+                className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                  sheetsMenuAnchorEl
+                    ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white'
+                    : 'text-slate-800 dark:text-zinc-100'
+                }`}
+              >
+                {downloadingRooming || zipDownloading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
+                ) : (
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                )}
+                <span
+                  className={
+                    filterController.isToolbarCompact || filterController.isRightDocked
+                      ? 'hidden'
+                      : 'hidden sm:inline whitespace-nowrap'
+                  }
+                >
+                  {t('cta_sheets_exports')}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 shrink-0 ${
+                    sheetsMenuAnchorEl ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
               {!isReadOnly && drawerMode !== 'add_range' && (
                 <SalonToolbarPrimaryButton
                   label="Add Room Range"
@@ -2275,17 +2473,6 @@ export function WeddingRoomsView({
                           {selectedRoom.hamperUpdatedBy ? `· Updated by ${selectedRoom.hamperUpdatedBy}` : ''}
                         </p>
                       )}
-                      {selectedRoom.visibility === 'draft_assigned' && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handlePublishRooms([String(selectedRoom._id)])}
-                          className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Unlock className="w-3.5 h-3.5" />
-                          <span>Make Visible to Guest</span>
-                        </button>
-                      )}
                     </div>
                   )}
 
@@ -2369,10 +2556,10 @@ export function WeddingRoomsView({
               <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    Hotel-Ready ID Pack (ZIP)
+                    Hotel Check-In &amp; ID Pack (ZIP)
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Auto-renamed masked Guest ID Proofs + check-in manifest CSV (zero phone numbers)
+                    Watermarked Guest ID PDFs + check-in manifest CSV + DPDP notice (zero phone numbers)
                   </p>
                 </div>
                 <button
@@ -2414,7 +2601,13 @@ export function WeddingRoomsView({
                   <p className="font-semibold text-slate-900 dark:text-white">Included in ZIP</p>
                   <p>• Watermarked files named <span className="font-mono">Room-101_Family_Guest_IDType.pdf</span></p>
                   <p>• <span className="font-mono">Hotel_CheckIn_Manifest.csv</span> with flights, check-in/out &amp; ID status</p>
-                  <p>• Strictly zero WhatsApp notes or unmasked ID digits</p>
+                  <p>• <span className="font-mono">README-DPDP-NOTICE.txt</span> compliance log</p>
+                  <p>
+                    •{' '}
+                    {wedding?.maskSensitiveIds === false
+                      ? 'Full ID numbers included per Wedding Settings (ID Masking is Off); zero WhatsApp notes or phone numbers'
+                      : 'Sensitive ID digits automatically masked per Wedding Settings; zero WhatsApp notes or phone numbers'}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -2423,7 +2616,7 @@ export function WeddingRoomsView({
                   className="w-full min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{zipDownloading ? 'Building ZIP...' : 'Download Hotel-Ready ID ZIP'}</span>
+                  <span>{zipDownloading ? 'Building ZIP...' : 'Download Hotel Check-In & ID ZIP'}</span>
                 </button>
               </div>
             </div>
@@ -2434,7 +2627,7 @@ export function WeddingRoomsView({
               <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    Hotel Front-Desk Links
+                    Hospitality Desk Links &amp; PINs
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                     Read-only, per-hotel check-in sheets with optional 4-digit PIN &amp; zero phone numbers
@@ -2492,7 +2685,7 @@ export function WeddingRoomsView({
 
                 {deskLinks.length === 0 ? (
                   <p className="text-center text-slate-500 dark:text-zinc-400 py-4">
-                    No hotel front-desk links created yet.
+                    No hospitality desk links created yet.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -2648,13 +2841,367 @@ export function WeddingRoomsView({
       <TahoeConfirmPopover
         open={Boolean(revokeDeskTarget)}
         anchorEl={revokeDeskTarget?.anchorEl}
-        title={`Revoke "${revokeDeskTarget?.label || 'Hotel'}" Desk Link?`}
-        description="Immediately stops this hotel front-desk link from viewing rooms or Guest ID Proofs. You can rotate and re-enable it anytime."
-        confirmLabel="Revoke Link"
+        title={`Disable "${revokeDeskTarget?.label || 'Hotel'}" Hospitality Desk Link?`}
+        description="Immediately stops this hospitality desk link from viewing rooms or Guest ID Proofs. You can rotate and re-enable it anytime."
+        confirmLabel="Disable Link"
         tone="danger"
         isBusy={busy}
         onConfirm={() => void handleRevokeHotelDeskLink()}
         onCancel={() => setRevokeDeskTarget(null)}
+      />
+
+      <WeddingAnchoredPopover
+        open={Boolean(sheetsMenuAnchorEl)}
+        anchorEl={sheetsMenuAnchorEl}
+        onClose={() => setSheetsMenuAnchorEl(null)}
+        preferredPlacement="bottom-end"
+        mobileMode="popover"
+        showArrow
+        width={304}
+        maxHeight={380}
+        zIndex={270}
+        role="menu"
+        ariaLabel={t('cta_sheets_exports')}
+      >
+        <div id="rooms-sheets-exports-menu" className="p-2.5 space-y-1.5">
+          {!isReadOnly && (
+            <>
+              <div className="px-2 pt-0.5 pb-1">
+                <span className="text-[10.5px] font-semibold tracking-wide uppercase text-slate-500 dark:text-zinc-400">
+                  {t('section_import')}
+                </span>
+              </div>
+              <button
+                type="button"
+                role="menuitem"
+                data-wedding-mutating="true"
+                data-testid="rooms-menu-upload-sheet-btn"
+                onClick={() => {
+                  setSheetsMenuAnchorEl(null);
+                  fileInputRef.current?.click();
+                }}
+                className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors"
+              >
+                <Upload className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                    {t('cta_upload_rooming_sheet')}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                    {t('sub_upload_rooming_sheet')}
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="rooms-menu-sample-sheet-btn"
+                onClick={() => {
+                  setSheetsMenuAnchorEl(null);
+                  handleDownloadSampleSheet();
+                }}
+                className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                    {t('cta_download_rooms_sample')}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                    {t('sub_download_rooms_sample')}
+                  </div>
+                </div>
+              </button>
+              <div className="h-px bg-slate-200/75 dark:bg-white/10 my-1" />
+            </>
+          )}
+          <div className="px-2 pt-0.5 pb-1">
+            <span className="text-[10.5px] font-semibold tracking-wide uppercase text-slate-500 dark:text-zinc-400">
+              {t('section_export')}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={downloadingRooming}
+            data-testid="rooms-menu-export-rooming-btn"
+            onClick={() => void handleDownloadRoomingXlsx()}
+            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors disabled:opacity-55"
+          >
+            {downloadingRooming ? (
+              <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+            ) : (
+              <Download className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+            )}
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                {t('cta_export_rooming_xlsx')}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                {downloadingRooming ? t('msg_downloading_sheet') : t('sub_export_rooming_xlsx')}
+              </div>
+            </div>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="rooms-menu-hotel-id-zip-btn"
+            onClick={() => {
+              setSheetsMenuAnchorEl(null);
+              setZipHotelFilter(hotelFilter !== 'all' ? hotelFilter : 'all');
+              setDrawerMode('hotel_id_zip');
+            }}
+            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors"
+          >
+            <Download className="w-4 h-4 text-slate-700 dark:text-zinc-200 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                {t('cta_hotel_checkin_id_zip')}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                {t('sub_hotel_checkin_id_zip')}
+              </div>
+            </div>
+          </button>
+        </div>
+      </WeddingAnchoredPopover>
+
+      <WeddingAnchoredPopover
+        open={Boolean(deskMenuAnchorEl)}
+        anchorEl={deskMenuAnchorEl}
+        onClose={() => setDeskMenuAnchorEl(null)}
+        preferredPlacement="bottom-end"
+        mobileMode="popover"
+        showArrow
+        width={308}
+        maxHeight={440}
+        zIndex={270}
+        role="menu"
+        ariaLabel={t('title_hospitality_desk_link')}
+      >
+        <div id="rooms-hospitality-desk-popover-menu" className="p-2.5 space-y-1.5">
+          <div className="px-2 pt-1 pb-2 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/10">
+            <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+              {t('title_hospitality_desk_link')}
+            </span>
+            <span
+              data-testid="rooms-hospitality-desk-status-badge"
+              className={deskStatusBadgeClass}
+            >
+              {activeDeskUrl ? t('label_link_on') : t('label_link_off')}
+            </span>
+          </div>
+
+          {availableDeskHotels.length > 1 && (
+            <div className="px-1 pt-0.5 pb-1">
+              <SalonSelect
+                aria-label="Select hotel property"
+                value={resolvedDeskHotel}
+                onChange={(e) => setDeskSelectedHotel(e.target.value)}
+                className="h-8 w-full rounded-xl bg-slate-100/80 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs font-medium"
+              >
+                {availableDeskHotels.map((h) => (
+                  <option key={h} value={h}>
+                    {h}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+          )}
+
+          {activeDeskUrl ? (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void copyActiveDeskLink()}
+                data-testid="rooms-hospitality-desk-copy-btn"
+                className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {deskPopoverCopied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span className={deskPopoverCopied ? 'text-emerald-700 dark:text-emerald-300' : ''}>
+                    {deskPopoverCopied ? t('label_link_copied') : t('cta_copy_link')}
+                  </span>
+                </span>
+              </button>
+              <a
+                href={deskWhatsAppHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                role="menuitem"
+                onClick={() => setDeskMenuAnchorEl(null)}
+                data-testid="rooms-hospitality-desk-whatsapp-link"
+                className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-between gap-2"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>{t('cta_share_on_whatsapp')}</span>
+                </span>
+                <ExternalLink className="w-3 h-3 opacity-60" />
+              </a>
+              {!isReadOnly && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setDeskMenuAnchorEl(null);
+                      if (resolvedDeskHotel) setDeskTargetHotel(resolvedDeskHotel);
+                      setDrawerMode('hotel_desk_links');
+                      void loadHotelDeskLinks();
+                    }}
+                    data-testid="rooms-hospitality-desk-manage-pin-btn"
+                    className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Lock className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                      <span>{t('cta_manage_pin_properties')}</span>
+                    </span>
+                    {activeDeskLink?.hasPin && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                        PIN On
+                      </span>
+                    )}
+                  </button>
+                  <div className="pt-1 border-t border-slate-200/70 dark:border-white/10 space-y-1">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={busy}
+                      data-wedding-mutating="true"
+                      data-testid="rooms-hospitality-desk-rotate-btn"
+                      onClick={() => {
+                        const anchor =
+                          deskMenuAnchorEl || deskChevronRef.current || document.body;
+                        setDeskMenuAnchorEl(null);
+                        setDeskConfirmTarget({
+                          action: 'rotate',
+                          hotelName: resolvedDeskHotel,
+                          anchorEl: anchor,
+                        });
+                      }}
+                      className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-500/10 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>{t('cta_rotate_link')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={busy || !activeDeskLink?._id}
+                      data-wedding-mutating="true"
+                      data-testid="rooms-hospitality-desk-disable-btn"
+                      onClick={() => {
+                        const anchor =
+                          deskMenuAnchorEl || deskChevronRef.current || document.body;
+                        setDeskMenuAnchorEl(null);
+                        setDeskConfirmTarget({
+                          action: 'disable',
+                          hotelName: resolvedDeskHotel,
+                          linkId: activeDeskLink?._id,
+                          anchorEl: anchor,
+                        });
+                      }}
+                      className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>{t('cta_disable_link')}</span>
+                    </button>
+                  </div>
+                </>
+              )}
+              {isReadOnly && (
+                <p className="px-2 pt-1.5 border-t border-slate-200/70 dark:border-white/10 text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400">
+                  {t('msg_hospitality_desk_readonly_hint')}
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="space-y-2 pt-0.5">
+              <p className="px-2 text-[11.5px] leading-relaxed text-slate-500 dark:text-zinc-400">
+                {isReadOnly
+                  ? t('msg_hospitality_desk_readonly_hint')
+                  : resolvedDeskHotel
+                  ? t('msg_hospitality_desk_disabled_hint')
+                  : t('msg_hospitality_desk_no_hotel')}
+              </p>
+              {!isReadOnly && resolvedDeskHotel && (
+                <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/10 space-y-1.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy}
+                    data-wedding-mutating="true"
+                    data-testid="rooms-hospitality-desk-enable-btn"
+                    onClick={() => void handleSaveHotelDeskLink({ hotelName: resolvedDeskHotel })}
+                    className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>{t('cta_enable_link')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setDeskMenuAnchorEl(null);
+                      setDeskTargetHotel(resolvedDeskHotel);
+                      setDrawerMode('hotel_desk_links');
+                      void loadHotelDeskLinks();
+                    }}
+                    className="tahoe-touch-target relative w-full min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>{t('cta_manage_pin_properties')}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </WeddingAnchoredPopover>
+
+      <TahoeConfirmPopover
+        open={Boolean(deskConfirmTarget)}
+        anchorEl={deskConfirmTarget?.anchorEl}
+        preferredPlacement="bottom-end"
+        title={
+          deskConfirmTarget?.action === 'rotate'
+            ? t('title_rotate_hospitality_desk_link')
+            : t('title_disable_hospitality_desk_link')
+        }
+        description={
+          deskConfirmTarget?.action === 'rotate'
+            ? t('desc_rotate_hospitality_desk_link')
+            : t('desc_disable_hospitality_desk_link')
+        }
+        confirmLabel={
+          deskConfirmTarget?.action === 'rotate'
+            ? t('cta_rotate_link')
+            : t('cta_disable_link')
+        }
+        tone="danger"
+        isBusy={busy}
+        onConfirm={() => {
+          if (!deskConfirmTarget) return;
+          if (deskConfirmTarget.action === 'rotate') {
+            void handleSaveHotelDeskLink({
+              hotelName: deskConfirmTarget.hotelName,
+              rotate: true,
+              copyAfter: true,
+            });
+          } else if (deskConfirmTarget.linkId) {
+            void handleRevokeHotelDeskLink({
+              id: deskConfirmTarget.linkId,
+              label: deskConfirmTarget.hotelName,
+            });
+          }
+        }}
+        onCancel={() => setDeskConfirmTarget(null)}
       />
     </div>
   );

@@ -5,11 +5,13 @@ import {
   AlertCircle,
   Car,
   Check,
+  ChevronDown,
   Clock,
   Download,
   FileSpreadsheet,
   LayoutGrid,
   List,
+  Loader2,
   MessageCircle,
   PanelLeftClose,
   Pencil,
@@ -22,7 +24,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
+import { weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
@@ -262,6 +265,9 @@ export function WeddingPickupsView({
   }, [loadOcrCount, households.length]);
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [exportMenuAnchorEl, setExportMenuAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [downloadingPickup, setDownloadingPickup] = useState(false);
+  const exportMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -815,9 +821,27 @@ export function WeddingPickupsView({
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  const handleDownloadExport = (exportType: 'pickup' | 'caterer') => {
-    const url = `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/${exportType}?format=xlsx`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const handleDownloadPickupXlsx = async () => {
+    if (!wedding?._id || downloadingPickup) return;
+    setDownloadingPickup(true);
+    setNotice(null);
+    try {
+      const slugSafe =
+        String(wedding?.subdomainSlug || wedding?.title || 'wedding')
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/^-|-$/g, '') || 'wedding';
+      await weddingApiDownload(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/exports/pickup?format=xlsx`,
+        `${slugSafe}-pickup-sheet.xlsx`
+      );
+      setExportMenuAnchorEl(null);
+      setNotice('Downloaded Pickup Sheet (.xlsx).');
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to download Pickup Sheet (.xlsx).');
+    } finally {
+      setDownloadingPickup(false);
+    }
   };
 
   const handleExportDriverSheetCsv = useCallback(() => {
@@ -1486,30 +1510,6 @@ export function WeddingPickupsView({
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
-              <SalonToolbarOverflowMenu
-                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                label="Pickup actions"
-                items={[
-                  {
-                    id: 'export-driver-csv',
-                    label: 'Export Driver Sheet (.csv)',
-                    icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
-                    onClick: handleExportDriverSheetCsv,
-                  },
-                  {
-                    id: 'export-pickup',
-                    label: 'Download Pickup Sheet (.xlsx)',
-                    icon: <Download className="w-3.5 h-3.5" />,
-                    onClick: () => handleDownloadExport('pickup'),
-                  },
-                  {
-                    id: 'export-caterer',
-                    label: 'Download Caterer Sheet (.xlsx)',
-                    icon: <Download className="w-3.5 h-3.5" />,
-                    onClick: () => handleDownloadExport('caterer'),
-                  },
-                ]}
-              />
               <SalonToolbarIconButton
                 icon={
                   <RefreshCw
@@ -1544,6 +1544,46 @@ export function WeddingPickupsView({
                 }}
                 items={[]}
               />
+              <button
+                ref={exportMenuBtnRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={Boolean(exportMenuAnchorEl)}
+                aria-controls={exportMenuAnchorEl ? 'pickups-export-menu' : undefined}
+                aria-label="Export pickup and driver sheets"
+                data-tahoe-tooltip="Export pickup & driver sheets"
+                data-testid="pickups-export-btn"
+                onClick={() => {
+                  const trigger = exportMenuBtnRef.current;
+                  if (!trigger) return;
+                  setExportMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+                }}
+                className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                  exportMenuAnchorEl
+                    ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white'
+                    : 'text-slate-800 dark:text-zinc-100'
+                }`}
+              >
+                {downloadingPickup ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                )}
+                <span
+                  className={
+                    filterController.isToolbarCompact || filterController.isRightDocked
+                      ? 'hidden'
+                      : 'hidden sm:inline whitespace-nowrap'
+                  }
+                >
+                  Export
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 shrink-0 ${
+                    exportMenuAnchorEl ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
               {!isReadOnly && inspectorMode !== 'create_batch' && (
                 <SalonToolbarPrimaryButton
                   label="Add Vehicle"
@@ -2409,6 +2449,70 @@ export function WeddingPickupsView({
           )}
         </WeddingSplitInspector>
       </div>
+
+      <WeddingAnchoredPopover
+        open={Boolean(exportMenuAnchorEl)}
+        anchorEl={exportMenuAnchorEl}
+        onClose={() => setExportMenuAnchorEl(null)}
+        preferredPlacement="bottom-end"
+        mobileMode="popover"
+        showArrow
+        width={284}
+        maxHeight={320}
+        zIndex={270}
+        role="menu"
+        ariaLabel="Pickup export options"
+      >
+        <div id="pickups-export-menu" className="p-2.5 space-y-1">
+          <div className="px-2 pt-0.5 pb-1">
+            <span className="text-[10.5px] font-semibold tracking-wide uppercase text-slate-500 dark:text-zinc-400">
+              Export
+            </span>
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={downloadingPickup}
+            data-testid="pickups-menu-pickup-xlsx-btn"
+            onClick={() => void handleDownloadPickupXlsx()}
+            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors disabled:opacity-55"
+          >
+            {downloadingPickup ? (
+              <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+            ) : (
+              <Download className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+            )}
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                Download Pickup Sheet (.xlsx)
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                Arrival &amp; departure flight/train manifest
+              </div>
+            </div>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="pickups-menu-driver-csv-btn"
+            onClick={() => {
+              setExportMenuAnchorEl(null);
+              handleExportDriverSheetCsv();
+            }}
+            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-slate-700 dark:text-zinc-200 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                Export Driver Sheet (.csv)
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                Printable vehicle &amp; driver dispatch list
+              </div>
+            </div>
+          </button>
+        </div>
+      </WeddingAnchoredPopover>
     </div>
   );
 }

@@ -867,8 +867,13 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const rsvpPct = totalHouseholds > 0 ? Math.round((attendingHh / totalHouseholds) * 100) : 0;
 
     const assignedRooms = rooms.filter((r) => Boolean(r.assignedHouseholdId)).length;
-    const revealedRooms = rooms.filter((r) => r.visibility === 'published' || r.visibility === 'checked_in').length;
-    const draftLockedRooms = rooms.filter((r) => r.visibility === 'draft_assigned').length;
+    const revealedRooms = rooms.filter(
+      (r) =>
+        r.visibility === 'published' ||
+        r.visibility === 'checked_in' ||
+        r.visibility === 'draft_assigned'
+    ).length;
+    const draftLockedRooms = 0;
     const maintenanceRooms = rooms.filter((r) => r.visibility === 'maintenance').length;
     const keyHandedOverCount = rooms.filter(
       (r) => r.visibility !== 'maintenance' && (r.visibility === 'checked_in' || Boolean(r.keyHandedOver || r.keyHandedOverAt))
@@ -1092,7 +1097,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       },
       wedding_room_readiness: {
         formatted: `${assignedRooms}/${rooms.length}`,
-        status: `${revealedRooms} visible · ${keyHandedOverCount} keys · ${hamperDeliveredCount} hampers`,
+        status: `${revealedRooms} assigned · ${keyHandedOverCount} keys · ${hamperDeliveredCount} hampers`,
         percentage: roomPct,
         totalRooms: rooms.length,
         assignedRooms,
@@ -1111,10 +1116,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               ? 'Maintenance'
               : r.visibility === 'checked_in' || r.keyHandedOver
               ? 'Checked In'
-              : r.visibility === 'published'
-              ? 'Shared'
-              : r.visibility === 'draft_assigned'
-              ? 'Assigned (Hidden)'
+              : r.visibility === 'published' || r.visibility === 'draft_assigned'
+              ? 'Assigned'
               : 'Available',
           time: (r.assignedHouseholdId && hhNameById.get(String(r.assignedHouseholdId))) || 'Unassigned',
         })),

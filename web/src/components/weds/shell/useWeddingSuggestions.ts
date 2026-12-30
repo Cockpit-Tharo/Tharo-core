@@ -215,9 +215,12 @@ async function fetchWeddingTelemetrySnapshot(
       const cmps = cmpRes.status === 'fulfilled' ? cmpRes.value.campaigns || [] : [];
       const issues = issRes.status === 'fulfilled' ? issRes.value.issues || [] : [];
 
-      const draftRooms = rooms.filter((r) => r.visibility === 'draft_assigned').length;
+      const draftRooms = 0;
       const publishedRooms = rooms.filter(
-        (r) => r.visibility === 'published' || r.visibility === 'checked_in'
+        (r) =>
+          r.visibility === 'published' ||
+          r.visibility === 'checked_in' ||
+          r.visibility === 'draft_assigned'
       ).length;
       const audioPending = (triage?.audioReplies || []).filter((x) => x.hasUnreviewedReply).length;
       const textPending = (triage?.textReplies || []).filter((x) => x.hasUnreviewedReply).length;
@@ -591,12 +594,12 @@ export function useWeddingSuggestions({
       },
       {
         id: 'wed_ready_rooms',
-        label: 'Room Visibility',
+        label: 'Room Inventory',
         statusText:
-          (wm?.draftRooms ?? 0) > 0
-            ? `${wm?.draftRooms} hidden from guests`
-            : 'All shared with guests',
-        isReady: (wm?.draftRooms ?? 0) === 0,
+          (wm?.publishedRooms ?? 0) > 0
+            ? `${wm?.publishedRooms} assigned & shared`
+            : 'No rooms assigned yet',
+        isReady: (wm?.publishedRooms ?? 0) > 0,
         targetTab: 'wedding_os',
         weddingSubTab: 'rooms',
       },
@@ -634,23 +637,6 @@ export function useWeddingSuggestions({
         relevantTabs: ['wedding_os', 'chats', 'suggestions'],
         relevantSubTabs: ['dashboard'],
         priorityScore: 98,
-      });
-    }
-
-    if (wm.draftRooms > 0) {
-      wedItems.push({
-        id: 'wed_rooms_lock',
-        phase: 'before',
-        contextLabel: 'Hidden from Guests',
-        category: 'Contacts',
-        title: `Share Assigned Rooms with Guests (${wm.draftRooms} Hidden Suite${wm.draftRooms === 1 ? '' : 's'})`,
-        description: 'Rooms marked Assigned (Hidden) stay private on guest portals until you set them to Shared for arriving families.',
-        actionLabel: 'Open Rooms Studio',
-        targetTab: 'wedding_os',
-        weddingSubTab: 'rooms',
-        relevantTabs: ['wedding_os', 'suggestions'],
-        relevantSubTabs: ['dashboard', 'rooms'],
-        priorityScore: 92,
       });
     }
 
@@ -781,7 +767,7 @@ export function useWeddingSuggestions({
     const hhReady = (wm?.householdsCount ?? 0) > 0;
     const rsvpActive = (wm?.confirmedRsvp ?? 0) > 0;
     const triageClear = (wm?.audioPending ?? 0) + (wm?.textPending ?? 0) === 0;
-    const roomsPublished = (wm?.publishedRooms ?? 0) > 0 && (wm?.draftRooms ?? 0) === 0;
+    const roomsPublished = (wm?.publishedRooms ?? 0) > 0;
 
     return [
       {
@@ -845,8 +831,8 @@ export function useWeddingSuggestions({
           {
             id: 'wed_rc_3',
             stage: 'After',
-            title: 'Share assigned rooms with guests',
-            detail: `${wm?.publishedRooms ?? 0} shared with guests · ${wm?.draftRooms ?? 0} assigned (hidden).`,
+            title: 'Assign guest rooms & hospitality notes',
+            detail: `${wm?.publishedRooms ?? 0} assigned room(s) shared directly with arriving families.`,
             actionLabel: 'Open Rooms',
             targetTab: 'wedding_os',
             weddingSubTab: 'rooms',

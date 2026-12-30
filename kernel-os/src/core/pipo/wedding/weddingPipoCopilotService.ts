@@ -252,7 +252,7 @@ export class MockWeddingPipoProvider {
         .join('\n');
       return {
         reply:
-          `Rooms status: ${rooms.unassignedHouseholdsCount} stay-needing household(s) unassigned · ${rooms.inventory.availableCount} available, ${rooms.inventory.draftAssignedCount} assigned (hidden), ${rooms.inventory.publishedCount} shared, ${rooms.inventory.checkedInCount} checked in, ${rooms.inventory.maintenanceCount} maintenance.` +
+          `Rooms status: ${rooms.unassignedHouseholdsCount} stay-needing household(s) unassigned · ${rooms.inventory.availableCount} available, ${rooms.inventory.publishedCount} assigned, ${rooms.inventory.checkedInCount} checked in, ${rooms.inventory.maintenanceCount} maintenance.` +
           (previewList ? `\nPending rooms:\n${previewList}` : ''),
         provider: 'mock_wedding_pipo',
         toolsUsed,

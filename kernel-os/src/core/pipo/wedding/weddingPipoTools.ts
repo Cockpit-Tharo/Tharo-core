@@ -393,9 +393,7 @@ export async function toolListUnassignedRooms(
           capacity: r.capacity || 2,
         });
       }
-    } else if (r.visibility === 'draft_assigned') {
-      draftAssignedCount += 1;
-    } else if (r.visibility === 'published') {
+    } else if (r.visibility === 'published' || r.visibility === 'draft_assigned') {
       publishedCount += 1;
     } else if (r.visibility === 'checked_in') {
       checkedInCount += 1;

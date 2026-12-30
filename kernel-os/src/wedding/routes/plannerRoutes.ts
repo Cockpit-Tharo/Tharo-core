@@ -133,11 +133,9 @@ import getWeddingGuestIssueModel from '../models/WeddingGuestIssue';
 import { resolveInviteHeroForHousehold } from '../services/heroResolverService';
 import {
   assignOrUnassignRoom,
-  autoSuggestRoomAllotment,
   bulkGenerateHotelRooms,
   importRoomsFromCsv,
   importRoomsFromFileBuffer,
-  publishAssignedRooms,
   swapAssignedRooms,
 } from '../services/roomAllocatorService';
 import {
@@ -2484,7 +2482,7 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
       if (h.members.some((m: any) => m.travelLegs && m.travelLegs.length > 0)) return false;
       return doesHouseholdNeedPickupCanonical(h, { onlyConfirmed: true });
     }).length;
-    const draftAssignedRoomsCount = rooms.filter((r) => r.visibility === 'draft_assigned').length;
+    const draftAssignedRoomsCount = 0;
 
     // Lightweight live pickup summary for Dashboard Bento card (zero extra DB query)
     let readyToClusterCount = 0;
@@ -2782,8 +2780,13 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const rsvpPct = totalHouseholds > 0 ? Math.round((confirmedHh / totalHouseholds) * 100) : 0;
 
     const assignedRooms = rooms.filter((r: any) => Boolean(r.assignedHouseholdId)).length;
-    const revealedRooms = rooms.filter((r: any) => r.visibility === 'published' || r.visibility === 'checked_in').length;
-    const draftRooms = rooms.filter((r: any) => r.visibility === 'draft_assigned').length;
+    const revealedRooms = rooms.filter(
+      (r: any) =>
+        r.visibility === 'published' ||
+        r.visibility === 'checked_in' ||
+        r.visibility === 'draft_assigned'
+    ).length;
+    const draftRooms = 0;
     const maintenanceRooms = rooms.filter((r: any) => r.visibility === 'maintenance').length;
     const availableRooms = rooms.filter((r: any) => !r.assignedHouseholdId && r.visibility !== 'maintenance').length;
     const roomPct = rooms.length > 0 ? Math.round((assignedRooms / rooms.length) * 100) : 0;
@@ -2932,7 +2935,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         },
         wedding_room_readiness: {
           formatted: `${assignedRooms}/${rooms.length}`,
-          status: `${revealedRooms} visible to guests`,
+          status: `${revealedRooms} assigned`,
           percentage: roomPct,
           totalRooms: rooms.length,
           publishedRooms: revealedRooms,
@@ -2943,10 +2946,10 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
             name: `${r.hotelName} · ${r.roomNumber}`,
             category: r.roomType || 'suite',
             status:
-              r.visibility === 'published' || r.visibility === 'checked_in'
-                ? 'Visible'
-                : r.visibility === 'draft_assigned'
-                ? 'Hidden'
+              r.visibility === 'checked_in'
+                ? 'Checked In'
+                : r.visibility === 'published' || r.visibility === 'draft_assigned'
+                ? 'Assigned'
                 : r.visibility === 'maintenance'
                 ? 'Maintenance'
                 : 'Open',
@@ -6307,19 +6310,6 @@ router.post('/weddings/:weddingId/rooms/import-csv', async (req: Request, res: R
   }
 });
 
-router.post('/weddings/:weddingId/rooms/auto-suggest', async (req: Request, res: Response) => {
-  try {
-    await loadPlannerScopedWedding(req);
-    const out = await autoSuggestRoomAllotment({
-      agencyId: req.weddingUser!.agencyId,
-      weddingId: String(req.params.weddingId),
-    });
-    return res.json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
-
 router.post('/weddings/:weddingId/rooms/swap', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
@@ -6337,29 +6327,13 @@ router.post('/weddings/:weddingId/rooms/swap', async (req: Request, res: Respons
   }
 });
 
-router.post('/weddings/:weddingId/rooms/publish', async (req: Request, res: Response) => {
-  try {
-    await loadPlannerScopedWedding(req);
-    const out = await publishAssignedRooms({
-      agencyId: req.weddingUser!.agencyId,
-      weddingId: String(req.params.weddingId),
-      roomIds: req.body.roomIds,
-      actorRole: 'planner',
-      actorName: req.weddingUser!.name,
-    });
-    return res.json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
-
 router.patch('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
     const body = req.body || {};
     const mappedVisibility =
-      body.visibility === 'allocated'
-        ? 'draft_assigned'
+      body.visibility === 'allocated' || body.visibility === 'draft_assigned'
+        ? 'published'
         : body.visibility;
     const out = await assignOrUnassignRoom({
       agencyId: req.weddingUser!.agencyId,
@@ -10319,6 +10293,8 @@ router.post('/weddings/:weddingId/exports/hotel-id-zip', async (req: Request, re
       weddingId: String(wedding._id),
       hotelName: typeof req.body?.hotelName === 'string' ? req.body.hotelName : undefined,
       tower: typeof req.body?.tower === 'string' ? req.body.tower : undefined,
+      actorUserId: req.weddingUser?.userId,
+      actorName: req.weddingUser?.name || 'Planner',
       res,
     });
   } catch (err: any) {

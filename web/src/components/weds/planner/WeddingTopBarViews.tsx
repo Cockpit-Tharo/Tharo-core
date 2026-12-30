@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  CloudDownload,
   Compass,
   Copy,
   Eye,
@@ -756,24 +757,10 @@ export function WeddingTemplatesView({
                 onPageChange={setPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
-              {!effectiveReadOnly && (
-                <SalonToolbarOverflowMenu
-                  compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                  items={[
-                    {
-                      id: 'sync-meta-templates',
-                      label: savingTpl ? 'Syncing Meta' : 'Sync Meta Statuses',
-                      icon: <RefreshCw className="w-3.5 h-3.5" />,
-                      disabled: savingTpl,
-                      onClick: () => void handleSyncMetaTemplates(),
-                    },
-                  ]}
-                />
-              )}
               <SalonToolbarIconButton
                 icon={
                   <RefreshCw
-                    className={`w-3.5 h-3.5 ${tplRefreshing || savingTpl ? 'animate-spin' : ''}`}
+                    className={`w-3.5 h-3.5 ${tplRefreshing ? 'animate-spin' : ''}`}
                   />
                 }
                 label="Refresh templates"
@@ -801,6 +788,32 @@ export function WeddingTemplatesView({
                 }}
                 items={[]}
               />
+              {!effectiveReadOnly && (
+                <button
+                  type="button"
+                  disabled={savingTpl}
+                  data-wedding-mutating="true"
+                  data-tahoe-tooltip={savingTpl ? 'Syncing Meta template statuses...' : 'Sync approval statuses from Meta'}
+                  data-testid="templates-sync-meta-btn"
+                  onClick={() => void handleSyncMetaTemplates()}
+                  className="tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors disabled:opacity-55"
+                >
+                  <CloudDownload
+                    className={`w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0 ${
+                      savingTpl ? 'animate-pulse' : ''
+                    }`}
+                  />
+                  <span
+                    className={
+                      filterController.isToolbarCompact || filterController.isRightDocked
+                        ? 'hidden'
+                        : 'hidden sm:inline whitespace-nowrap'
+                    }
+                  >
+                    {savingTpl ? 'Syncing...' : 'Sync Meta'}
+                  </span>
+                </button>
+              )}
               {!effectiveReadOnly && (
                 <SalonToolbarPrimaryButton
                   label="Create Template"

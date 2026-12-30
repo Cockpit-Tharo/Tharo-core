@@ -2250,3 +2250,36 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
   - `en.json` ↔ `hi.json`: **690 / 690 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 063 — 2026-12-31 — Unified Event Planner OS Toolbars, Rooms Cleanup, Hospitality Desk Option 1B Split Pill & Unified Hotel ZIP
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside writable Wedding OS scope (`kernel-os/src/wedding/**`, `kernel-os/src/core/pipo/wedding/weddingPipo{Tools,CopilotService}.ts`, `web/src/components/weds/**`, `web/src/weds/locales/{en,hi}.json`, `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`), Zone 1B (frozen `web_theme`), `.agents/rules/**`, `web/src/app/weds/[slug]/hotel/**`, `web/src/app/weds/caterer/**`, `WeddingCeremoniesView.tsx`, `WeddingPortfolioView.tsx`, Connectors toolbar, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  1. **Track A — Households Toolbar Order (`PlannerHouseholdsTab.tsx`):**
+     - Repositioned **`[ CSV & Export ▾ ]`** directly after **`[ List | Grid | Atlas ]`** and right before **`[ + Add Household | ▾ ]`**, matching the unified Event Planner OS toolbar grammar (`[ Filters ] [ Search ] [ Pagination ] [ ↻ ] [ List | Grid | Atlas ] [ CSV & Export ▾ ] [ + Add Household | ▾ ]`).
+  2. **Track B — Remove `Auto-Suggest Rooms` & `Publish Hidden` (`roomAllocatorService.ts`, `plannerRoutes.ts`, `guestPortalRoutes.ts`, `demoWeddingSeeder.ts`, `weddingPipoTools.ts`, `weddingPipoCopilotService.ts`, `weddingStatusCanonical.ts`, `stressTestWeddingBackend.ts`, `WeddingRoomsView.tsx`, `WeddingPlannerHubView.tsx`, `WeddingStatusTheme.ts`, `useWeddingSuggestions.ts`, `weddingPageGuidance.ts`, `HostTabViews.tsx`):**
+     - Removed `autoSuggestRoomAllotment`, `publishAssignedRooms`, `POST /rooms/auto-suggest`, and `POST /rooms/publish` while preserving all shared room helpers (`doesHouseholdNeedRoom`, `parseFloorRank`, `bulkGenerateHotelRooms`, `assignOrUnassignRoom`, `swapAssignedRooms`).
+     - Updated room assignments, swaps, `PATCH /rooms/:roomId`, and demo seeding to save directly as `'published'` (immediate visibility on Guest Portal — zero hidden reveal step). Kept `'draft_assigned'` backward-compatible across read paths (`guestPortalRoutes.ts`, `HostTabViews.tsx`, telemetry, Pipo tools, canonical normalizers) normalized to `'Assigned'` / `'published'`.
+     - Updated `stressTestWeddingBackend.ts` test assertions to verify `POST /rooms/auto-suggest` returns `404` and test direct manual room assignment + swap + key handover CAS conflict cleanly.
+  3. **Track C — Option 1B `Hospitality Desk Link` Split Pill in Rooms Header (`WeddingRoomsView.tsx`):**
+     - Renamed remaining Front-Desk UI references inside Rooms to `Hospitality Desk` and auto-loaded per-hotel links on mount/wedding change.
+     - Mounted Option 1B **`[ Open Hospitality Desk Link ↗ | ▾ ]`** alongside `<WeddingHeaderSummaryWidget>` inside `headerWidgetSlot`, with per-property `<SalonSelect>`, dotless curved-cornered `rounded-md` **`Link On` / `Link Off`** status badge (**zero status dots**), `Copy Link`, `Share on WhatsApp ↗`, `Manage PIN & Properties`, `Rotate Link` & `Disable Link` (`TahoeConfirmPopover`), and `Enable Link`.
+  4. **Track D — Unified Hotel Check-In & ID ZIP & Rooms Toolbar (`mediaAndArchiveService.ts`, `plannerRoutes.ts`, `WeddingRoomsView.tsx`):**
+     - Upgraded `streamHotelReadyIdZip` (`POST /exports/hotel-id-zip`) to include `README-DPDP-NOTICE.txt` and emit `HOTEL_PACK_EXPORTED` audit log events with planner actor metadata; fixed dynamic `wedding.maskSensitiveIds` drawer summary copy and removed duplicate `Export Hotel Check-In Pack (ZIP)` button from Rooms toolbar.
+     - Ordered Rooms toolbar as `[ Filters ] [ Search ] [ Pagination ] [ Swap Rooms ] [ ↻ ] [ List | Grid | Atlas ] [ Sheets & Exports ▾ ] [ + Add Room Range ]` using `WeddingAnchoredPopover` (`Upload Rooming Sheet (.xlsx / .csv)`, `Download Sample Sheet (.csv)`, `Export Rooming Sheet (.xlsx)` via `weddingApiDownload`, and `Hotel Check-In & ID Pack (.zip)`).
+  5. **Track E — System-Wide Duplicate Toolbar Cleanup:**
+     - **Pickups (`WeddingPickupsView.tsx`):** Removed misplaced `Download Caterer Sheet (.xlsx)` and moved `Download Pickup Sheet (.xlsx)` (via `weddingApiDownload`) + `Export Driver Sheet (.csv)` into **`[ Export ▾ ]`** between `[ List | Grid | Atlas ]` and `[ + Add Vehicle ]`.
+     - **Broadcast (`WeddingBroadcastView.tsx`):** Removed 1-item `<Send />` overflow menu and absorbed `Queue Official Invites` cleanly into **`[ + New Broadcast | ▾ ]`** split button (with `TahoeConfirmPopover`).
+     - **Contacts (`WeddingContactsView.tsx`):** Removed duplicate `Add Single Contact` from overflow and replaced overflow with labeled **`[ Import ]`** pill between `[ List | Grid | Atlas ]` and primary CTA (`+ Add Contact` / `Promote (N)`).
+     - **Templates (`WeddingTopBarViews.tsx`):** Replaced 1-item `RefreshCw` overflow with labeled **`[ Sync Meta ]`** pill using `CloudDownload` between `[ List | Grid | Atlas ]` and `+ Create Template` (Connectors untouched).
+     - **Automate (`WeddingAutomateView.tsx`):** Removed duplicate inline 6 category chips from `<SalonToolbarBar>` (already inside `Filters` drawer) and hid inline `All | Active | Paused` control on `< xl` / right-docked layouts so Search never squeezes.
+  6. **Locales (`en.json`, `hi.json`):** Added 22 symmetric English & Hindi keys for Hospitality Desk Link & Rooms Sheets/Exports (`712 / 712`).
+- **Verification Results (Observed 2026-12-31):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`).
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=26 files`)**.
+  - `en.json` ↔ `hi.json` parity: **712 / 712 (`0` missing)**; dotless `Hospitality Desk Link` pill & popover verified (`ZERO_STATUS_DOTS`).

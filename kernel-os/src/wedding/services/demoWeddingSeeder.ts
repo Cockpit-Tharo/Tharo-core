@@ -1463,14 +1463,15 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
 
   const households = await Household.insertMany(householdDocs);
 
-  // Sync first 12 rooms across canonical states: 4 published, 2 checked_in (with keyHandedOver), 6 draft_assigned (Hidden)
+  // Sync first 12 rooms across canonical states: 10 published, 2 checked_in (with keyHandedOver)
   for (let i = 0; i < 12; i++) {
     await Room.updateOne(
       { _id: rooms[i]._id },
       {
         $set: {
           assignedHouseholdId: households[i]._id,
-          visibility: i < 4 ? 'published' : i < 6 ? 'checked_in' : 'draft_assigned',
+          visibility: i < 2 ? 'checked_in' : 'published',
+          ...(i < 2 ? { keyHandedOver: true } : {}),
         },
       }
     );

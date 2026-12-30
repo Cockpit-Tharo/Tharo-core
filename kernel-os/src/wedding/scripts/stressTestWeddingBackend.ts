@@ -24,7 +24,7 @@ import getWeddingAgencyModel from '../models/Agency';
 import { assertWeddingVisibleForRole, ensureSystemPresetsSeeded, getAgencyDemoVisibility } from '../services/demoWeddingSeeder';
 import { stageHouseholdSpreadsheetImport, commitStagedHouseholds, submitGuestRsvp, computeWeddingCateringSummary, generateSafeOperationalExport } from '../services/householdImportExportService';
 import { applyPlannerCeremonyOverride, approveHostESignProof, buildHouseholdIcsCalendar, resolvePortalCeremonyStateForHousehold } from '../services/ceremonyStateService';
-import { autoSuggestRoomAllotment, bulkGenerateHotelRooms, publishAssignedRooms, swapAssignedRooms } from '../services/roomAllocatorService';
+import { assignOrUnassignRoom, bulkGenerateHotelRooms, swapAssignedRooms } from '../services/roomAllocatorService';
 import { createCrewPass, createManualTravelBatch, syncOfflineCrewActions } from '../services/pickupClusterService';
 import { buildGuestPortalUrl, dispatchDueWeddingMessageJobs, isHouseholdEligibleForCeremonyJob, previewCustomGroupDispatch, queueCustomGroupDispatch, queueWeddingInviteCampaign } from '../services/messagingOrchestrator';
 import { evaluateCeremonyGates } from '../utils/ceremonyGates';
@@ -444,8 +444,8 @@ async function main() {
     assert.equal(sangeetAfter!.startTime.getTime(), beforeSangeetStart, 'Day 2 Sangeet must stay untouched');
     assert.equal(pherasAfter!.startTime.getTime(), beforePherasStart, 'Day 3 Pheras must stay untouched');
 
-    // 7. Auto-Suggest Room Allotment + Reveal Lock + Atomic Swap + Publish
-    console.log('7. Testing Room Auto-Suggest Engine, Reveal Lock & Atomic Swap...');
+    // 7. Direct Room Assignment (Immediate Published Visibility) + Atomic Swap
+    console.log('7. Testing Direct Room Assignment & Atomic Swap...');
     await bulkGenerateHotelRooms({
       agencyId,
       weddingId: String(realWedding._id),
@@ -455,15 +455,37 @@ async function main() {
         { hotelName: 'Rambagh Annex', wing: 'groom', floor: 2, startRoom: 201, endRoom: 230, roomType: 'deluxe', capacity: 3 },
       ],
     });
-    const allocRes = await autoSuggestRoomAllotment({ agencyId, weddingId: String(realWedding._id) });
-    assert.equal(allocRes.assignedHouseholds, 60);
 
     const Room = getRoomModel();
-    const draftCount = await Room.countDocuments({ weddingId: realWedding._id, visibility: 'draft_assigned' });
-    assert.ok(draftCount >= 60, 'All newly allocated rooms must stay hidden in draft_assigned');
+    const availablePool = await Room.find({ weddingId: realWedding._id, visibility: 'available' }).limit(2).lean();
+    assert.equal(availablePool.length, 2);
 
-    const firstTwo = await Room.find({ weddingId: realWedding._id, visibility: 'draft_assigned' }).limit(2).lean();
-    const origHhA = String(firstTwo[0].assignedHouseholdId);
+    await assignOrUnassignRoom({
+      agencyId,
+      weddingId: String(realWedding._id),
+      roomId: String(availablePool[0]._id),
+      assignedHouseholdId: String(allHouseholds[0]._id),
+      expectedVersion: availablePool[0].version,
+      actorName: plannerAuth.user.name,
+    });
+    await assignOrUnassignRoom({
+      agencyId,
+      weddingId: String(realWedding._id),
+      roomId: String(availablePool[1]._id),
+      assignedHouseholdId: String(allHouseholds[1]._id),
+      expectedVersion: availablePool[1].version,
+      actorName: plannerAuth.user.name,
+    });
+
+    const firstTwo = await Room.find({
+      _id: { $in: [availablePool[0]._id, availablePool[1]._id] },
+      weddingId: realWedding._id,
+    }).lean();
+    assert.ok(
+      firstTwo.every((r) => r.visibility === 'published'),
+      'Newly assigned rooms must immediately be visible (published)'
+    );
+
     await swapAssignedRooms({
       agencyId,
       weddingId: String(realWedding._id),
@@ -474,15 +496,7 @@ async function main() {
     });
     const swappedA = await Room.findById(firstTwo[0]._id).lean();
     assert.equal(String(swappedA!.assignedHouseholdId), String(firstTwo[1].assignedHouseholdId));
-
-    const pubRes = await publishAssignedRooms({
-      agencyId,
-      weddingId: String(realWedding._id),
-      roomIds: [String(firstTwo[0]._id)],
-      actorRole: 'planner',
-      actorName: plannerAuth.user.name,
-    });
-    assert.equal(pubRes.publishedCount, 1);
+    assert.equal(swappedA!.visibility, 'published');
 
     // 8. Manual TravelBatch Creation + 72h Offline Crew Sync (Idempotency & Conflict)
     console.log('8. Testing Manual TravelBatch Creation & Idempotent Offline Crew Sync...');
@@ -3147,18 +3161,29 @@ async function main() {
         method: 'POST',
         headers: { Cookie: plannerCookie },
       });
-      assert.equal(suggestRes.status, 200);
-      const suggestJson = (await suggestRes.json()) as any;
-      assert.ok(suggestJson.skippedEarlyArrivalCount >= 1, 'Auto-suggest must skip early-arrival households');
-      assert.equal(
-        suggestJson.assignments.some((s: any) => String(s.householdId) === String(hhEarly._id)),
-        false,
-        'Early-arrival household must NEVER be auto-assigned'
+      assert.equal(suggestRes.status, 404, 'Removed auto-suggest endpoint must return 404');
+
+      const manualRoomsW2 = await getRoomModel().find({ weddingId: w2._id, roomNumber: { $ne: 'E01' } }).lean();
+      assert.ok(manualRoomsW2.length > 0);
+      const manualAssignW2Res = await fetch(
+        `${baseUrl}/planner/weddings/${String(w2._id)}/rooms/${String(manualRoomsW2[0]._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            assignedHouseholdId: String(hhNri._id),
+            expectedVersion: manualRoomsW2[0].version,
+          }),
+        }
       );
+      assert.equal(manualAssignW2Res.status, 200);
+      const manualAssignW2Json = (await manualAssignW2Res.json()) as any;
+      assert.equal(manualAssignW2Json.room.visibility, 'published', 'Manual room assignment must immediately be published');
+
       const e01Room = await getRoomModel().findOne({ weddingId: w2._id, roomNumber: 'E01' }).lean();
       assert.ok(
         e01Room && !e01Room.assignedHouseholdId,
-        'Early-arrival reserved room must NEVER be auto-assigned'
+        'Early-arrival reserved room must remain unassigned'
       );
 
       // Issue ceremony_runner CrewPass -> check telemetry + role guard on /bts/*
@@ -4777,21 +4802,26 @@ async function main() {
         members: [{ fullName: 'Nitin Early', salutation: 'Mr.', isPrimary: true, ageGroup: 'adult', invitedCeremonyIds: [], ceremonyRsvps: [], dietaryTags: ['Veg'], accessibilityTags: [], travelLegs: [] }],
       });
 
-      const autoSuggestRes14v = await fetch(`${baseUrl}/planner/weddings/${String(freshWid14v)}/rooms/auto-suggest`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-        body: JSON.stringify({}),
-      });
-      assert.equal(autoSuggestRes14v.status, 200);
-      const autoSuggestJson14v = (await autoSuggestRes14v.json()) as any;
-      assert.equal(autoSuggestJson14v.assignedCount, 1, 'Only needsRoom=yes non-early household must be auto-assigned');
-      assert.equal(autoSuggestJson14v.skippedEarlyArrivalCount, 1, 'Early-arrival household must stay 100% manual');
-      assert.equal(autoSuggestJson14v.skippedNotNeedingRoomCount, 2, 'Local and own_stay households must be excluded');
-      assert.equal(String(autoSuggestJson14v.assignments[0].householdId), String(hhNeedsRoom14v._id));
+      const firstRoom14v = await RoomMod14v.findOne({ weddingId: freshWid14v, visibility: 'available' }).lean();
+      assert.ok(firstRoom14v, 'Seeded available room must exist in freshWid14v');
 
-      const assignedRoomId14v = String(autoSuggestJson14v.assignments[0].roomIds[0]);
+      const manualAssign14v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/rooms/${String(firstRoom14v._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            assignedHouseholdId: String(hhNeedsRoom14v._id),
+            expectedVersion: firstRoom14v.version,
+          }),
+        }
+      );
+      assert.equal(manualAssign14v.status, 200);
+      const assignedRoomJson14v = (await manualAssign14v.json()) as any;
+      const assignedRoomId14v = String(assignedRoomJson14v.room._id);
       const assignedRoomDoc14v = await RoomMod14v.findById(assignedRoomId14v).lean();
       assert.ok(assignedRoomDoc14v);
+      assert.equal(assignedRoomDoc14v.visibility, 'published');
 
       // Key handover + CAS version conflict check
       const keyHandoverRes14v = await fetch(
@@ -6424,9 +6454,6 @@ async function main() {
           version: 1,
         }))
       );
-      const allocP2 = await autoSuggestRoomAllotment({ agencyId, weddingId: String(mathWed._id) });
-      const eightPaxAlloc = allocP2.assignments.find((a) => a.householdId === String(eightPaxHh._id));
-      assert.ok(eightPaxAlloc && eightPaxAlloc.roomIds.length === 4, '8-pax family across 2-pax rooms must receive 4 rooms (not capped at 2)');
 
       await assert.rejects(
         () =>

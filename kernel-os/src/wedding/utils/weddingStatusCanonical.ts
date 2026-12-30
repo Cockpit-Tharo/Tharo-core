@@ -57,8 +57,8 @@ export const CEREMONY_STATE_LABELS: Record<CanonicalCeremonyState, string> = {
 
 export const ROOM_VISIBILITY_LABELS: Record<CanonicalRoomVisibility, string> = {
   available: 'Available',
-  draft_assigned: 'Assigned (Hidden)',
-  published: 'Shared',
+  draft_assigned: 'Assigned',
+  published: 'Assigned',
   checked_in: 'Checked In',
   maintenance: 'Maintenance',
 };
@@ -271,8 +271,7 @@ export function normalizeRoomVisibility(
   const s = String(raw || '').trim().toLowerCase();
   if (s === 'maintenance') return 'maintenance';
   if (opts?.keyHandedOver || s === 'checked_in') return 'checked_in';
-  if (s === 'published') return 'published';
-  if (s === 'draft_assigned' || s === 'allocated') return 'draft_assigned';
+  if (s === 'published' || s === 'draft_assigned' || s === 'allocated') return 'published';
   return 'available';
 }
 

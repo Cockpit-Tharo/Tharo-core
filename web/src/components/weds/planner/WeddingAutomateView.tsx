@@ -506,7 +506,7 @@ export function WeddingAutomateView({
 
           {/* Main Workspace Column */}
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-            {/* Toolbar Bar with Category Filter Chips + Status + Search */}
+            {/* Unified Toolbar Bar (Filters drawer already holds Category & Rule Status filters) */}
             <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={780}>
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {!filterController.isInlineDocked && (
@@ -522,54 +522,27 @@ export function WeddingAutomateView({
                   onChange={setSearch}
                   placeholder="Search rules or triggers"
                   compact={filterController.isSearchCompact}
-                  className="flex-1 min-w-0 max-w-[260px]"
+                  className="flex-1 min-w-[160px] max-w-[320px]"
                 />
-
-                <div className="flex items-center gap-1 overflow-x-auto scrollbar-none min-w-0 py-0.5">
-                  {(
-                    [
-                      { value: 'all', label: 'All' },
-                      { value: 'rsvp', label: 'RSVP' },
-                      { value: 'ceremonies', label: 'Ceremonies' },
-                      { value: 'logistics', label: 'Logistics' },
-                      { value: 'vendors_hosts', label: 'Hosts & Vendors' },
-                      { value: 'post_wedding', label: 'Post-Wedding' },
-                    ] as const
-                  ).map((chip) => {
-                    const active = catFilter === chip.value;
-                    return (
-                      <button
-                        key={chip.value}
-                        type="button"
-                        onClick={() => setCatFilter(chip.value)}
-                        className={`min-h-[36px] lg:min-h-[30px] px-2.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition ${
-                          active
-                            ? 'bg-teal-700 text-white dark:bg-teal-600'
-                            : 'bg-white/80 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 hover:border-teal-500/40'
-                        }`}
-                      >
-                        {chip.label}
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                <div className="hidden sm:block shrink-0">
-                  <SalonSegmentedControl
-                    layoutId="wedding-automate-state"
-                    ariaLabel="Filter rules by active state"
-                    equalWidth={false}
-                    value={stateFilter}
-                    onChange={(v) => setStateFilter(v as any)}
-                    options={[
-                      { value: 'all', label: 'All' },
-                      { value: 'enabled', label: 'Active' },
-                      { value: 'paused', label: 'Paused' },
-                    ]}
-                  />
-                </div>
+              <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+                {!filterController.isRightDocked && (
+                  <div className="hidden xl:block shrink-0">
+                    <SalonSegmentedControl
+                      layoutId="wedding-automate-state"
+                      ariaLabel="Filter rules by active state"
+                      equalWidth={false}
+                      value={stateFilter}
+                      onChange={(v) => setStateFilter(v as any)}
+                      options={[
+                        { value: 'all', label: 'All' },
+                        { value: 'enabled', label: 'Active' },
+                        { value: 'paused', label: 'Paused' },
+                      ]}
+                    />
+                  </div>
+                )}
                 <SalonToolbarIconButton
                   icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
                   label="Refresh rules"

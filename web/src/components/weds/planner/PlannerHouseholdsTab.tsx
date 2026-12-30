@@ -2021,6 +2021,39 @@ export function PlannerHouseholdsTab({
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      isRefreshing || localRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh households"
+                title="Refresh households"
+                onClick={async () => {
+                  setLocalRefreshing(true);
+                  try {
+                    await Promise.resolve(onRefresh());
+                  } finally {
+                    setLocalRefreshing(false);
+                  }
+                }}
+              />
+              <SalonToolbarOverflowMenu
+                compact={false}
+                viewToggle={{
+                  layoutId: 'wedding-households-view',
+                  ariaLabel: 'Households layout',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ]),
+                }}
+                items={[]}
+              />
               <button
                 ref={csvMenuBtnRef}
                 type="button"
@@ -2062,39 +2095,6 @@ export function PlannerHouseholdsTab({
                   }`}
                 />
               </button>
-              <SalonToolbarIconButton
-                icon={
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${
-                      isRefreshing || localRefreshing ? 'animate-spin' : ''
-                    }`}
-                  />
-                }
-                label="Refresh households"
-                title="Refresh households"
-                onClick={async () => {
-                  setLocalRefreshing(true);
-                  try {
-                    await Promise.resolve(onRefresh());
-                  } finally {
-                    setLocalRefreshing(false);
-                  }
-                }}
-              />
-              <SalonToolbarOverflowMenu
-                compact={false}
-                viewToggle={{
-                  layoutId: 'wedding-households-view',
-                  ariaLabel: 'Households layout',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ]),
-                }}
-                items={[]}
-              />
               {!isReadOnly && activeDrawer !== 'add_household' && (
                 <div
                   data-testid="households-add-split-btn"

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { IPhone18ProFrame } from '@/components/weds/themes/IPhone18ProFrame';
 import { normalizeCampaignStatusLabel } from '../shared/weddingStatusCanonical';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
@@ -166,7 +167,8 @@ export function WeddingBroadcastView({
   const [page, setPage] = useState(1);
   const [selectedPipelineItem, setSelectedPipelineItem] = useState<any | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
-  const overflowWrapRef = useRef<HTMLDivElement | null>(null);
+  const broadcastSplitChevronRef = useRef<HTMLButtonElement | null>(null);
+  const [broadcastMenuAnchorEl, setBroadcastMenuAnchorEl] = useState<HTMLButtonElement | null>(null);
   const [highlightedBroadcastId, triggerBroadcastPulse] = useSalonAtlasReturnPulse();
   const campaignLogs: WeddingCampaignLogItem[] = bundle.campaigns || [];
   const templates = bundle.templates || [];
@@ -896,24 +898,6 @@ export function WeddingBroadcastView({
                     onPageChange={setPage}
                     onOpenAtlas={() => setPipelineLayout('atlas')}
                   />
-                  {!effectiveReadOnly && (
-                    <div ref={overflowWrapRef} className="shrink-0">
-                      <SalonToolbarOverflowMenu
-                        compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                        items={[
-                          {
-                            id: 'queue-official-invites',
-                            label: 'Queue Official Invites',
-                            title: 'Queue official invite template to invited households',
-                            icon: <Send className="w-3.5 h-3.5 shrink-0" />,
-                            disabled: sending,
-                            onClick: () =>
-                              setConfirmDispatch({ mode: 'invites', anchorEl: overflowWrapRef.current }),
-                          },
-                        ]}
-                      />
-                    </div>
-                  )}
                   <SalonToolbarIconButton
                     icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
                     label="Refresh broadcasts"
@@ -934,13 +918,73 @@ export function WeddingBroadcastView({
                     }}
                     items={[]}
                   />
-                  <SalonToolbarPrimaryButton
-                    label="New Broadcast"
-                    mobileLabel="Studio"
-                    compact={filterController.isToolbarCompact || filterController.isRightDocked}
-                    icon={<Plus className="w-3.5 h-3.5" />}
-                    onClick={() => setViewMode('composer')}
-                  />
+                  {effectiveReadOnly ? (
+                    <SalonToolbarPrimaryButton
+                      label="New Broadcast"
+                      mobileLabel="Studio"
+                      compact={filterController.isToolbarCompact || filterController.isRightDocked}
+                      icon={<Plus className="w-3.5 h-3.5" />}
+                      onClick={() => setViewMode('composer')}
+                    />
+                  ) : (
+                    <div
+                      data-testid="broadcast-add-split-btn"
+                      className="inline-flex items-stretch h-8 rounded-xl bg-teal-700 dark:bg-teal-600 text-white shadow-2xs shrink-0"
+                    >
+                      <button
+                        type="button"
+                        data-wedding-mutating="true"
+                        data-tahoe-tooltip="New Broadcast"
+                        data-testid="broadcast-add-primary-btn"
+                        onClick={() => {
+                          setBroadcastMenuAnchorEl(null);
+                          setViewMode('composer');
+                        }}
+                        className={`tahoe-touch-target relative focus:z-10 h-8 ${
+                          filterController.isToolbarCompact || filterController.isRightDocked
+                            ? 'px-2.5'
+                            : 'px-3'
+                        } rounded-l-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-teal-800 dark:hover:bg-teal-700 transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60`}
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        {!(filterController.isToolbarCompact || filterController.isRightDocked) && (
+                          <>
+                            <span className="hidden sm:inline">New Broadcast</span>
+                            <span className="sm:hidden">Studio</span>
+                          </>
+                        )}
+                      </button>
+                      <div aria-hidden="true" className="w-px self-stretch bg-white/25 shrink-0" />
+                      <button
+                        ref={broadcastSplitChevronRef}
+                        type="button"
+                        disabled={sending}
+                        data-wedding-mutating="true"
+                        aria-haspopup="menu"
+                        aria-expanded={Boolean(broadcastMenuAnchorEl)}
+                        aria-controls={broadcastMenuAnchorEl ? 'broadcast-add-options-menu' : undefined}
+                        aria-label="More broadcast options"
+                        data-tahoe-tooltip="More broadcast options"
+                        data-testid="broadcast-add-chevron-btn"
+                        onClick={() => {
+                          const trigger = broadcastSplitChevronRef.current;
+                          if (!trigger) return;
+                          setBroadcastMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+                        }}
+                        className={`tahoe-touch-target relative focus:z-10 h-8 w-8 [@media(pointer:coarse)]:min-w-[44px] rounded-r-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
+                          broadcastMenuAnchorEl
+                            ? 'bg-teal-800 dark:bg-teal-700'
+                            : 'hover:bg-teal-800 dark:hover:bg-teal-700'
+                        }`}
+                      >
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                            broadcastMenuAnchorEl ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </SalonToolbarBar>
 
@@ -1828,6 +1872,65 @@ export function WeddingBroadcastView({
           </div>
         </div>
       )}
+
+      <WeddingAnchoredPopover
+        open={Boolean(broadcastMenuAnchorEl)}
+        anchorEl={broadcastMenuAnchorEl}
+        onClose={() => setBroadcastMenuAnchorEl(null)}
+        preferredPlacement="bottom-end"
+        mobileMode="popover"
+        showArrow
+        width={276}
+        maxHeight={260}
+        zIndex={270}
+        role="menu"
+        ariaLabel="More broadcast options"
+      >
+        <div id="broadcast-add-options-menu" className="p-2.5 space-y-1">
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="broadcast-menu-custom-btn"
+            onClick={() => {
+              setBroadcastMenuAnchorEl(null);
+              setViewMode('composer');
+            }}
+            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors"
+          >
+            <Megaphone className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                New Custom Broadcast
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                Draft a targeted WhatsApp update to families
+              </div>
+            </div>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={sending}
+            data-testid="broadcast-menu-official-invites-btn"
+            onClick={() => {
+              const anchor = broadcastSplitChevronRef.current;
+              setBroadcastMenuAnchorEl(null);
+              setConfirmDispatch({ mode: 'invites', anchorEl: anchor });
+            }}
+            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors disabled:opacity-55"
+          >
+            <Send className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                Queue Official Invites
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                Send the official invite template to families
+              </div>
+            </div>
+          </button>
+        </div>
+      </WeddingAnchoredPopover>
 
       <TahoeConfirmPopover
         open={Boolean(confirmDispatch)}

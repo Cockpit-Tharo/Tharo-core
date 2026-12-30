@@ -289,10 +289,11 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
   rooms: {
     key: 'wedding_os:rooms',
     pageLabel: 'Rooms & Keys',
-    headline: 'Allocate suites quietly as Assigned (Hidden) before sharing with guests',
+    headline: 'Allocate rooms, track Welcome Hampers & share Hospitality Desk links',
     summary:
-      'Assign outstation & arriving households quietly, track Welcome Hampers and key handovers, and set rooms to Shared only when check-in is ready.',
-    whenStuckHint: 'Hidden rooms remain private on the Guest Portal until set to Shared.',
+      'Assign outstation and arriving families directly to hotel rooms, track Welcome Hampers and key handovers, and share read-only Hospitality Desk check-in links.',
+    whenStuckHint:
+      'Assigned rooms sync immediately to guest portals and your Hospitality Desk link without a manual reveal step.',
     steps: [
       {
         id: 'wed_r1',
@@ -301,8 +302,8 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
       },
       {
         id: 'wed_r2',
-        title: 'Confirm Welcome Hamper & reveal visibility',
-        detail: 'Mark hampers placed and publish room visibility ahead of guest arrivals.',
+        title: 'Confirm Welcome Hampers & share Hospitality Desk link',
+        detail: 'Track hamper stages and enable the top-right Hospitality Desk Link for hotel staff.',
       },
     ],
   },

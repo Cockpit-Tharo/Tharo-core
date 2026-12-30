@@ -108,10 +108,9 @@ export function getRoomVisibilityTone(visibility?: string | null): WeddingStatus
     case 'checked_in':
       return 'emerald';
     case 'published':
-      return 'teal';
     case 'draft_assigned':
     case 'allocated':
-      return 'amber';
+      return 'teal';
     case 'maintenance':
       return 'rose';
     default:
@@ -124,10 +123,9 @@ export function getRoomVisibilityLabel(visibility?: string | null): string {
     case 'checked_in':
       return 'Checked In';
     case 'published':
-      return 'Shared';
     case 'draft_assigned':
     case 'allocated':
-      return 'Assigned (Hidden)';
+      return 'Assigned';
     case 'maintenance':
       return 'Maintenance';
     default:

@@ -298,8 +298,7 @@ export async function importRoomsFromFileBuffer(input: {
 }
 
 /**
- * Single source of truth for whether a Household belongs in the Rooms "Needs Room" queue
- * and is eligible for deterministic Auto-Suggest Rooms.
+ * Single source of truth for whether a Household belongs in the Rooms "Needs Room" queue.
  * - Explicitly `needsRoom === 'yes'` -> ELIGIBLE
  * - Explicitly `needsRoom === 'own_stay' | 'not_needed'` -> EXCLUDED
  * - Legacy/unknown (`'unknown'` or unset) -> eligible ONLY when `guestOrigin !== 'local'`
@@ -312,199 +311,6 @@ export function doesHouseholdNeedRoom(hh: {
 }): boolean {
   const { doesHouseholdNeedRoomCanonical } = require('../utils/weddingStatusCanonical');
   return doesHouseholdNeedRoomCanonical(hh);
-}
-
-/**
- * Deterministic Auto-Suggest Room Allotment Engine (Zero AI):
- * - Manual assignment by default: runs ONLY when planner explicitly triggers Auto-Assign.
- * - Strictly excludes Early-Arrival / Late-Checkout households and rooms so Early Arrival remains 100% manual.
- * - Honors hostPreferenceNote, elderFriendly, preferredSide, and property/wing/floor proximity clustering.
- * - ALWAYS saves as `draft_assigned` (Reveal Lock stays closed until published).
- */
-export async function autoSuggestRoomAllotment(input: {
-  agencyId: string;
-  weddingId: string;
-}) {
-  const Room = getRoomModel();
-  const Household = getHouseholdModel();
-  const Wedding = getWeddingModelDef();
-
-  const [availableRooms, households, wedding] = await Promise.all([
-    Room.find({
-      weddingId: input.weddingId,
-      agencyId: input.agencyId,
-      assignedHouseholdId: null,
-      visibility: 'available',
-      earlyArrivalReserved: { $ne: true },
-      lateCheckoutReserved: { $ne: true },
-    })
-      .sort({ hotelName: 1, wing: 1, floor: 1, roomNumber: 1 })
-      .lean(),
-    Household.find({
-      weddingId: input.weddingId,
-      agencyId: input.agencyId,
-      rsvpStatus: { $in: ['confirmed', 'partial'] },
-    }).lean(),
-    Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId })
-      .select('startDate rsvpConfig')
-      .lean(),
-  ]);
-
-  const checkInThresholdMs = wedding?.startDate
-    ? new Date(wedding.startDate).getTime() - 12 * 3600 * 1000
-    : null;
-
-  const isEarlyOrLateHousehold = (hh: any): boolean => {
-    if (hh.earlyArrivalRequested || hh.lateCheckoutRequested) return true;
-    if (!checkInThresholdMs) return false;
-    return (hh.members || []).some((m: any) =>
-      (m.travelLegs || []).some(
-        (leg: any) =>
-          leg.direction === 'arrival' &&
-          leg.arrivalTime &&
-          new Date(leg.arrivalTime).getTime() < checkInThresholdMs
-      )
-    );
-  };
-
-  let skippedEarlyArrivalCount = 0;
-  let skippedNotNeedingRoomCount = 0;
-  const unassignedHouseholds = households.filter((hh) => {
-    if (hh.roomIds && hh.roomIds.length > 0) return false;
-    if (!doesHouseholdNeedRoom(hh as any)) {
-      skippedNotNeedingRoomCount += 1;
-      return false;
-    }
-    if (isEarlyOrLateHousehold(hh)) {
-      skippedEarlyArrivalCount += 1;
-      return false;
-    }
-    return true;
-  });
-
-  // Deterministic priority sort: Elderly -> Larger Pax
-  unassignedHouseholds.sort((a, b) => {
-    if (a.elderlyFlag !== b.elderlyFlag) return a.elderlyFlag ? -1 : 1;
-    return (b.members?.length || 0) - (a.members?.length || 0);
-  });
-
-  type LeanRoomCandidate = Pick<
-    IWeddingRoom,
-    | '_id'
-    | 'hotelName'
-    | 'wing'
-    | 'floor'
-    | 'unitType'
-    | 'roomNumber'
-    | 'roomType'
-    | 'capacity'
-    | 'isAccessible'
-    | 'elderFriendly'
-    | 'preferredSide'
-    | 'hostPreferenceNote'
-  >;
-  const pool: LeanRoomCandidate[] = [...(availableRooms as unknown as LeanRoomCandidate[])];
-  const assignedPropertyBySide = new Map<string, { hotelName: string; wing: string }>();
-  const assignments: Array<{ householdId: string; roomIds: string[]; extraBeds: number }> = [];
-
-  for (const hh of unassignedHouseholds) {
-    const pax = Math.max(1, hh.members?.length || 1);
-    const sideAnchor = assignedPropertyBySide.get(String(hh.side || 'bride'));
-
-    const scoreRoom = (r: LeanRoomCandidate): number => {
-      let score = 0;
-      const floorRank = parseFloorRank(r.floor);
-      const note = String(r.hostPreferenceNote || '').toLowerCase();
-      const isElderRoom = Boolean(r.elderFriendly || r.isAccessible || floorRank <= 1);
-      const isSuiteRoom = r.roomType === 'suite' || r.unitType === 'suite' || r.unitType === 'villa';
-
-      if (hh.elderlyFlag && isElderRoom) score += 45;
-      if (isSuiteRoom && pax >= 3) score += 20;
-      if (r.preferredSide && r.preferredSide === hh.side) score += 30;
-      if (String(r.wing || '').toLowerCase().includes(String(hh.side || '').toLowerCase())) score += 20;
-      if (note && (hh.elderlyFlag && /elder|lift|ground|wheelchair|dada|nana|senior/.test(note))) score += 35;
-      if (sideAnchor && r.hotelName === sideAnchor.hotelName && r.wing === sideAnchor.wing) score += 18;
-      if (r.capacity >= pax) score += 15;
-      return score;
-    };
-
-    if (pool.length === 0) break;
-    pool.sort(
-      (a, b) =>
-        scoreRoom(b) - scoreRoom(a) || parseFloorRank(a.floor) - parseFloorRank(b.floor)
-    );
-
-    const chosen = pool.shift()!;
-    if (!sideAnchor && hh.side) {
-      assignedPropertyBySide.set(String(hh.side), {
-        hotelName: chosen.hotelName,
-        wing: chosen.wing,
-      });
-    }
-
-    const assignedRoomIds = [chosen._id];
-    let remainingPax = pax - Math.max(1, Number(chosen.capacity || 2));
-    let extraBeds = 0;
-
-    while (remainingPax > 0) {
-      if (remainingPax === 1 && (extraBeds === 0 && (assignedRoomIds.length === 1 || pool.length === 0))) {
-        extraBeds = 1;
-        remainingPax = 0;
-        break;
-      }
-      if (pool.length === 0) break;
-
-      let adjIdx = pool.findIndex(
-        (r) => r.hotelName === chosen.hotelName && r.wing === chosen.wing && r.floor === chosen.floor
-      );
-      if (adjIdx < 0) {
-        adjIdx = pool.findIndex((r) => r.hotelName === chosen.hotelName && r.wing === chosen.wing);
-      }
-      if (adjIdx < 0) {
-        adjIdx = pool.findIndex((r) => r.hotelName === chosen.hotelName);
-      }
-      const nextRoom = adjIdx >= 0 ? pool.splice(adjIdx, 1)[0] : pool.shift()!;
-      assignedRoomIds.push(nextRoom._id);
-      remainingPax -= Math.max(1, Number(nextRoom.capacity || 2));
-    }
-
-    await Room.updateMany(
-      { _id: { $in: assignedRoomIds }, agencyId: input.agencyId, weddingId: input.weddingId },
-      {
-        $set: {
-          assignedHouseholdId: hh._id,
-          visibility: 'draft_assigned',
-        },
-        $inc: { version: 1 },
-      }
-    );
-    if (extraBeds > 0) {
-      await Room.updateOne(
-        { _id: chosen._id, agencyId: input.agencyId, weddingId: input.weddingId },
-        { $set: { extraBedCount: extraBeds } }
-      );
-    }
-
-    await Household.updateOne(
-      { _id: hh._id, agencyId: input.agencyId, weddingId: input.weddingId },
-      { $set: { roomIds: assignedRoomIds } }
-    );
-
-    assignments.push({
-      householdId: String(hh._id),
-      roomIds: assignedRoomIds.map(String),
-      extraBeds,
-    });
-  }
-
-  return {
-    assignedHouseholds: assignments.length,
-    assignedCount: assignments.length,
-    skippedEarlyArrivalCount,
-    skippedNotNeedingRoomCount,
-    remainingAvailableRooms: pool.length,
-    assignments,
-  };
 }
 
 /**
@@ -585,12 +391,14 @@ export async function assignOrUnassignRoom(input: {
         throw err;
       }
       effectiveAssignedId = new Types.ObjectId(nextHouseholdId);
+      const requestedVis =
+        input.visibility === 'draft_assigned' ? 'published' : input.visibility;
       effectiveVisibility =
-        input.visibility && input.visibility !== 'available'
-          ? input.visibility
-          : currentRoom.visibility === 'published'
-          ? 'published'
-          : 'draft_assigned';
+        requestedVis && requestedVis !== 'available'
+          ? requestedVis
+          : currentRoom.visibility === 'checked_in'
+          ? 'checked_in'
+          : 'published';
       updateFields.assignedHouseholdId = effectiveAssignedId;
       updateFields.visibility = effectiveVisibility;
     } else {
@@ -600,8 +408,9 @@ export async function assignOrUnassignRoom(input: {
       updateFields.visibility = 'available';
     }
   } else if (input.visibility) {
-    effectiveVisibility = input.visibility;
-    updateFields.visibility = input.visibility;
+    effectiveVisibility =
+      input.visibility === 'draft_assigned' ? 'published' : input.visibility;
+    updateFields.visibility = effectiveVisibility;
   }
 
   if (input.hotelName !== undefined && String(input.hotelName).trim()) {
@@ -791,8 +600,16 @@ export async function swapAssignedRooms(input: {
 
   const hhA = rawA.assignedHouseholdId ? new Types.ObjectId(rawA.assignedHouseholdId) : null;
   const hhB = rawB.assignedHouseholdId ? new Types.ObjectId(rawB.assignedHouseholdId) : null;
-  const nextVisA = hhB ? (rawA.visibility === 'available' ? 'draft_assigned' : rawA.visibility) : 'available';
-  const nextVisB = hhA ? (rawB.visibility === 'available' ? 'draft_assigned' : rawB.visibility) : 'available';
+  const nextVisA = hhB
+    ? rawA.visibility === 'available' || rawA.visibility === 'draft_assigned'
+      ? 'published'
+      : rawA.visibility
+    : 'available';
+  const nextVisB = hhA
+    ? rawB.visibility === 'available' || rawB.visibility === 'draft_assigned'
+      ? 'published'
+      : rawB.visibility
+    : 'available';
 
   const roomA = await Room.findOneAndUpdate(
     { _id: rawA._id, weddingId: input.weddingId, agencyId: input.agencyId, version: rawA.version },
@@ -850,81 +667,4 @@ export async function swapAssignedRooms(input: {
   }
 
   return { roomA, roomB };
-}
-
-/**
- * Reveal Lock Release: flips `draft_assigned` -> `published` (individually or in bulk)
- * and syncs live event to Planner, Host, and Guest Portal.
- */
-export async function publishAssignedRooms(input: {
-  agencyId: string;
-  weddingId: string;
-  roomIds?: string[];
-  actorRole: 'planner' | 'crew';
-  actorName: string;
-}) {
-  const Room = getRoomModel();
-  const query: any = {
-    agencyId: input.agencyId,
-    weddingId: input.weddingId,
-    assignedHouseholdId: { $ne: null },
-    visibility: 'draft_assigned',
-  };
-  if (input.roomIds && input.roomIds.length > 0) {
-    query._id = { $in: input.roomIds.map((id) => new Types.ObjectId(id)) };
-  }
-
-  const targetRooms = await Room.find(query).lean();
-  if (targetRooms.length === 0) return { publishedCount: 0, affectedHouseholdIds: [] as string[] };
-
-  await Room.updateMany(
-    {
-      _id: { $in: targetRooms.map((r) => r._id) },
-      agencyId: input.agencyId,
-      weddingId: input.weddingId,
-    },
-    { $set: { visibility: 'published' }, $inc: { version: 1 } }
-  );
-
-  const affectedHouseholdIds = Array.from(
-    new Set(targetRooms.map((r) => String(r.assignedHouseholdId)))
-  );
-
-  for (const hhId of affectedHouseholdIds) {
-    const hhRooms = targetRooms.filter((r) => String(r.assignedHouseholdId) === hhId);
-    await emitWeddingDomainEvent({
-      agencyId: input.agencyId,
-      weddingId: input.weddingId,
-      eventName: 'room.published',
-      audience: 'household',
-      householdId: hhId,
-      data: {
-        householdId: hhId,
-        rooms: hhRooms.map((r) => ({
-          hotelName: r.hotelName,
-          roomNumber: r.roomNumber,
-          wing: r.wing,
-          floor: r.floor,
-        })),
-      },
-      dispatchOutboundWebhooks: false,
-    });
-  }
-
-  await emitWeddingDomainEvent({
-    agencyId: input.agencyId,
-    weddingId: input.weddingId,
-    eventName: 'room.published',
-    audience: 'host',
-    data: { publishedCount: targetRooms.length, affectedHouseholdIds },
-    activity: {
-      actorRole: input.actorRole,
-      actorName: input.actorName,
-      summary: `Published ${targetRooms.length} hotel room(s) to Guest Portal`,
-      entityType: 'room',
-      hostVisible: true,
-    },
-  });
-
-  return { publishedCount: targetRooms.length, affectedHouseholdIds };
 }

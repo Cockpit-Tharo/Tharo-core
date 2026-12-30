@@ -1596,7 +1596,7 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
           .find({
             weddingId: wedding._id,
             assignedHouseholdId: household._id,
-            visibility: { $in: ['published', 'checked_in'] },
+            visibility: { $in: ['published', 'checked_in', 'draft_assigned'] },
           })
           .select('hotelName wing floor roomNumber roomType extraBedCount hamperPlaced hamperStatus visibility')
           .lean(),

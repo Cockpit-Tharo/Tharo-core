@@ -2103,6 +2103,8 @@ export async function streamHotelReadyIdZip(input: {
   weddingId: string;
   hotelName?: string;
   tower?: string;
+  actorUserId?: string;
+  actorName?: string;
   res: Response;
 }): Promise<{ fileCount: number; manifestRowCount: number }> {
   const Wedding = getWeddingModelDef();
@@ -2340,7 +2342,50 @@ export async function streamHotelReadyIdZip(input: {
 
   const csvBuffer = Buffer.from(`\uFEFF${manifestRows.join('\r\n')}`, 'utf8');
   await appendStreamSequentially(archive, Readable.from(csvBuffer), 'Hotel_CheckIn_Manifest.csv');
+
+  archive.append(
+    [
+      `Hospitality Desk Check-In & ID Pack — ${wedding.title}`,
+      `Property Scope: ${hotelLabelForName}`,
+      ...(filterTower ? [`Wing / Tower: ${filterTower}`] : []),
+      `Generated At: ${new Date().toISOString()}`,
+      `Included Watermarked ID PDFs: ${fileCount}`,
+      `Manifest Rows: ${manifestRowCount}`,
+      `Sensitive ID Digits: ${allowFullIdNumber ? 'Unmasked (per Wedding Settings)' : 'Masked (DPDP Safe Mode)'}`,
+      '',
+      'DPDP COMPLIANCE NOTICE:',
+      'These guest identity documents were voluntarily uploaded solely for statutory hotel check-in.',
+      'Zero guest phone numbers or WhatsApp planner notes are included in this archive.',
+      'Do not redistribute on WhatsApp or retain beyond statutory hotel checkout compliance.',
+    ].join('\n'),
+    { name: 'README-DPDP-NOTICE.txt' }
+  );
+
   await archive.finalize();
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'HOTEL_PACK_EXPORTED',
+    audience: 'planner',
+    data: {
+      hotelName: hotelLabelForName,
+      tower: filterTower || undefined,
+      roomCount: rooms.length,
+      idProofCount: fileCount,
+      manifestRowCount,
+      maskedIds: !allowFullIdNumber,
+    },
+    activity: {
+      actorRole: 'planner',
+      actorId: input.actorUserId,
+      actorName: input.actorName || 'Planner',
+      summary: `Exported Hotel Check-In & ID Pack ZIP (${hotelLabelForName}: ${fileCount} watermarked ID PDFs, ${manifestRowCount} manifest rows)`,
+      entityType: 'wedding',
+      entityId: String(wedding._id),
+      hostVisible: false,
+    },
+  });
 
   return { fileCount, manifestRowCount };
 }

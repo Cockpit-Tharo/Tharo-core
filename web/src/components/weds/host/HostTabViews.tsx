@@ -1751,7 +1751,9 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
                         {rec.assignedRooms.map((room) => {
                           const checkedIn = isRoomCheckedIn(room);
                           const isShared =
-                            room.visibility === 'published' || room.visibility === 'checked_in';
+                            room.visibility === 'published' ||
+                            room.visibility === 'checked_in' ||
+                            room.visibility === 'draft_assigned';
                           const flags: string[] = [];
                           if (room.earlyArrivalReserved) flags.push('Early Check-In');
                           if (room.lateCheckoutReserved) flags.push('Late Checkout');
@@ -1785,12 +1787,8 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
                                   )}
                                   {permissions.showSojournCheckInKey && (
                                     <HostStatusPill
-                                      label={
-                                        isShared
-                                          ? 'Shared with Guest'
-                                          : 'Allotted · Hidden Until Reveal'
-                                      }
-                                      tone={isShared ? 'positive' : 'neutral'}
+                                      label={isShared ? 'Shared with Guest' : 'Assigned'}
+                                      tone="positive"
                                     />
                                   )}
                                   {permissions.showSojournHamper &&

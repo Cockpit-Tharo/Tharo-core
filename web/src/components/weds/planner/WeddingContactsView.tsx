@@ -1388,32 +1388,6 @@ export function WeddingContactsView({
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
-              <SalonToolbarOverflowMenu
-                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                items={
-                  !isReadOnly
-                    ? [
-                        {
-                          id: 'import-vcf',
-                          label: 'Import .vcf / CSV / Excel',
-                          title: 'Bulk Import Agency Contacts',
-                          icon: <Upload className="w-3.5 h-3.5 shrink-0" />,
-                          isActive: drawerMode === 'import',
-                          onClick: () => {
-                            setStagedImport(null);
-                            setDrawerMode('import');
-                          },
-                        },
-                        {
-                          id: 'add-single',
-                          label: 'Add Single Contact',
-                          icon: <UserPlus className="w-3.5 h-3.5 shrink-0" />,
-                          onClick: () => setDrawerMode('add'),
-                        },
-                      ]
-                    : []
-                }
-              />
               <SalonToolbarIconButton
                 icon={
                   <RefreshCw
@@ -1445,6 +1419,34 @@ export function WeddingContactsView({
                 }}
                 items={[]}
               />
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  data-wedding-mutating="true"
+                  data-tahoe-tooltip="Import .vcf / CSV / Excel"
+                  data-testid="contacts-import-btn"
+                  onClick={() => {
+                    setStagedImport(null);
+                    setDrawerMode('import');
+                  }}
+                  className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                    drawerMode === 'import'
+                      ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white salon-tahoe-control-pill'
+                      : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
+                  }`}
+                >
+                  <Upload className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                  <span
+                    className={
+                      filterController.isToolbarCompact || filterController.isRightDocked
+                        ? 'hidden'
+                        : 'hidden sm:inline whitespace-nowrap'
+                    }
+                  >
+                    Import
+                  </span>
+                </button>
+              )}
               {!isReadOnly && (selectedIds.length > 0 && activeWedding ? (
                 <SalonToolbarPrimaryButton
                   label={`Promote (${selectedIds.length})`}
