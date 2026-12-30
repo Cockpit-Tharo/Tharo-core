@@ -84,7 +84,7 @@ const DEFAULT_HOSPITALITY_QUESTIONS: IHospQuestionConfig[] = [
   },
 ];
 
-export const DEFAULT_MEAL_TAGS = ['Veg', 'Non-Veg', 'Jain', 'Kids Meal', 'Bar / Drinks'] as const;
+export const DEFAULT_MEAL_TAGS = ['Veg', 'Non-Veg', 'Jain'] as const;
 
 export interface ICommunityCeremonyTemplate {
   phaseKey: 'haldi' | 'mehendi' | 'sangeet' | 'pheras' | 'reception' | 'custom';
@@ -199,18 +199,16 @@ function cloneQuestions(overrides?: Partial<Record<string, boolean>>): IHospQues
 export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSuggestionPresetInfo> = {
   jain_strict: {
     presetKey: 'jain_strict',
-    label: 'Jain Celebration (Sattvic & Chauvihar)',
-    subtitle: 'Strictly pure-veg dry celebration with Jain & Pre-Sunset Chauvihar kitchen rollup.',
+    label: 'Jain Celebration (Pure Veg)',
+    subtitle: 'Strictly pure-veg dry celebration with Jain & Regular Veg dining options.',
     rsvpConfig: {
       presetSource: 'jain_strict',
       rsvpDeadline: null,
       dietaryOptions: [
         { key: 'jain', label: 'Jain (No Onion/Garlic/Roots)', description: 'Prepared separately without root vegetables', enabled: true, sortOrder: 1 },
-        { key: 'jain_chauvihar', label: 'Jain Chauvihar (Pre-Sunset Meal)', description: 'Served before sunset daily', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
-        { key: 'regular_veg', label: 'Regular Pure Veg', enabled: true, sortOrder: 3 },
-        { key: 'kids_meal', label: 'Kids Mild Veg', enabled: true, sortOrder: 4 },
+        { key: 'regular_veg', label: 'Regular Pure Veg', enabled: true, sortOrder: 2 },
       ],
-      beverageConfig: { enabled: false, label: 'Beverage Preference', options: [] },
+      beverageConfig: { enabled: false, label: 'Drinks & Bar Preference', options: [] },
       questions: cloneQuestions(),
       allowMomentsViewerSharing: false,
       momentsViewerCapPerHousehold: 10,
@@ -229,9 +227,8 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
         { key: 'regular_veg', label: 'Regular Veg', enabled: true, sortOrder: 1 },
         { key: 'jain', label: 'Jain (No Onion/Garlic/Roots)', enabled: true, sortOrder: 2 },
         { key: 'swaminarayan', label: 'Swaminarayan / No Onion-Garlic', enabled: true, sortOrder: 3 },
-        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
       ],
-      beverageConfig: { enabled: false, label: 'Beverage Preference', options: [] },
+      beverageConfig: { enabled: false, label: 'Drinks & Bar Preference', options: [] },
       questions: cloneQuestions(),
       allowMomentsViewerSharing: false,
       momentsViewerCapPerHousehold: 10,
@@ -242,7 +239,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
   north_indian_fusion: {
     presetKey: 'north_indian_fusion',
     label: 'North Indian & Modern Fusion',
-    subtitle: 'Veg, Non-Veg, Jain & Kids meal profiles + ceremony-aware Cocktail/Bar options.',
+    subtitle: 'Veg, Non-Veg & Jain meal profiles + ceremony-aware Bar & Drinks options.',
     rsvpConfig: {
       presetSource: 'north_indian_fusion',
       rsvpDeadline: null,
@@ -250,11 +247,10 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
         { key: 'vegetarian', label: 'Vegetarian', enabled: true, sortOrder: 1 },
         { key: 'non_vegetarian', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 2 },
         { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 3 },
-        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
       ],
       beverageConfig: {
         enabled: true,
-        label: 'Cocktail & Bar Preference',
+        label: 'Drinks & Bar Preference',
         options: [
           { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
           { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
@@ -278,9 +274,8 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
       dietaryOptions: [
         { key: 'halal_non_veg', label: 'Halal Non-Veg', enabled: true, isNonVeg: true, sortOrder: 1 },
         { key: 'pure_veg', label: 'Pure Vegetarian', enabled: true, sortOrder: 2 },
-        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
       ],
-      beverageConfig: { enabled: false, label: 'Beverage Preference', options: [] },
+      beverageConfig: { enabled: false, label: 'Drinks & Bar Preference', options: [] },
       questions: cloneQuestions(),
       allowMomentsViewerSharing: false,
       momentsViewerCapPerHousehold: 10,
@@ -303,7 +298,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
       ],
       beverageConfig: {
         enabled: true,
-        label: 'Reception Beverage Choice',
+        label: 'Drinks & Bar Preference',
         options: [
           { key: 'mocktails', label: 'Mocktails / Filter Coffee', enabled: true },
           { key: 'wine_beer', label: 'Beer & Wine (Reception)', enabled: true },
@@ -319,7 +314,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
   christian_grace: {
     presetKey: 'christian_grace',
     label: 'Chapel Vows & Coastal Reception',
-    subtitle: 'Non-Veg, Vegetarian, Vegan/Dairy-Free & Reception Toast Bar.',
+    subtitle: 'Non-Veg, Vegetarian & Vegan/Dairy-Free with Reception Toast Bar.',
     rsvpConfig: {
       presetSource: 'christian_grace',
       rsvpDeadline: null,
@@ -327,7 +322,6 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
         { key: 'non_vegetarian', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 1 },
         { key: 'vegetarian', label: 'Vegetarian', enabled: true, sortOrder: 2 },
         { key: 'vegan_gf', label: 'Vegan / Dairy-Free', enabled: true, sortOrder: 3 },
-        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
       ],
       beverageConfig: {
         enabled: true,
@@ -348,16 +342,15 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
   custom_blank: {
     presetKey: 'custom_blank',
     label: 'Custom Planner Setup (Start Simple)',
-    subtitle: 'Editable Veg / Non-Veg / Jain starter chips — configure every rule from scratch.',
+    subtitle: 'Editable Veg / Non-Veg starter options — configure every rule from scratch.',
     rsvpConfig: {
       presetSource: 'custom_blank',
       rsvpDeadline: null,
       dietaryOptions: [
         { key: 'vegetarian', label: 'Vegetarian', enabled: true, sortOrder: 1 },
-        { key: 'jain', label: 'Jain', enabled: true, sortOrder: 2 },
-        { key: 'non_vegetarian', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 3 },
+        { key: 'non_vegetarian', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 2 },
       ],
-      beverageConfig: { enabled: false, label: 'Beverage Preference', options: [] },
+      beverageConfig: { enabled: false, label: 'Drinks & Bar Preference', options: [] },
       questions: cloneQuestions(),
       allowMomentsViewerSharing: false,
       momentsViewerCapPerHousehold: 10,
@@ -472,28 +465,36 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
   const fallback = buildDefaultRsvpConfig(wedding?.tonePackKey);
   const cfg = wedding?.rsvpConfig;
   if (!cfg) return fallback;
+  const resolvedDietaryOptions = Array.isArray(cfg.dietaryOptions)
+    ? cfg.dietaryOptions
+    : fallback.dietaryOptions;
+  const resolvedBeverageConfig = cfg.beverageConfig
+    ? {
+        enabled: Boolean(cfg.beverageConfig.enabled),
+        label: String(cfg.beverageConfig.label || 'Drinks & Bar Preference'),
+        options: Array.isArray(cfg.beverageConfig.options) ? cfg.beverageConfig.options : [],
+      }
+    : fallback.beverageConfig;
+  const derivedMealTags = resolvedDietaryOptions
+    .filter((d) => d && d.enabled !== false)
+    .map((d) => String(d.label || '').trim())
+    .filter(Boolean);
+
   return {
     presetSource: cfg.presetSource || fallback.presetSource,
     rsvpDeadline: cfg.rsvpDeadline ?? null,
-    dietaryOptions:
-      Array.isArray(cfg.dietaryOptions) && cfg.dietaryOptions.length > 0
-        ? cfg.dietaryOptions
-        : fallback.dietaryOptions,
-    beverageConfig: cfg.beverageConfig
-      ? {
-          enabled: Boolean(cfg.beverageConfig.enabled),
-          label: cfg.beverageConfig.label || 'Beverage Preference',
-          options: Array.isArray(cfg.beverageConfig.options) ? cfg.beverageConfig.options : [],
-        }
-      : fallback.beverageConfig,
+    dietaryOptions: resolvedDietaryOptions,
+    beverageConfig: resolvedBeverageConfig,
     questions:
       Array.isArray(cfg.questions) && cfg.questions.length > 0
         ? cfg.questions.filter((q) => q.key !== 'allergy_note')
         : fallback.questions,
     mealTags:
-      Array.isArray(cfg.mealTags) && cfg.mealTags.length > 0
-        ? cfg.mealTags
-        : ['Veg', 'Non-Veg', 'Jain', 'Kids Meal', ...(cfg.beverageConfig?.enabled === false ? [] : ['Bar / Drinks'])],
+      Array.isArray(cfg.dietaryOptions)
+        ? derivedMealTags
+        : Array.isArray(cfg.mealTags) && cfg.mealTags.length > 0
+          ? cfg.mealTags
+          : derivedMealTags,
     songRequestEnabled:
       cfg.songRequestEnabled !== undefined
         ? Boolean(cfg.songRequestEnabled)

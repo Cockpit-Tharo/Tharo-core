@@ -13,7 +13,7 @@ import {
   syncWeddingAutomatedReminders,
 } from './messagingOrchestrator';
 
-function resolveValidTimeZone(rawTimeZone?: string): string {
+export function resolveValidTimeZone(rawTimeZone?: string): string {
   const candidate = String(rawTimeZone || '').trim() || 'Asia/Kolkata';
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: candidate });
@@ -68,6 +68,53 @@ export function getEndOfCalendarDayUtcInTimeZone(anchorDate: Date, rawTimeZone?:
   const off2 = getTimeZoneOffsetMs(new Date(guess1), tz);
   const nextMidnightUtcMs = nextDayWallUtcMs - off2;
   return new Date(nextMidnightUtcMs - 1);
+}
+
+/**
+ * Resolves a wall-clock time (`hour:minute`) on `baseCalendarDate + dayOffset` inside `rawTimeZone`
+ * into an exact UTC `Date` (DST-safe via 2-pass offset convergence, never browser/server-shifted).
+ */
+export function buildUtcDateFromVenueWallClock(
+  anchorDateOrIso: string | Date,
+  dayOffset: number,
+  hour: number,
+  minute: number,
+  rawTimeZone?: string
+): Date {
+  const tz = resolveValidTimeZone(rawTimeZone);
+  const rawStr = typeof anchorDateOrIso === 'string' ? anchorDateOrIso.trim() : '';
+  const isoMidnightMatch = rawStr.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00:00(?:\.000)?Z$)/
+  );
+  let year: number;
+  let month: number;
+  let day: number;
+  if (isoMidnightMatch) {
+    year = Number(isoMidnightMatch[1]);
+    month = Number(isoMidnightMatch[2]);
+    day = Number(isoMidnightMatch[3]);
+  } else {
+    const d = anchorDateOrIso instanceof Date ? anchorDateOrIso : new Date(anchorDateOrIso);
+    const safeDate = Number.isNaN(d.getTime()) ? new Date() : d;
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const map: Record<string, number> = {};
+    for (const p of dtf.formatToParts(safeDate)) {
+      if (p.type !== 'literal') map[p.type] = Number(p.value);
+    }
+    year = map.year;
+    month = map.month;
+    day = map.day;
+  }
+  const wallUtcMs = Date.UTC(year, month - 1, day + dayOffset, hour, minute, 0, 0);
+  const off1 = getTimeZoneOffsetMs(new Date(wallUtcMs), tz);
+  const guess1 = wallUtcMs - off1;
+  const off2 = getTimeZoneOffsetMs(new Date(guess1), tz);
+  return new Date(wallUtcMs - off2);
 }
 
 export type WeddingThemeContext = Pick<

@@ -196,7 +196,23 @@ export function PlannerHouseholdsTab({
   const [walkInSide, setWalkInSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('both');
   const [walkInOrigin, setWalkInOrigin] = useState<GuestOriginKey>('local');
   const [walkInAge, setWalkInAge] = useState('');
-  const [walkInDietary, setWalkInDietary] = useState<string>('Veg');
+  const configuredWalkInMeals = useMemo(() => {
+    const opts = wedding?.rsvpConfig?.dietaryOptions;
+    if (Array.isArray(opts) && opts.length > 0) {
+      return opts
+        .filter((o: any) => o && o.enabled !== false)
+        .map((o: any) => (typeof o === 'string' ? o : String(o?.label || o?.key || '').trim()))
+        .filter(Boolean);
+    }
+    return ['Vegetarian', 'Non-Vegetarian'];
+  }, [wedding?.rsvpConfig?.dietaryOptions]);
+  const [walkInDietary, setWalkInDietary] = useState<string>(() => configuredWalkInMeals[0] || 'Vegetarian');
+
+  useEffect(() => {
+    if (configuredWalkInMeals.length > 0 && !configuredWalkInMeals.includes(walkInDietary)) {
+      setWalkInDietary(configuredWalkInMeals[0]);
+    }
+  }, [configuredWalkInMeals, walkInDietary]);
   const [walkInCeremonyIds, setWalkInCeremonyIds] = useState<string[]>([]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -1083,7 +1099,7 @@ export function PlannerHouseholdsTab({
             side: walkInSide,
             guestOrigin: walkInOrigin,
             ...(walkInAge.trim() ? { age: Number(walkInAge) } : {}),
-            dietaryTags: walkInDietary ? [walkInDietary] : ['Veg'],
+            dietaryTags: walkInDietary ? [walkInDietary] : configuredWalkInMeals[0] ? [configuredWalkInMeals[0]] : [],
             ceremonyIds: walkInCeremonyIds.length > 0 ? walkInCeremonyIds : ceremonies.map((c) => String(c._id)),
           }),
         }
@@ -2709,10 +2725,10 @@ export function PlannerHouseholdsTab({
                       className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                     >
                       {(Array.isArray(wedding?.rsvpConfig?.dietaryOptions) && wedding.rsvpConfig.dietaryOptions.length > 0
-                        ? wedding.rsvpConfig.dietaryOptions.map((o: any) =>
-                            typeof o === 'string' ? o : String(o?.label || o?.key || 'Veg')
-                          )
-                        : ['Pure Veg', 'Jain', 'No Onion/Garlic', 'Non-Veg']
+                        ? wedding.rsvpConfig.dietaryOptions
+                            .filter((o: any) => o && o.enabled !== false)
+                            .map((o: any) => (typeof o === 'string' ? o : String(o?.label || o?.key || 'Vegetarian')))
+                        : ['Vegetarian', 'Non-Vegetarian']
                       ).map((label: string) => (
                         <option key={label} value={label}>
                           {label}

@@ -104,7 +104,7 @@ function venueLocalDatetimeToIso(localValue: string, timeZone = 'Asia/Kolkata'):
   }
 }
 
-const DEFAULT_MEAL_TAGS = ['Veg', 'Non-Veg', 'Jain', 'Kids Meal'];
+const DEFAULT_MEAL_TAGS = ['Vegetarian', 'Non-Vegetarian'];
 
 export function GuestMyInfoSheet({
   open,
@@ -158,9 +158,9 @@ export function GuestMyInfoSheet({
     return DEFAULT_MEAL_TAGS;
   }, [policy.dietaryOptions, hasExplicitDietaryPolicy, wedding?.rsvpConfig?.mealTags]);
 
-  // Member RSVP (`attending | maybe | declined`) + Per-Ceremony Selection + Meal + Sangeet Dance draft
+  // Member RSVP (`attending | maybe | declined`) + Per-Ceremony Selection + Meal + Drink + Sangeet Dance draft
   const [memberDraft, setMemberDraft] = useState<
-    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealTag: string; ceremonyIds: string[] }>
+    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealTag: string; beverageChoice: string; ceremonyIds: string[] }>
   >({});
   const [danceOptIn, setDanceOptIn] = useState(false);
   const [savingRsvp, setSavingRsvp] = useState(false);
@@ -255,7 +255,7 @@ export function GuestMyInfoSheet({
       .map((c) => String(c._id));
     const nextDraft: Record<
       string,
-      { status: 'attending' | 'maybe' | 'declined'; mealTag: string; ceremonyIds: string[] }
+      { status: 'attending' | 'maybe' | 'declined'; mealTag: string; beverageChoice: string; ceremonyIds: string[] }
     > = {};
     for (const m of members) {
       const mId = String(m._id);
@@ -283,8 +283,9 @@ export function GuestMyInfoSheet({
       const firstTag =
         Array.isArray(m.dietaryTags) && m.dietaryTags.length > 0
           ? String(m.dietaryTags[0])
-          : mealTagOptions[0] || 'Veg';
-      nextDraft[mId] = { status, mealTag: firstTag, ceremonyIds };
+          : mealTagOptions[0] || '';
+      const existingBeverage = String(m.beverageChoice || '');
+      nextDraft[mId] = { status, mealTag: firstTag, beverageChoice: existingBeverage, ceremonyIds };
     }
     setMemberDraft(nextDraft);
     setDanceOptIn(Boolean(household?.sangeetPerformanceOptIn));
@@ -361,7 +362,8 @@ export function GuestMyInfoSheet({
             const mId = String(m._id);
             const draft = memberDraft[mId] || {
               status: 'attending',
-              mealTag: mealTagOptions[0] || 'Veg',
+              mealTag: mealTagOptions[0] || '',
+              beverageChoice: '',
               ceremonyIds: rsvpCeremonyIds,
             };
             const chosenCerIds = draft.ceremonyIds.length > 0 ? draft.ceremonyIds : rsvpCeremonyIds;
@@ -370,6 +372,9 @@ export function GuestMyInfoSheet({
               attendingCeremonyIds: draft.status === 'attending' ? chosenCerIds : [],
               maybeCeremonyIds: draft.status === 'maybe' ? chosenCerIds : [],
               dietaryTags: draft.mealTag ? [draft.mealTag] : [],
+              ...(policy.beverageConfig?.enabled && draft.beverageChoice
+                ? { beverageChoice: draft.beverageChoice }
+                : { beverageChoice: '' }),
             };
           }),
         }),
@@ -1045,7 +1050,7 @@ export function GuestMyInfoSheet({
                     </div>
                   )}
 
-                  {/* Meal Tag Pills (honors rsvpFieldPolicy) */}
+                  {/* Meal & Drink Pills (strictly honors rsvpFieldPolicy) */}
                   {draft.status !== 'declined' && mealTagOptions.length > 0 && (
                     <div className="space-y-1.5">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[color:var(--wed-muted-ink)]">
@@ -1077,6 +1082,45 @@ export function GuestMyInfoSheet({
                       </div>
                     </div>
                   )}
+
+                  {draft.status !== 'declined' &&
+                    policy.beverageConfig?.enabled &&
+                    policy.beverageConfig.options.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[color:var(--wed-muted-ink)]">
+                          {policy.beverageConfig.label || 'Drinks & Bar Preference'}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {policy.beverageConfig.options.map((opt) => {
+                            const selected =
+                              draft.beverageChoice.toLowerCase() === opt.label.toLowerCase();
+                            return (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                disabled={isReadOnlyPreview}
+                                onClick={() =>
+                                  setMemberDraft((prev) => ({
+                                    ...prev,
+                                    [mId]: {
+                                      ...draft,
+                                      beverageChoice: selected ? '' : opt.label,
+                                    },
+                                  }))
+                                }
+                                className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border transition cursor-pointer disabled:opacity-60 ${
+                                  selected
+                                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                    : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                   {/* 1-Tap ID Proof Upload (policy-gated) + Member Edit/Remove */}
                   {(showIdProofControls || !isReadOnlyPreview) && (

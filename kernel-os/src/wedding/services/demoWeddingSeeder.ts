@@ -1034,6 +1034,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       const start = istTimestamp(baseUtcDayStartMs, cfg.dayOffset, cfg.startHour, cfg.startMinute);
       const end = new Date(start.getTime() + cfg.durationHours * 3600 * 1000);
       const skin = preset?.ceremonySkins[cfg.phaseKey] || baseSkin;
+      const isBarCeremony = cfg.phaseKey === 'sangeet' || cfg.phaseKey === 'reception';
+      const isDryPureVegRitual = cfg.phaseKey === 'haldi' || cfg.phaseKey === 'pheras';
       return {
         agencyId,
         weddingId: wedding._id,
@@ -1045,6 +1047,13 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
         preEventLeadMinutes: 120,
         delayMinutes: 0,
         state: 'scheduled',
+        servesFood: true,
+        servesBar: isBarCeremony,
+        rsvpOverrides: {
+          pureVegOnly: isDryPureVegRitual,
+          barDisabled: !isBarCeremony,
+          skipRsvp: false,
+        },
         isPrivate: cfg.isPrivate,
         isSolemnRitual: cfg.isSolemnRitual,
         venueName: cfg.venueName,
@@ -1229,7 +1238,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
           ceremonyId: cid,
           status: confirmed || partial ? 'attending' : declined ? 'declined' : 'pending',
         })),
-        dietaryTags: idx % 3 === 0 ? ['Jain'] : idx % 7 === 0 ? ['Non-Veg'] : ['Veg'],
+        dietaryTags: idx % 3 === 0 ? ['Jain (No Onion/Garlic)'] : idx % 7 === 0 ? ['Non-Vegetarian'] : ['Vegetarian'],
+        beverageChoice: idx % 3 === 0 ? 'Mocktails / Non-Alcoholic' : idx % 2 === 0 ? 'Beer & Wine' : 'Cocktails & Spirits',
         accessibilityTags: idx % 5 === 0 ? ['Wheelchair Assist'] : [],
         travelLegs:
           (confirmed || partial) && guestOrigin !== 'local'
@@ -1280,7 +1290,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
           ceremonyId: cid,
           status: confirmed ? 'attending' : declined ? 'declined' : 'pending',
         })),
-        dietaryTags: idx % 3 === 0 ? ['Jain'] : ['Veg'],
+        dietaryTags: idx % 3 === 0 ? ['Jain (No Onion/Garlic)'] : ['Vegetarian'],
+        beverageChoice: idx % 2 === 0 ? 'Mocktails / Non-Alcoholic' : 'Cocktails & Spirits',
         accessibilityTags: [],
         travelLegs: [],
       },
@@ -1298,7 +1309,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
           ceremonyId: cid,
           status: confirmed ? 'attending' : declined ? 'declined' : 'pending',
         })),
-        dietaryTags: idx % 8 === 0 ? ['Kids Meal'] : ['Veg'],
+        dietaryTags: idx % 8 === 0 ? ['Pure Veg'] : ['Veg'],
         accessibilityTags: idx % 8 === 0 ? [] : ['Wheelchair Assist'],
         travelLegs: [],
       });

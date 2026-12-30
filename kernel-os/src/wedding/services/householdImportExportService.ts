@@ -779,7 +779,7 @@ export async function submitGuestRsvp(input: {
   wheelchairNeeded?: boolean;
   cribNeeded?: boolean;
   stayNeeded?: 'hotel_room' | 'own_stay' | 'undecided';
-  beverageSelections?: string[];
+  beverageSelections?: string[] | { household?: string; [k: string]: any };
   customQuestionAnswers?: Record<string, string | boolean | string[]>;
   source?: 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
   memberUpdates?: Array<{
@@ -1111,10 +1111,29 @@ export async function submitGuestRsvp(input: {
       else if (input.stayNeeded === 'own_stay') household.needsRoom = 'own_stay';
     }
   }
+  let normalizedHouseholdDrinks: string[] | undefined;
   if (Array.isArray(input.beverageSelections)) {
-    household.beverageSelections = Array.from(
+    normalizedHouseholdDrinks = Array.from(
       new Set(input.beverageSelections.map((b) => String(b || '').trim().slice(0, 60)).filter(Boolean))
     ).slice(0, 12);
+    household.beverageSelections = normalizedHouseholdDrinks;
+  } else if (input.beverageSelections && typeof input.beverageSelections === 'object') {
+    const objVals = Object.values(input.beverageSelections)
+      .flatMap((v) => (Array.isArray(v) ? v : [v]))
+      .map((b) => String(b || '').trim().slice(0, 60))
+      .filter(Boolean);
+    normalizedHouseholdDrinks = Array.from(new Set(objVals)).slice(0, 12);
+    household.beverageSelections = normalizedHouseholdDrinks;
+  }
+  if (normalizedHouseholdDrinks && normalizedHouseholdDrinks.length > 0 && input.mode !== 'declined') {
+    for (const member of household.members) {
+      const upd = input.memberUpdates?.find((u) => u.memberId === String(member._id));
+      const hasAtt = (member.ceremonyRsvps || []).some((cr) => cr.status === 'attending');
+      if (hasAtt && upd?.beverageChoice === undefined && !member.beverageChoice) {
+        member.beverageChoice = normalizedHouseholdDrinks[0];
+      }
+    }
+    household.markModified('members');
   }
   if (input.customQuestionAnswers && typeof input.customQuestionAnswers === 'object') {
     const cleanedCustom: Record<string, string | boolean | string[]> = {};
@@ -1342,7 +1361,9 @@ function isNonVegDietaryTag(lower: string, nonVegKeys: Set<string>): boolean {
     lower.includes('non-veg') ||
     lower.includes('non veg') ||
     lower.includes('nonveg') ||
-    lower.includes('halal')
+    lower.includes('nonvegetarian') ||
+    lower.includes('halal') ||
+    /\b(meat|chicken|mutton|seafood|fish|poultry)\b/i.test(lower)
   );
 }
 
@@ -1358,6 +1379,177 @@ function dedupeDietaryTagsForMember(tags: string[]): string[] {
     out.push(clean);
   }
   return out;
+}
+
+interface NormalizedDietaryOpt {
+  key: string;
+  label: string;
+  isChauviharEarlyMeal: boolean;
+  isNonVeg: boolean;
+}
+
+const ALLERGY_PREP_PATTERNS: Array<{ key: string; label: string; regex: RegExp }> = [
+  { key: 'gluten_free', label: 'Gluten-Free / Celiac', regex: /\b(gluten[- ]?free|celiac|coeliac|no wheat)\b/i },
+  { key: 'nut_allergy', label: 'Nut / Peanut Allergy', regex: /\b(nut[- ]?free|nuts? allergy|peanut|tree nut|almond|cashew)\b/i },
+  { key: 'dairy_free', label: 'Dairy / Lactose-Free', regex: /\b(dairy[- ]?free|lactose[- ]?(free|intolerant)|no milk)\b/i },
+  { key: 'soy_free', label: 'Soy-Free / Soy Allergy', regex: /\b(soy[- ]?free|soy allergy)\b/i },
+  { key: 'egg_free', label: 'Egg-Free', regex: /\b(egg[- ]?free|no egg)\b/i },
+  { key: 'shellfish_allergy', label: 'Shellfish / Seafood Allergy', regex: /\b(shellfish|seafood allergy)\b/i },
+  { key: 'diabetic_low_sugar', label: 'Diabetic / Low Sugar', regex: /\b(diabetic|sugar[- ]?free|low[- ]?sugar|no sugar)\b/i },
+  { key: 'swaminarayan_prep', label: 'No Onion / No Garlic Prep', regex: /\b(swaminarayan|no[- ]?onion|no[- ]?garlic)\b/i },
+];
+
+function extractSanitizedAllergyKeysForMember(member: any, household: any): Array<{ key: string; label: string }> {
+  const haystackParts: string[] = [];
+  for (const t of member?.dietaryTags || []) haystackParts.push(String(t || ''));
+  for (const t of member?.accessibilityTags || []) haystackParts.push(String(t || ''));
+  for (const t of household?.accessibilityNeeds || []) haystackParts.push(String(t || ''));
+  if (household?.importantNotes) haystackParts.push(String(household.importantNotes));
+  if (member?.rsvpAnswers && typeof member.rsvpAnswers === 'object') {
+    for (const [k, v] of Object.entries(member.rsvpAnswers)) {
+      const kl = k.toLowerCase();
+      if (kl.includes('allerg') || kl.includes('diet') || kl.includes('food') || kl.includes('prep')) {
+        haystackParts.push(Array.isArray(v) ? v.join(' ') : String(v || ''));
+      }
+    }
+  }
+  const haystack = haystackParts.join(' | ').trim();
+  if (!haystack) return [];
+  const hits: Array<{ key: string; label: string }> = [];
+  const matchedKeys = new Set<string>();
+  for (const pat of ALLERGY_PREP_PATTERNS) {
+    if (pat.regex.test(haystack)) {
+      matchedKeys.add(pat.key);
+      hits.push({ key: pat.key, label: pat.label });
+    }
+  }
+  if (hits.length === 0 && /\ballerg(y|ic|ies)\b/i.test(haystack)) {
+    hits.push({ key: 'general_allergy', label: 'Food Allergy Reported' });
+  }
+  return hits;
+}
+
+function resolvePrimaryDietaryOptionForMember(
+  rawTags: string[],
+  configuredOptions: NormalizedDietaryOpt[],
+  nonVegKeys: Set<string>,
+  chauviharKeys: Set<string>,
+  pureVegOnly: boolean,
+  ageGroup?: string
+): string | null {
+  if (configuredOptions.length === 0) return null;
+  const nonVegSafeFallback =
+    configuredOptions.find(
+      (o) => !o.isNonVeg && !/kid|child/i.test(`${o.key} ${o.label}`)
+    ) ||
+    configuredOptions.find((o) => !o.isNonVeg) ||
+    configuredOptions[0];
+
+  const effectiveTags = pureVegOnly
+    ? rawTags.map((t) =>
+        isNonVegDietaryTag(String(t || '').toLowerCase(), nonVegKeys)
+          ? nonVegSafeFallback.label
+          : t
+      )
+    : rawTags;
+
+  const lowers = dedupeDietaryTagsForMember(effectiveTags).map((t) => t.toLowerCase());
+  if (lowers.length === 0 && ageGroup === 'child') {
+    const kidsOpt = configuredOptions.find((o) => /kid|child/i.test(`${o.key} ${o.label}`));
+    if (kidsOpt) return kidsOpt.key;
+  }
+
+  // 1. Direct key or label match across configured options (prioritize explicit specialty tags when multiple exist)
+  const orderedSpecialtyFirst = [...configuredOptions].sort((a, b) => {
+    const score = (o: NormalizedDietaryOpt) => {
+      const k = `${o.key} ${o.label}`.toLowerCase();
+      if (o.isChauviharEarlyMeal || k.includes('chauvihar') || k.includes('sunset')) return 5;
+      if (k.includes('jain')) return 4;
+      if (o.isNonVeg || isNonVegDietaryTag(k, nonVegKeys)) return 3;
+      if (/kid|child|vegan|swaminarayan|sattvic|seafood|egg/i.test(k)) return 2;
+      return 1;
+    };
+    return score(b) - score(a);
+  });
+
+  for (const opt of orderedSpecialtyFirst) {
+    const optKey = opt.key.toLowerCase();
+    const optLabel = opt.label.toLowerCase();
+    const optBase = optLabel.replace(/\([^)]*\)/g, '').trim();
+    for (const tag of lowers) {
+      if (
+        tag === optKey ||
+        tag === optLabel ||
+        (optBase.length >= 3 && tag === optBase)
+      ) {
+        return opt.key;
+      }
+    }
+  }
+
+  // 2. Semantic fallback matching imported CSV labels -> configured option keys
+  for (const tag of lowers) {
+    if (chauviharKeys.has(tag) || tag.includes('chauvihar') || tag.includes('sunset')) {
+      const hit =
+        configuredOptions.find((o) => o.isChauviharEarlyMeal || /chauvihar|sunset/i.test(`${o.key} ${o.label}`)) ||
+        configuredOptions.find((o) => /jain/i.test(`${o.key} ${o.label}`));
+      if (hit) return hit.key;
+    }
+  }
+  for (const tag of lowers) {
+    if (tag.includes('jain')) {
+      const hit = configuredOptions.find((o) => /jain/i.test(`${o.key} ${o.label}`));
+      if (hit) return hit.key;
+    }
+  }
+  for (const tag of lowers) {
+    if (isNonVegDietaryTag(tag, nonVegKeys) || /\begg/i.test(tag)) {
+      const seafoodHit = /seafood|fish/i.test(tag)
+        ? configuredOptions.find((o) => /seafood|fish/i.test(`${o.key} ${o.label}`))
+        : undefined;
+      const eggHit = /\begg/i.test(tag)
+        ? configuredOptions.find((o) => /\begg/i.test(`${o.key} ${o.label}`))
+        : undefined;
+      const halalHit = /halal/i.test(tag)
+        ? configuredOptions.find((o) => /halal/i.test(`${o.key} ${o.label}`))
+        : undefined;
+      const hit = seafoodHit || eggHit || halalHit || configuredOptions.find((o) => o.isNonVeg);
+      if (hit) return hit.key;
+    }
+  }
+  for (const tag of lowers) {
+    if (/swaminarayan/i.test(tag)) {
+      const hit = configuredOptions.find((o) => /swaminarayan/i.test(`${o.key} ${o.label}`));
+      if (hit) return hit.key;
+    }
+    if (/vegan|dairy[- ]?free/i.test(tag)) {
+      const hit = configuredOptions.find((o) => /vegan|dairy/i.test(`${o.key} ${o.label}`));
+      if (hit) return hit.key;
+    }
+    if (/kid|child/i.test(tag)) {
+      const hit = configuredOptions.find((o) => /kid|child/i.test(`${o.key} ${o.label}`));
+      if (hit) return hit.key;
+    }
+  }
+
+  for (const opt of configuredOptions) {
+    const optBase = opt.label.toLowerCase().replace(/\([^)]*\)/g, '').trim();
+    for (const tag of lowers) {
+      if ((optBase.length >= 3 && tag.includes(optBase)) || (tag.length >= 3 && optBase.includes(tag))) {
+        return opt.key;
+      }
+    }
+  }
+
+  if (ageGroup === 'child') {
+    const explicitSpecialty = lowers.some((t) => /jain|chauvihar|sunset|vegan|non[- ]?veg|halal/i.test(t));
+    if (!explicitSpecialty) {
+      const kidsOpt = configuredOptions.find((o) => /kid|child/i.test(`${o.key} ${o.label}`));
+      if (kidsOpt && lowers.some((t) => /kid|child/i.test(t))) return kidsOpt.key;
+    }
+  }
+
+  return nonVegSafeFallback.key;
 }
 
 /**
@@ -1379,6 +1571,15 @@ export async function computeWeddingCateringSummary(
   ]);
 
   const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding || {});
+  const configuredDietaryOptions: NormalizedDietaryOpt[] = (effectiveRsvp.dietaryOptions || [])
+    .filter((d) => d.enabled !== false)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+    .map((d) => ({
+      key: String(d.key),
+      label: String(d.label),
+      isChauviharEarlyMeal: Boolean(d.isChauviharEarlyMeal),
+      isNonVeg: Boolean(d.isNonVeg),
+    }));
   const chauviharKeys = new Set(
     effectiveRsvp.dietaryOptions
       .filter((d) => d.isChauviharEarlyMeal)
@@ -1389,6 +1590,34 @@ export async function computeWeddingCateringSummary(
       .filter((d) => d.isNonVeg)
       .flatMap((d) => [d.key.toLowerCase(), d.label.toLowerCase()])
   );
+
+  const configuredDrinkOptions: Array<{ key: string; label: string }> =
+    effectiveRsvp.beverageConfig?.enabled
+      ? (effectiveRsvp.beverageConfig.options || [])
+          .filter((o) => o && o.enabled !== false && String(o.label || '').trim().length > 0)
+          .map((o) => ({
+            key: String(o.key),
+            label: String(o.label).trim(),
+          }))
+      : [];
+
+  const matchConfiguredDrinkOption = (rawDrink: string): { key: string; label: string } | null => {
+    const clean = String(rawDrink || '').trim();
+    if (!clean || configuredDrinkOptions.length === 0) return null;
+    const lower = clean.toLowerCase();
+    for (const opt of configuredDrinkOptions) {
+      if (opt.key.toLowerCase() === lower || opt.label.toLowerCase() === lower) {
+        return opt;
+      }
+    }
+    for (const opt of configuredDrinkOptions) {
+      const optLower = opt.label.toLowerCase();
+      if ((optLower.length >= 3 && lower.includes(optLower)) || (lower.length >= 3 && optLower.includes(lower))) {
+        return opt;
+      }
+    }
+    return null;
+  };
 
   let confirmedHouseholds = 0;
   let maybeHouseholds = 0;
@@ -1407,8 +1636,26 @@ export async function computeWeddingCateringSummary(
   const dietaryTotals: Record<string, number> = {};
   const beverageTotals: Record<string, number> = {};
   const ageTotals = { adult: 0, child: 0, elder: 0 };
+  const globalAllergyMap = new Map<string, { key: string; label: string; count: number }>();
+
+  const makeZeroDietaryCounts = (): Record<string, number> => {
+    const rec: Record<string, number> = {};
+    for (const opt of configuredDietaryOptions) {
+      rec[opt.key] = 0;
+    }
+    return rec;
+  };
+
+  const makeZeroDrinkCounts = (): Record<string, number> => {
+    const rec: Record<string, number> = {};
+    for (const opt of configuredDrinkOptions) {
+      rec[opt.key] = 0;
+    }
+    return rec;
+  };
 
   const ceremonyMetaById = new Map<string, any>();
+  const perCeremonyDrinkMaps = new Map<string, Record<string, number>>();
   const perCeremonyMap = new Map<
     string,
     {
@@ -1422,26 +1669,56 @@ export async function computeWeddingCateringSummary(
       state: string;
       venueName: string;
       usingBackupVenue: boolean;
+      servingStyle?: string;
+      servesFood: boolean;
+      servesBar: boolean;
+      pureVegOnly: boolean;
+      barDisabled: boolean;
+      skipRsvp: boolean;
       attendingCount: number;
       maybeCount: number;
       pendingCount: number;
       declinedCount: number;
+      counts: {
+        confirmed: number;
+        pending: number;
+        cancelled: number;
+        totalInvited: number;
+      };
       chauviharCount: number;
       vegCount: number;
       jainCount: number;
       nonVegCount: number;
       kidsCount: number;
       barCount: number;
+      configuredDietaryCounts: Record<string, number>;
+      foodBreakdown: Array<{ key: string; label: string; count: number; isNonVeg?: boolean }>;
+      drinkBreakdown: Array<{ key: string; label: string; count: number }>;
       vipCount: number;
+      vvipCount: number;
+      allergySummary: Array<{ key: string; label: string; count: number }>;
       dietarySplit: Record<string, number>;
       beverageSplit: Record<string, number>;
     }
   >();
+  const perCeremonyAllergyMaps = new Map<string, Map<string, { key: string; label: string; count: number }>>();
 
   for (const c of ceremonies) {
-    ceremonyMetaById.set(String(c._id), c);
-    perCeremonyMap.set(String(c._id), {
-      ceremonyId: String(c._id),
+    const cidStr = String(c._id);
+    ceremonyMetaById.set(cidStr, c);
+    const rawServingStyle = String((c as any).servingStyle || '').trim().toLowerCase();
+    const effectiveServesFood = (c as any).servesFood !== false;
+    const rawServesBar = (c as any).servesBar;
+    const effectiveServesBar =
+      Boolean(effectiveRsvp.beverageConfig?.enabled) &&
+      !Boolean(c.rsvpOverrides?.barDisabled) &&
+      (typeof rawServesBar === 'boolean'
+        ? rawServesBar
+        : ['sangeet', 'reception'].includes(String(c.phaseKey)) && !Boolean(c.isSolemnRitual));
+    perCeremonyDrinkMaps.set(cidStr, makeZeroDrinkCounts());
+    perCeremonyAllergyMaps.set(cidStr, new Map());
+    perCeremonyMap.set(cidStr, {
+      ceremonyId: cidStr,
       title: c.title,
       phaseKey: c.phaseKey,
       isPrivate: c.isPrivate,
@@ -1451,10 +1728,22 @@ export async function computeWeddingCateringSummary(
       state: String(c.state || 'upcoming'),
       venueName: c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName,
       usingBackupVenue: Boolean(c.usingBackupVenue),
+      ...(rawServingStyle && rawServingStyle !== 'buffet' ? { servingStyle: rawServingStyle } : {}),
+      servesFood: effectiveServesFood,
+      servesBar: effectiveServesBar,
+      pureVegOnly: Boolean(c.rsvpOverrides?.pureVegOnly),
+      barDisabled: !effectiveServesBar,
+      skipRsvp: Boolean(c.rsvpOverrides?.skipRsvp),
       attendingCount: 0,
       maybeCount: 0,
       pendingCount: 0,
       declinedCount: 0,
+      counts: {
+        confirmed: 0,
+        pending: 0,
+        cancelled: 0,
+        totalInvited: 0,
+      },
       chauviharCount: 0,
       vegCount: 0,
       jainCount: 0,
@@ -1462,6 +1751,11 @@ export async function computeWeddingCateringSummary(
       kidsCount: 0,
       barCount: 0,
       vipCount: 0,
+      vvipCount: 0,
+      configuredDietaryCounts: makeZeroDietaryCounts(),
+      foodBreakdown: [],
+      drinkBreakdown: [],
+      allergySummary: [],
       dietarySplit: {},
       beverageSplit: {},
     });
@@ -1473,28 +1767,101 @@ export async function computeWeddingCateringSummary(
     else if (hh.rsvpStatus === 'declined') declinedHouseholds += 1;
     else pendingHouseholds += 1;
 
+    const householdFallbackDrink =
+      Array.isArray(hh.beverageSelections) && hh.beverageSelections.length > 0
+        ? String(hh.beverageSelections[0] || '').trim()
+        : '';
+
     for (const m of hh.members || []) {
       let memberAttendingAny = false;
       let memberMaybeAny = false;
       const defaultFallbackTag =
-        effectiveRsvp.dietaryOptions.find((d) => d.enabled)?.label || 'Vegetarian';
-      const rawTags = m.dietaryTags && m.dietaryTags.length > 0 ? m.dietaryTags : [defaultFallbackTag];
+        effectiveRsvp.dietaryOptions.find((d) => d.enabled)?.label || '';
+      const vegSafeFallbackTag =
+        effectiveRsvp.dietaryOptions.find(
+          (d) =>
+            d.enabled &&
+            !d.isNonVeg &&
+            !isNonVegDietaryTag(String(d.label || '').toLowerCase(), nonVegKeys)
+        )?.label ||
+        defaultFallbackTag ||
+        'Vegetarian';
+      const rawTags =
+        m.dietaryTags && m.dietaryTags.length > 0
+          ? m.dietaryTags
+          : defaultFallbackTag
+            ? [defaultFallbackTag]
+            : [];
+      const memberAllergyHits = extractSanitizedAllergyKeysForMember(m, hh);
 
+      // Deduplicate invitedCeremonyIds + ceremonyRsvps so every invited guest-ceremony slot
+      // maps cleanly into Confirmed, Pending (incl. Maybe), or Cancelled (Declined) with zero drift.
+      const statusByCeremony = new Map<string, 'attending' | 'maybe' | 'declined' | 'pending'>();
+      for (const cid of m.invitedCeremonyIds || []) {
+        const cidStr = String(cid || '');
+        if (cidStr && perCeremonyMap.has(cidStr)) {
+          statusByCeremony.set(cidStr, 'pending');
+        }
+      }
       for (const r of m.ceremonyRsvps || []) {
-        const entry = perCeremonyMap.get(String(r.ceremonyId));
-        const ceremonyObj = ceremonyMetaById.get(String(r.ceremonyId));
+        const cidStr = String(r?.ceremonyId || '');
+        if (!cidStr || !perCeremonyMap.has(cidStr)) continue;
+        const st = String(r.status || 'pending');
+        const normalized: 'attending' | 'maybe' | 'declined' | 'pending' =
+          st === 'attending'
+            ? 'attending'
+            : st === 'maybe'
+              ? 'maybe'
+              : st === 'declined'
+                ? 'declined'
+                : 'pending';
+        statusByCeremony.set(cidStr, normalized);
+      }
+
+      for (const [cidStr, rStatus] of statusByCeremony.entries()) {
+        const entry = perCeremonyMap.get(cidStr);
+        const ceremonyObj = ceremonyMetaById.get(cidStr);
         if (!entry) continue;
-        if (r.status === 'attending') {
+        if (rStatus === 'attending') {
           entry.attendingCount += 1;
           memberAttendingAny = true;
           if (m.ageGroup === 'child') entry.kidsCount += 1;
-          if (hh.vipTier === 'vip' || hh.vipTier === 'vvip') entry.vipCount += 1;
+          if (hh.vipTier === 'vvip') {
+            entry.vipCount += 1;
+            entry.vvipCount += 1;
+          } else if (hh.vipTier === 'vip') {
+            entry.vipCount += 1;
+          }
+
+          if (entry.servesFood) {
+            const matchedOptionKey = resolvePrimaryDietaryOptionForMember(
+              m.dietaryTags && m.dietaryTags.length > 0 ? m.dietaryTags : rawTags,
+              configuredDietaryOptions,
+              nonVegKeys,
+              chauviharKeys,
+              Boolean(ceremonyObj?.rsvpOverrides?.pureVegOnly),
+              m.ageGroup
+            );
+            if (matchedOptionKey) {
+              entry.configuredDietaryCounts[matchedOptionKey] =
+                (entry.configuredDietaryCounts[matchedOptionKey] || 0) + 1;
+            }
+          }
+
+          const cerAllergyMap = perCeremonyAllergyMaps.get(cidStr);
+          if (cerAllergyMap && memberAllergyHits.length > 0) {
+            for (const hit of memberAllergyHits) {
+              const prev = cerAllergyMap.get(hit.key);
+              if (prev) prev.count += 1;
+              else cerAllergyMap.set(hit.key, { key: hit.key, label: hit.label, count: 1 });
+            }
+          }
 
           const effectiveCeremonyTags = dedupeDietaryTagsForMember(
             ceremonyObj?.rsvpOverrides?.pureVegOnly
               ? rawTags.map((t: string) =>
                   isNonVegDietaryTag(String(t || '').toLowerCase(), nonVegKeys)
-                    ? defaultFallbackTag
+                    ? vegSafeFallbackTag
                     : t
                 )
               : rawTags
@@ -1520,21 +1887,25 @@ export async function computeWeddingCateringSummary(
           else if (isNonVeg) entry.nonVegCount += 1;
           else entry.vegCount += 1;
 
-          if (
-            effectiveRsvp.beverageConfig.enabled &&
-            !ceremonyObj?.rsvpOverrides?.barDisabled &&
-            m.beverageChoice
-          ) {
-            entry.beverageSplit[m.beverageChoice] = (entry.beverageSplit[m.beverageChoice] || 0) + 1;
-            const bevLower = String(m.beverageChoice).toLowerCase();
-            if (bevLower.includes('bar') || bevLower.includes('alcohol') || bevLower.includes('cocktail') || bevLower.includes('spirits')) {
+          const effectiveMemberDrink = String(m.beverageChoice || householdFallbackDrink || '').trim();
+          if (entry.servesBar && effectiveMemberDrink) {
+            entry.beverageSplit[effectiveMemberDrink] =
+              (entry.beverageSplit[effectiveMemberDrink] || 0) + 1;
+            const matchedDrink = matchConfiguredDrinkOption(effectiveMemberDrink);
+            const drinkMap = perCeremonyDrinkMaps.get(cidStr);
+            if (matchedDrink && drinkMap) {
+              drinkMap[matchedDrink.key] = (drinkMap[matchedDrink.key] || 0) + 1;
+              entry.barCount += 1;
+            } else if (
+              /\b(bar|alcohol|cocktail|spirits|wine|beer|mocktail|soft)\b/i.test(effectiveMemberDrink)
+            ) {
               entry.barCount += 1;
             }
           }
-        } else if (r.status === 'maybe') {
+        } else if (rStatus === 'maybe') {
           entry.maybeCount += 1;
           memberMaybeAny = true;
-        } else if (r.status === 'declined') {
+        } else if (rStatus === 'declined') {
           entry.declinedCount += 1;
         } else {
           entry.pendingCount += 1;
@@ -1543,6 +1914,11 @@ export async function computeWeddingCateringSummary(
 
       if (memberAttendingAny) {
         totalAttendingPax += 1;
+        for (const hit of memberAllergyHits) {
+          const prev = globalAllergyMap.get(hit.key);
+          if (prev) prev.count += 1;
+          else globalAllergyMap.set(hit.key, { key: hit.key, label: hit.label, count: 1 });
+        }
         if (hh.vipTier === 'vvip') {
           totalVvipPax += 1;
           totalVipPax += 1;
@@ -1587,6 +1963,78 @@ export async function computeWeddingCateringSummary(
     }
   }
 
+  const hasAnyNonNonVegFood = configuredDietaryOptions.some((o) => !o.isNonVeg);
+  const perCeremony = Array.from(perCeremonyMap.values()).map((row) => {
+    const aMap = perCeremonyAllergyMaps.get(row.ceremonyId);
+    row.allergySummary = aMap
+      ? Array.from(aMap.values()).sort((a, b) => b.count - a.count)
+      : [];
+    const confirmed = row.attendingCount;
+    const pending = row.pendingCount + row.maybeCount;
+    const cancelled = row.declinedCount;
+    row.counts = {
+      confirmed,
+      pending,
+      cancelled,
+      totalInvited: confirmed + pending + cancelled,
+    };
+    row.foodBreakdown =
+      row.servesFood && configuredDietaryOptions.length > 0
+        ? configuredDietaryOptions
+            .filter((opt) => !(row.pureVegOnly && hasAnyNonNonVegFood && opt.isNonVeg))
+            .map((opt) => ({
+              key: opt.key,
+              label: opt.label,
+              count: Number(row.configuredDietaryCounts[opt.key] || 0),
+              ...(opt.isNonVeg ? { isNonVeg: true } : {}),
+            }))
+        : [];
+    const cerDrinkMap = perCeremonyDrinkMaps.get(row.ceremonyId) || {};
+    row.drinkBreakdown =
+      row.servesBar && configuredDrinkOptions.length > 0
+        ? configuredDrinkOptions.map((opt) => ({
+            key: opt.key,
+            label: opt.label,
+            count: Number(cerDrinkMap[opt.key] || 0),
+          }))
+        : [];
+    return row;
+  });
+
+  const dashboardAllCeremonies = {
+    confirmed: 0,
+    pending: 0,
+    cancelled: 0,
+    totalInvited: 0,
+  };
+  for (const row of perCeremony) {
+    dashboardAllCeremonies.confirmed += row.counts.confirmed;
+    dashboardAllCeremonies.pending += row.counts.pending;
+    dashboardAllCeremonies.cancelled += row.counts.cancelled;
+    dashboardAllCeremonies.totalInvited += row.counts.totalInvited;
+  }
+
+  const allEventsConfiguredDietaryCounts = makeZeroDietaryCounts();
+  let allEventsTotalPlates = 0;
+  let allEventsTotalMaybePlates = 0;
+  let allEventsTotalBarPlates = 0;
+  const allEventsAllergyMap = new Map<string, { key: string; label: string; count: number }>();
+  for (const row of perCeremony) {
+    allEventsTotalPlates += row.attendingCount;
+    allEventsTotalMaybePlates += row.maybeCount;
+    allEventsTotalBarPlates += row.barCount;
+    for (const opt of configuredDietaryOptions) {
+      allEventsConfiguredDietaryCounts[opt.key] =
+        (allEventsConfiguredDietaryCounts[opt.key] || 0) +
+        (row.configuredDietaryCounts[opt.key] || 0);
+    }
+    for (const a of row.allergySummary) {
+      const prev = allEventsAllergyMap.get(a.key);
+      if (prev) prev.count += a.count;
+      else allEventsAllergyMap.set(a.key, { key: a.key, label: a.label, count: a.count });
+    }
+  }
+
   return {
     householdsTotal: households.length,
     confirmedHouseholds,
@@ -1607,7 +2055,33 @@ export async function computeWeddingCateringSummary(
     chauviharCount,
     beverageTotals,
     ageTotals,
-    perCeremony: Array.from(perCeremonyMap.values()),
+    dashboardAllCeremonies,
+    rsvpMenuConfig: {
+      foodOptions: configuredDietaryOptions.map((o) => ({
+        key: o.key,
+        label: o.label,
+        ...(o.isNonVeg ? { isNonVeg: true } : {}),
+      })),
+      barEnabled: Boolean(effectiveRsvp.beverageConfig?.enabled),
+      barLabel: String(effectiveRsvp.beverageConfig?.label || 'Drinks & Bar Preference'),
+      drinkOptions: configuredDrinkOptions,
+    },
+    rsvpConfig: {
+      configuredDietaryOptions,
+      barEnabled: Boolean(effectiveRsvp.beverageConfig?.enabled),
+      barLabel: String(effectiveRsvp.beverageConfig?.label || 'Drinks & Bar Preference'),
+      drinkOptions: configuredDrinkOptions,
+      allowMaybeRsvp: effectiveRsvp.allowMaybeRsvp !== false,
+    },
+    allergySummary: Array.from(globalAllergyMap.values()).sort((a, b) => b.count - a.count),
+    allEventsTotals: {
+      totalAttendingPlates: allEventsTotalPlates,
+      totalMaybePlates: allEventsTotalMaybePlates,
+      barPlatesCount: allEventsTotalBarPlates,
+      configuredDietaryCounts: allEventsConfiguredDietaryCounts,
+      allergySummary: Array.from(allEventsAllergyMap.values()).sort((a, b) => b.count - a.count),
+    },
+    perCeremony,
   };
 }
 
@@ -1637,11 +2111,10 @@ export async function generateSafeOperationalExport(input: {
       'Ceremony',
       'Phase',
       'Private',
-      'Attending Pax',
+      'Confirmed Pax',
       'Pending Pax',
-      'Declined Pax',
+      'Cancelled Pax',
       ...dynamicTagKeys.map((k) => sanitizeSpreadsheetCell(k)),
-      ...(summary.chauviharCount > 0 ? ['Chauvihar Early Meals'] : []),
       ...dynamicBeverageKeys.map((b) => sanitizeSpreadsheetCell(`Drink: ${b}`)),
       'Dietary Split Summary',
     ];
@@ -1650,10 +2123,9 @@ export async function generateSafeOperationalExport(input: {
       sanitizeSpreadsheetCell(c.phaseKey),
       c.isPrivate ? 'Yes' : 'No',
       String(c.attendingCount),
-      String(c.pendingCount),
+      String(c.pendingCount + c.maybeCount),
       String(c.declinedCount),
       ...dynamicTagKeys.map((k) => String(c.dietarySplit[k] || 0)),
-      ...(summary.chauviharCount > 0 ? [String(c.chauviharCount || 0)] : []),
       ...dynamicBeverageKeys.map((b) => String((c.beverageSplit || {})[b] || 0)),
       sanitizeSpreadsheetCell(
         Object.entries(c.dietarySplit)

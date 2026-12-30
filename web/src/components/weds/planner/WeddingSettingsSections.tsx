@@ -2001,30 +2001,17 @@ export function WeddingCatalogsSettingsSection() {
                     </button>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <WeddingTahoeToggle
-                    compact
-                    disabled={!isSuperAdmin}
-                    checked={d.enabled !== false}
-                    onChange={(v) =>
-                      setDietaryOptions((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, enabled: v } : item))
-                      )
-                    }
-                    label="Enabled"
-                  />
-                  <WeddingTahoeToggle
-                    compact
-                    disabled={!isSuperAdmin}
-                    checked={Boolean(d.isChauviharEarlyMeal)}
-                    onChange={(v) =>
-                      setDietaryOptions((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, isChauviharEarlyMeal: v } : item))
-                      )
-                    }
-                    label="Early Sunset"
-                  />
-                </div>
+                <WeddingTahoeToggle
+                  compact
+                  disabled={!isSuperAdmin}
+                  checked={d.enabled !== false}
+                  onChange={(v) =>
+                    setDietaryOptions((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, enabled: v } : item))
+                    )
+                  }
+                  label="Enabled"
+                />
               </div>
             ))}
           </div>
@@ -2049,7 +2036,6 @@ export function WeddingCatalogsSettingsSection() {
                         key: `diet_${Date.now()}`,
                         label,
                         enabled: true,
-                        isChauviharEarlyMeal: newDietJain,
                       },
                     ]);
                     setNewDietLabel('');
@@ -2061,12 +2047,6 @@ export function WeddingCatalogsSettingsSection() {
                   <span>Add</span>
                 </button>
               </div>
-              <WeddingTahoeToggle
-                compact
-                checked={newDietJain}
-                onChange={setNewDietJain}
-                label="Flag as Jain / Early Sunset meal for caterer split"
-              />
             </div>
           )}
         </div>

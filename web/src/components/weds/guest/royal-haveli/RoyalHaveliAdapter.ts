@@ -1667,15 +1667,16 @@ export function buildRoyalHaveliModel(params: {
     earlyArrivalRequested: Boolean(hhObj.earlyArrivalRequested),
     lateCheckoutRequested: Boolean(hhObj.lateCheckoutRequested),
     mealTagOptions:
-      Array.isArray(weddingObj.rsvpConfig?.mealTags) && weddingObj.rsvpConfig.mealTags.length > 0
-        ? weddingObj.rsvpConfig.mealTags
-        : Array.isArray(weddingObj.rsvpConfig?.mealOptions) && weddingObj.rsvpConfig.mealOptions.length > 0
-          ? weddingObj.rsvpConfig.mealOptions
-          : Array.isArray(weddingObj.rsvpConfig?.dietaryOptions) && weddingObj.rsvpConfig.dietaryOptions.length > 0
-            ? weddingObj.rsvpConfig.dietaryOptions
-                .filter((d) => d.enabled !== false)
-                .map((d) => d.label)
-            : ['Veg', 'Jain', 'No Onion Garlic', 'Non-Veg'],
+      Array.isArray(weddingObj.rsvpConfig?.dietaryOptions)
+        ? weddingObj.rsvpConfig.dietaryOptions
+            .filter((d) => d && d.enabled !== false)
+            .map((d) => String(d.label || '').trim())
+            .filter(Boolean)
+        : Array.isArray(weddingObj.rsvpConfig?.mealTags) && weddingObj.rsvpConfig.mealTags.length > 0
+          ? weddingObj.rsvpConfig.mealTags
+          : Array.isArray(weddingObj.rsvpConfig?.mealOptions) && weddingObj.rsvpConfig.mealOptions.length > 0
+            ? weddingObj.rsvpConfig.mealOptions
+            : ['Vegetarian', 'Non-Vegetarian'],
     rsvpConfig: {
       rsvpDeadline: weddingObj.rsvpConfig?.rsvpDeadline || null,
       dietaryOptions: Array.isArray(weddingObj.rsvpConfig?.dietaryOptions)
