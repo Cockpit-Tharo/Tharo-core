@@ -75,7 +75,7 @@ import {
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 import { WeddingOcrReviewPanel } from './WeddingOcrReviewPanel';
 import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
@@ -2451,7 +2451,7 @@ export function PlannerHouseholdsTab({
         </div>
 
         {/* Non-Blocking Right Split Inspector (Slate Operational Drawer) */}
-        <SalonSplitInspector
+        <WeddingSplitInspector
           isOpen={inspectorOpen}
           panelKey={activeDrawer === 'inspector' ? `hh-${selectedId}` : activeDrawer}
           onClose={closeDrawer}
@@ -4682,7 +4682,7 @@ export function PlannerHouseholdsTab({
               </div>
             </div>
           )}
-        </SalonSplitInspector>
+        </WeddingSplitInspector>
       </div>
 
       <TahoeConfirmPopover

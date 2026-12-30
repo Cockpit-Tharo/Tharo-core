@@ -662,25 +662,19 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           if (issData.escalatedToUrgent) {
             const issId = issData.issueId ? String(issData.issueId) : undefined;
             const famName = issData.familyName ? String(issData.familyName) : undefined;
-            dispatchBell(
-              'Urgent Issue Escalated',
-              `${famName ? `${famName}: ` : ''}${issData.title || 'An issue was escalated to Urgent.'}`,
-              'issues',
-              {
-                type: 'issue',
-                priority: 'urgent',
-                id: evId,
-                issueId: issId,
-                weddingId: parsed?.weddingId || activeWeddingId || undefined,
-                familyName: famName,
-              }
+            window.dispatchEvent(
+              new CustomEvent('tharo:wedding-issue-alert', {
+                detail: {
+                  id: evId,
+                  issueId: issId,
+                  weddingId: parsed?.weddingId || activeWeddingId || undefined,
+                  familyName: famName,
+                  title: 'Urgent Issue Escalated',
+                  body: issData.title || 'An issue was escalated to Urgent.',
+                  priority: 'urgent',
+                },
+              })
             );
-            setLiveToastNotice({
-              message: `Urgent issue: ${issData.title || 'Needs immediate attention'}`,
-              actionLabel: 'Open Issue',
-              targetTab: 'dashboard',
-              issueId: issId,
-            } as any);
           }
           window.dispatchEvent(new CustomEvent('tharo:wedding-issues-updated'));
           refresh();
@@ -691,25 +685,19 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           const issId = issData.issueId ? String(issData.issueId) : undefined;
           const famName = issData.familyName ? String(issData.familyName) : undefined;
           const isUrgent = issData.priority === 'urgent';
-          dispatchBell(
-            isUrgent ? 'Urgent Guest Issue' : 'New Guest Issue',
-            `${famName ? `${famName}: ` : ''}${issData.title || 'A guest issue was logged and needs attention.'}`,
-            'issues',
-            {
-              type: 'issue',
-              priority: isUrgent ? 'urgent' : 'high',
-              id: evId,
-              issueId: issId,
-              weddingId: parsed?.weddingId || activeWeddingId || undefined,
-              familyName: famName,
-            }
+          window.dispatchEvent(
+            new CustomEvent('tharo:wedding-issue-alert', {
+              detail: {
+                id: evId,
+                issueId: issId,
+                weddingId: parsed?.weddingId || activeWeddingId || undefined,
+                familyName: famName,
+                title: isUrgent ? 'Urgent Guest Issue' : 'New Guest Issue',
+                body: issData.title || 'A guest issue was logged and needs attention.',
+                priority: isUrgent ? 'urgent' : 'high',
+              },
+            })
           );
-          setLiveToastNotice({
-            message: `${isUrgent ? 'Urgent issue' : 'New guest issue'}: ${issData.title || 'Needs attention'}`,
-            actionLabel: 'Open Issue',
-            targetTab: 'dashboard',
-            issueId: issId,
-          } as any);
           window.dispatchEvent(new CustomEvent('tharo:wedding-issues-updated'));
           refresh();
           break;
@@ -1391,7 +1379,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
     return (
       <div
-        id={standaloneMode ? 'wedding-os-workspace' : undefined}
+        id={standaloneMode ? 'wedding-subview-surface' : undefined}
         data-wedding-surface="true"
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
@@ -1584,9 +1572,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             )}
         </header>
 
-        {/* ── WEDDING WORKSPACE ROOT + SCROLLABLE BODY (Matches #salon-os-workspace 1:1) ── */}
+        {/* ── WEDDING SUBVIEW SURFACE (sits inside #wedding-os-workspace directly below page header) ── */}
         <div
-          id="wedding-os-workspace"
+          id="wedding-subview-surface"
           data-wedding-surface="true"
           data-tharo-workspace="true"
           data-salon-mint-selects="true"

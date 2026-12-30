@@ -65,7 +65,7 @@ import {
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -2096,7 +2096,7 @@ export function WeddingRoomsView({
         </div>
 
         {/* Right Split Inspector: View Room / Edit Room / Add Range / Needs Room Queue */}
-        <SalonSplitInspector
+        <WeddingSplitInspector
           isOpen={drawerMode !== null}
           panelKey={`${drawerMode}-${selectedRoomId || 'none'}`}
           onClose={() => setDrawerMode(null)}
@@ -2631,7 +2631,7 @@ export function WeddingRoomsView({
               </div>
             </div>
           )}
-        </SalonSplitInspector>
+        </WeddingSplitInspector>
       </div>
 
       <TahoeConfirmPopover

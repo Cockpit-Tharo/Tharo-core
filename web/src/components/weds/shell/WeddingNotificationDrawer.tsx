@@ -21,7 +21,6 @@ import {
   Check,
   MessageSquare,
   PhoneMissed,
-  AlertTriangle,
   Wallet,
   Sparkles,
   Volume2,
@@ -67,7 +66,6 @@ export interface WeddingNotificationDrawerProps {
 const FILTER_TABS: Array<{ id: NotificationFilterTab; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'chats', label: 'Chats' },
-  { id: 'issues', label: 'Issues' },
   { id: 'system', label: 'System' },
 ];
 
@@ -91,28 +89,13 @@ interface ChannelVisuals {
  */
 function getChannelVisuals(
   type: WeddingAppNotification['type'],
-  sourceApp?: string,
-  isResolved?: boolean
+  sourceApp?: string
 ): ChannelVisuals {
   if (type === 'system' && sourceApp === 'suggestions') {
     return {
       displayName: 'Suggestions',
       solidSquircleClass: 'bg-amber-500 text-white shadow-[0_2px_6px_rgba(245,158,11,0.28)]',
       Icon: Sparkles,
-    };
-  }
-  if (type === 'issue' || sourceApp === 'wedding_issues') {
-    if (isResolved) {
-      return {
-        displayName: 'Guest Issues',
-        solidSquircleClass: 'bg-slate-400/90 dark:bg-zinc-600 text-white shadow-none',
-        Icon: Check,
-      };
-    }
-    return {
-      displayName: 'Guest Issues',
-      solidSquircleClass: 'bg-amber-600 text-white shadow-[0_2px_6px_rgba(217,119,6,0.28)]',
-      Icon: AlertTriangle,
     };
   }
   if (sourceApp === 'wedding_os') {
@@ -484,7 +467,7 @@ export function WeddingNotificationDrawer({
       if (!notif.read) onMarkAsRead(notif.id);
       if (notif.actionTab) {
         onNotificationClick?.(notif);
-      } else if (onNotificationClick && (notif.type === 'message' || notif.type === 'issue')) {
+      } else if (onNotificationClick && notif.type === 'message') {
         onNotificationClick(notif);
       } else {
         const customerKey = notif.customerId || notif.phone;
@@ -749,11 +732,11 @@ export function WeddingNotificationDrawer({
                   </div>
                 </div>
 
-                  {/* Row 2: Floating Tier-4 Liquid Glass Segmented Capsule (All | Chats | Issues | System) */}
+                  {/* Row 2: Floating Tier-4 Liquid Glass Segmented Capsule (All | Chats | System) */}
                   <div
                     role="tablist"
                     aria-label="Filter notifications by category"
-                    className={`grid grid-cols-4 p-0.5 rounded-full ${
+                    className={`grid grid-cols-3 p-0.5 rounded-full ${
                       isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight
                     }`}
                   >
@@ -909,7 +892,7 @@ export function WeddingNotificationDrawer({
                         }`}
                       >
                         {activeFilter === 'all'
-                          ? 'Incoming guest messages, issues, and updates appear here.'
+                          ? 'Incoming guest messages and updates appear here.'
                           : 'Switch to All to see notifications from other categories.'}
                       </p>
                     </motion.div>
@@ -1203,7 +1186,7 @@ const SingleNotificationCard = memo(function SingleNotificationCard({
   hasUrgentInStack = false,
 }: SingleNotificationCardProps) {
   const isResolved = Boolean(notif.isResolved);
-  const { displayName, solidSquircleClass, Icon } = getChannelVisuals(notif.type, notif.sourceApp, isResolved);
+  const { displayName, solidSquircleClass, Icon } = getChannelVisuals(notif.type, notif.sourceApp);
   const isUnread = isStackSummary ? stackUnreadCount > 0 : !notif.read;
   const isUrgent =
     !isResolved &&

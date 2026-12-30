@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   PanelLeft,
   Search,
@@ -19,6 +20,11 @@ import {
 import { PipoAIIcon } from '@/components/pipo/PipoAIIcon';
 import { WeddingReadOnlyGuard } from '@/components/weds/planner/WeddingFormControls';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import {
+  WEDDING_COMPANION_INNER_WIDTH_CLASS,
+  getWeddingCompanionDrawerMotion,
+  useWeddingDesktopViewport,
+} from '@/components/weds/planner/WeddingSplitInspector';
 import styles from '@/components/layout/TahoeShell.module.css';
 
 interface WeddingPipoSuggestedAction {
@@ -156,6 +162,8 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
 
   const feedEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const isDesktop = useWeddingDesktopViewport();
+  const drawerMotion = getWeddingCompanionDrawerMotion(isDesktop);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -415,17 +423,24 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
       );
 
   return (
-    <aside
-      aria-label="Wedding Pipo AI Copilot"
-      data-testid="pipo-ai-drawer"
-      data-tahoe-tooltip-scope="true"
-      data-open={isOpen ? 'true' : 'false'}
-      className={`fixed top-[calc(54px+env(safe-area-inset-top))] lg:top-0 right-0 bottom-[var(--keyboard-inset,0px)] lg:static flex flex-col shrink-0 h-[calc(100dvh-54px-env(safe-area-inset-top)-var(--keyboard-inset,0px))] lg:h-full select-none z-[115] lg:z-20 pb-[env(safe-area-inset-bottom)] lg:pb-0 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        isOpen
-          ? 'w-full sm:w-[348px] xl:w-[368px] opacity-100 pointer-events-auto'
-          : 'w-0 opacity-0 border-l-0 overflow-hidden pointer-events-none'
-      } ${isDarkMode ? styles.pipoDrawerDark : styles.pipoDrawerLight}`}
-    >
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.aside
+            key="wedding-pipo-ai-drawer"
+            aria-label="Wedding Pipo AI Copilot"
+            data-testid="pipo-ai-drawer"
+            data-tahoe-tooltip-scope="true"
+            data-open="true"
+            initial={drawerMotion.initial}
+            animate={drawerMotion.animate}
+            exit={drawerMotion.exit}
+            transition={drawerMotion.transition}
+            className={`${drawerMotion.asideClass} z-[115] ${
+              isDarkMode ? styles.pipoDrawerDark : styles.pipoDrawerLight
+            }`}
+          >
+            <div className={`${WEDDING_COMPANION_INNER_WIDTH_CLASS} h-full flex flex-col shrink-0 overflow-hidden`}>
       <div className="h-11 px-2.5 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/[0.08] shrink-0">
         <div className="flex items-center gap-1 min-w-0">
           <button
@@ -832,7 +847,11 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
             ? 'Read-only access: Pipo can answer operational queries without making edits.'
             : 'Staged broadcasts or updates always preview before sending.'}
         </p>
-      </div>
-    </aside>
+            </div>
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+    </MotionConfig>
   );
 };

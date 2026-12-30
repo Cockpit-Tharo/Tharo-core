@@ -19,7 +19,7 @@ import {
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   WEDDING_SLATE_INPUT_CLASS,
@@ -437,7 +437,7 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
   const totalPages = Math.max(1, Math.ceil(logsTotal / 12));
 
   return (
-    <SalonSplitInspector
+    <WeddingSplitInspector
       isOpen={isOpen}
       panelKey={mode === 'create' ? 'create-rule' : rule ? `rule-${rule._id}` : null}
       onClose={onClose}
@@ -1115,6 +1115,6 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
           )}
         </div>
       )}
-    </SalonSplitInspector>
+    </WeddingSplitInspector>
   );
 };

@@ -20,7 +20,7 @@ import {
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl, buildWeddingHref } from '@/weds/lib/routing';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 
 interface WeddingShareLinksDrawerProps {
   isOpen: boolean;
@@ -211,7 +211,7 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
   };
 
   return (
-    <SalonSplitInspector
+    <WeddingSplitInspector
       isOpen={isOpen}
       panelKey={`wedding-share-links-${String(wedding._id || slug)}`}
       onClose={onClose}
@@ -611,6 +611,6 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
           </section>
         </div>
       </div>
-    </SalonSplitInspector>
+    </WeddingSplitInspector>
   );
 };

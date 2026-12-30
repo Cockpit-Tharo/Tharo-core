@@ -7,6 +7,18 @@ const WEDDING_CUSTOM_NOTIFICATIONS_KEY = 'tharo_custom_notifications_wedding_os_
 const WEDDING_READ_IDS_STORAGE_KEY = 'tharo_wedding_read_notif_ids_v1';
 const WEDDING_DISMISSED_IDS_STORAGE_KEY = 'tharo_wedding_dismissed_notif_ids_v1';
 
+function isLegacyIssueNotification(raw: any): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const id = String(raw.id || '');
+  return (
+    raw.type === 'issue' ||
+    raw.sourceApp === 'wedding_issues' ||
+    raw.actionSubTab === 'issues' ||
+    Boolean(raw.issueId) ||
+    id.startsWith('wed_iss_')
+  );
+}
+
 function readPersistedWeddingNotifications(): WeddingAppNotification[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -14,11 +26,13 @@ function readPersistedWeddingNotifications(): WeddingAppNotification[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as Array<Omit<WeddingAppNotification, 'timestamp'> & { timestamp: string }>;
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((item) => ({
-      ...item,
-      timestamp: new Date(item.timestamp),
-      persist: true,
-    }));
+    return parsed
+      .filter((item) => !isLegacyIssueNotification(item))
+      .map((item) => ({
+        ...item,
+        timestamp: new Date(item.timestamp),
+        persist: true,
+      }));
   } catch {
     return [];
   }
@@ -27,7 +41,7 @@ function readPersistedWeddingNotifications(): WeddingAppNotification[] {
 function writePersistedWeddingNotifications(list: WeddingAppNotification[]): void {
   if (typeof window === 'undefined') return;
   try {
-    const persistable = list.filter((item) => item.persist);
+    const persistable = list.filter((item) => item.persist && !isLegacyIssueNotification(item));
     localStorage.setItem(WEDDING_CUSTOM_NOTIFICATIONS_KEY, JSON.stringify(persistable));
   } catch {
     // Ignore storage quota errors
@@ -81,6 +95,10 @@ function playSyntheticChime() {
   }
 }
 
+export function playWeddingAlertChime() {
+  playSyntheticChime();
+}
+
 function readWeddingIdSet(storageKey: string): Set<string> {
   if (typeof window === 'undefined') return new Set();
   try {
@@ -113,8 +131,6 @@ function mapWeddingActionToSubTab(action: string, entityType?: string): string {
   if (action.startsWith('rsvp.') || action.startsWith('host.guest') || action.startsWith('family_')) {
     return 'households';
   }
-  if (action.startsWith('issue.')) return 'issues';
-  if (entityType === 'issue') return 'issues';
   if (entityType === 'ceremony') return 'ceremonies';
   return 'dashboard';
 }
@@ -174,31 +190,17 @@ export function useWeddingNotifications() {
         return;
       }
 
+      if (isLegacyIssueNotification(item)) return;
+
       const newNotif: WeddingAppNotification = {
         ...item,
         sourceApp: item.sourceApp || 'wedding_os',
         id: targetId,
         timestamp: new Date(),
-        read: Boolean(item.isResolved),
+        read: false,
       };
 
       setNotifications((prev) => {
-        if (newNotif.issueId) {
-          const existingIdx = prev.findIndex((existing) => existing.issueId === newNotif.issueId);
-          if (existingIdx >= 0) {
-            const existing = prev[existingIdx];
-            const isResolved = Boolean(newNotif.isResolved);
-            const updated: WeddingAppNotification = {
-              ...existing,
-              ...newNotif,
-              id: existing.id,
-              read: isResolved ? true : false,
-            };
-            const next = [updated, ...prev.filter((_, i) => i !== existingIdx)].slice(0, 120);
-            writePersistedWeddingNotifications(next);
-            return next;
-          }
-        }
         if (item.id && prev.some((existing) => existing.id === item.id)) {
           return prev;
         }
@@ -240,7 +242,7 @@ export function useWeddingNotifications() {
     []
   );
 
-  // Hydrate real ActivityLog + canonical WeddingGuestIssue records & subscribe to live Wedding SSE events
+  // Hydrate real ActivityLog records & subscribe to live non-issue Wedding SSE events
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let cancelled = false;
@@ -250,24 +252,19 @@ export function useWeddingNotifications() {
       try {
         const readIds = readWeddingIdSet(WEDDING_READ_IDS_STORAGE_KEY);
         const dismissedIds = readWeddingIdSet(WEDDING_DISMISSED_IDS_STORAGE_KEY);
-        const [actRes, issRes] = await Promise.allSettled([
-          fetch(`${apiBase}/api/wedding/planner/notifications?limit=30`, {
-            credentials: 'include',
-          }),
-          fetch(`${apiBase}/api/wedding/planner/issues?limit=120`, {
-            credentials: 'include',
-          }),
-        ]);
+        const actRes = await fetch(`${apiBase}/api/wedding/planner/notifications?limit=30`, {
+          credentials: 'include',
+        });
 
         const activityMapped: WeddingAppNotification[] = [];
-        if (actRes.status === 'fulfilled' && actRes.value.ok && !cancelled) {
-          const json = await actRes.value.json();
+        if (actRes.ok && !cancelled) {
+          const json = await actRes.json();
           const rows: any[] = Array.isArray(json?.notifications) ? json.notifications : [];
           for (const row of rows) {
             const actId = `wed_act_${row.id}`;
             if (dismissedIds.has(actId)) continue;
             const actionStr = String(row.action || '');
-            // Issue records are hydrated authoritatively from GET /planner/issues (deduped by issueId)
+            // Guest Issues live exclusively in the header Issues badge, Issues Drawer & transient Issue popups
             const isIssue =
               actionStr.startsWith('issue.') ||
               row.entityType === 'issue' ||
@@ -297,72 +294,14 @@ export function useWeddingNotifications() {
           }
         }
 
-        const issueMapped: WeddingAppNotification[] = [];
-        if (issRes.status === 'fulfilled' && issRes.value.ok && !cancelled) {
-          const json = await issRes.value.json();
-          const rows: any[] = Array.isArray(json?.issues) ? json.issues : [];
-          // Active (`open`/`in_progress`/`urgent`) first, then muted `resolved` history
-          const sortedIssues = [...rows].sort((a, b) => {
-            const aRes = a.status === 'resolved' ? 1 : 0;
-            const bRes = b.status === 'resolved' ? 1 : 0;
-            if (aRes !== bRes) return aRes - bRes;
-            const aUrg = a.priority === 'urgent' && aRes === 0 ? 0 : 1;
-            const bUrg = b.priority === 'urgent' && bRes === 0 ? 0 : 1;
-            if (aUrg !== bUrg) return aUrg - bUrg;
-            return new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime();
-          });
-          for (const iss of sortedIssues) {
-            const issueId = String(iss._id);
-            const notifId = `wed_iss_${issueId}`;
-            if (dismissedIds.has(notifId)) continue;
-            const isResolved = iss.status === 'resolved';
-            const isUrgent = !isResolved && iss.priority === 'urgent';
-            const statusText =
-              iss.status === 'resolved'
-                ? 'Resolved'
-                : iss.status === 'in_progress'
-                ? 'In Progress'
-                : 'Open';
-            const famPrefix = iss.familyName ? `${iss.familyName} · ` : '';
-            issueMapped.push({
-              id: notifId,
-              type: 'issue',
-              sourceApp: 'wedding_issues',
-              category: 'Guest Issues',
-              title: isResolved
-                ? `Resolved · ${statusText}`
-                : isUrgent
-                ? `Urgent · ${statusText}`
-                : statusText,
-              body: `${famPrefix}${String(iss.title || 'Guest issue')}`,
-              timestamp: new Date(
-                (isResolved ? iss.resolvedAt : null) || iss.updatedAt || iss.createdAt || Date.now()
-              ),
-              // Resolved issues NEVER inflate the Bell unread badge
-              read: isResolved ? true : readIds.has(notifId),
-              actionTab: 'wedding_os',
-              actionSubTab: 'issues',
-              issueId,
-              weddingId: iss.weddingId ? String(iss.weddingId) : undefined,
-              familyName: iss.familyName ? String(iss.familyName) : undefined,
-              priorityLevel: isUrgent ? 'urgent' : 'normal',
-              isResolved,
-              priority: isResolved ? 'normal' : isUrgent ? 'urgent' : 'high',
-              persist: false,
-            });
-          }
-        }
-
         if (!cancelled) {
           setNotifications((prev) => {
-            const hydratedIssueIds = new Set(issueMapped.map((i) => i.issueId).filter(Boolean));
             const keepOther = prev.filter((n) => {
-              if (n.id.startsWith('wed_act_') || n.id.startsWith('wed_iss_')) return false;
+              if (n.id.startsWith('wed_act_') || isLegacyIssueNotification(n)) return false;
               if (dismissedIds.has(n.id)) return false;
-              if (n.issueId && hydratedIssueIds.has(n.issueId)) return false;
               return true;
             });
-            return [...issueMapped, ...activityMapped, ...keepOther].slice(0, 120);
+            return [...activityMapped, ...keepOther].slice(0, 120);
           });
         }
       } catch {
@@ -371,11 +310,10 @@ export function useWeddingNotifications() {
     };
 
     void hydrateWeddingNotifications();
-    const onRefreshIssues = () => {
+    const onActiveWeddingChanged = () => {
       void hydrateWeddingNotifications();
     };
-    window.addEventListener('tharo:wedding-issues-updated', onRefreshIssues);
-    window.addEventListener('tharo:wedding-active-changed', onRefreshIssues);
+    window.addEventListener('tharo:wedding-active-changed', onActiveWeddingChanged);
 
     const onWeddingLiveNotif = (ev: Event) => {
       const detail = (ev as CustomEvent<any>)?.detail;
@@ -383,40 +321,25 @@ export function useWeddingNotifications() {
       const isReplyTarget = detail.actionTab === 'chats' || detail.actionSubTab === 'triage';
       const isIssueTarget =
         detail.type === 'issue' || detail.actionSubTab === 'issues' || Boolean(detail.issueId);
-      const issueId = detail.issueId ? String(detail.issueId) : undefined;
+      if (isIssueTarget) return;
       const nextId =
-        isIssueTarget && issueId
-          ? `wed_iss_${issueId}`
-          : detail.id || `wed_sse_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const isResolved =
-        Boolean(detail.isResolved) ||
-        detail.status === 'resolved' ||
-        detail.priority === 'low';
+        detail.id || `wed_sse_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       pushNotification({
         id: nextId,
-        type: isIssueTarget ? 'issue' : detail.type === 'message' || isReplyTarget ? 'message' : 'system',
-        sourceApp: isIssueTarget ? 'wedding_issues' : 'wedding_os',
-        category: isIssueTarget ? 'Guest Issues' : detail.category || 'Event Planner OS · Live',
+        type: detail.type === 'message' || isReplyTarget ? 'message' : 'system',
+        sourceApp: 'wedding_os',
+        category: detail.category || 'Event Planner OS · Live',
         title: detail.title,
         body: detail.body || '',
         actionTab: isReplyTarget ? 'chats' : 'wedding_os',
-        actionSubTab: isIssueTarget
-          ? 'issues'
-          : isReplyTarget
-          ? undefined
-          : detail.actionSubTab || 'dashboard',
-        issueId,
+        actionSubTab: isReplyTarget ? undefined : detail.actionSubTab || 'dashboard',
         weddingId: detail.weddingId ? String(detail.weddingId) : undefined,
-        familyName: detail.familyName ? String(detail.familyName) : undefined,
-        priorityLevel: !isResolved && detail.priority === 'urgent' ? 'urgent' : 'normal',
-        isResolved,
-        priority: isResolved
-          ? 'normal'
-          : detail.priority === 'urgent'
-          ? 'urgent'
-          : detail.priority === 'high'
-          ? 'high'
-          : 'normal',
+        priority:
+          detail.priority === 'urgent'
+            ? 'urgent'
+            : detail.priority === 'high'
+            ? 'high'
+            : 'normal',
         persist: false,
       });
     };
@@ -425,8 +348,7 @@ export function useWeddingNotifications() {
     return () => {
       cancelled = true;
       window.removeEventListener('tharo:wedding-notification', onWeddingLiveNotif);
-      window.removeEventListener('tharo:wedding-issues-updated', onRefreshIssues);
-      window.removeEventListener('tharo:wedding-active-changed', onRefreshIssues);
+      window.removeEventListener('tharo:wedding-active-changed', onActiveWeddingChanged);
     };
   }, [pushNotification]);
 

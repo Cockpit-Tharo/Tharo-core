@@ -32,7 +32,7 @@ import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -1132,7 +1132,7 @@ export function WeddingBroadcastView({
             </div>
 
             {/* Right Split Inspector: Delivery Funnel + Audit Table + Smart Retargeting */}
-            <SalonSplitInspector
+            <WeddingSplitInspector
               isOpen={inspectorOpen}
               panelKey={selectedPipelineItem?.id || null}
               onClose={() => setSelectedPipelineItem(null)}
@@ -1347,7 +1347,7 @@ export function WeddingBroadcastView({
                   </div>
                 </div>
               )}
-            </SalonSplitInspector>
+            </WeddingSplitInspector>
           </div>
         </>
       ) : (

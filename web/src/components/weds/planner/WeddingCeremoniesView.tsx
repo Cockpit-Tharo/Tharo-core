@@ -64,7 +64,7 @@ import {
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
@@ -2483,7 +2483,7 @@ export function WeddingCeremoniesView({
           </div>
         </div>
 
-        <SalonSplitInspector
+        <WeddingSplitInspector
           isOpen={drawerMode !== null}
           panelKey={`${drawerMode}-${editingId || 'new'}`}
           onClose={() => setDrawerMode(null)}
@@ -3068,7 +3068,7 @@ export function WeddingCeremoniesView({
             />
           </div>
           )}
-        </SalonSplitInspector>
+        </WeddingSplitInspector>
         <WeddingAnchoredPopover
           open={Boolean(catererMenuAnchorEl) && Boolean(fullCatererUrl)}
           anchorEl={catererMenuAnchorEl}

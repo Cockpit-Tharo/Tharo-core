@@ -1,16 +1,12 @@
 import type { AppNotification } from '@/hooks/useNotificationManager';
 
-export type WeddingAppNotification = Omit<AppNotification, 'type'> & {
-  type: AppNotification['type'] | 'issue';
-  issueId?: string;
+export type WeddingAppNotification = AppNotification & {
   weddingId?: string;
-  familyName?: string;
-  priorityLevel?: 'normal' | 'urgent';
   isResolved?: boolean;
 };
 
 export type DateSectionKey = 'today' | 'yesterday' | 'earlier_this_week' | 'older';
-export type NotificationFilterTab = 'all' | 'chats' | 'issues' | 'system';
+export type NotificationFilterTab = 'all' | 'chats' | 'system';
 
 export interface NotificationGroup {
   id: string;
@@ -80,8 +76,6 @@ export function getSourceAppKey(item: WeddingAppNotification): string {
       return 'whatsapp';
     case 'call':
       return 'calls';
-    case 'issue':
-      return 'issues';
     case 'wallet':
       return 'billing';
     case 'system':
@@ -96,8 +90,6 @@ export function getSourceDisplayName(type: WeddingAppNotification['type']): stri
       return 'WhatsApp';
     case 'call':
       return 'Call Log';
-    case 'issue':
-      return 'Guest Issues';
     case 'wallet':
       return 'Billing';
     case 'system':
@@ -128,7 +120,6 @@ export function matchesFilterTab(
 ): boolean {
   if (filter === 'all') return true;
   if (filter === 'chats') return item.type === 'message' || item.type === 'call';
-  if (filter === 'issues') return item.type === 'issue';
   if (filter === 'system') return item.type === 'system' || item.type === 'wallet';
   return true;
 }
@@ -204,14 +195,9 @@ export function buildNotificationSections(
   const filtered = notifications.filter((item) => matchesFilterTab(item, filter));
   if (filtered.length === 0) return [];
 
-  const sorted = [...filtered].sort((a, b) => {
-    if (filter === 'issues') {
-      const aRes = a.isResolved ? 1 : 0;
-      const bRes = b.isResolved ? 1 : 0;
-      if (aRes !== bRes) return aRes - bRes;
-    }
-    return toValidDate(b.timestamp).getTime() - toValidDate(a.timestamp).getTime();
-  });
+  const sorted = [...filtered].sort(
+    (a, b) => toValidDate(b.timestamp).getTime() - toValidDate(a.timestamp).getTime()
+  );
 
   const sectionBuckets: Record<DateSectionKey, InternalBucket[]> = {
     today: [],

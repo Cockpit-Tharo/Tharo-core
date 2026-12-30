@@ -62,7 +62,7 @@ import {
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 import { WeddingOcrReviewPanel } from './WeddingOcrReviewPanel';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
@@ -2060,7 +2060,7 @@ export function WeddingPickupsView({
         </div>
 
         {/* Right Split Inspector */}
-        <SalonSplitInspector
+        <WeddingSplitInspector
           isOpen={isInspectorOpen}
           panelKey={
             inspectorMode === 'view_batch'
@@ -2407,7 +2407,7 @@ export function WeddingPickupsView({
               />
             </div>
           )}
-        </SalonSplitInspector>
+        </WeddingSplitInspector>
       </div>
     </div>
   );

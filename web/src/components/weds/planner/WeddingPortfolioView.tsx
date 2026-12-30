@@ -67,7 +67,7 @@ import {
   SalonInspectorOverviewCard,
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -2419,7 +2419,7 @@ export function WeddingPortfolioView({
         </div>
 
         {/* Right Split Inspector: List View Viewing Drawer (with Edit & Delete), Create Wedding, or Edit Wedding */}
-        <SalonSplitInspector
+        <WeddingSplitInspector
           isOpen={rightDrawer !== null}
           panelKey={
             rightDrawer === 'view'
@@ -2799,7 +2799,7 @@ export function WeddingPortfolioView({
               />
             </WeddingReadOnlyGuard>
           ) : null}
-        </SalonSplitInspector>
+        </WeddingSplitInspector>
 
         <TahoeConfirmPopover
           open={Boolean(deleteTarget)}

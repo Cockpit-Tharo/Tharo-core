@@ -60,7 +60,7 @@ import {
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { getWeddingStatusClass } from './WeddingStatusTheme';
@@ -1839,7 +1839,7 @@ export function WeddingContactsView({
         </div>
 
         {/* Right Split Inspector: View / Edit / Import / Promote / Add */}
-        <SalonSplitInspector
+        <WeddingSplitInspector
           isOpen={drawerMode !== null}
           onClose={() => requestDiscardIfEditingDirty(() => setDrawerMode(null))}
           size="standard"
@@ -2158,7 +2158,7 @@ export function WeddingContactsView({
             />
           )}
           </div>
-        </SalonSplitInspector>
+        </WeddingSplitInspector>
       </div>
 
       <TahoeConfirmPopover

@@ -11,6 +11,9 @@
 .dark #wedding-os-workspace .salon-tahoe-grid-card:not(.salon-card-selected),
 .dark #wedding-os-workspace .salon-tahoe-table-shell,
 .dark #wedding-os-workspace .salon-tahoe-toolbar,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-grid-card:not(.salon-card-selected),
+.dark [data-wedding-os-shell="true"] .salon-tahoe-table-shell,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-toolbar,
 .dark #wedding-chats-workspace .salon-tahoe-grid-card:not(.salon-card-selected),
 .dark #wedding-chats-workspace .salon-tahoe-table-shell,
 .dark #wedding-chats-workspace .salon-tahoe-toolbar,
@@ -22,6 +25,7 @@
 }
 
 .dark #wedding-os-workspace .salon-tahoe-grid-card:not(.salon-card-selected):hover,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-grid-card:not(.salon-card-selected):hover,
 .dark #wedding-chats-workspace .salon-tahoe-grid-card:not(.salon-card-selected):hover,
 .dark [data-wedding-surface="true"] .salon-tahoe-grid-card:not(.salon-card-selected):hover {
   background-color: #181920;
@@ -29,6 +33,8 @@
 
 .dark #wedding-os-workspace .salon-tahoe-grid-card.salon-card-selected,
 .dark #wedding-os-workspace .salon-tahoe-atlas-tile.salon-card-selected,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-grid-card.salon-card-selected,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-atlas-tile.salon-card-selected,
 .dark [data-wedding-surface="true"] .salon-tahoe-grid-card.salon-card-selected,
 .dark [data-wedding-surface="true"] .salon-tahoe-atlas-tile.salon-card-selected {
   background-color: #202227;
@@ -39,6 +45,7 @@
 }
 
 .dark #wedding-os-workspace .salon-tahoe-inset-well,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-inset-well,
 .dark #wedding-chats-workspace .salon-tahoe-inset-well,
 .dark [data-wedding-surface="true"] .salon-tahoe-inset-well {
   background-color: #17181b;
@@ -46,6 +53,7 @@
 }
 
 .dark #wedding-os-workspace .salon-tahoe-control-pill,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-control-pill,
 .dark #wedding-chats-workspace .salon-tahoe-control-pill,
 .dark [data-wedding-surface="true"] .salon-tahoe-control-pill {
   background-color: #1c1c22;
@@ -53,6 +61,7 @@
 }
 
 .dark #wedding-os-workspace .salon-tahoe-control-pill:hover,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-control-pill:hover,
 .dark #wedding-chats-workspace .salon-tahoe-control-pill:hover,
 .dark [data-wedding-surface="true"] .salon-tahoe-control-pill:hover {
   background-color: #202227;

@@ -37,7 +37,7 @@ import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from '../planner/WeddingSplitInspector';
 import {
   paginateSalonItems,
   SalonListPagination,
@@ -430,7 +430,7 @@ export function WeddingChatsView({
       className="flex-1 min-w-0 min-h-0 flex h-full overflow-hidden bg-transparent relative"
     >
       <div
-        id="wedding-os-workspace"
+        id="wedding-chats-workspace"
         data-wedding-chats-workspace="true"
         data-wedding-surface="true"
         data-tharo-workspace="true"
@@ -1502,7 +1502,7 @@ export function WeddingChatsView({
       </section>
 
       {/* ── COLUMN 3: CLOSED-BY-DEFAULT FAMILY DRAWER (Adaptive 3-Pane / Floating Overlay Parity) ── */}
-      <SalonSplitInspector
+      <WeddingSplitInspector
         isOpen={drawerOpen && Boolean(activeThread) && !useFloatingDrawerOverlay && !compactDrawerMode}
         panelKey={activeThread ? `chat-family-${activeThread.key}` : 'closed'}
         onClose={() => setDrawerOpen(false)}
@@ -1511,7 +1511,7 @@ export function WeddingChatsView({
         ariaLabel="Family chat details and RSVP drawer"
       >
         {familyDrawerBody}
-      </SalonSplitInspector>
+      </WeddingSplitInspector>
 
       {(useFloatingDrawerOverlay || compactDrawerMode) && (
         <MotionConfig reducedMotion="user">

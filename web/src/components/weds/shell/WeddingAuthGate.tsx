@@ -181,7 +181,8 @@ export const WeddingAuthGate: React.FC<WeddingAuthGateProps> = ({
 
   return (
     <div
-      id="wedding-os-workspace"
+      id="wedding-shell-root"
+      data-wedding-os-shell="true"
       data-wedding-surface="true"
       data-tharo-workspace="true"
       data-salon-mint-selects="true"

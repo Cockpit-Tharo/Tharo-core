@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   AlertCircle,
   CheckCircle2,
@@ -30,6 +32,12 @@ import {
   type GuestIssueCategoryValue,
 } from './WeddingStatusTheme';
 import { useActiveWeddingBundle } from './weddingTopBarShared';
+import {
+  WEDDING_COMPANION_INNER_WIDTH_CLASS,
+  getWeddingCompanionDrawerMotion,
+  useWeddingDesktopViewport,
+} from './WeddingSplitInspector';
+import styles from '@/components/layout/TahoeShell.module.css';
 
 export interface WeddingGuestIssueItem {
   _id: string;
@@ -70,6 +78,7 @@ export interface WeddingGuestIssuesPanelProps {
   onClearContext?: () => void;
   /** Which docked right-hand split panel is open (`none` | `pipo` | `whatsapp`) so floating Issues sits flush left of it without 3-column crush */
   dockedRightPanel?: 'none' | 'pipo' | 'whatsapp';
+  isDarkMode?: boolean;
 }
 
 export function WeddingGuestIssuesPanel({
@@ -89,6 +98,7 @@ export function WeddingGuestIssuesPanel({
   onCountChange,
   onClearContext,
   dockedRightPanel = 'none',
+  isDarkMode = false,
 }: WeddingGuestIssuesPanelProps) {
   const { subscribeToWeddingSse } = useActiveWeddingBundle({ skipCoreData: true });
   const [issues, setIssues] = useState<WeddingGuestIssueItem[]>([]);
@@ -127,6 +137,24 @@ export function WeddingGuestIssuesPanel({
   } | null>(null);
   const [pulsingIssueId, setPulsingIssueId] = useState<string | null>(null);
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const isDesktop = useWeddingDesktopViewport();
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
+  const presentationMode: 'docked' | 'floating' | 'sheet' = !isDesktop
+    ? 'sheet'
+    : dockedRightPanel !== 'none'
+      ? 'floating'
+      : 'docked';
+
+  // Auto-dismiss any floating Add/Edit/View drawer so floating Issues never stacks atop it beside Pipo/WhatsApp
+  useEffect(() => {
+    if (!isOpen || presentationMode !== 'floating' || typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('tharo:wedding-close-floating-inspectors'));
+  }, [isOpen, presentationMode]);
 
   const loadIssues = useCallback(async () => {
     if (!weddingId) {
@@ -406,8 +434,6 @@ export function WeddingGuestIssuesPanel({
     }
   };
 
-  if (!isOpen) return null;
-
   const openCount = issues.filter((i) => i.status !== 'resolved').length;
   const scopedLabel = initialHouseholdId
     ? householdNameMap.get(String(initialHouseholdId)) || 'Selected Family'
@@ -415,25 +441,12 @@ export function WeddingGuestIssuesPanel({
     ? roomLabelMap.get(String(initialRoomId)) || 'Selected Room'
     : null;
 
-  const floatingRightOffsetClass =
-    dockedRightPanel === 'whatsapp'
-      ? 'lg:right-[356px] xl:right-[376px] 2xl:right-[400px]'
-      : dockedRightPanel === 'pipo'
-      ? 'lg:right-[356px] xl:right-[376px]'
-      : 'lg:right-3';
+  const drawerMotion = getWeddingCompanionDrawerMotion(isDesktop);
 
-  return (
+  const panelBody = (
     <>
-      <aside
-        aria-label="Guest Issues & Requests"
-        data-testid="guest-issues-drawer"
-        data-docked-panel={dockedRightPanel}
-        data-tharo-workspace="true"
-        data-salon-mint-selects="true"
-        className={`fixed top-[calc(54px+env(safe-area-inset-top))] lg:top-[60px] right-0 bottom-[var(--keyboard-inset,0px)] lg:bottom-3 ${floatingRightOffsetClass} flex flex-col w-full sm:w-[376px] lg:w-[min(392px,calc(100vw-384px))] xl:w-[408px] z-[114] lg:z-[45] bg-white dark:bg-[#131316] lg:rounded-2xl border-l lg:border border-slate-200/85 dark:border-white/[0.11] shadow-[0_18px_48px_rgba(15,23,42,0.16)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.48)] overflow-hidden pb-[env(safe-area-inset-bottom)] lg:pb-0 transition-[right,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
-      >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-slate-50 dark:bg-[#14151a]">
+        <div className="px-4 py-3 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-white/70 dark:bg-[#14151a]/85">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -478,6 +491,7 @@ export function WeddingGuestIssuesPanel({
               type="button"
               onClick={onClose}
               aria-label="Close Guest Issues"
+              data-tahoe-tooltip="Close"
               className="tahoe-touch-target w-8 h-8 rounded-full hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -501,7 +515,7 @@ export function WeddingGuestIssuesPanel({
         <>
 
         {/* Filter Bar + Log CTA */}
-        <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 space-y-2.5 shrink-0 bg-white dark:bg-[#131316]">
+        <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 space-y-2.5 shrink-0 bg-white/60 dark:bg-[#131316]/60">
           <div className="grid grid-cols-3 gap-2">
             <SalonSelect
               aria-label="Filter issues by status"
@@ -910,7 +924,73 @@ export function WeddingGuestIssuesPanel({
         </div>
         </>
         )}
-      </aside>
+    </>
+  );
+
+  const floatingPortalTarget =
+    isMounted && typeof document !== 'undefined'
+      ? document.getElementById('tharo-bento-viewport') || document.body
+      : null;
+
+  return (
+    <>
+      {presentationMode === 'floating' ? (
+        floatingPortalTarget &&
+        createPortal(
+          <MotionConfig reducedMotion="user">
+            <AnimatePresence>
+              {isOpen && (
+                <motion.aside
+                  key="wedding-floating-guest-issues"
+                  aria-label="Guest Issues & Requests"
+                  data-testid="guest-issues-drawer"
+                  data-tahoe-tooltip-scope="true"
+                  data-docked-panel={dockedRightPanel}
+                  data-presentation-mode="floating"
+                  data-tharo-workspace="true"
+                  data-salon-mint-selects="true"
+                  initial={{ opacity: 0, x: 20, scale: 0.99 }}
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: 16, scale: 0.99 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className={`${isDarkMode ? 'dark' : ''} hidden lg:flex flex-col absolute top-3 bottom-3 right-3 z-[45] w-[360px] xl:w-[388px] max-w-[calc(100%-1.5rem)] rounded-2xl salon-tahoe-drawer-glass-floating overflow-hidden text-slate-900 dark:text-zinc-100`}
+                >
+                  {panelBody}
+                </motion.aside>
+              )}
+            </AnimatePresence>
+          </MotionConfig>,
+          floatingPortalTarget
+        )
+      ) : (
+        <MotionConfig reducedMotion="user">
+          <AnimatePresence initial={false}>
+            {isOpen && (
+              <motion.aside
+                key="wedding-docked-guest-issues"
+                aria-label="Guest Issues & Requests"
+                data-testid="guest-issues-drawer"
+                data-tahoe-tooltip-scope="true"
+                data-docked-panel={dockedRightPanel}
+                data-presentation-mode={presentationMode}
+                data-tharo-workspace="true"
+                data-salon-mint-selects="true"
+                initial={drawerMotion.initial}
+                animate={drawerMotion.animate}
+                exit={drawerMotion.exit}
+                transition={drawerMotion.transition}
+                className={`${drawerMotion.asideClass} ${
+                  isDarkMode ? styles.pipoDrawerDark : styles.pipoDrawerLight
+                }`}
+              >
+                <div className={`${WEDDING_COMPANION_INNER_WIDTH_CLASS} h-full flex flex-col shrink-0 overflow-hidden`}>
+                  {panelBody}
+                </div>
+              </motion.aside>
+            )}
+          </AnimatePresence>
+        </MotionConfig>
+      )}
 
       <TahoeConfirmPopover
         open={Boolean(deleteTarget)}

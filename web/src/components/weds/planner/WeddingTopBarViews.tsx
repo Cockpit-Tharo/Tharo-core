@@ -52,7 +52,7 @@ import { IPhone18ProFrame } from '@/components/weds/themes/IPhone18ProFrame';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
-import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingSplitInspector } from './WeddingSplitInspector';
 import {
   SalonValidationPopover,
   type SalonValidationError,
@@ -1212,7 +1212,7 @@ export function WeddingTemplatesView({
         </div>
 
         {/* Right Split Inspector: Live Phone Preview & Simulator */}
-        <SalonSplitInspector
+        <WeddingSplitInspector
           isOpen={inspectorOpen}
           panelKey={selectedTemplate?.id || null}
           onClose={() => setSelectedTemplate(null)}
@@ -1446,7 +1446,7 @@ export function WeddingTemplatesView({
               </div>
             </div>
           )}
-        </SalonSplitInspector>
+        </WeddingSplitInspector>
         </div>
         </>
         )}
@@ -2655,7 +2655,7 @@ export function WeddingConnectorsView({
         </div>
 
         {/* Non-Blocking Right Split Inspector: Live Sender Chat-List / Tap Mockup & Brand Setup */}
-        <SalonSplitInspector
+        <WeddingSplitInspector
           isOpen={activePanel !== null}
           panelKey={activePanel}
           onClose={() => setActivePanel(null)}
@@ -3083,7 +3083,7 @@ export function WeddingConnectorsView({
               </button>
             </div>
           )}
-        </SalonSplitInspector>
+        </WeddingSplitInspector>
         </div>
         </WeddingReadOnlyGuard>
       </div>
