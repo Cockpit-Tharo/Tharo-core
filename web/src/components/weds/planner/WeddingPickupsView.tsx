@@ -5,8 +5,6 @@ import {
   AlertCircle,
   Car,
   Check,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Download,
   FileSpreadsheet,
@@ -16,7 +14,6 @@ import {
   PanelLeftClose,
   Pencil,
   Phone,
-  Plane,
   Plus,
   RefreshCw,
   Sparkles,
@@ -232,7 +229,7 @@ export function WeddingPickupsView({
   const [vehicleSectionOpen, setVehicleSectionOpen] = useState(false);
   const [driverSectionOpen, setDriverSectionOpen] = useState(false);
   const [sortSectionOpen, setSortSectionOpen] = useState(false);
-  const [showQueuePanel, setShowQueuePanel] = useState(true);
+  const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [queueBucketTab, setQueueBucketTab] = useState<'ready' | 'pending'>('ready');
   const [currentPage, setCurrentPage] = useState(1);
   const [highlightedPickupId, triggerPickupPulse] = useSalonAtlasReturnPulse();
@@ -1362,11 +1359,24 @@ export function WeddingPickupsView({
                 tone: 'amber',
                 isActive: showQueuePanel && queueBucketTab === 'pending',
                 onClick: () => {
+                  const shouldClose = showQueuePanel && queueBucketTab === 'pending';
                   setQueueBucketTab('pending');
-                  setShowQueuePanel(true);
+                  setShowQueuePanel(!shouldClose);
                 },
               }
-            : undefined
+            : queues.readyToCluster.length > 0
+              ? {
+                  label: 'Ready to Assign',
+                  count: queues.readyToCluster.length,
+                  tone: 'teal',
+                  isActive: showQueuePanel && queueBucketTab === 'ready',
+                  onClick: () => {
+                    const shouldClose = showQueuePanel && queueBucketTab === 'ready';
+                    setQueueBucketTab('ready');
+                    setShowQueuePanel(!shouldClose);
+                  },
+                }
+              : undefined
         }
         segments={[
           {
@@ -1456,17 +1466,6 @@ export function WeddingPickupsView({
                   { value: 'departures', label: `Departures (${departureBatches.length})` },
                 ]}
               />
-              {totalQueueCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowQueuePanel((v) => !v)}
-                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums whitespace-nowrap"
-                >
-                  <Plane className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span>Queue ({totalQueueCount})</span>
-                  {showQueuePanel ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
-                </button>
-              )}
               {ocrNeedsReviewCount > 0 && inspectorMode !== 'ocr_review' && (
                 <button
                   type="button"
@@ -1592,6 +1591,15 @@ export function WeddingPickupsView({
                     <span className="text-[11px] text-slate-400 dark:text-zinc-500">Syncing</span>
                   )}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowQueuePanel(false)}
+                  aria-label="Close queue panel"
+                  data-tahoe-tooltip="Close"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
 
               <div className="flex gap-2 overflow-x-auto pb-1.5 scrollbar-none">
