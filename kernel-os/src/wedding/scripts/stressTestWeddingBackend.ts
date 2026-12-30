@@ -25,7 +25,7 @@ import { assertWeddingVisibleForRole, ensureSystemPresetsSeeded, getAgencyDemoVi
 import { stageHouseholdSpreadsheetImport, commitStagedHouseholds, submitGuestRsvp, computeWeddingCateringSummary, generateSafeOperationalExport } from '../services/householdImportExportService';
 import { applyPlannerCeremonyOverride, approveHostESignProof, buildHouseholdIcsCalendar, resolvePortalCeremonyStateForHousehold } from '../services/ceremonyStateService';
 import { autoSuggestRoomAllotment, bulkGenerateHotelRooms, publishAssignedRooms, swapAssignedRooms } from '../services/roomAllocatorService';
-import { autoClusterArrivalBatches, createCrewPass, syncOfflineCrewActions } from '../services/pickupClusterService';
+import { createCrewPass, createManualTravelBatch, syncOfflineCrewActions } from '../services/pickupClusterService';
 import { buildGuestPortalUrl, dispatchDueWeddingMessageJobs, isHouseholdEligibleForCeremonyJob, previewCustomGroupDispatch, queueCustomGroupDispatch, queueWeddingInviteCampaign } from '../services/messagingOrchestrator';
 import { evaluateCeremonyGates } from '../utils/ceremonyGates';
 import { applyInboundReplyToOfficialRsvp, getPlannerReplyTriage, processWeddingInboundWebhook } from '../services/inboundReplyService';
@@ -484,13 +484,20 @@ async function main() {
     });
     assert.equal(pubRes.publishedCount, 1);
 
-    // 8. Pickup Batch Clustering + 72h Offline Crew Sync (Idempotency & Conflict)
-    console.log('8. Testing Pickup Auto-Clustering & Idempotent Offline Crew Sync...');
-    const clusterRes = await autoClusterArrivalBatches({
+    // 8. Manual TravelBatch Creation + 72h Offline Crew Sync (Idempotency & Conflict)
+    console.log('8. Testing Manual TravelBatch Creation & Idempotent Offline Crew Sync...');
+    const manualBatchOut = await createManualTravelBatch({
       agencyId,
       weddingId: String(realWedding._id),
+      direction: 'arrival',
+      mode: 'flight',
+      vehicleType: 'suv',
+      vehicleLabel: 'Jaipur Airport SUV #1',
+      capacity: 6,
+      householdIds: [String(firstTwo[0]._id)],
+      actorName: plannerAuth.user.name,
     });
-    assert.ok(clusterRes.createdBatchesCount >= 15);
+    assert.ok(manualBatchOut.batch?._id);
 
     const crewIssued = await createCrewPass({
       agencyId,
@@ -501,7 +508,7 @@ async function main() {
       createdByRole: 'planner',
       createdByUserId: plannerAuth.user.userId,
     });
-    const targetBatch = clusterRes.batches[0];
+    const targetBatch = manualBatchOut.batch;
     const offlineActionId = 'offline_act_batch_1_picked_up';
 
     const sync1 = await syncOfflineCrewActions({
@@ -2868,19 +2875,25 @@ async function main() {
       assert.equal(createdGrp.householdCount, 1, 'Static 1-household group must report householdCount = 1');
       assert.ok(createdGrp.memberPhoneCount >= 1, 'Group must report memberPhoneCount >= 1');
 
-      // 13n-5. Departure Auto-Clustering + Batch Status Update + Crew Pass PIN Reset
-      const depClusterRes = await fetch(
-        `${baseUrl}/planner/weddings/${String(realWedding._id)}/pickups/auto-cluster`,
+      // 13n-5. Manual Departure Batch Creation + Batch Status Update + Crew Pass PIN Reset
+      const depBatchRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/pickups`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({ direction: 'departure', windowMinutes: 45 }),
+          body: JSON.stringify({
+            direction: 'departure',
+            mode: 'flight',
+            vehicleType: 'suv',
+            vehicleLabel: 'Departure SUV #1',
+            capacity: 4,
+          }),
         }
       );
-      assert.equal(depClusterRes.status, 200);
-      const depClusterJson = (await depClusterRes.json()) as any;
-      assert.ok(depClusterJson.createdBatchesCount >= 1, 'Departure leg from Suite 13m must cluster into departure shuttle');
-      const depBatchId = String(depClusterJson.batches[0]._id);
+      assert.equal(depBatchRes.status, 201);
+      const depBatchJson = (await depBatchRes.json()) as any;
+      const depBatchId = String(depBatchJson.batch?._id || depBatchJson._id || '');
+      assert.ok(depBatchId, 'Manual departure batch should return batch._id');
 
       const batchStatusRes = await fetch(
         `${baseUrl}/planner/weddings/${String(realWedding._id)}/pickups/${depBatchId}/status`,

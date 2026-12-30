@@ -170,6 +170,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     pickupBatchId?: string | null;
   }>({});
   const [highlightedIssueId, setHighlightedIssueId] = useState<string | null>(null);
+  const [issuesOpenCreateForm, setIssuesOpenCreateForm] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -795,6 +796,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
       const detail = (ev as CustomEvent<{
         weddingId?: string | null;
         issueId?: string | null;
+        openCreateForm?: boolean;
         householdId?: string | null;
         roomId?: string | null;
         pickupBatchId?: string | null;
@@ -812,6 +814,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
         pickupBatchId: detail?.pickupBatchId || null,
       });
       setHighlightedIssueId(detail?.issueId || null);
+      setIssuesOpenCreateForm(Boolean(detail?.openCreateForm));
       setIsNotificationOpen(false);
       setIsIssuesOpen(true);
     };
@@ -1229,6 +1232,8 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
                 initialPickupBatchId={issuesContext.pickupBatchId || null}
                 highlightedIssueId={highlightedIssueId}
                 onHighlightConsumed={() => setHighlightedIssueId(null)}
+                openCreateForm={issuesOpenCreateForm}
+                onCreateFormConsumed={() => setIssuesOpenCreateForm(false)}
                 onClearContext={() => setIssuesContext({})}
                 isReadOnly={activeWeddingIsViewOnly}
                 onCountChange={(count) => setOpenIssuesCount(count)}

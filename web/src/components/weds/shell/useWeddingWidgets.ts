@@ -243,6 +243,26 @@ export const WEDDING_WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
       lg: 'Full messaging funnel readiness with approved templates',
     },
   },
+  wedding_guest_issues: {
+    id: 'wedding_guest_issues',
+    title: 'Guest Issues',
+    sublabel: 'Open, in progress, urgent & resolved',
+    category: 'compliance',
+    vertical: 'wedding_os',
+    iconName: 'ShieldCheck',
+    supportedSizes: ['sm', 'md', 'lg', 'xl'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'issues',
+    description: 'Track live room, travel, dietary, medical, and RSVP requests with quick status actions.',
+    sizeSummaries: {
+      sm: 'Live open count, urgent dot & 3-segment status bar',
+      md: 'All / Open / Urgent filter + top 2 priority issues',
+      lg: 'Category mini-bars, top 4 issues & hover quick-actions',
+      xl: '2-column command view with status ring & scrollable feed',
+    },
+  },
 };
 
 export const WEDDING_DEFAULT_LAYOUT: UserWidgetConfig[] = [
@@ -252,6 +272,7 @@ export const WEDDING_DEFAULT_LAYOUT: UserWidgetConfig[] = [
   { id: 'wedding_room_readiness', size: 'md' },
   { id: 'wedding_pickup_batches', size: 'md' },
   { id: 'wedding_catering_dietary', size: 'md' },
+  { id: 'wedding_guest_issues', size: 'md' },
 ];
 
 export const WEDDING_SMART_STACK_PRESETS: SmartStackPreset[] = [
@@ -404,7 +425,23 @@ export function useWeddingWidgets({
               const normalizedSize = def.supportedSizes.includes(w.size) ? w.size : def.defaultSize;
               return normalizedSize === w.size ? w : { ...w, size: normalizedSize };
             });
-          if (valid.length > 0) return valid;
+          if (valid.length > 0) {
+            const migKey = `${storageKey}:migrated_issues_v1`;
+            if (!valid.some((w) => w.id === 'wedding_guest_issues') && !localStorage.getItem(migKey)) {
+              const migrated = [...valid, { id: 'wedding_guest_issues', size: 'md' as WidgetSize }];
+              try {
+                localStorage.setItem(migKey, '1');
+                localStorage.setItem(storageKey, JSON.stringify(migrated));
+              } catch {}
+              return migrated;
+            }
+            if (!localStorage.getItem(migKey)) {
+              try {
+                localStorage.setItem(migKey, '1');
+              } catch {}
+            }
+            return valid;
+          }
         }
       }
     } catch {

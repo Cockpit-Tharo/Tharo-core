@@ -63,6 +63,8 @@ export interface WeddingGuestIssuesPanelProps {
   initialPickupBatchId?: string | null;
   highlightedIssueId?: string | null;
   onHighlightConsumed?: () => void;
+  openCreateForm?: boolean;
+  onCreateFormConsumed?: () => void;
   isReadOnly?: boolean;
   onCountChange?: (openCount: number) => void;
   onClearContext?: () => void;
@@ -81,6 +83,8 @@ export function WeddingGuestIssuesPanel({
   initialPickupBatchId = null,
   highlightedIssueId = null,
   onHighlightConsumed,
+  openCreateForm = false,
+  onCreateFormConsumed,
   isReadOnly = false,
   onCountChange,
   onClearContext,
@@ -181,12 +185,29 @@ export function WeddingGuestIssuesPanel({
   }, [isOpen, initialHouseholdId, initialRoomId, initialPickupBatchId]);
 
   useEffect(() => {
+    if (!isOpen || !openCreateForm || isReadOnly) return;
+    setEditingId(null);
+    setShowForm(true);
+    onCreateFormConsumed?.();
+  }, [isOpen, openCreateForm, isReadOnly, onCreateFormConsumed]);
+
+  useEffect(() => {
     if (!isOpen) return;
-    return subscribeToWeddingSse((eventName) => {
+    const unsub = subscribeToWeddingSse((eventName) => {
       if (eventName === 'issue.created' || eventName === 'issue.updated') {
         void loadIssues();
       }
     });
+    const onExternalIssuesUpdated = (ev: Event) => {
+      const source = (ev as CustomEvent<{ source?: string }>)?.detail?.source;
+      if (source === 'panel') return;
+      void loadIssues();
+    };
+    window.addEventListener('tharo:wedding-issues-updated', onExternalIssuesUpdated);
+    return () => {
+      unsub();
+      window.removeEventListener('tharo:wedding-issues-updated', onExternalIssuesUpdated);
+    };
   }, [isOpen, subscribeToWeddingSse, loadIssues]);
 
   useEffect(() => {
@@ -312,6 +333,11 @@ export function WeddingGuestIssuesPanel({
       resetForm();
       setShowForm(false);
       await loadIssues();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('tharo:wedding-issues-updated', { detail: { source: 'panel' } })
+        );
+      }
     } catch (err: any) {
       setError(err?.message || 'Unable to save issue.');
     } finally {
@@ -344,6 +370,11 @@ export function WeddingGuestIssuesPanel({
       setResolvedNoteDraft('');
       setNotice(`Marked as ${getIssueStatusLabel(nextStatus)}.`);
       await loadIssues();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('tharo:wedding-issues-updated', { detail: { source: 'panel' } })
+        );
+      }
     } catch (err: any) {
       setError(err?.message || 'Unable to update issue status.');
     } finally {
@@ -363,6 +394,11 @@ export function WeddingGuestIssuesPanel({
       setDeleteTarget(null);
       setNotice('Issue deleted.');
       await loadIssues();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('tharo:wedding-issues-updated', { detail: { source: 'panel' } })
+        );
+      }
     } catch (err: any) {
       setError(err?.message || 'Unable to delete issue.');
     } finally {

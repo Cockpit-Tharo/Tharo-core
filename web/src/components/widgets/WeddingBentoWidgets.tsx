@@ -27,6 +27,10 @@ import {
   SpotlightChartPoint,
   SpotlightInteractiveBars
 } from './SalonBentoCharts';
+import {
+  WeddingGuestIssuesBentoWidget,
+  type BentoIssueItem,
+} from '@/components/weds/planner/WeddingGuestIssuesBentoWidget';
 
 /**
  * Safe proportional bar strictly clamped to 0..100% total (0/0 -> 0%, never >100% overflow).
@@ -319,6 +323,7 @@ function resolveWeddingBentoTintClass(widgetId: string): string {
     case 'wedding_reply_triage':
     case 'wedding_host_approvals':
     case 'wedding_moments_and_table_qr':
+    case 'wedding_guest_issues':
       return weddingBentoStyles.bentoTintAmber;
     case 'wedding_pickup_batches':
     case 'wedding_ground_crew_roster':
@@ -399,6 +404,21 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
       handlers?.onNavigateSubTab?.(subTab);
     }
   };
+
+  // 0. GUEST ISSUES & HOSPITALITY REQUESTS (S / M / L / XL)
+  if (definition.id === 'wedding_guest_issues') {
+    return (
+      <WeddingGuestIssuesBentoWidget
+        size={size}
+        weddingId={typeof d.weddingId === 'string' ? d.weddingId : undefined}
+        issues={Array.isArray(d.issues) ? (d.issues as BentoIssueItem[]) : []}
+        isReadOnly={Boolean(d.isReadOnly)}
+        isPreview={isPreview}
+        isDarkMode={isDarkMode}
+        innerTileClass={innerTile}
+      />
+    );
+  }
 
   // 1. READINESS RADAR SPOTLIGHT (Hero Multi-Slide Bento Card matching Salon Operational Spotlight)
   if (definition.id === 'wedding_readiness_radar') {

@@ -23,13 +23,17 @@ import {
   Trash2,
   UserMinus,
   Users,
-  Wand2,
   X,
 } from 'lucide-react';
 import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
+import {
+  WeddingAnimatedRouteTrack,
+  WeddingClickableSegmentBar,
+  WeddingFlightRadarVisual,
+  clampPct,
+} from './WeddingKpiVisuals';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -600,10 +604,6 @@ export function WeddingPickupsView({
   };
 
   // KPI metrics
-  const completedCount = useMemo(
-    () => batches.filter((b) => b.status === 'picked_up' || b.status === 'dropped').length,
-    [batches]
-  );
   const activeFilterCount = useMemo(() => {
     let c = 0;
     if (statusFilter !== 'all') c++;
@@ -670,29 +670,6 @@ export function WeddingPickupsView({
     );
     setVehSelectedHouseholdIds(assignedIds);
     setInspectorMode('edit_batch');
-  };
-
-  const handleAutoCluster = async () => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      const out = await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/auto-cluster`,
-        { method: 'POST', body: JSON.stringify({ windowMinutes: 45, direction: activeDirection }) }
-      );
-      const count = Number(out.createdBatchesCount ?? out.createdBatches ?? out.batches?.length ?? 0);
-      setNotice(
-        count > 0
-          ? `Auto-clustered ${count} ${activeDirection} vehicle batch${count === 1 ? '' : 'es'}.`
-          : `All confirmed ${activeDirection} flights and trains are already grouped into vehicles.`
-      );
-      await onRefresh();
-      await fetchQueues();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to auto-cluster pickups');
-    } finally {
-      setBusy(false);
-    }
   };
 
   const handleSaveVehicle = async (e: React.FormEvent) => {
@@ -1364,32 +1341,103 @@ export function WeddingPickupsView({
   );
 
   const totalQueueCount = queues.readyToCluster.length + queues.flightDetailsPending.length;
-  const completedPct = batches.length > 0 ? Math.round((completedCount / batches.length) * 100) : 0;
+  const dirScheduledCount = directionBatches.filter((b) => (b.status || 'scheduled') === 'scheduled').length;
+  const dirEnRouteCount = directionBatches.filter((b) => b.status === 'en_route').length;
+  const dirPickedUpCount = directionBatches.filter((b) => b.status === 'picked_up').length;
+  const dirDroppedCount = directionBatches.filter((b) => b.status === 'dropped').length;
+  const dirCompletedCount = dirPickedUpCount + dirDroppedCount;
+  const dirCompletedPct = clampPct(dirCompletedCount, directionBatches.length);
+  const scheduledLegsCount =
+    queues.readyToCluster.length +
+    directionBatches.reduce((sum, b) => sum + (Array.isArray(b.memberStops) ? b.memberStops.length : 0), 0);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
-          label="Active Vehicles"
-          value={batches.length}
-          subtext={`${arrivalBatches.length} arrivals · ${departureBatches.length} departures`}
+          label={activeTab === 'departures' ? 'Departure Vehicles' : 'Arrival Vehicles'}
+          value={directionBatches.length}
+          subtext={`${batches.length} total fleet`}
           tone="teal"
           isActive={statusFilter === 'all'}
-          onClick={() => {
-            setStatusFilter('all');
-            setCurrentPage(1);
-          }}
+          bottomVisual={
+            <WeddingClickableSegmentBar
+              ariaLabel="Filter vehicles by dispatch stage"
+              total={directionBatches.length}
+              segments={[
+                {
+                  id: 'scheduled',
+                  label: 'Sched',
+                  count: dirScheduledCount,
+                  tone: 'slate',
+                  isActive: statusFilter === 'scheduled',
+                  onSelect: () => {
+                    setStatusFilter((prev) => (prev === 'scheduled' ? 'all' : 'scheduled'));
+                    setCurrentPage(1);
+                  },
+                },
+                {
+                  id: 'en_route',
+                  label: 'Route',
+                  count: dirEnRouteCount,
+                  tone: 'amber',
+                  isActive: statusFilter === 'en_route',
+                  onSelect: () => {
+                    setStatusFilter((prev) => (prev === 'en_route' ? 'all' : 'en_route'));
+                    setCurrentPage(1);
+                  },
+                },
+                {
+                  id: 'picked_up',
+                  label: 'Picked',
+                  count: dirPickedUpCount,
+                  tone: 'sky',
+                  isActive: statusFilter === 'picked_up',
+                  onSelect: () => {
+                    setStatusFilter((prev) => (prev === 'picked_up' ? 'all' : 'picked_up'));
+                    setCurrentPage(1);
+                  },
+                },
+                {
+                  id: 'dropped',
+                  label: 'Done',
+                  count: dirDroppedCount,
+                  tone: 'emerald',
+                  isActive: statusFilter === 'dropped',
+                  onSelect: () => {
+                    setStatusFilter((prev) => (prev === 'dropped' ? 'all' : 'dropped'));
+                    setCurrentPage(1);
+                  },
+                },
+              ]}
+            />
+          }
         />
         <SalonKpiCard
-          label="Ready to Cluster"
-          value={queues.readyToCluster.length}
-          subtext="Confirmed flights needing a car"
-          tone="mint"
-          isActive={showQueuePanel && queueBucketTab === 'ready'}
+          label="Live Route Progress"
+          value={`${dirCompletedCount} / ${directionBatches.length}`}
+          subtext={
+            directionBatches.length > 0
+              ? `${dirCompletedPct}% picked up or dropped`
+              : 'No vehicles dispatched yet'
+          }
+          tone="teal"
+          isActive={statusFilter === 'completed'}
           onClick={() => {
-            setQueueBucketTab('ready');
-            setShowQueuePanel(true);
+            setStatusFilter((prev) => (prev === 'completed' ? 'all' : 'completed'));
+            setCurrentPage(1);
           }}
+          bottomVisual={
+            <WeddingAnimatedRouteTrack
+              direction={activeDirection}
+              completionPct={dirCompletedPct}
+              enRouteCount={dirEnRouteCount}
+              pickedUpCount={dirPickedUpCount}
+              droppedCount={dirDroppedCount}
+              scheduledCount={dirScheduledCount}
+              totalBatches={directionBatches.length}
+            />
+          }
         />
         <SalonKpiCard
           label="Flight Details Pending"
@@ -1401,29 +1449,23 @@ export function WeddingPickupsView({
             setQueueBucketTab('pending');
             setShowQueuePanel(true);
           }}
-        />
-        <SalonKpiCard
-          label="Picked Up / Dropped"
-          value={`${completedCount} / ${batches.length}`}
-          subtext={batches.length > 0 ? `${completedPct}% live dispatch progress` : 'No vehicles dispatched yet'}
-          tone="teal"
-          isActive={statusFilter === 'completed'}
-          onClick={() => {
-            setStatusFilter((prev) => (prev === 'completed' ? 'all' : 'completed'));
-            setCurrentPage(1);
-          }}
-          bottomVisual={
-            <MicroProportionalTrack
-              segments={
-                batches.length > 0
-                  ? [
-                      { label: 'Completed', pct: completedPct, tone: 'teal' },
-                      { label: 'Remaining', pct: Math.max(0, 100 - completedPct), tone: 'amber' },
-                    ]
-                  : [{ label: 'Empty', pct: 0, tone: 'teal' }]
-              }
+          microVisual={
+            <WeddingFlightRadarVisual
+              scheduledCount={scheduledLegsCount}
+              missingCount={queues.flightDetailsPending.length}
             />
           }
+        />
+        <SalonKpiCard
+          label="Ready to Assign"
+          value={queues.readyToCluster.length}
+          subtext="Confirmed timings awaiting vehicle"
+          tone="mint"
+          isActive={showQueuePanel && queueBucketTab === 'ready'}
+          onClick={() => {
+            setQueueBucketTab('ready');
+            setShowQueuePanel(true);
+          }}
         />
       </SalonKpiStrip>
 
@@ -1467,17 +1509,6 @@ export function WeddingPickupsView({
                   { value: 'departures', label: `Departures (${departureBatches.length})` },
                 ]}
               />
-              {!isReadOnly && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleAutoCluster}
-                  className="hidden @[940px]:inline-flex h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
-                >
-                  <Wand2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                  <span>Auto-Cluster</span>
-                </button>
-              )}
               {totalQueueCount > 0 && (
                 <button
                   type="button"
@@ -1513,16 +1544,6 @@ export function WeddingPickupsView({
                 compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 label="Pickup actions"
                 items={[
-                  ...(!isReadOnly
-                    ? [
-                        {
-                          id: 'auto-cluster',
-                          label: `Auto-Cluster ${activeTab === 'departures' ? 'Departures' : 'Arrivals'}`,
-                          icon: <Wand2 className="w-3.5 h-3.5" />,
-                          onClick: () => void handleAutoCluster(),
-                        },
-                      ]
-                    : []),
                   {
                     id: 'export-driver-csv',
                     label: 'Export Driver Sheet (.csv)',
@@ -1604,7 +1625,7 @@ export function WeddingPickupsView({
             </div>
           )}
 
-          {/* Two-Bucket Guest Queue Strip (`Ready to Cluster` vs `Flight Details Pending`) with Horizontal Scroll */}
+          {/* Two-Bucket Guest Queue Strip (`Ready to Assign` vs `Flight Details Pending`) with Horizontal Scroll */}
           {showQueuePanel && totalQueueCount > 0 && (
             <section className="@container shrink-0 salon-tahoe-grid-card rounded-2xl p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1616,7 +1637,7 @@ export function WeddingPickupsView({
                     value={queueBucketTab}
                     onChange={(v) => setQueueBucketTab(v as 'ready' | 'pending')}
                     options={[
-                      { value: 'ready', label: `Ready to Cluster (${queues.readyToCluster.length})` },
+                      { value: 'ready', label: `Ready to Assign (${queues.readyToCluster.length})` },
                       { value: 'pending', label: `Flight Details Pending (${queues.flightDetailsPending.length})` },
                     ]}
                   />
@@ -1624,17 +1645,6 @@ export function WeddingPickupsView({
                     <span className="text-[11px] text-slate-400 dark:text-zinc-500">Syncing</span>
                   )}
                 </div>
-                {queueBucketTab === 'ready' && queues.readyToCluster.length > 0 && !isReadOnly && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleAutoCluster}
-                    className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                  >
-                    <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Auto-Cluster All ({queues.readyToCluster.length})</span>
-                  </button>
-                )}
               </div>
 
               <div className="flex gap-2 overflow-x-auto pb-1.5 scrollbar-none">
@@ -1791,7 +1801,7 @@ export function WeddingPickupsView({
                     No {activeTab === 'departures' ? 'departure' : 'arrival'} vehicles dispatched yet
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-zinc-300 max-w-md mx-auto">
-                    Add your hired cars, tempo travellers, and drivers manually, or auto-cluster families who already submitted flight and train timings.
+                    Add your hired cars, tempo travellers, and drivers manually to assign families who submitted flight or train timings.
                   </p>
                 </div>
                 {!isReadOnly && (
@@ -1803,15 +1813,6 @@ export function WeddingPickupsView({
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add Vehicle &amp; Driver</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleAutoCluster}
-                      className="h-9 px-4 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <Wand2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>Auto-Cluster Flights</span>
                     </button>
                   </div>
                 )}

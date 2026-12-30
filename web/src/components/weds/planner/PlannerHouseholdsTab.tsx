@@ -36,7 +36,11 @@ import {
 import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
+import {
+  WeddingClickableSegmentBar,
+  WeddingOccupancyRing,
+  clampPct,
+} from './WeddingKpiVisuals';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   paginateSalonItems,
@@ -1672,44 +1676,57 @@ export function PlannerHouseholdsTab({
           value={households.length}
           subtext={pluralize(metrics.totalMembers, 'registered member')}
           tone="teal"
-          onClick={() => setRsvpFilter('all')}
-          isActive={false}
-          bottomVisual={(() => {
-            const hhTotal = households.length || 1;
-            const confPct = Math.round((metrics.confirmed / hhTotal) * 100);
-            const pendPct = Math.round((metrics.pendingOrPartial / hhTotal) * 100);
-            const otherPct = Math.max(0, 100 - confPct - pendPct);
-            return (
-              <MicroProportionalTrack
-                segments={
-                  households.length > 0
-                    ? [
-                        { label: 'Confirmed', pct: confPct, tone: 'teal' },
-                        { label: 'Pending', pct: pendPct, tone: 'amber' },
-                        { label: 'Other', pct: otherPct, tone: 'slate' },
-                      ]
-                    : [{ label: 'Empty', pct: 0, tone: 'teal' }]
-                }
-              />
-            );
-          })()}
+          isActive={rsvpFilter === 'all'}
+          bottomVisual={
+            <WeddingClickableSegmentBar
+              ariaLabel="Filter households by RSVP status"
+              total={households.length}
+              segments={[
+                {
+                  id: 'confirmed',
+                  label: 'Conf',
+                  count: metrics.confirmed,
+                  tone: 'teal',
+                  isActive: rsvpFilter === 'confirmed',
+                  onSelect: () => setRsvpFilter((r) => (r === 'confirmed' ? 'all' : 'confirmed')),
+                },
+                {
+                  id: 'pending',
+                  label: 'Pend',
+                  count: metrics.pending,
+                  tone: 'amber',
+                  isActive: rsvpFilter === 'pending' || rsvpFilter === 'pending_or_partial',
+                  onSelect: () => setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending')),
+                },
+                {
+                  id: 'declined',
+                  label: 'Decl',
+                  count: metrics.declined,
+                  tone: 'rose',
+                  isActive: rsvpFilter === 'declined',
+                  onSelect: () => setRsvpFilter((r) => (r === 'declined' ? 'all' : 'declined')),
+                },
+              ]}
+            />
+          }
         />
         <SalonKpiCard
           label="Confirmed RSVP"
           value={metrics.confirmed}
           subtext={
             households.length > 0
-              ? `${Math.round((metrics.confirmed / households.length) * 100)}% confirmed`
+              ? `${clampPct(metrics.confirmed, households.length)}% confirmed`
               : 'No families yet'
           }
           tone="teal"
           onClick={() => setRsvpFilter((r) => (r === 'confirmed' ? 'all' : 'confirmed'))}
           isActive={rsvpFilter === 'confirmed'}
           microVisual={
-            <MicroGradientRing
-              pct={households.length > 0 ? Math.round((metrics.confirmed / households.length) * 100) : 0}
+            <WeddingOccupancyRing
+              pct={clampPct(metrics.confirmed, households.length)}
               tone="teal"
-              sizePx={36}
+              sizePx={40}
+              label={`${clampPct(metrics.confirmed, households.length)}% confirmed`}
             />
           }
         />
@@ -1718,23 +1735,36 @@ export function PlannerHouseholdsTab({
           value={metrics.pending}
           subtext="Eligible for WhatsApp follow-up"
           tone="amber"
-          onClick={() =>
-            setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending'))
-          }
+          onClick={() => setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending'))}
           isActive={rsvpFilter === 'pending' || rsvpFilter === 'pending_or_partial'}
           microVisual={
-            <MicroGradientRing
-              pct={households.length > 0 ? Math.round((metrics.pending / households.length) * 100) : 0}
+            <WeddingOccupancyRing
+              pct={clampPct(metrics.pending, households.length)}
               tone="amber"
-              sizePx={36}
+              sizePx={40}
+              label={`${clampPct(metrics.pending, households.length)}% pending`}
             />
           }
         />
         <SalonKpiCard
-          label="Invite Tiers Active"
-          value={(wedding?.inviteTiers || []).length}
-          subtext={wedding?.rsvpConfig?.allowMomentsViewerSharing ? 'Remote Viewer On' : 'Managed in Setup → Configure'}
-          tone="mint"
+          label="Declined RSVP"
+          value={metrics.declined}
+          subtext={
+            households.length > 0
+              ? `${clampPct(metrics.declined, households.length)}% unable to attend`
+              : 'No responses yet'
+          }
+          tone="coral"
+          onClick={() => setRsvpFilter((r) => (r === 'declined' ? 'all' : 'declined'))}
+          isActive={rsvpFilter === 'declined'}
+          microVisual={
+            <WeddingOccupancyRing
+              pct={clampPct(metrics.declined, households.length)}
+              tone="rose"
+              sizePx={40}
+              label={`${clampPct(metrics.declined, households.length)}% declined`}
+            />
+          }
         />
       </SalonKpiStrip>
 

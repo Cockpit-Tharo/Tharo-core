@@ -2092,3 +2092,38 @@
   - `git diff --check`: **PASS (`EXIT=0`)**.
   - `en.json` ↔ `hi.json` parity: **PASS (`647 / 647`, `missHi: 0`, `missEn: 0`)**.
   - Hygiene greps: **PASS** (0 Salon copy / Expand button / blur backdrop / `Edit Widgets` on Dashboard).
+
+---
+
+## Entry 057 — 2026-12-30 — Remove `Auto-Cluster & Queue`, Upgrade Existing KPIs with Clickable Visuals & Add `S/M/L/XL` Dashboard `Guest Issues` Widget (Run 2)
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside Wedding writable scope (`kernel-os/src/wedding/**`, `web/src/components/weds/**`, `web/src/components/widgets/WeddingBentoWidgets.tsx`, `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`, `WidgetCardContent.tsx`, `SalonKpiStrip.tsx`, `globals.css`, `tharo-platform.css`), Zone 1B (frozen `web_theme`), `.agents/rules/**`, or any KPI-free view (`WeddingCeremoniesView.tsx`, `WeddingBroadcastView.tsx`, `WeddingTopBarViews.tsx`, `WeddingAutomateCanvasView.tsx`, `WeddingAutomateView.tsx`, `PlannerThemeDesignTab.tsx`).
+- **Changes Delivered:**
+  1. **Safe `Auto-Cluster & Queue` Excision (`plannerRoutes.ts`, `pickupClusterService.ts`, `WeddingPickupsView.tsx`, `testPhase8bOcrAndHotelPack.ts`, `stressTestWeddingBackend.ts`):**
+     - Removed `POST /api/wedding/planner/weddings/:weddingId/pickups/auto-cluster`, `autoClusterArrivalBatches`, and `autoClusterTravelBatches` while preserving 100% of shared `pickupClusterService.ts` helpers (`getPickupQueuesForWedding`, `createManualTravelBatch`, `assignHouseholdsToTravelBatch`, `deleteTravelBatch`, `updateTravelBatchStatus`, Crew Pass & offline sync helpers).
+     - Removed `Wand2` import, `handleAutoCluster`, toolbar `Auto-Cluster` button, overflow menu item, Queue `Auto-Cluster All` button, and empty-state `Auto-Cluster Flights` button/copy in `WeddingPickupsView.tsx`; renamed `"Ready to Cluster"` → `"Ready to Assign"`.
+     - Updated `testPhase8bOcrAndHotelPack.ts` and `stressTestWeddingBackend.ts` assertions to use `createManualTravelBatch` / `POST /pickups`.
+  2. **Reusable Wedding KPI Micro-Visuals (`WeddingKpiVisuals.tsx`):** Added `WeddingClickableSegmentBar`, `WeddingOccupancyRing`, `WeddingHamperStepStrip`, `WeddingKeysMicroPill`, `WeddingAnimatedRouteTrack`, and `WeddingFlightRadarVisual` — pure inline SVG/CSS (`prefers-reduced-motion` aware), `0–100%` clamped (`NaN`-safe via `clampPct`), non-nested accessible `<button>` HTML, and `@container/kpi` responsive reflow.
+  3. **Clickable KPI Upgrades (Existing KPI Views Only):**
+     - **Households & RSVP (`PlannerHouseholdsTab.tsx`):** 3-state clickable proportional bar (`Conf` / `Pend` / `Decl`), inline SVG rings on `Confirmed`, `Pending`, and `Declined` (replacing static `Invite Tiers Active` card). Clicking any segment/card toggles exact 1:1 `rsvpFilter`.
+     - **Rooms & Keys (`WeddingRoomsView.tsx`):** Clickable occupancy bar (`Alloc` / `Open` / pulsing `Maint`), `Allocated & Keys` card with occupancy ring + clickable `Keys` ratio pill (`statusFilter='checked_in'`), and `Welcome Hampers` card with responsive 2×2→4-step strip (`Pend › Pack › Room › Done` mapping 1:1 to `hamperFilter`, clearing competing filters).
+     - **Pickups & Vehicles (`WeddingPickupsView.tsx`):** `Arrival/Departure Vehicles` aligned to active `directionBatches` with clickable stage segments (`Sched` / `Route` / `Picked` / `Done`), `Live Route Progress` with animated *Airport/Station ↔ Hotel* car track, `Flight Details Pending` with minimalist flight arc radar, and `Ready to Assign`.
+     - **Contacts (`WeddingContactsView.tsx`):** Fixed always-`100%` phonebook ring by replacing with live clickable `Not Added` / `In Wedding` segment bar + accurate live rings.
+  4. **Dashboard `Guest Issues` Widget (`WeddingGuestIssuesBentoWidget.tsx`, `useWeddingWidgets.ts`, `WeddingBentoWidgets.tsx`, `WeddingPlannerHubView.tsx`, `WeddingAppShell.tsx`, `WeddingGuestIssuesPanel.tsx`):**
+     - Registered `wedding_guest_issues` (`sm`, `md`, `lg`, `xl`) with non-destructive one-time migration (`migrated_issues_v1`) preserving saved widget layouts.
+     - All 4 sizes implemented (`S`: open count + pulsing urgent dot + 3-segment bar; `M`: `All | Open | Urgent` toggle + top 2; `L`: 6-category mini-bars + top 4 with hover/touch quick-actions + single `+` `Log Issue`; `XL`: `@[580px]` 2-column command view with status ring, clickable 6-category bars, scrollable feed, filter pills, and quick-actions).
+     - Wired bidirectional loop-free `tharo:wedding-issues-updated` sync (`detail.source: 'panel' | 'widget'`) and `openCreateForm` forwarding on `tharo:wedding-open-issues`.
+- **Self-Audit Fixes Caught & Resolved:**
+  - Removed stale `activeWeddingId` omission in `WeddingPlannerHubView.tsx` `navigateSubTab` deps.
+  - Added `[@media(pointer:coarse)]:flex` on widget row quick-actions so touch/tablet users can tap `Start`/`Resolve`.
+  - Changed `WeddingHamperStepStrip` to `grid-cols-2 @[210px]/kpi:grid-cols-4` to prevent `360px` card crowding.
+  - Changed `WeddingGuestIssuesBentoWidget` `XL` split from `lg:` to `@[580px]:` for smooth tablet/hybrid-laptop adaptation.
+  - Removed unused `completedCount` memo in `WeddingPickupsView.tsx`.
+- **Verification Results (Observed 2026-12-30):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`).
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=15 files`)**.
+  - Live `auto-cluster` code refs: **0**. KPI-free & frozen files modified: **0**.
+  - `git diff --check`: **PASS (`EXIT=0`)**. `en.json` ↔ `hi.json`: **647 / 647 (`0` missing)**.

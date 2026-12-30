@@ -18,7 +18,7 @@ import { applyInternalEntitlementUpdate } from '../services/entitlementService';
 import { requestWeddingOtp, verifyPlannerOrHostOtp } from '../services/authService';
 import { ensureSystemPresetsSeeded } from '../services/demoWeddingSeeder';
 import { processWeddingInboundWebhook } from '../services/inboundReplyService';
-import { autoClusterArrivalBatches } from '../services/pickupClusterService';
+import { createManualTravelBatch } from '../services/pickupClusterService';
 import { localDateTimeToUtcInTimeZone } from '../services/weddingOcrService';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import { getWeddingSessionCookieName } from '../middleware/weddingAuth';
@@ -982,16 +982,19 @@ async function main() {
       assert.ok(rudraAfter.travelLegs.some((l: any) => l.mode === 'bus' && String(l.carrierCode).includes('VOLVO-9400')));
       assert.ok(rudraAfter.travelLegs.some((l: any) => l.mode === 'flight' && String(l.carrierCode).includes('6E-5122')));
 
-      // Verify pickup clusterer handles `bus` mode cleanly
-      const clusterOut = await autoClusterArrivalBatches({
+      // Verify manual TravelBatch creation handles `bus` mode cleanly (auto-cluster removed)
+      const manualBusOut = await createManualTravelBatch({
         agencyId,
         weddingId,
         direction: 'arrival',
+        mode: 'bus',
+        vehicleType: 'bus',
+        vehicleLabel: 'Volvo 9400 Coach',
+        capacity: 32,
+        householdIds: [String(hhMulti._id)],
+        actorName: 'OCR Test Planner',
       });
-      assert.ok(
-        clusterOut.batches.some((b: any) => b.mode === 'bus'),
-        'autoClusterArrivalBatches must create a dedicated bus TravelBatch'
-      );
+      assert.equal(manualBusOut.batch.mode, 'bus', 'createManualTravelBatch must support bus mode');
 
       // 8d. Single 2-Page Combined Family Aadhaar PDF -> split & masked in memory into 2 separate 1-page PDFs
       const multiIdDoc = await PDFDocument.create();

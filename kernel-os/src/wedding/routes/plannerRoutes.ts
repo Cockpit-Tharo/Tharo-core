@@ -142,7 +142,6 @@ import {
 } from '../services/roomAllocatorService';
 import {
   assignHouseholdsToTravelBatch,
-  autoClusterArrivalBatches,
   computeCrewPassTelemetryForPass,
   createCrewPass,
   createManualTravelBatch,
@@ -6480,23 +6479,6 @@ router.patch('/weddings/:weddingId/pickups/:batchId', handleUpdatePickupBatch);
 router.patch('/weddings/:weddingId/pickup-batches/:batchId', handleUpdatePickupBatch);
 router.delete('/weddings/:weddingId/pickups/:batchId', handleDeletePickupBatch);
 router.delete('/weddings/:weddingId/pickup-batches/:batchId', handleDeletePickupBatch);
-
-router.post('/weddings/:weddingId/pickups/auto-cluster', async (req: Request, res: Response) => {
-  try {
-    await loadPlannerScopedWedding(req);
-    const out = await autoClusterArrivalBatches({
-      agencyId: req.weddingUser!.agencyId,
-      weddingId: String(req.params.weddingId),
-      direction: req.body.direction === 'departure' ? 'departure' : 'arrival',
-      windowMinutes: req.body.windowMinutes,
-      defaultDriverName: req.body.defaultDriverName,
-      defaultDriverPhoneE164: req.body.defaultDriverPhoneE164,
-    });
-    return res.json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
 
 router.patch('/weddings/:weddingId/pickups/:batchId/status', async (req: Request, res: Response) => {
   try {

@@ -349,6 +349,16 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         onNavigateToBroadcast?.(undefined, { audienceFilter: 'pending_non_opted_out' });
         return;
       }
+      if (next === 'issues') {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('tharo:wedding-open-issues', {
+              detail: { weddingId: activeWeddingId || null },
+            })
+          );
+        }
+        return;
+      }
       const mapped =
         next === 'live_control'
           ? 'ceremonies'
@@ -359,7 +369,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         onSubTabChange(mapped);
       }
     },
-    [onSubTabChange, onNavigateToChats, onNavigateToBroadcast]
+    [activeWeddingId, onSubTabChange, onNavigateToChats, onNavigateToBroadcast]
   );
 
   const dispatchAuthRequired = useCallback(() => {
@@ -603,9 +613,21 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     };
     window.addEventListener('tharo:wedding-session-updated', onSessionUpdated);
     window.addEventListener('tharo:wedding-pull-refresh', onSessionUpdated);
+    const onIssuesUpdatedSync = () => {
+      if (!activeWeddingId) return;
+      void weddingApiFetch<{ issues?: any[] }>(
+        `/planner/weddings/${encodeURIComponent(activeWeddingId)}/issues`
+      )
+        .then((res) => {
+          if (Array.isArray(res?.issues)) setGuestIssues(res.issues);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('tharo:wedding-issues-updated', onIssuesUpdatedSync);
     return () => {
       window.removeEventListener('tharo:wedding-session-updated', onSessionUpdated);
       window.removeEventListener('tharo:wedding-pull-refresh', onSessionUpdated);
+      window.removeEventListener('tharo:wedding-issues-updated', onIssuesUpdatedSync);
     };
   }, [loadPortfolio, loadActiveWeddingDetails, activeWeddingId, dispatchAuthRequired]);
 
@@ -1341,8 +1363,43 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           { name: 'Opted-Out Households', category: 'Automatic DND skip', status: `${optOutCount}` },
         ],
       },
+      wedding_guest_issues: (() => {
+        const roomLabelById = new Map<string, string>();
+        for (const r of rooms) {
+          if (r?._id) {
+            roomLabelById.set(
+              String(r._id),
+              [r.hotelName, r.roomNumber ? `Room ${r.roomNumber}` : ''].filter(Boolean).join(' · ')
+            );
+          }
+        }
+        return {
+          weddingId: activeWeddingId || undefined,
+          isReadOnly: isSetupReadOnly,
+          issues: guestIssues.map((iss: any) => ({
+            _id: String(iss._id),
+            weddingId: iss.weddingId ? String(iss.weddingId) : activeWeddingId || undefined,
+            title: String(iss.title || 'Guest issue'),
+            category: iss.category || 'other',
+            priority: iss.priority === 'urgent' ? 'urgent' : 'normal',
+            status:
+              iss.status === 'resolved'
+                ? 'resolved'
+                : iss.status === 'in_progress'
+                ? 'in_progress'
+                : 'open',
+            familyName:
+              iss.familyName ||
+              (iss.householdId ? hhNameById.get(String(iss.householdId)) || undefined : undefined),
+            assignedToName: iss.assignedToName || undefined,
+            roomLabel: iss.roomId ? roomLabelById.get(String(iss.roomId)) || undefined : undefined,
+            createdAt: iss.createdAt,
+            updatedAt: iss.updatedAt,
+          })),
+        };
+      })(),
     };
-  }, [activeWedding, batches, catering, ceremonies, households, overview, rooms, triage]);
+  }, [activeWedding, activeWeddingId, batches, catering, ceremonies, guestIssues, households, isSetupReadOnly, overview, rooms, triage]);
 
   const readinessAlerts = useMemo(() => {
     if (!activeWedding) return [];

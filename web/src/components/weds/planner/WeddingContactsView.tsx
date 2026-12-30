@@ -21,7 +21,11 @@ import {
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
+import {
+  WeddingClickableSegmentBar,
+  WeddingOccupancyRing,
+  clampPct,
+} from './WeddingKpiVisuals';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -1069,11 +1073,36 @@ export function WeddingContactsView({
           subtext={activeWedding?.isDemo ? 'Isolated sample contacts (hidden on real weddings)' : 'Normalized E.164 contacts'}
           tone="teal"
           isActive={statusFilter === 'all'}
-          onClick={() => {
-            setStatusFilter('all');
-            setCurrentPage(1);
-          }}
-          microVisual={<MicroGradientRing pct={allContacts.length > 0 ? 100 : 0} tone="teal" sizePx={36} />}
+          bottomVisual={
+            <WeddingClickableSegmentBar
+              ariaLabel="Filter contacts by promotion status"
+              total={allContacts.length}
+              segments={[
+                {
+                  id: 'unpromoted',
+                  label: 'Not Added',
+                  count: readyCount,
+                  tone: 'amber',
+                  isActive: statusFilter === 'unpromoted',
+                  onSelect: () => {
+                    setStatusFilter((prev) => (prev === 'unpromoted' ? 'all' : 'unpromoted'));
+                    setCurrentPage(1);
+                  },
+                },
+                {
+                  id: 'promoted',
+                  label: 'In Wedding',
+                  count: invitedCount,
+                  tone: 'teal',
+                  isActive: statusFilter === 'promoted',
+                  onSelect: () => {
+                    setStatusFilter((prev) => (prev === 'promoted' ? 'all' : 'promoted'));
+                    setCurrentPage(1);
+                  },
+                },
+              ]}
+            />
+          }
         />
         <SalonKpiCard
           label="Ready to Promote"
@@ -1085,24 +1114,12 @@ export function WeddingContactsView({
             setStatusFilter((prev) => (prev === 'unpromoted' ? 'all' : 'unpromoted'));
             setCurrentPage(1);
           }}
-          bottomVisual={
-            <MicroProportionalTrack
-              segments={
-                allContacts.length > 0
-                  ? [
-                      {
-                        label: 'Ready',
-                        pct: Math.round((readyCount / allContacts.length) * 100),
-                        tone: 'amber',
-                      },
-                      {
-                        label: 'Invited',
-                        pct: Math.round((invitedCount / allContacts.length) * 100),
-                        tone: 'teal',
-                      },
-                    ]
-                  : [{ label: 'Empty', pct: 0, tone: 'teal' }]
-              }
+          microVisual={
+            <WeddingOccupancyRing
+              pct={clampPct(readyCount, allContacts.length)}
+              tone="amber"
+              sizePx={40}
+              label={`${clampPct(readyCount, allContacts.length)}% not yet added`}
             />
           }
         />
@@ -1117,10 +1134,11 @@ export function WeddingContactsView({
             setCurrentPage(1);
           }}
           microVisual={
-            <MicroGradientRing
-              pct={allContacts.length > 0 ? Math.round((invitedCount / allContacts.length) * 100) : 0}
-              tone="blue"
-              sizePx={36}
+            <WeddingOccupancyRing
+              pct={clampPct(invitedCount, allContacts.length)}
+              tone="teal"
+              sizePx={40}
+              label={`${clampPct(invitedCount, allContacts.length)}% in wedding`}
             />
           }
         />

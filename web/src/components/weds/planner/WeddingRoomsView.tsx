@@ -28,7 +28,13 @@ import {
 import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
 import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
+import {
+  WeddingClickableSegmentBar,
+  WeddingHamperStepStrip,
+  WeddingKeysMicroPill,
+  WeddingOccupancyRing,
+  clampPct,
+} from './WeddingKpiVisuals';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -301,6 +307,11 @@ export function WeddingRoomsView({
     const unfulfilledHampers = rooms.filter(
       (r) => r.hamperStatus === 'pending' || r.hamperStatus === 'packed'
     ).length;
+    const hamperPending = rooms.filter((r) => r.hamperStatus === 'pending').length;
+    const hamperPacked = rooms.filter((r) => r.hamperStatus === 'packed').length;
+    const hamperInRoom = rooms.filter((r) => r.hamperStatus === 'placed_in_room').length;
+    const hamperDelivered = rooms.filter((r) => r.hamperStatus === 'handed_over').length;
+    const hamperTotal = hamperPending + hamperPacked + hamperInRoom + hamperDelivered;
     return {
       total: rooms.length,
       allocated,
@@ -309,6 +320,11 @@ export function WeddingRoomsView({
       draftCount,
       checkedInCount,
       unfulfilledHampers,
+      hamperPending,
+      hamperPacked,
+      hamperInRoom,
+      hamperDelivered,
+      hamperTotal,
       needsQueueCount: needsRoomQueue.length,
     };
   }, [rooms, needsRoomQueue]);
@@ -1321,50 +1337,111 @@ export function WeddingRoomsView({
           value={metrics.total}
           subtext={`${hotels.length} ${pluralize(hotels.length, 'property', 'properties')}`}
           tone="teal"
-          onClick={() => setStatusFilter('all')}
-          isActive={false}
+          isActive={statusFilter === 'all' && hamperFilter === 'all'}
           bottomVisual={
-            metrics.total > 0 ? (
-              <MicroProportionalTrack
-                segments={[
-                  { label: 'Allocated', pct: Math.round((metrics.allocated / metrics.total) * 100), tone: 'teal' },
-                  { label: 'Available', pct: Math.round((metrics.available / metrics.total) * 100), tone: 'amber' },
-                  ...(metrics.maintenance > 0
-                    ? [{ label: 'Maintenance', pct: Math.max(1, Math.round((metrics.maintenance / metrics.total) * 100)), tone: 'coral' as const }]
-                    : []),
-                ]}
-              />
-            ) : (
-              <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />
-            )
-          }
-        />
-        <SalonKpiCard
-          label="Allocated"
-          value={metrics.allocated}
-          subtext={`${metrics.checkedInCount} keys handed over · ${metrics.draftCount} hidden`}
-          tone="teal"
-          onClick={() => setStatusFilter((s) => (s === 'allocated' ? 'all' : 'allocated'))}
-          isActive={statusFilter === 'allocated'}
-          microVisual={
-            <MicroGradientRing
-              pct={metrics.total > 0 ? Math.round((metrics.allocated / metrics.total) * 100) : 0}
-              tone="teal"
-              sizePx={36}
+            <WeddingClickableSegmentBar
+              ariaLabel="Filter rooms by occupancy status"
+              total={metrics.total}
+              segments={[
+                {
+                  id: 'allocated',
+                  label: 'Alloc',
+                  count: metrics.allocated,
+                  tone: 'teal',
+                  isActive: statusFilter === 'allocated' && hamperFilter === 'all',
+                  onSelect: () => {
+                    setHamperFilter('all');
+                    setMaintenanceOnlyFilter(false);
+                    setStatusFilter((s) => (s === 'allocated' ? 'all' : 'allocated'));
+                  },
+                },
+                {
+                  id: 'available',
+                  label: 'Open',
+                  count: metrics.available,
+                  tone: 'amber',
+                  isActive: statusFilter === 'available' && hamperFilter === 'all',
+                  onSelect: () => {
+                    setHamperFilter('all');
+                    setMaintenanceOnlyFilter(false);
+                    setStatusFilter((s) => (s === 'available' ? 'all' : 'available'));
+                  },
+                },
+                ...(metrics.maintenance > 0
+                  ? [
+                      {
+                        id: 'maintenance',
+                        label: 'Maint',
+                        count: metrics.maintenance,
+                        tone: 'rose' as const,
+                        isActive: statusFilter === 'maintenance' && hamperFilter === 'all',
+                        onSelect: () => {
+                          setHamperFilter('all');
+                          setMaintenanceOnlyFilter(false);
+                          setStatusFilter((s) => (s === 'maintenance' ? 'all' : 'maintenance'));
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
             />
           }
         />
         <SalonKpiCard
-          label="Available"
-          value={metrics.available}
+          label="Allocated & Keys"
+          value={metrics.allocated}
+          subtext={`${metrics.draftCount} hidden · ${metrics.available} open`}
+          tone="teal"
+          isActive={statusFilter === 'allocated' || statusFilter === 'checked_in'}
+          microVisual={
+            <WeddingOccupancyRing
+              pct={clampPct(metrics.allocated, metrics.total)}
+              tone="teal"
+              sizePx={40}
+              label={`${clampPct(metrics.allocated, metrics.total)}% occupied`}
+            />
+          }
+          bottomVisual={
+            <WeddingKeysMicroPill
+              handedOver={metrics.checkedInCount}
+              allocated={metrics.allocated}
+              isActive={statusFilter === 'checked_in'}
+              onClick={() => {
+                setHamperFilter('all');
+                setMaintenanceOnlyFilter(false);
+                setStatusFilter((s) => (s === 'checked_in' ? 'all' : 'checked_in'));
+              }}
+            />
+          }
+        />
+        <SalonKpiCard
+          label="Welcome Hampers"
+          value={`${metrics.hamperDelivered} / ${metrics.hamperTotal}`}
           subtext={
             metrics.unfulfilledHampers > 0
-              ? `${metrics.unfulfilledHampers} hamper${metrics.unfulfilledHampers === 1 ? '' : 's'} pending/packed`
-              : 'Open units ready to assign'
+              ? `${metrics.unfulfilledHampers} pending or packed`
+              : metrics.hamperTotal > 0
+              ? 'All hampers placed or delivered'
+              : 'No hampers assigned'
           }
           tone="amber"
-          onClick={() => setStatusFilter((s) => (s === 'available' ? 'all' : 'available'))}
-          isActive={statusFilter === 'available'}
+          isActive={hamperFilter !== 'all'}
+          bottomVisual={
+            <WeddingHamperStepStrip
+              activeKey={hamperFilter}
+              onSelectStep={(stepKey) => {
+                setStatusFilter('all');
+                setMaintenanceOnlyFilter(false);
+                setHamperFilter((prev) => (prev === stepKey ? 'all' : stepKey));
+              }}
+              steps={[
+                { key: 'pending', label: 'Pend', count: metrics.hamperPending, tone: 'amber' },
+                { key: 'packed', label: 'Pack', count: metrics.hamperPacked, tone: 'sky' },
+                { key: 'placed_in_room', label: 'Room', count: metrics.hamperInRoom, tone: 'teal' },
+                { key: 'handed_over', label: 'Done', count: metrics.hamperDelivered, tone: 'emerald' },
+              ]}
+            />
+          }
         />
         <SalonKpiCard
           label="Needs Room Queue"
