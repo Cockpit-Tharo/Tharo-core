@@ -525,10 +525,44 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 router.use(requireWeddingPlanner);
 router.use(requireActiveWeddingBilling);
 
+// Registered before `router.use('/weddings/:weddingId', ...)` so `'by-slug'` is never captured as `:weddingId`.
+router.get('/weddings/by-slug/:slug', async (req: Request, res: Response) => {
+  try {
+    const wedding = await getWeddingModelDef().findOne({
+      subdomainSlug: String(req.params.slug).toLowerCase().trim(),
+      agencyId: req.weddingUser!.agencyId,
+    });
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+    await assertWeddingVisibleForRole(wedding, 'planner');
+    const access = getUserWeddingAccessLevel(
+      req.weddingUser!,
+      String(wedding.agencyId),
+      String(wedding._id)
+    );
+    if (access === 'none') {
+      return res.status(403).json({
+        code: 'WEDDING_ACCESS_DENIED',
+        error: 'You are not assigned to this wedding.',
+      });
+    }
+    return res.json({
+      weddingId: String(wedding._id),
+      slug: wedding.subdomainSlug,
+      myAccess: access,
+      wedding,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 // Centralized per-wedding access & view/edit RBAC enforcement for all `/weddings/:weddingId/*` endpoints.
 router.use('/weddings/:weddingId', async (req: Request, res: Response, next) => {
   try {
     const weddingId = String(req.params.weddingId || '');
+    if (weddingId === 'by-slug') {
+      return next();
+    }
     if (!Types.ObjectId.isValid(weddingId)) {
       return res.status(404).json({ error: 'Wedding not found.' });
     }
@@ -564,6 +598,25 @@ router.use('/weddings/:weddingId', async (req: Request, res: Response, next) => 
     return next();
   } catch (err: any) {
     return res.status(400).json({ error: err.message || 'Invalid wedding scope.' });
+  }
+});
+
+router.get('/weddings/:weddingId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const access = getUserWeddingAccessLevel(
+      req.weddingUser!,
+      String(wedding.agencyId),
+      String(wedding._id)
+    );
+    return res.json({
+      wedding: {
+        ...wedding.toObject(),
+        myAccess: access,
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
@@ -1354,36 +1407,6 @@ router.get('/chats/overview', async (req: Request, res: Response) => {
       limit: req.query.limit ? Number(req.query.limit) : 20,
     });
     return res.json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
-
-router.get('/weddings/by-slug/:slug', async (req: Request, res: Response) => {
-  try {
-    const wedding = await getWeddingModelDef().findOne({
-      subdomainSlug: String(req.params.slug).toLowerCase().trim(),
-      agencyId: req.weddingUser!.agencyId,
-    });
-    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-    await assertWeddingVisibleForRole(wedding, 'planner');
-    const access = getUserWeddingAccessLevel(
-      req.weddingUser!,
-      String(wedding.agencyId),
-      String(wedding._id)
-    );
-    if (access === 'none') {
-      return res.status(403).json({
-        code: 'WEDDING_ACCESS_DENIED',
-        error: 'You are not assigned to this wedding.',
-      });
-    }
-    return res.json({
-      weddingId: String(wedding._id),
-      slug: wedding.subdomainSlug,
-      myAccess: access,
-      wedding,
-    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

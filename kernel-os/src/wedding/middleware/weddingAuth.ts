@@ -428,7 +428,7 @@ export const requireWeddingPlanner = async (req: Request, res: Response, next: N
 export async function resolvePlannerSessionFromRequest(
   req: Request,
   expectedWeddingId?: string,
-  opts?: { allowPreviewToken?: boolean }
+  opts?: { allowPreviewToken?: boolean; allowLocalDevBypass?: boolean }
 ): Promise<WeddingUserJwtPayload | null> {
   const token = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
   if (token) {
@@ -476,7 +476,14 @@ export async function resolvePlannerSessionFromRequest(
     }
   }
 
-  return resolveWeddingUserFromCoreToken(req, { allowHost: false }).catch(() => null);
+  const corePlanner = await resolveWeddingUserFromCoreToken(req, { allowHost: false }).catch(() => null);
+  if (corePlanner) return corePlanner;
+
+  if (opts?.allowLocalDevBypass && isLocalPlannerDevBypassEnabled()) {
+    return resolveLocalDevPlannerBypassUser().catch(() => null);
+  }
+
+  return null;
 }
 
 /**

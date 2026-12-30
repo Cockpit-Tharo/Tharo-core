@@ -2027,3 +2027,23 @@
   - `web`: `npx next typegen` (`EXIT=0`), `npx tsc --noEmit` (`EXIT=0`), `npm run build` (`EXIT=0`, Next.js 16.4.6 Turbopack, 19/19 static pages).
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**; `en.json` ↔ `hi.json` parity (`641 / 641`, `0` missing); `All Weddings` hygiene scan (`0` matches).
   - Live interactive browser QA: not executed in this turn.
+
+---
+
+## Entry 054 — 2026-12-30 — Fix Wedding `by-slug` Route Shadowing, Demo/Draft Caterer & Hotel Token Access, Dev SSR Bypass & Prod API Fallback
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside Wedding writable scope (`kernel-os/src/wedding/**`, `web/src/weds/lib/serverSession.ts`, `web/src/app/weds/[slug]/calendar.ics/route.ts`, `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`), `.agents/rules/**`, `globals.css`, or `web/src/proxy.ts`.
+- **Root Causes Found & Fixed:**
+  1. **Shadowed `GET /planner/weddings/by-slug/:slug` + missing `GET /planner/weddings/:weddingId` (`kernel-os/src/wedding/routes/plannerRoutes.ts`):** `router.use('/weddings/:weddingId', ...)` was mounted above `router.get('/weddings/by-slug/:slug', ...)`, matching `weddingId = "by-slug"` and always returning `404 {"error":"Wedding not found."}` even immediately after creating a wedding in `All Weddings`. Moved `/weddings/by-slug/:slug` above the `:weddingId` middleware, guarded `weddingId === 'by-slug'`, and added `GET /weddings/:weddingId`.
+  2. **Demo & Draft SSR Dev Bypass Gap (`kernel-os/src/wedding/middleware/weddingAuth.ts`, `routes/index.ts`, `routes/guestPortalRoutes.ts`):** `resolvePlannerSessionFromRequest` lacked the `isLocalPlannerDevBypassEnabled()` -> `resolveLocalDevPlannerBypassUser()` fallback used by `requireWeddingPlanner`. SSR fetches from `[slug]/layout.tsx` (`fetchPublicInviteServer`), subdomains, or requests without/with pre-restart `wed_planner_sid` cookies hit `404` on Demo/Draft `public-invite`, `session`, `calendar.ics`, and `hotel-desk` / `caterer` pages -> Next.js rendered `"Wedding Not Found"`. Added opt-in `{ allowLocalDevBypass: true }` gated strictly by `isLocalPlannerDevBypassEnabled()` (`false` in prod and when `WEDDING_DEV_AUTH_BYPASS=false`) and `isDemo || status === 'draft'` Demo preview checks while keeping real active Guest Portal auth untouched.
+  3. **Caterer & Hotel Desk Vendor Token Check Order (`kernel-os/src/wedding/routes/index.ts`):** `handleCatererSheetGet` and `resolveScopedHotelDeskAccess` blocked `isDemo || status === 'draft'` before checking active cryptographic vendor `?t=<token>` params, causing shared vendor links without planner cookies to fail with `404 Wedding not found.`. Now timing-safe active token verification runs first while preserving `404` on invalid/missing tokens for Demo/Draft weddings.
+  4. **Non-Fatal Hero Media Signing (`kernel-os/src/wedding/services/heroResolverService.ts`):** Wrapped `signVideo` and `signSlides` R2 presigning calls in `try/catch` so missing/failed storage keys degrade cleanly to `web_theme_fallback` instead of crashing `/:slug/public-invite` (`400` -> `Wedding Not Found`).
+  5. **Production SSR Kernel API URL Fallback (`web/src/weds/lib/serverSession.ts`, `web/src/app/weds/[slug]/calendar.ics/route.ts`):** Updated fallback from `'http://localhost:5000'` to `process.env.NODE_ENV === 'production' ? 'https://api.tharo.tech' : 'http://localhost:5000'`.
+- **Verification Results (Observed 2026-12-30):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`), `npm run build` (`EXIT=0`), `npm test` (`38/38` suites `EXIT=0`).
+  - Wedding Backend Suites (`testWeddingPortfolioOverhaul.ts` including new `by-slug`, `by-id`, and unauthenticated draft caterer token checks; `testPhase1StreamlinedBackend.ts`; `testPhase8bOcrAndHotelPack.ts`; `testPhase84CoupleStoryAndContactCleaner.ts`; `testPhase81MetaSenderAndFlows.ts`; `testPhase82WeddingAutomate.ts`; `testPhase82bWeddingAutomateCanvas.ts`; `testPhase83DualModePipo.ts`; `testPhase85CashfreeBilling.ts`; `stressTestWeddingBackend.ts` Suites 1–17.12v): **PASS (`EXIT=0`)**. *(Retired Phase 1 script `testSlice42LiveControl.ts` failed on Entry 046 `PLANNER_NOT_FOUND`, not touched.)*
+  - `web`: `npx next typegen && npx tsc --noEmit && npm run build` — **PASS (`EXIT=0`, Next.js 16.4.6 Turbopack)**.
+  - Live dev HTTP check (`localhost:3000` -> `localhost:5000`): Demo SSR Caterer without cookie (`200`), real wedding create -> `by-slug` (`200`) -> `by-id` (`200`) -> `overview` (`200`) -> Caterer API/SSR (`200`) -> Draft valid Caterer API/SSR (`200`) -> cleanup delete (`200`).
+  - `ACTIVE_OS=wedding npm run verify:zone` & `git diff --check`: **PASS (`EXIT=0`)**.

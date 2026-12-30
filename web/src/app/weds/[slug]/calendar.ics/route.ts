@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 const KERNEL_API_URL = (
   process.env.KERNEL_API_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
-  'http://localhost:5000'
+  (process.env.NODE_ENV === 'production' ? 'https://api.tharo.tech' : 'http://localhost:5000')
 ).replace(/\/+$/, '');
 
 export const dynamic = 'force-dynamic';

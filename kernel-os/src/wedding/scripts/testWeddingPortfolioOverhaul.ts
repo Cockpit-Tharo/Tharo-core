@@ -540,6 +540,51 @@ async function run() {
     });
     assert.equal(reservedSlugPatch.status, 400);
     assert.equal(reservedSlugPatch.json?.code, 'RESERVED_SLUG');
+
+    // Regression: GET /weddings/by-slug/:slug & GET /weddings/:weddingId must not be shadowed by /:weddingId middleware
+    const [bySlugRes, byIdRes] = await Promise.all([
+      reqJson(`/planner/weddings/by-slug/${encodeURIComponent(patchedMulti.subdomainSlug)}`, {
+        cookie: superCookie,
+      }),
+      reqJson(`/planner/weddings/${encodeURIComponent(String(wMulti._id))}`, {
+        cookie: superCookie,
+      }),
+    ]);
+    assert.equal(bySlugRes.status, 200, `GET /planner/weddings/by-slug/:slug failed: ${JSON.stringify(bySlugRes.json)}`);
+    assert.equal(bySlugRes.json?.weddingId, String(wMulti._id));
+    assert.equal(bySlugRes.json?.slug, patchedMulti.subdomainSlug);
+    assert.equal(byIdRes.status, 200, `GET /planner/weddings/:weddingId failed: ${JSON.stringify(byIdRes.json)}`);
+    assert.equal(byIdRes.json?.wedding?._id, String(wMulti._id));
+
+    // Regression: Valid enabled Caterer link works unauthenticated on Draft wedding while invalid token stays 404
+    const draftCatWedRes = await reqJson('/planner/weddings', {
+      method: 'POST',
+      cookie: superCookie,
+      body: {
+        partner1: 'Kabir',
+        partner2: 'Naina',
+        startDate: '2027-07-10',
+        endDate: '2027-07-12',
+        weddingMode: 'local',
+        venueCity: 'Mumbai',
+      },
+    });
+    assert.equal(draftCatWedRes.status, 201);
+    const draftCatWed = draftCatWedRes.json.wedding;
+    await getWeddingModelDef().updateOne({ _id: draftCatWed._id }, { $set: { status: 'draft' } });
+    const enableDraftCatRes = await reqJson(`/planner/weddings/${draftCatWed._id}/caterer-link`, {
+      method: 'POST',
+      cookie: superCookie,
+      body: { enabled: true },
+    });
+    assert.equal(enableDraftCatRes.status, 200);
+    const draftCatTok = String(enableDraftCatRes.json.token || '');
+    const [validDraftCatRes, badDraftCatRes] = await Promise.all([
+      reqJson(`/caterer/${encodeURIComponent(draftCatWed.subdomainSlug)}?t=${encodeURIComponent(draftCatTok)}`),
+      reqJson(`/caterer/${encodeURIComponent(draftCatWed.subdomainSlug)}?t=wrong_token`),
+    ]);
+    assert.equal(validDraftCatRes.status, 200, 'Valid caterer link on draft wedding must succeed unauthenticated');
+    assert.equal(badDraftCatRes.status, 404, 'Bad caterer token on draft wedding must remain 404 to strangers');
     console.log('✅ 6. Streamlined drawer dietaryPresets, slug reserved/conflict & non-destructive PATCH checks passed');
 
     console.log('ALL PORTFOLIO OVERHAUL BACKEND CHECKS PASSED!');

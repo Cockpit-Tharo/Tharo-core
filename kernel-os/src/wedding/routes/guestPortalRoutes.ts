@@ -183,7 +183,9 @@ async function resolveWeddingForGuestOrPlannerPreview(req: Request, slug: string
 
   if (wedding.isDemo || wedding.status === 'draft') {
     // Demo & Draft Guest Portals are 404 to the public, and render ONLY for a valid Planner session/preview.
-    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+      allowLocalDevBypass: true,
+    });
     if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
       return { wedding: null, isPlannerDemoPreview: false };
     }
@@ -218,7 +220,9 @@ router.get('/portal/resolve-token/:accessToken', async (req: Request, res: Respo
       return res.status(404).json({ error: 'Wedding not found.' });
     }
     if (wedding.isDemo || wedding.status === 'draft') {
-      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+        allowLocalDevBypass: true,
+      });
       if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
         return res.status(404).json({ error: 'Invitation link not found.' });
       }
@@ -1441,9 +1445,12 @@ async function resolveAuthenticatedPortalContext(req: Request, res: Response) {
     return null;
   }
 
-  const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+  const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+    allowLocalDevBypass: Boolean(wedding.isDemo || wedding.status === 'draft'),
+  });
   const isAgencyPlanner = Boolean(
-    planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
+    isPlannerDemoPreview ||
+      (planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)))
   );
   const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
 
