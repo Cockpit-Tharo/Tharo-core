@@ -160,6 +160,98 @@ export function computeInclusiveWeddingDays(startDate: Date | string, endDate?: 
 }
 
 /**
+ * Normalizes multi-select dietary option labels (`string[]`) with case-insensitive deduplication
+ * while preserving display order and allowing an empty `[]` selection.
+ */
+export function normalizeDietaryPresetsInput(raw: unknown): string[] | undefined {
+  if (raw === undefined) return undefined;
+  const items = Array.isArray(raw) ? raw : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of items) {
+    if (typeof entry !== 'string') continue;
+    const clean = entry.replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(clean);
+    if (out.length >= 25) break;
+  }
+  return out;
+}
+
+/**
+ * Infers legacy single-enum `dietaryPreset` cleanly without discarding multi-select flexibility.
+ */
+export function inferLegacyDietaryPresetEnum(
+  labels: string[]
+): 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom' {
+  if (labels.length === 1) {
+    const low = labels[0].toLowerCase();
+    if (low === 'pure veg' || low === 'veg' || low === 'vegetarian') return 'pure_veg';
+    if (low === 'jain' || low.startsWith('jain ')) return 'jain';
+    if (low === 'non-veg + bar' || low === 'non veg + bar') return 'non_veg_bar';
+  }
+  return 'custom';
+}
+
+/**
+ * Converts dynamic selected dietary option labels into structured `rsvpConfig` dietary entries
+ * without forcing any hardcoded options when `labels` is empty.
+ */
+export function buildRsvpDietaryConfigFromLabels(labels: string[]): {
+  dietaryOptions: Array<{
+    key: string;
+    label: string;
+    enabled: boolean;
+    isNonVeg?: boolean;
+    isChauviharEarlyMeal?: boolean;
+    sortOrder: number;
+  }>;
+  beverageEnabled: boolean;
+} {
+  const seenKeys = new Set<string>();
+  const dietaryOptions: Array<{
+    key: string;
+    label: string;
+    enabled: boolean;
+    isNonVeg?: boolean;
+    isChauviharEarlyMeal?: boolean;
+    sortOrder: number;
+  }> = [];
+
+  labels.forEach((label, idx) => {
+    let baseKey = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 32);
+    if (!baseKey) baseKey = `diet_${idx + 1}`;
+    let uniqueKey = baseKey;
+    let suffix = 2;
+    while (seenKeys.has(uniqueKey)) {
+      uniqueKey = `${baseKey}_${suffix++}`;
+    }
+    seenKeys.add(uniqueKey);
+
+    dietaryOptions.push({
+      key: uniqueKey,
+      label,
+      enabled: true,
+      ...(/(?:^|\b)non[\s-]?veg\b/i.test(label) ? { isNonVeg: true } : {}),
+      ...(/\b(chauvihar|jain)\b/i.test(label) ? { isChauviharEarlyMeal: true } : {}),
+      sortOrder: idx + 1,
+    });
+  });
+
+  const beverageEnabled = labels.some((l) =>
+    /\b(bar|cocktail|cocktails|alcohol|liquor|drinks?)\b/i.test(l)
+  );
+  return { dietaryOptions, beverageEnabled };
+}
+
+/**
  * Fetches live operational counts across all weddings in an agency via 4 batched aggregations
  * (zero per-wedding N+1 loops).
  */

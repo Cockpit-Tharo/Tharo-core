@@ -406,6 +406,142 @@ async function run() {
     assert.equal(await getActivityLogModel().countDocuments({ weddingId: w2._id }), 0);
     console.log('✅ 5. Super-Admin cascade delete & conditional refund guard passed');
 
+    // 7. Drawer-streamlined creation & non-destructive PATCH checks:
+    //    - empty dietaryPresets: [] + weddingMode: 'local' + omitted venueSetting/sacredCrest/tonePackKey/firstFamilyHost
+    const hostsCountBeforeStreamlined = await WeddingUser.countDocuments({
+      agencyId: agency._id,
+      role: 'host',
+    });
+    const emptyDietRes = await reqJson('/planner/weddings', {
+      method: 'POST',
+      cookie: superCookie,
+      body: {
+        partner1: 'Kabir',
+        partner2: 'Meera',
+        startDate: '2027-04-10',
+        endDate: '2027-04-12',
+        weddingMode: 'local',
+        venueCity: 'Mumbai',
+        dietaryPresets: [],
+        subdomainSlug: 'kabir-meera-2027',
+        autoSeedCeremonies: false,
+      },
+    });
+    assert.equal(emptyDietRes.status, 201, `Empty diet create failed: ${JSON.stringify(emptyDietRes.json)}`);
+    const wLocal = emptyDietRes.json.wedding;
+    assert.equal(wLocal.weddingMode, 'local');
+    assert.deepEqual(wLocal.dietaryPresets, []);
+    assert.equal(
+      await WeddingUser.countDocuments({ agencyId: agency._id, role: 'host' }),
+      hostsCountBeforeStreamlined,
+      'Creating without firstFamilyHost must not spawn host records'
+    );
+
+    // Multi-select dietary with case-insensitive dedupe & RSVP sync
+    const multiDietRes = await reqJson('/planner/weddings', {
+      method: 'POST',
+      cookie: superCookie,
+      body: {
+        partner1: 'Raghav',
+        partner2: 'Tara',
+        startDate: '2027-05-01',
+        endDate: '2027-05-02',
+        weddingMode: 'destination',
+        venueCity: 'Goa',
+        dietaryPresets: ['Jain', 'Non-Veg', 'Bar / Cocktails', 'jain'],
+        subdomainSlug: 'raghav-tara-2027',
+        sacredCrest: '|| Ek Onkar ||',
+        venueSetting: 'beach_resort',
+        autoSeedCeremonies: false,
+      },
+    });
+    assert.equal(multiDietRes.status, 201, `Multi diet create failed: ${JSON.stringify(multiDietRes.json)}`);
+    const wMulti = multiDietRes.json.wedding;
+    assert.deepEqual(wMulti.dietaryPresets, ['Jain', 'Non-Veg', 'Bar / Cocktails']);
+    assert.equal(wMulti.rsvpConfig?.dietaryOptions?.length, 3);
+    assert.equal(wMulti.rsvpConfig?.beverageConfig?.enabled, true);
+
+    // Slug reserved & duplicate guards on POST
+    for (const reserved of ['caterer', 'moments', 'upload']) {
+      const badSlugPost = await reqJson('/planner/weddings', {
+        method: 'POST',
+        cookie: superCookie,
+        body: {
+          partner1: 'Aarav',
+          partner2: 'Diya',
+          startDate: '2027-06-01',
+          endDate: '2027-06-02',
+          weddingMode: 'local',
+          venueCity: 'Delhi',
+          subdomainSlug: reserved,
+        },
+      });
+      assert.equal(badSlugPost.status, 400);
+      assert.equal(badSlugPost.json?.code, 'RESERVED_SLUG');
+    }
+    const dupSlugPost = await reqJson('/planner/weddings', {
+      method: 'POST',
+      cookie: superCookie,
+      body: {
+        partner1: 'Aarav',
+        partner2: 'Diya',
+        startDate: '2027-06-01',
+        endDate: '2027-06-02',
+        weddingMode: 'local',
+        venueCity: 'Delhi',
+        subdomainSlug: 'kabir-meera-2027',
+      },
+    });
+    assert.equal(dupSlugPost.status, 409);
+    assert.equal(dupSlugPost.json?.code, 'SLUG_ALREADY_TAKEN');
+
+    // Non-destructive PATCH preserving omitted sacredCrest / venueSetting / hostPermissions / hostSupportDirectory + slug self vs conflict
+    await getWeddingModelDef().updateOne(
+      { _id: wMulti._id },
+      {
+        $set: {
+          hostSupportDirectory: [
+            { id: 'sup-1', name: 'Desk Lead', responsibilityTag: 'Transport', phoneE164: '+919820001234' },
+          ],
+          'hostPermissions.showEventsDressCodeWayfinding': false,
+        },
+      }
+    );
+    const sameSlugPatch = await reqJson(`/planner/weddings/${wMulti._id}`, {
+      method: 'PATCH',
+      cookie: superCookie,
+      body: {
+        subdomainSlug: 'raghav-tara-2027',
+        venueCity: 'South Goa',
+        dietaryPresets: ['Pure Veg', 'Gluten-Free', 'pure veg'],
+      },
+    });
+    assert.equal(sameSlugPatch.status, 200, `Self-slug PATCH failed: ${JSON.stringify(sameSlugPatch.json)}`);
+    const patchedMulti = sameSlugPatch.json.wedding;
+    assert.equal(patchedMulti.venueCity, 'South Goa');
+    assert.deepEqual(patchedMulti.dietaryPresets, ['Pure Veg', 'Gluten-Free']);
+    assert.equal(patchedMulti.sacredCrest, '|| Ek Onkar ||');
+    assert.equal(patchedMulti.venueSetting, 'beach_resort');
+    assert.equal(patchedMulti.hostPermissions?.showEventsDressCodeWayfinding, false);
+    assert.equal(patchedMulti.hostSupportDirectory?.length, 1);
+
+    const conflictSlugPatch = await reqJson(`/planner/weddings/${wMulti._id}`, {
+      method: 'PATCH',
+      cookie: superCookie,
+      body: { subdomainSlug: 'kabir-meera-2027' },
+    });
+    assert.equal(conflictSlugPatch.status, 409);
+    assert.equal(conflictSlugPatch.json?.code, 'SLUG_ALREADY_TAKEN');
+
+    const reservedSlugPatch = await reqJson(`/planner/weddings/${wMulti._id}`, {
+      method: 'PATCH',
+      cookie: superCookie,
+      body: { subdomainSlug: 'hotel' },
+    });
+    assert.equal(reservedSlugPatch.status, 400);
+    assert.equal(reservedSlugPatch.json?.code, 'RESERVED_SLUG');
+    console.log('✅ 6. Streamlined drawer dietaryPresets, slug reserved/conflict & non-destructive PATCH checks passed');
+
     console.log('ALL PORTFOLIO OVERHAUL BACKEND CHECKS PASSED!');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

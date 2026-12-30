@@ -401,6 +401,7 @@ export interface IWedding extends Document {
   community?: WeddingCommunity;
   customCommunityLabel?: string;
   dietaryPreset?: 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom';
+  dietaryPresets?: string[];
   venueCountry?: string;
   venueName?: string;
   venueMapUrl?: string;
@@ -702,6 +703,10 @@ const WeddingSchema = new Schema<IWedding>(
       type: String,
       enum: ['pure_veg', 'jain', 'non_veg_bar', 'custom'],
       default: 'custom',
+    },
+    dietaryPresets: {
+      type: [String],
+      default: [],
     },
     venueCountry: { type: String, trim: true, uppercase: true, default: 'IN' },
     venueName: { type: String, trim: true },

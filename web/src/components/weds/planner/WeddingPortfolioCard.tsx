@@ -18,15 +18,8 @@ import {
   resolvePortfolioStageBucket,
   WEDDING_PORTFOLIO_STAGE_META,
 } from '@/weds/lib/weddingLifecycle';
-import { VENUE_SETTING_OPTIONS } from '@/weds/lib/themeEngine';
 import { getWeddingParentSides } from '../shared/consumerHelpers';
-
-const DIETARY_LABELS: Record<string, string> = {
-  pure_veg: 'Pure Veg',
-  jain: 'Jain',
-  non_veg_bar: 'Non-Veg + Bar',
-  custom: 'Custom Menu',
-};
+import { resolveWeddingDietaryLabels } from './WeddingDietaryMultiSelect';
 
 const COMMUNITY_LABELS: Record<string, string> = {
   hindu: 'Hindu',
@@ -105,13 +98,11 @@ export const WeddingPortfolioCard: React.FC<WeddingPortfolioCardProps> = ({
   const daysCount = computeWeddingInclusiveDays(w);
   const tzShort = formatShortTimezone(w.venueTimezone);
   const dateSpan = formatWeddingDateSpan(w.startDate, w.endDate);
-  const venueSettingLabel =
-    VENUE_SETTING_OPTIONS.find((v) => v.key === w.venueSetting)?.label || 'Venue';
   const communityLabel =
     w.community === 'other' && w.customCommunityLabel
       ? w.customCommunityLabel
       : COMMUNITY_LABELS[w.community] || 'Hindu';
-  const dietaryLabel = DIETARY_LABELS[w.dietaryPreset] || 'Custom Menu';
+  const dietaryLabels = resolveWeddingDietaryLabels(w);
   const parents = getWeddingParentSides(w);
   const stats = w.stats || {};
   const ceremoniesCount = Number(stats.ceremoniesCount ?? 0);
@@ -269,7 +260,7 @@ export const WeddingPortfolioCard: React.FC<WeddingPortfolioCardProps> = ({
                   {w.venueCountry && w.venueCountry !== 'CUSTOM' ? `, ${w.venueCountry}` : ''}
                 </span>
                 <span className="block text-[10.5px] text-slate-500 dark:text-zinc-400">
-                  {w.weddingMode === 'local' ? 'Local / City' : 'Destination'} · {venueSettingLabel}
+                  {w.weddingMode === 'local' ? 'Local Wedding' : 'Destination Wedding'}
                 </span>
               </span>
             </span>
@@ -373,10 +364,11 @@ export const WeddingPortfolioCard: React.FC<WeddingPortfolioCardProps> = ({
         {/* Band 5: Tradition, Estimated Scale & Lead Partner */}
         <div className="space-y-1 text-[11px] leading-snug text-slate-600 dark:text-zinc-300 px-0.5">
           <div className="flex items-center justify-between gap-2 tabular-nums">
-            <span className="truncate">
+            <span className="min-w-0 truncate" title={dietaryLabels.join(', ') || undefined}>
               <span className="text-slate-500 dark:text-zinc-400">Style: </span>
               <span className="font-medium text-slate-800 dark:text-zinc-100">
-                {communityLabel} · {dietaryLabel}
+                {communityLabel}
+                {dietaryLabels.length > 0 ? ` · ${dietaryLabels.join(', ')}` : ''}
               </span>
             </span>
             {(w.estimatedGuests || w.estimatedRoomBlocks) && (

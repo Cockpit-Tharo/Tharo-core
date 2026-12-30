@@ -215,9 +215,12 @@ import {
   validateAndBuildUpdatedCoupleStory,
 } from '../services/coupleStoryService';
 import {
+  buildRsvpDietaryConfigFromLabels,
   computeInclusiveWeddingDays,
   deleteWeddingCascade,
   fetchAgencyWeddingsLiveStats,
+  inferLegacyDietaryPresetEnum,
+  normalizeDietaryPresetsInput,
   normalizeEstimatedInt,
   normalizeSplitParentsInput,
   normalizeWeddingHashtag,
@@ -1416,6 +1419,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
     community = 'hindu',
     customCommunityLabel,
     dietaryPreset = 'custom',
+    dietaryPresets,
     venueCountry,
     venueTimezone,
     sacredCrest,
@@ -1442,6 +1446,12 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       !rawSlug || rawSlug === 'auto'
         ? await generateUniqueWeddingSlug(partner1, partner2, startDate)
         : assertValidWeddingSlug(rawSlug);
+    if (await getWeddingModelDef().exists({ subdomainSlug: cleanSlug })) {
+      return res.status(409).json({
+        code: 'SLUG_ALREADY_TAKEN',
+        error: 'This URL slug is already in use by another wedding.',
+      });
+    }
     await assertCanCreateWedding(agencyId, createAsDevDemo);
     await ensureSystemPresetsSeeded();
 
@@ -1515,12 +1525,32 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       venueTimezone !== undefined
         ? String(venueTimezone || '').trim()
         : String(agencyDocForDefaults?.defaultTimezone || 'Asia/Kolkata');
-    const cleanDietaryPreset: 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom' =
-      dietaryPreset === 'pure_veg' || dietaryPreset === 'jain' || dietaryPreset === 'non_veg_bar'
-        ? dietaryPreset
-        : 'custom';
+    const hasDietaryArrayInput = Array.isArray(dietaryPresets);
+    const cleanDietaryPresets: string[] = hasDietaryArrayInput
+      ? normalizeDietaryPresetsInput(dietaryPresets) || []
+      : dietaryPreset === 'pure_veg'
+      ? ['Pure Veg']
+      : dietaryPreset === 'jain'
+      ? ['Jain']
+      : dietaryPreset === 'non_veg_bar'
+      ? ['Non-Veg + Bar']
+      : [];
+    const cleanDietaryPreset: 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom' = hasDietaryArrayInput
+      ? cleanDietaryPresets.length > 0
+        ? inferLegacyDietaryPresetEnum(cleanDietaryPresets)
+        : 'custom'
+      : dietaryPreset === 'pure_veg' || dietaryPreset === 'jain' || dietaryPreset === 'non_veg_bar'
+      ? dietaryPreset
+      : 'custom';
     const baseRsvp = buildDefaultRsvpConfig(tonePackKey);
-    if (cleanDietaryPreset === 'custom' && agencyDocForDefaults?.catalogs) {
+    if (hasDietaryArrayInput && cleanDietaryPresets.length > 0) {
+      const derived = buildRsvpDietaryConfigFromLabels(cleanDietaryPresets);
+      baseRsvp.dietaryOptions = derived.dietaryOptions;
+      baseRsvp.beverageConfig = {
+        ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }),
+        enabled: derived.beverageEnabled,
+      };
+    } else if (!hasDietaryArrayInput && cleanDietaryPreset === 'custom' && agencyDocForDefaults?.catalogs) {
       const cat = agencyDocForDefaults.catalogs;
       if (Array.isArray(cat.dietaryOptions) && cat.dietaryOptions.length > 0) {
         baseRsvp.dietaryOptions = cat.dietaryOptions.map((d: any, idx: number) => ({
@@ -1555,28 +1585,30 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       ...(gov?.defaultHostPermissions || {}),
       ...(hostPermissions && typeof hostPermissions === 'object' ? hostPermissions : {}),
     };
-    if (cleanDietaryPreset === 'pure_veg') {
-      baseRsvp.dietaryOptions = [
-        { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 1 },
-        { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
-        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
-      ];
-      baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: false };
-    } else if (cleanDietaryPreset === 'jain') {
-      baseRsvp.dietaryOptions = [
-        { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true, sortOrder: 1 },
-        { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 2 },
-        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
-      ];
-      baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: false };
-    } else if (cleanDietaryPreset === 'non_veg_bar') {
-      baseRsvp.dietaryOptions = [
-        { key: 'veg', label: 'Veg', enabled: true, sortOrder: 1 },
-        { key: 'non_veg', label: 'Non-Veg', enabled: true, isNonVeg: true, sortOrder: 2 },
-        { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 3 },
-        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
-      ];
-      baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: true };
+    if (!hasDietaryArrayInput) {
+      if (cleanDietaryPreset === 'pure_veg') {
+        baseRsvp.dietaryOptions = [
+          { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 1 },
+          { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
+          { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
+        ];
+        baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: false };
+      } else if (cleanDietaryPreset === 'jain') {
+        baseRsvp.dietaryOptions = [
+          { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true, sortOrder: 1 },
+          { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 2 },
+          { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
+        ];
+        baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: false };
+      } else if (cleanDietaryPreset === 'non_veg_bar') {
+        baseRsvp.dietaryOptions = [
+          { key: 'veg', label: 'Veg', enabled: true, sortOrder: 1 },
+          { key: 'non_veg', label: 'Non-Veg', enabled: true, isNonVeg: true, sortOrder: 2 },
+          { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 3 },
+          { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+        ];
+        baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: true };
+      }
     }
 
     const normalizedParents = normalizeSplitParentsInput(parentsNames);
@@ -1604,6 +1636,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       community: cleanCommunity,
       ...(customCommunityLabel ? { customCommunityLabel: String(customCommunityLabel).trim().slice(0, 80) } : {}),
       dietaryPreset: cleanDietaryPreset,
+      dietaryPresets: cleanDietaryPresets,
       venueCountry: cleanCountry,
       ...(effectiveTimezone ? { venueTimezone: String(effectiveTimezone).trim().slice(0, 64) } : {}),
       venueName: venueName ? String(venueName).trim().slice(0, 160) : undefined,
@@ -1778,7 +1811,16 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
     if (creditConsumed) {
       await refundCreditForWeddingCreation(agencyId, true).catch(() => null);
     }
-    return res.status(err.status || 400).json({ error: err.message });
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        code: 'SLUG_ALREADY_TAKEN',
+        error: 'This URL slug is already in use by another wedding.',
+      });
+    }
+    return res.status(err.status || 400).json({
+      ...(err?.code ? { code: err.code } : {}),
+      error: err.message,
+    });
   }
 });
 
@@ -1788,6 +1830,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
 router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
+    const previousSlug = String(wedding.subdomainSlug || '');
     const {
       title,
       partner1,
@@ -1797,6 +1840,7 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       hashtag,
       estimatedGuests,
       estimatedRoomBlocks,
+      subdomainSlug,
       startDate,
       endDate,
       venueCity,
@@ -1807,6 +1851,7 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       community,
       customCommunityLabel,
       dietaryPreset,
+      dietaryPresets,
       venueCountry,
       venueTimezone,
       setupChecklistDismissed,
@@ -1859,6 +1904,29 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     }
     if (estimatedRoomBlocks !== undefined) {
       wedding.estimatedRoomBlocks = normalizeEstimatedInt(estimatedRoomBlocks, 10000);
+    }
+    if (subdomainSlug !== undefined) {
+      const rawSlug = String(subdomainSlug || '').trim();
+      if (!rawSlug) {
+        return res.status(400).json({
+          code: 'INVALID_SLUG',
+          error: 'Custom URL slug cannot be blank.',
+        });
+      }
+      if (rawSlug.toLowerCase() !== previousSlug.toLowerCase()) {
+        const cleanSlug = assertValidWeddingSlug(rawSlug);
+        const duplicate = await getWeddingModelDef().exists({
+          subdomainSlug: cleanSlug,
+          _id: { $ne: wedding._id },
+        });
+        if (duplicate) {
+          return res.status(409).json({
+            code: 'SLUG_ALREADY_TAKEN',
+            error: 'This URL slug is already in use by another wedding.',
+          });
+        }
+        wedding.subdomainSlug = cleanSlug;
+      }
     }
     if (weddingMode === 'local' || weddingMode === 'destination') {
       wedding.weddingMode = weddingMode;
@@ -1933,7 +2001,16 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     if (customCommunityLabel !== undefined) {
       wedding.customCommunityLabel = String(customCommunityLabel || '').trim().slice(0, 80) || undefined;
     }
-    if (dietaryPreset && ['pure_veg', 'jain', 'non_veg_bar', 'custom'].includes(dietaryPreset)) {
+    if (dietaryPresets !== undefined) {
+      const cleanDietary = normalizeDietaryPresetsInput(dietaryPresets) || [];
+      wedding.dietaryPresets = cleanDietary;
+      wedding.markModified('dietaryPresets');
+      wedding.dietaryPreset =
+        cleanDietary.length > 0 ? inferLegacyDietaryPresetEnum(cleanDietary) : 'custom';
+    } else if (
+      dietaryPreset &&
+      ['pure_veg', 'jain', 'non_veg_bar', 'custom'].includes(dietaryPreset)
+    ) {
       wedding.dietaryPreset = dietaryPreset;
     }
     if (setupChecklistDismissed !== undefined) {
@@ -2091,9 +2168,21 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
 
     await wedding.save();
     await cacheDel(`wed:slug:${wedding.subdomainSlug}`);
+    if (previousSlug && previousSlug !== wedding.subdomainSlug) {
+      await cacheDel(`wed:slug:${previousSlug}`);
+    }
     return res.json({ wedding });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        code: 'SLUG_ALREADY_TAKEN',
+        error: 'This URL slug is already in use by another wedding.',
+      });
+    }
+    return res.status(err.status || 400).json({
+      ...(err?.code ? { code: err.code } : {}),
+      error: err.message,
+    });
   }
 });
 
