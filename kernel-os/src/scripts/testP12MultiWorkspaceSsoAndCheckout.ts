@@ -224,6 +224,7 @@ async function run() {
       userId: ownerReg.data.user.id,
       tenantId: secondTenant._id,
       role: 'super_admin',
+      branchId: 'main',
       status: 'active',
     });
 
@@ -373,6 +374,7 @@ async function run() {
       {
         email: 'priya.rep@example.com',
         role: 'agent',
+        branchId: 'main',
       }
     );
     assert.equal(inviteExistingAgain.status, 201, `Second workspace invite failed: ${JSON.stringify(inviteExistingAgain.data)}`);
