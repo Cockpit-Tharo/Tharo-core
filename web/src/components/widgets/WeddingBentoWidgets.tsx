@@ -22,13 +22,78 @@ import weddingBentoStyles from './WeddingBento.module.css';
 import {
   DonutSliceDatum,
   HeroMultiSegmentRing,
-  ProportionalPillTrack,
-  ProportionalSegment,
   SalonChartTone,
   SegmentedSpeedometerGauge,
   SpotlightChartPoint,
   SpotlightInteractiveBars
 } from './SalonBentoCharts';
+
+/**
+ * Safe proportional bar strictly clamped to 0..100% total (0/0 -> 0%, never >100% overflow).
+ */
+const WeddingProportionalTrack: React.FC<{
+  segments: Array<{ label: string; valueLabel: string; count: number; tone: SalonChartTone }>;
+  showLegendRows?: boolean;
+  compact?: boolean;
+}> = ({ segments, showLegendRows = true, compact = false }) => {
+  const total = segments.reduce((sum, s) => sum + Math.max(0, Number(s.count || 0)), 0);
+  if (total <= 0) {
+    return <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />;
+  }
+  let used = 0;
+  const normalized = segments
+    .filter((s) => Number(s.count || 0) > 0)
+    .map((s, idx, arr) => {
+      const rawPct = (Math.max(0, Number(s.count || 0)) / total) * 100;
+      const clamped =
+        idx === arr.length - 1
+          ? Math.max(0, Math.min(100 - used, Math.round(rawPct)))
+          : Math.max(0, Math.min(100 - used, Math.round(rawPct)));
+      used += clamped;
+      return { ...s, pct: clamped };
+    });
+
+  return (
+    <div className="space-y-1.5 w-full min-w-0">
+      <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-slate-200/75 dark:bg-white/10">
+        {normalized.map((seg) => (
+          <div
+            key={seg.label}
+            style={{
+              width: `${Math.max(0, Math.min(100, seg.pct))}%`,
+              backgroundColor: WEDDING_TONE_GRADIENTS[seg.tone].solid,
+            }}
+            className="h-full transition-[width] duration-300 first:rounded-l-full last:rounded-r-full"
+            title={`${seg.label}: ${seg.valueLabel} (${seg.pct}%)`}
+          />
+        ))}
+      </div>
+      {showLegendRows && (
+        <div className={`grid ${compact ? 'grid-cols-2 gap-1' : 'grid-cols-2 sm:grid-cols-4 gap-1.5'}`}>
+          {normalized.map((seg) => (
+            <div
+              key={seg.label}
+              className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.08] min-w-0"
+            >
+              <span className="flex items-center gap-1 min-w-0">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: WEDDING_TONE_GRADIENTS[seg.tone].solid }}
+                />
+                <span className="text-[10.5px] font-medium text-slate-700 dark:text-zinc-200 truncate">
+                  {seg.label}
+                </span>
+              </span>
+              <span className="text-[10.5px] font-bold tabular-nums text-slate-950 dark:text-white shrink-0">
+                {seg.count}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const WEDDING_TONE_GRADIENTS: Record<
   SalonChartTone,
@@ -411,7 +476,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
                   ? 'Open WhatsApp Chats'
                   : Number(d.pendingApprovals ?? 0) > 0
                   ? 'Review Approvals'
-                  : 'Open Live Control',
+                  : 'Open Ceremonies',
               targetSubTab:
                 Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0) > 0
                   ? 'rooms'
@@ -419,7 +484,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
                   ? 'chats'
                   : Number(d.pendingApprovals ?? 0) > 0
                   ? 'theme_design'
-                  : 'live_control'
+                  : 'ceremonies'
             },
             {
               id: 'hospitality',
@@ -470,7 +535,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
         {safeIdx > 0 && (
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-0 rounded-[18px] z-0 ${themeOverlay}`}
+            className={`pointer-events-none absolute inset-0 rounded-[18px] overflow-hidden z-0 ${themeOverlay}`}
           />
         )}
 
@@ -515,7 +580,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           )}
 
           {Array.isArray(slide.kpis) && slide.kpis.length > 0 && (
-            <div className={slide.kpis.length >= 3 ? 'grid grid-cols-2 min-[380px]:grid-cols-3 gap-1.5 sm:gap-2' : 'grid grid-cols-2 gap-2'}>
+            <div className={slide.kpis.length >= 3 ? 'grid grid-cols-3 gap-1 sm:gap-2' : 'grid grid-cols-2 gap-2'}>
               {slide.kpis.slice(0, 3).map((kpi) => (
                 <button
                   key={kpi.label}
@@ -567,21 +632,21 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 2. CONFIRMED GUESTS & RSVP RING (Hero Multi-Segment Ring matching Salon Service Mix)
+  // 2. RSVP OVERVIEW (4-Status Donut: Attending | Maybe | Pending | Declined — sum strictly <= 100%)
   if (definition.id === 'wedding_confirmed_guests') {
-    const rsvpPct = Number(d.percentage ?? 0);
+    const rsvpPct = Math.max(0, Math.min(100, Number(d.percentage ?? 0)));
     const confirmedHh = Number(d.confirmedHh ?? 0);
     const partialHh = Number(d.partialHh ?? 0);
+    const attendingHh = confirmedHh + partialHh;
     const maybeHh = Number(d.maybeHh ?? 0);
     const pendingHh = Number(d.pendingHh ?? 0);
     const declinedHh = Number(d.declinedHh ?? 0);
-    const rawTotalHh = confirmedHh + partialHh + maybeHh + pendingHh + declinedHh;
+    const rawTotalHh = attendingHh + maybeHh + pendingHh + declinedHh;
 
     const allCohortRows: Array<{ id: string; name: string; count: number; tone: SalonChartTone }> = [
-      { id: 'confirmed', name: 'Confirmed', count: confirmedHh, tone: 'teal' },
-      { id: 'partial', name: 'Partial', count: partialHh, tone: 'blue' },
+      { id: 'attending', name: 'Attending', count: attendingHh, tone: 'teal' },
       { id: 'maybe', name: 'Maybe', count: maybeHh, tone: 'sky' },
-      { id: 'pending', name: 'Pending RSVP', count: pendingHh, tone: 'amber' },
+      { id: 'pending', name: 'Pending', count: pendingHh, tone: 'amber' },
       { id: 'declined', name: 'Declined', count: declinedHh, tone: 'coral' },
     ];
     const cohortRows = allCohortRows.filter((row) => row.count > 0);
@@ -590,10 +655,11 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     const slices: DonutSliceDatum[] =
       rawTotalHh > 0
         ? cohortRows.map((row, idx) => {
+            const rawShare = Math.round((row.count / rawTotalHh) * 100);
             const pct =
               idx === cohortRows.length - 1
-                ? Math.max(1, 100 - assignedPct)
-                : Math.max(1, Math.round((row.count / rawTotalHh) * 100));
+                ? Math.max(0, Math.min(100 - assignedPct, rawShare))
+                : Math.max(0, Math.min(100 - assignedPct, rawShare));
             assignedPct += pct;
             return {
               id: row.id,
@@ -647,8 +713,8 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
-          title="Confirmed Guests & RSVP Pulse"
-          right={<DeltaChip text={String(d.change || `${rsvpPct}% confirmed`)} dotTone="teal" />}
+          title="RSVP Overview"
+          right={<DeltaChip text={String(d.change || `${rsvpPct}% attending`)} dotTone="teal" />}
         />
 
         <div className={`flex ${isLgOrXl ? 'flex-col sm:flex-row' : 'flex-row'} items-center gap-2.5 sm:gap-3 flex-1 min-h-0`}>
@@ -729,38 +795,42 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 3. HOTEL ROOMS & VISIBILITY (Wedding-native unclipped Concentric Radial Rings)
+  // 3. ROOMS, CHECK-IN & HAMPERS (Allotted, Needs-Room, Keys Handed Over & Hampers Delivered)
   if (definition.id === 'wedding_room_readiness') {
     const published = Number(d.publishedRooms ?? 0);
     const draftLocked = Number(d.draftRooms ?? 0);
     const available = Number(d.availableRooms ?? 0);
     const maintenance = Number(d.maintenanceRooms ?? 0);
+    const keyHandedOver = Number(d.keyHandedOverCount ?? 0);
+    const hamperDelivered = Number(d.hamperDeliveredCount ?? 0);
+    const needsRoomPending = Number(d.needsRoomPendingCount ?? 0);
     const rawTotalRooms =
       typeof d.totalRooms === 'number'
         ? Number(d.totalRooms)
         : published + draftLocked + available + maintenance;
+    const allottedCount = Number(d.assignedRooms ?? published + draftLocked);
     const roomPct =
       rawTotalRooms > 0
-        ? Number(d.percentage ?? Math.round(((published + draftLocked) / rawTotalRooms) * 100))
+        ? Math.max(0, Math.min(100, Number(d.percentage ?? Math.round((allottedCount / rawTotalRooms) * 100))))
         : 0;
 
     const rings = [
       {
-        label: 'Visible to Guests',
-        count: published,
-        pct: rawTotalRooms > 0 ? Math.round((published / rawTotalRooms) * 100) : 0,
+        label: 'Allotted Rooms',
+        count: allottedCount,
+        pct: roomPct,
         tone: 'teal' as SalonChartTone,
       },
       {
-        label: 'Hidden from Guests',
-        count: draftLocked,
-        pct: rawTotalRooms > 0 ? Math.round((draftLocked / rawTotalRooms) * 100) : 0,
+        label: 'Keys Handed Over',
+        count: keyHandedOver,
+        pct: allottedCount > 0 ? Math.max(0, Math.min(100, Math.round((keyHandedOver / allottedCount) * 100))) : 0,
         tone: 'blue' as SalonChartTone,
       },
       {
-        label: 'Open Rooms',
-        count: available,
-        pct: rawTotalRooms > 0 ? Math.round((available / rawTotalRooms) * 100) : 0,
+        label: 'Hampers Placed',
+        count: hamperDelivered,
+        pct: allottedCount > 0 ? Math.max(0, Math.min(100, Math.round((hamperDelivered / allottedCount) * 100))) : 0,
         tone: 'amber' as SalonChartTone,
       },
     ];
@@ -836,8 +906,8 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
-          title="Rooms & Keys"
-          right={<DeltaChip text={String(d.formatted || `${roomPct}% allotted`)} dotTone="blue" />}
+          title="Rooms, Check-In & Hampers"
+          right={<DeltaChip text={needsRoomPending > 0 ? `${needsRoomPending} need room` : String(d.formatted || `${roomPct}% allotted`)} dotTone={needsRoomPending > 0 ? 'amber' : 'blue'} />}
         />
         <div className="flex-1 min-h-0 flex items-center">
           <WeddingConcentricRings
@@ -848,8 +918,8 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           />
         </div>
         <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span className="truncate">
-            {published} visible · {draftLocked} hidden · {available} open
+          <span className="truncate tabular-nums">
+            {keyHandedOver} keys · {hamperDelivered} hampers · {available} open
             {maintenance > 0 ? ` · ${maintenance} maintenance` : ''}
           </span>
           {!isPreview && handlers?.onNavigateSubTab && (
@@ -858,7 +928,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               onClick={(e) => jumpTo('rooms', e)}
               className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
             >
-              <span>Room Matrix</span>
+              <span>Rooms &amp; Keys</span>
               <ArrowUpRight className="w-3 h-3" />
             </button>
           )}
@@ -946,11 +1016,22 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           isDarkMode={isDarkMode}
         />
         {!isPreview && handlers?.onNavigateSubTab && (
-          <div className="flex justify-end text-[10.5px]">
+          <div className="flex items-center justify-between gap-2 text-[10.5px]">
+            {Number(d.pendingEligibleCount ?? 0) > 0 ? (
+              <button
+                type="button"
+                onClick={(e) => jumpTo('broadcast_pending', e)}
+                className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Nudge {Number(d.pendingEligibleCount)} Pending {Number(d.pendingEligibleCount) === 1 ? 'Family' : 'Families'}
+              </button>
+            ) : (
+              <span />
+            )}
             <button
               type="button"
               onClick={(e) => jumpTo('chats', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
             >
               <span>Open WhatsApp Chats</span>
               <ArrowUpRight className="w-3 h-3" />
@@ -1028,11 +1109,11 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
-          title="Ceremony & Venue Pulse"
+          title="Happening Now / Next Ceremony"
           right={
             <DeltaChip
-              text={String(d.status || `${items.length} ${items.length === 1 ? 'ceremony' : 'ceremonies'}`)}
-              dotTone="purple"
+              text={Boolean(d.isLiveNow) ? 'Live Now' : String(d.status || `${items.length} ${items.length === 1 ? 'ceremony' : 'ceremonies'}`)}
+              dotTone={Boolean(d.isLiveNow) ? 'teal' : 'purple'}
             />
           }
         />
@@ -1090,12 +1171,12 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           ]
         : dynamicEntries;
 
-    const segments: ProportionalSegment[] =
+    const segments =
       rawTotalPlates > 0
         ? displayEntries.map((entry, idx) => ({
             label: entry.label,
             valueLabel: `${entry.count} ${entry.count === 1 ? 'plate' : 'plates'}`,
-            pct: Math.round((entry.count / rawTotalPlates) * 100),
+            count: Number(entry.count || 0),
             tone: toneCycle[idx % toneCycle.length],
           }))
         : [];
@@ -1130,7 +1211,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           </div>
           <div className="space-y-1.5 min-w-0">
             {segments.length > 0 ? (
-              <ProportionalPillTrack segments={segments} showLegendRows={false} compact isDarkMode={isDarkMode} />
+              <WeddingProportionalTrack segments={segments} showLegendRows={false} compact />
             ) : (
               <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />
             )}
@@ -1163,7 +1244,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
         />
         <div className="my-auto">
           {segments.length > 0 ? (
-            <ProportionalPillTrack segments={segments} showLegendRows compact={isMd} isDarkMode={isDarkMode} />
+            <WeddingProportionalTrack segments={segments} showLegendRows compact={isMd} />
           ) : (
             <div className={`px-3 py-2.5 rounded-[11px] space-y-1.5 ${innerTile}`}>
               <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />
@@ -1186,10 +1267,10 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           {!isPreview && handlers?.onNavigateSubTab && (
             <button
               type="button"
-              onClick={(e) => jumpTo('households', e)}
+              onClick={(e) => jumpTo('ceremonies', e)}
               className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
             >
-              <span>Export Kitchen</span>
+              <span>View Ceremonies</span>
               <ArrowUpRight className="w-3 h-3" />
             </button>
           )}
@@ -1198,16 +1279,23 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 7. PICKUP BATCHES & CREW DISPATCH
+  // 7. TODAY'S ARRIVALS & PICKUPS (Mutually exclusive 4-state arrival tracker)
   if (definition.id === 'wedding_pickup_batches') {
-    const activePasses = Number(d.activePasses ?? 0);
     const batchesCount = Number(d.batchesCount ?? items.length ?? 0);
     const completedBatches = Number(d.completedBatches ?? 0);
+    const pickedUpCount = Number(d.pickedUpCount ?? completedBatches);
+    const driverAssignedCount = Number(d.driverAssignedCount ?? 0);
+    const awaitingDriverCount = Number(d.awaitingDriverCount ?? 0);
+    const detailsPendingCount = Number(d.detailsPendingCount ?? 0);
+    const totalArrivals = pickedUpCount + driverAssignedCount + awaitingDriverCount + detailsPendingCount;
     const dispatchScore =
-      batchesCount > 0 ? Math.round((completedBatches / batchesCount) * 100) : 0;
+      totalArrivals > 0
+        ? Math.max(0, Math.min(100, Math.round((pickedUpCount / totalArrivals) * 100)))
+        : batchesCount > 0
+        ? Math.max(0, Math.min(100, Math.round((completedBatches / batchesCount) * 100)))
+        : 0;
 
     if (isSm) {
-      const readyQueue = Number(d.readyToClusterCount ?? 0);
       const nextArrivalLabel = String(d.nextArrivalLabel || '');
       return (
         <div
@@ -1223,17 +1311,17 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
         >
           <BentoHeader
-            title="Pickup Dispatch"
+            title="Arrivals & Pickups"
             right={
               <DeltaChip
-                text={readyQueue > 0 ? `${readyQueue} waiting` : `${activePasses} crew`}
-                dotTone={readyQueue > 0 ? 'amber' : 'sky'}
+                text={awaitingDriverCount > 0 ? `${awaitingDriverCount} awaiting` : `${pickedUpCount} picked`}
+                dotTone={awaitingDriverCount > 0 ? 'amber' : 'teal'}
               />
             }
           />
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {String(d.formatted || `${batchesCount} ${batchesCount === 1 ? 'Vehicle' : 'Vehicles'}`)}
+              {totalArrivals > 0 ? `${totalArrivals} Arrivals` : String(d.formatted || `${batchesCount} ${batchesCount === 1 ? 'Vehicle' : 'Vehicles'}`)}
             </span>
             <Car className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
           </div>
@@ -1241,10 +1329,10 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
             <div className="text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 truncate tabular-nums">
               {nextArrivalLabel
                 ? `Next · ${nextArrivalLabel}`
-                : items[0]?.name || 'No airport runs scheduled'}
+                : items[0]?.name || 'No arrivals scheduled'}
             </div>
             <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
-              {completedBatches}/{batchesCount} completed · {activePasses} crew {activePasses === 1 ? 'pass' : 'passes'}
+              {pickedUpCount} picked · {driverAssignedCount} assigned · {detailsPendingCount} pending
             </div>
           </div>
         </div>
@@ -1254,51 +1342,41 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
-          title="Airport Pickups & Crew PWA"
-          right={<DeltaChip text={`${activePasses} active ${activePasses === 1 ? 'pass' : 'passes'}`} dotTone="sky" />}
+          title="Today's Arrivals & Pickups"
+          right={<DeltaChip text={awaitingDriverCount > 0 ? `${awaitingDriverCount} awaiting driver` : `${batchesCount} vehicles`} dotTone={awaitingDriverCount > 0 ? 'amber' : 'sky'} />}
         />
 
         <div className="flex items-center justify-between gap-2.5 sm:gap-3 flex-1 min-h-0">
           <SegmentedSpeedometerGauge
             score={dispatchScore}
-            label={`${batchesCount} Fleet ${batchesCount === 1 ? 'Run' : 'Runs'}`}
-            sizePx={isMd ? 104 : 136}
+            label={`${totalArrivals || batchesCount} Tracked`}
+            sizePx={isMd ? 96 : 124}
             isDarkMode={isDarkMode}
           />
-          <div className="flex-1 min-w-0 space-y-1.5">
-            {items.length > 0 ? (
-              items.slice(0, isLgOrXl ? 3 : 2).map((b, idx) => (
-                <div key={`${b.name}-${idx}`} className={`px-2.5 py-1.5 rounded-[11px] ${innerTile}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">
-                      {b.name}
-                    </span>
-                    <span className="text-[10px] font-medium tabular-nums text-teal-700 dark:text-teal-300 shrink-0">
-                      {b.status}
-                    </span>
-                  </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                    {b.category} {b.time ? `· ${b.time}` : ''}
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className={`px-3 py-2.5 rounded-[11px] text-[11px] text-slate-500 dark:text-zinc-400 ${innerTile}`}>
-                Create batches and issue 72h PIN passes for airport &amp; railway greeters.
+          <div className="flex-1 min-w-0 grid grid-cols-2 gap-1.5">
+            {[
+              { label: 'Picked Up', val: pickedUpCount, cls: 'text-teal-700 dark:text-teal-300' },
+              { label: 'Driver Assigned', val: driverAssignedCount, cls: 'text-sky-700 dark:text-sky-300' },
+              { label: 'Awaiting Driver', val: awaitingDriverCount, cls: 'text-amber-700 dark:text-amber-300' },
+              { label: 'Details Pending', val: detailsPendingCount, cls: 'text-slate-600 dark:text-zinc-300' },
+            ].map((s) => (
+              <div key={s.label} className={`px-2 py-1.5 rounded-[10px] ${innerTile}`}>
+                <div className={`text-[15px] font-bold tabular-nums leading-tight ${s.cls}`}>{s.val}</div>
+                <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">{s.label}</div>
               </div>
-            )}
+            ))}
           </div>
         </div>
 
         <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span>Synced with Crew PWA live status</span>
+          <span className="truncate">{String(d.nextArrivalLabel || 'Synced with Pickups & Vehicles')}</span>
           {!isPreview && handlers?.onNavigateSubTab && (
             <button
               type="button"
               onClick={(e) => jumpTo('pickups', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
             >
-              <span>Open Dispatch</span>
+              <span>Open Pickups</span>
               <ArrowUpRight className="w-3 h-3" />
             </button>
           )}
@@ -1387,161 +1465,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 9. GROUND CREW & DESK ROSTER
-  if (definition.id === 'wedding_ground_crew_roster') {
-    const freeCount = Number(d.freeCount ?? 0);
-    const busyCount = Number(d.busyCount ?? 0);
-    const breakCount = Number(d.breakCount ?? 0);
-    const activeCount = Number(d.activeCount ?? freeCount + busyCount + breakCount);
-    const waitingArrivals = Number(d.waitingArrivals ?? 0);
-
-    if (isSm) {
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('pickups', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('pickups');
-            }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader title="Ground Crew" right={<DeltaChip text={`${freeCount} free`} dotTone={freeCount > 0 ? 'teal' : 'amber'} />} />
-          <div className="my-auto flex items-baseline justify-between gap-2">
-            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {String(d.formatted || `${activeCount} Active`)}
-            </span>
-            <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-          </div>
-          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
-            {freeCount} Free · {busyCount} Busy · {breakCount} Break
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-        <BentoHeader
-          title="Ground Crew & Runner Desks"
-          right={<DeltaChip text={waitingArrivals > 0 ? `${waitingArrivals} waiting` : `${activeCount} Active`} dotTone={waitingArrivals > 0 ? 'amber' : 'teal'} />}
-        />
-        <div className="grid grid-cols-3 gap-1.5 my-auto">
-          {[
-            { label: 'Free', val: freeCount, toneCls: 'text-teal-700 dark:text-teal-300' },
-            { label: 'Busy', val: busyCount, toneCls: 'text-amber-700 dark:text-amber-300' },
-            { label: 'On Break', val: breakCount, toneCls: 'text-slate-600 dark:text-zinc-300' },
-          ].map((stat) => (
-            <div key={stat.label} className={`px-2.5 py-2 rounded-[11px] text-center ${innerTile}`}>
-              <div className={`text-[18px] font-bold tabular-nums leading-tight ${stat.toneCls}`}>{stat.val}</div>
-              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">{stat.label}</div>
-            </div>
-          ))}
-        </div>
-        {items.length > 0 && !isMd && (
-          <div className="space-y-1">
-            {items.slice(0, 2).map((row, idx) => (
-              <div key={`${row.name}-${idx}`} className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[11px] ${innerTile}`}>
-                <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">{row.name}</span>
-                <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 capitalize shrink-0">{String(row.category || '').replace(/_/g, ' ')}</span>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span className="truncate tabular-nums">{waitingArrivals} unclustered airport arrival{waitingArrivals === 1 ? '' : 's'}</span>
-          {!isPreview && handlers?.onNavigateSubTab && (
-            <button
-              type="button"
-              onClick={(e) => jumpTo('pickups', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-            >
-              <span>Crew Passes</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 10. MOMENTS & TABLE QR FEED
-  if (definition.id === 'wedding_moments_and_table_qr') {
-    const pendingCount = Number(d.pendingCount ?? 0);
-    const approvedCount = Number(d.approvedCount ?? 0);
-    const hiddenCount = Number(d.hiddenCount ?? 0);
-    const tableQrEnabled = d.tableQrEnabled !== false;
-    const daysToArchiveLock = Number(d.daysToArchiveLock ?? 45);
-
-    if (isSm) {
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('retention_archive', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('retention_archive');
-            }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader title="Table QR & Moments" right={<DeltaChip text={tableQrEnabled ? 'QR On' : 'Paused'} dotTone={tableQrEnabled ? 'teal' : 'amber'} />} />
-          <div className="my-auto flex items-baseline justify-between gap-2">
-            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {String(d.formatted || `${approvedCount} Approved`)}
-            </span>
-            <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-          </div>
-          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
-            {pendingCount} pending review · {daysToArchiveLock}d archive
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-        <BentoHeader
-          title="Moments & Table QR Moderation"
-          right={<DeltaChip text={pendingCount > 0 ? `${pendingCount} to review` : 'Queue Clear'} dotTone={pendingCount > 0 ? 'amber' : 'teal'} />}
-        />
-        <div className="grid grid-cols-3 gap-1.5 my-auto">
-          {[
-            { label: 'Published', val: approvedCount, toneCls: 'text-teal-700 dark:text-teal-300' },
-            { label: 'Pending', val: pendingCount, toneCls: 'text-amber-700 dark:text-amber-300' },
-            { label: 'Hidden', val: hiddenCount, toneCls: 'text-slate-600 dark:text-zinc-300' },
-          ].map((stat) => (
-            <div key={stat.label} className={`px-2.5 py-2 rounded-[11px] text-center ${innerTile}`}>
-              <div className={`text-[18px] font-bold tabular-nums leading-tight ${stat.toneCls}`}>{stat.val}</div>
-              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">{stat.label}</div>
-            </div>
-          ))}
-        </div>
-        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span className="truncate tabular-nums">
-            Table QR {tableQrEnabled ? 'Live' : 'Paused'} · {daysToArchiveLock}d retention
-          </span>
-          {!isPreview && handlers?.onNavigateSubTab && (
-            <button
-              type="button"
-              onClick={(e) => jumpTo('retention_archive', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-            >
-              <span>Moderate Feed</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 11. WHATSAPP DELIVERY HEALTH
+  // 9. WHATSAPP DELIVERY HEALTH
   if (definition.id === 'wedding_whatsapp_delivery_health') {
     const sentToday = Number(d.sentToday ?? 0);
     const scheduled24h = Number(d.scheduled24h ?? 0);

@@ -40,7 +40,10 @@ router.post('/otp/request', weddingOtpRequestLimiter, async (req: Request, res: 
     const result = await requestWeddingOtp(parsed.data);
     return res.json(result);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message || 'Failed to send OTP.' });
+    return res.status(err.status || 400).json({
+      error: err.message || 'Failed to send OTP.',
+      ...(err.code ? { code: err.code } : {}),
+    });
   }
 });
 
@@ -64,7 +67,10 @@ router.post('/otp/verify', weddingOtpVerifyLimiter, async (req: Request, res: Re
     res.cookie(cookieName, result.token, buildFirstPartyCookieOptions(result.expiresAt, req));
     return res.json({ user: result.user, token: result.token });
   } catch (err: any) {
-    return res.status(err.status || 401).json({ error: err.message || 'OTP verification failed.' });
+    return res.status(err.status || 401).json({
+      error: err.message || 'OTP verification failed.',
+      ...(err.code ? { code: err.code } : {}),
+    });
   }
 });
 
@@ -147,7 +153,8 @@ router.post('/core-sso', async (req: Request, res: Response) => {
 
 /**
  * Local-Development-Only Planner Auto-Bootstrap (`POST /api/wedding/auth/dev-bootstrap`):
- * Strictly returns 403 in production OR whenever `WEDDING_DEV_AUTH_BYPASS !== 'true'`.
+ * Strictly returns 403 in production (`NODE_ENV === 'production'`) OR whenever
+ * `isLocalPlannerDevBypassEnabled()` returns `false` (`WEDDING_DEV_AUTH_BYPASS=false` / `WEDDING_REQUIRE_PLANNER_AUTH=true`).
  */
 router.post('/dev-bootstrap', async (req: Request, res: Response) => {
   if (!isLocalPlannerDevBypassEnabled()) {

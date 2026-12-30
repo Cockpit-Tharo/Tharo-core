@@ -11,13 +11,13 @@ import { PlatformMaintenanceScreen, PlatformStatusBanner } from '@/components/la
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
-import { resolvePageGuidance, type PageGuideEntry } from '@/components/suggestions/pageGuidanceCatalog';
-import { usePageFrictionDetector } from '@/components/suggestions/usePageFrictionDetector';
+import { resolveWeddingPageGuidance } from './weddingPageGuidance';
+import { useWeddingFrictionDetector } from './useWeddingFrictionDetector';
+import type { PageGuideEntry } from '@/components/suggestions/pageGuidanceCatalog';
 import type { SuggestionNavigationTarget } from '@/components/suggestions/NextStepPopup';
 import type { SuggestionItem } from '@/components/suggestions/useSuggestionsEngine';
-import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { weddingApiFetch, WeddingApiError } from '@/weds/lib/apiClient';
 import { isWeddingSubdomainHost } from '@/weds/lib/routing';
-import { resolveWeddingLifecycleStage } from '@/weds/lib/weddingLifecycle';
 import { WeddingPlannerHubView } from '@/components/weds/planner/WeddingPlannerHubView';
 import { WeddingActiveBundleProvider } from '@/components/weds/planner/weddingTopBarShared';
 import {
@@ -32,6 +32,7 @@ import { WeddingHeader } from './WeddingHeader';
 import { WeddingNavRail } from './WeddingNavRail';
 import { WeddingUtilityRail, type WeddingUtilityPanelType } from './WeddingUtilityRail';
 import { WeddingMobileDock, WeddingMobileProfileView } from './WeddingMobileDock';
+import { WeddingAuthGate, clearWeddingLocalSessionStorage } from './WeddingAuthGate';
 import {
   WeddingPersonalProfileModal,
   WeddingSettingsModal,
@@ -71,7 +72,17 @@ const VALID_WEDDING_TABS = new Set<TabType>([
 
 const MOBILE_WA_SWIPE_ORDER: TabType[] = ['chats', 'broadcast', 'contacts', 'templates'];
 const MOBILE_DOCK_SWIPE_ORDER: TabType[] = ['automation', 'connectors', 'suggestions', 'profile'];
-const WEDDING_SUBTAB_SWIPE_ORDER = ['live_control', 'households', 'rooms', 'pickups'];
+
+function normalizeLegacyWeddingSubTab(raw: string): { tab?: TabType; subTab: string } {
+  const s = (raw || '').trim();
+  if (s === 'live_control') return { subTab: 'ceremonies' };
+  if (s === 'retention' || s === 'retention_archive') return { subTab: 'dashboard' };
+  if (s === 'setup_templates') return { tab: 'templates', subTab: 'dashboard' };
+  if (s === 'contacts') return { tab: 'contacts', subTab: 'dashboard' };
+  if (s === 'triage' || s === 'chats') return { tab: 'chats', subTab: 'dashboard' };
+  if (s === 'automate' || s === 'automation') return { tab: 'automation', subTab: 'dashboard' };
+  return { subTab: s || 'dashboard' };
+}
 
 function syncWeddingUrlAndStorage(
   tab: TabType,
@@ -135,11 +146,14 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
   const [activeWeddingSlug, setActiveWeddingSlug] = useState<string | null>(null);
   const [activeWeddingId, setActiveWeddingId] = useState<string | null>(null);
   const [activeWeddingTitle, setActiveWeddingTitle] = useState<string | null>(null);
+  const [activeWeddingIsViewOnly, setActiveWeddingIsViewOnly] = useState<boolean>(false);
   const [tabSlideDir, setTabSlideDir] = useState<number>(0);
 
   const [plannerIdentity, setPlannerIdentity] = useState<PlannerIdentityState | null>(null);
   const [agencyId, setAgencyId] = useState<string | null>(null);
   const [agencyName, setAgencyName] = useState<string>('Wedding Studio');
+  const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>('checking');
+  const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
 
   const [navHistory, setNavHistory] = useState<Array<{ tab: TabType; subTab: string; slug: string | null }>>([]);
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
@@ -163,8 +177,6 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
   const activeTabRef = useRef<TabType>(activeTab);
   const weddingSubTabRef = useRef<string>(weddingSubTab);
   const activeWeddingSlugRef = useRef<string | null>(activeWeddingSlug);
-  const weddingHasExplicitSubtabRef = useRef<boolean>(false);
-  const weddingMobileAutoLiveAppliedForRef = useRef<string | null>(null);
   const modalHistoryPushedRef = useRef<boolean>(false);
   const swipeGestureRef = useRef<{
     startX: number;
@@ -199,6 +211,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
       if (!resolvedUrlWeddingSlug) {
         try {
           window.localStorage.removeItem('tharo_wedding_active_id');
+          window.dispatchEvent(new Event('tharo:wedding-active-changed'));
         } catch {}
       }
 
@@ -226,10 +239,13 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
       const storedSubTab = window.localStorage.getItem('tharo_wedding_subtab');
       let effectiveSubTab = 'dashboard';
       if (rawUrlSubTab) {
-        effectiveSubTab = rawUrlSubTab;
-        weddingHasExplicitSubtabRef.current = true;
+        const normalized = normalizeLegacyWeddingSubTab(rawUrlSubTab);
+        effectiveSubTab = normalized.subTab;
+        if (normalized.tab && !rawUrlTab) effectiveTab = normalized.tab;
       } else if (storedSubTab) {
-        effectiveSubTab = storedSubTab;
+        const normalized = normalizeLegacyWeddingSubTab(storedSubTab);
+        effectiveSubTab = normalized.subTab;
+        if (normalized.tab && !rawUrlTab) effectiveTab = normalized.tab;
       }
 
       if (
@@ -257,38 +273,65 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     }
   }, []);
 
-  // Hydrate Planner identity & agency metadata via isolated Wedding endpoints
-  useEffect(() => {
-    let cancelled = false;
-    const hydrateIdentity = async () => {
-      try {
-        const agencyRes = await weddingApiFetch<{ agency?: any; user?: any }>('/planner/agency');
-        if (cancelled) return;
+  // Hydrate Planner identity, agency metadata & shell-level auth gate via isolated Wedding endpoint
+  const hydrateIdentity = useCallback(async (isCancelled?: () => boolean) => {
+    try {
+      const agencyRes = await weddingApiFetch<{ agency?: any; user?: any }>('/planner/agency');
+      if (isCancelled?.()) return;
 
-        const user = agencyRes?.user || null;
-        if (user) {
-          setPlannerIdentity({
-            id: user._id ? String(user._id) : user.id ? String(user.id) : null,
-            name: user.name || null,
-            email: user.email || null,
-            role: user.agencyRole || user.role || null,
-          });
-        }
-        if (agencyRes?.agency) {
-          const ag = agencyRes.agency;
-          if (ag._id) setAgencyId(String(ag._id));
-          const cleanName = String(ag.name || 'Wedding Studio').replace(' — Dev Studio', '').trim();
-          setAgencyName(cleanName || 'Wedding Studio');
+      const user = agencyRes?.user || null;
+      if (user) {
+        const uid = user._id ? String(user._id) : user.id ? String(user.id) : null;
+        setPlannerIdentity({
+          id: uid,
+          name: user.name || null,
+          email: user.email || null,
+          role: user.agencyRole || user.role || null,
+        });
+        if (uid) {
           try {
-            window.localStorage.setItem('tharo_wedding_agency_name', cleanName || 'Wedding Studio');
+            window.localStorage.setItem('tharo_wedding_user_id', uid);
           } catch {}
         }
-      } catch {
-        // Non-blocking; WeddingPlannerHubView handles Wedding-only auth/error states
       }
-    };
+      if (agencyRes?.agency) {
+        const ag = agencyRes.agency;
+        if (ag._id) setAgencyId(String(ag._id));
+        const cleanName = String(ag.name || 'Wedding Studio').replace(' — Dev Studio', '').trim();
+        setAgencyName(cleanName || 'Wedding Studio');
+        try {
+          window.localStorage.setItem('tharo_wedding_agency_name', cleanName || 'Wedding Studio');
+        } catch {}
+      }
+      setAuthErrorMessage(null);
+      setAuthStatus('authenticated');
+    } catch (err) {
+      if (isCancelled?.()) return;
+      if (err instanceof WeddingApiError && (err.status === 401 || err.status === 403)) {
+        clearWeddingLocalSessionStorage();
+        setPlannerIdentity(null);
+        setAgencyId(null);
+        setAgencyName('Wedding Studio');
+        setAuthErrorMessage(
+          err.code === 'PLANNER_INACTIVE' || err.code === 'ACCOUNT_INACTIVE'
+            ? 'Your Event Planner Studio account is currently inactive. Contact your Agency Founder.'
+            : null
+        );
+        setAuthStatus('unauthenticated');
+      } else {
+        setAuthErrorMessage(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to reach Event Planner Studio right now.'
+        );
+        setAuthStatus('unauthenticated');
+      }
+    }
+  }, []);
 
-    void hydrateIdentity();
+  useEffect(() => {
+    let cancelled = false;
+    void hydrateIdentity(() => cancelled);
 
     const onAgencyUpdated = (ev: Event) => {
       const detailName = (ev as CustomEvent<{ name?: string }>)?.detail?.name;
@@ -302,7 +345,14 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
       } catch {}
     };
     const onSessionUpdated = () => {
-      void hydrateIdentity();
+      void hydrateIdentity(() => cancelled);
+    };
+    const onAuthRequired = () => {
+      clearWeddingLocalSessionStorage();
+      setPlannerIdentity(null);
+      setAgencyId(null);
+      setAgencyName('Wedding Studio');
+      setAuthStatus('unauthenticated');
     };
     const onActiveWeddingChanged = () => {
       try {
@@ -313,14 +363,16 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
 
     window.addEventListener('tharo:wedding-agency-updated', onAgencyUpdated);
     window.addEventListener('tharo:wedding-session-updated', onSessionUpdated);
+    window.addEventListener('tharo:wedding-auth-required', onAuthRequired);
     window.addEventListener('tharo:wedding-active-changed', onActiveWeddingChanged);
     return () => {
       cancelled = true;
       window.removeEventListener('tharo:wedding-agency-updated', onAgencyUpdated);
       window.removeEventListener('tharo:wedding-session-updated', onSessionUpdated);
+      window.removeEventListener('tharo:wedding-auth-required', onAuthRequired);
       window.removeEventListener('tharo:wedding-active-changed', onActiveWeddingChanged);
     };
-  }, []);
+  }, [hydrateIdentity]);
 
   // Push browser history state on mobile modal open
   useEffect(() => {
@@ -379,8 +431,13 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     syncWeddingUrlAndStorage(newTab, prevSubTab, prevSlug);
   }, []);
 
-  const handleNavigateWeddingSubTab = useCallback((newSubTab: string) => {
-    weddingHasExplicitSubtabRef.current = true;
+  const handleNavigateWeddingSubTab = useCallback((rawSubTab: string) => {
+    const normalized = normalizeLegacyWeddingSubTab(rawSubTab);
+    if (normalized.tab) {
+      handleNavigateTab(normalized.tab);
+      return;
+    }
+    const newSubTab = normalized.subTab;
     const prevTab = activeTabRef.current;
     const prevSubTab = weddingSubTabRef.current;
     const prevSlug = activeWeddingSlugRef.current;
@@ -399,7 +456,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     setIsNextStepDismissed(false);
 
     syncWeddingUrlAndStorage('wedding_os', newSubTab, prevSlug);
-  }, []);
+  }, [handleNavigateTab]);
 
   const handleSelectWeddingSlug = useCallback((nextSlug: string | null) => {
     const normalized = nextSlug ? nextSlug.trim().toLowerCase() : null;
@@ -414,8 +471,10 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     if (!normalized) {
       setActiveWeddingId(null);
       setActiveWeddingTitle(null);
+      setActiveWeddingIsViewOnly(false);
       try {
         window.localStorage.removeItem('tharo_wedding_active_id');
+        window.dispatchEvent(new Event('tharo:wedding-active-changed'));
       } catch {}
       const keepOverviewTab =
         curSubTab === 'dashboard' || curSubTab === 'weddings' || curSubTab === 'contacts'
@@ -425,7 +484,13 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
         weddingSubTabRef.current = keepOverviewTab;
         setWeddingSubTab(keepOverviewTab);
       }
-      const nextTab = curTab === 'chats' || curTab === 'connectors' ? curTab : 'wedding_os';
+      const nextTab =
+        curTab === 'chats' ||
+        curTab === 'connectors' ||
+        curTab === 'contacts' ||
+        curTab === 'suggestions'
+          ? curTab
+          : 'wedding_os';
       if (nextTab !== curTab) {
         activeTabRef.current = nextTab;
         setActiveTab(nextTab);
@@ -440,32 +505,27 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     if (!resolvedWedding?._id) {
       setActiveWeddingId(null);
       setActiveWeddingTitle(null);
+      setActiveWeddingIsViewOnly(false);
       return;
     }
-    const wid = String(resolvedWedding._id);
-    setActiveWeddingId(wid);
+    setActiveWeddingId(String(resolvedWedding._id));
     setActiveWeddingTitle(resolvedWedding.title ? String(resolvedWedding.title) : null);
-
-    if (typeof window === 'undefined' || window.innerWidth >= 1024) return;
-    if (weddingHasExplicitSubtabRef.current) return;
-    if (weddingMobileAutoLiveAppliedForRef.current === wid) return;
-
-    weddingMobileAutoLiveAppliedForRef.current = wid;
-    const stage = resolveWeddingLifecycleStage(resolvedWedding);
-    if (stage === 'live' && weddingSubTabRef.current === 'dashboard') {
-      weddingSubTabRef.current = 'live_control';
-      setWeddingSubTab('live_control');
-      syncWeddingUrlAndStorage(
-        activeTabRef.current,
-        'live_control',
-        resolvedWedding.subdomainSlug || activeWeddingSlugRef.current
-      );
-    }
+    setActiveWeddingIsViewOnly(resolvedWedding.myAccess === 'view');
   }, []);
 
   const handleGoBack = useCallback(() => {
     setNavHistory((prev) => {
-      if (prev.length === 0) return prev;
+      if (prev.length === 0) {
+        if (activeTabRef.current !== 'wedding_os' || weddingSubTabRef.current !== 'dashboard') {
+          activeTabRef.current = 'wedding_os';
+          weddingSubTabRef.current = 'dashboard';
+          setActiveTab('wedding_os');
+          setWeddingSubTab('dashboard');
+          setIsNextStepDismissed(false);
+          syncWeddingUrlAndStorage('wedding_os', 'dashboard', activeWeddingSlugRef.current);
+        }
+        return prev;
+      }
       const last = prev[prev.length - 1];
       activeTabRef.current = last.tab;
       weddingSubTabRef.current = last.subTab;
@@ -479,6 +539,31 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     });
   }, []);
 
+  const handleNavigateToChats = useCallback(() => handleNavigateTab('chats'), [handleNavigateTab]);
+  const handleNavigateToBroadcast = useCallback(
+    (tplBody?: string, opts?: { audienceFilter?: 'pending_non_opted_out' }) => {
+      if (tplBody) setWeddingBroadcastDraftBody(tplBody);
+      if (opts?.audienceFilter && typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.setItem('tharo_wedding_broadcast_preset', opts.audienceFilter);
+          window.dispatchEvent(
+            new CustomEvent('tharo:wedding-broadcast-preset', { detail: opts.audienceFilter })
+          );
+        } catch {}
+      }
+      handleNavigateTab('broadcast');
+    },
+    [handleNavigateTab]
+  );
+  const handleOpenProfile = useCallback(() => {
+    setActiveUtilityPanel(null);
+    setIsSettingsOpen(false);
+    setIsProfileOpen(true);
+  }, []);
+  const handleOpenNotifications = useCallback(() => {
+    setActiveUtilityPanel(null);
+    setIsNotificationOpen(true);
+  }, []);
   const handleOpenSettings = useCallback(
     (
       section: WeddingSettingsSectionId | null = 'agency',
@@ -493,6 +578,41 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
       setIsSettingsOpen(true);
     },
     []
+  );
+  const handleOpenBilling = useCallback(() => handleOpenSettings('billing'), [handleOpenSettings]);
+  const handleTogglePipo = useCallback(() => setIsPipoOpen((prev) => !prev), []);
+  const handleClosePipo = useCallback(() => setIsPipoOpen(false), []);
+  const handleCloseWorkspace = useCallback(() => setIsWorkspaceOpen(false), []);
+  const handleCloseUtilityPanel = useCallback(() => setActiveUtilityPanel(null), []);
+  const handleOpenEditWidgetsFromShell = useCallback(() => {
+    setActiveUtilityPanel(null);
+    setIsProfileOpen(false);
+    setIsSettingsOpen(false);
+    setIsWorkspaceOpen(false);
+    setIsEditWidgetsOpen(true);
+  }, []);
+  const handleOpenSettingsFromRail = useCallback(
+    (section?: WeddingSettingsSectionId | null) => handleOpenSettings(section ?? 'agency'),
+    [handleOpenSettings]
+  );
+  const handleOpenSettingsSearch = useCallback(
+    () => handleOpenSettings(null, { focusSearch: true }),
+    [handleOpenSettings]
+  );
+  const handleSelectForBroadcast = useCallback(
+    (tplBody: string) => {
+      setWeddingBroadcastDraftBody(tplBody);
+      handleNavigateTab('broadcast');
+    },
+    [handleNavigateTab]
+  );
+  const handleNavigateStringTab = useCallback(
+    (tab: string) => {
+      if (VALID_WEDDING_TABS.has(tab as TabType)) {
+        handleNavigateTab(tab as TabType);
+      }
+    },
+    [handleNavigateTab]
   );
 
   const handleToggleUtilityPanel = useCallback((panel: Exclude<WeddingUtilityPanelType, null>) => {
@@ -567,11 +687,30 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     };
   }, [handleNavigateWeddingSubTab, handleNavigateTab, handleOpenSettings]);
 
+  // Trigger resize re-measure when persistent WeddingPlannerHubView exits CSS `hidden`
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activeTab === 'wedding_os' || activeTab === 'contacts') {
+      const raf = window.requestAnimationFrame(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [activeTab]);
+
   const notificationManager = useWeddingNotifications();
   const suggestionsEngine = useWeddingSuggestions({
     activeTab,
     currentSubTab: weddingSubTab,
+    activeWeddingId,
   });
+
+  const handlePipoActionComplete = useCallback(() => {
+    void suggestionsEngine.refreshTelemetry();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('tharo:wedding-session-updated'));
+    }
+  }, [suggestionsEngine]);
 
   const isGuideOverlayBlocked =
     isSettingsOpen ||
@@ -580,10 +719,9 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     isEditWidgetsOpen ||
     isPipoOpen;
 
-  const { frictionSignal, clearFrictionSignal } = usePageFrictionDetector({
-    tenantId: agencyId || activeWeddingId || 'wedding_studio',
+  const { frictionSignal, clearFrictionSignal } = useWeddingFrictionDetector({
+    scopeKey: `${agencyId || 'wedding_studio'}:${activeWeddingId || 'default'}`,
     activeTab,
-    activeVertical: 'wedding_os',
     currentSubTab: weddingSubTab,
     isBlocked: isGuideOverlayBlocked,
     engine: suggestionsEngine,
@@ -591,9 +729,8 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
 
   const originPageGuide: PageGuideEntry | undefined = useMemo(() => {
     if (!suggestionOrigin) return undefined;
-    return resolvePageGuidance({
+    return resolveWeddingPageGuidance({
       activeTab: suggestionOrigin.tab,
-      activeVertical: 'wedding_os',
       currentSubTab: suggestionOrigin.subTab,
     });
   }, [suggestionOrigin]);
@@ -642,6 +779,43 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
     return <PlatformMaintenanceScreen status={platformStatus} />;
   }
 
+  if (authStatus === 'checking') {
+    return (
+      <div
+        id="wedding-os-workspace"
+        data-tharo-workspace="true"
+        data-salon-mint-selects="true"
+        className={`flex h-[100dvh] w-full items-center justify-center ${
+          isDarkMode ? 'dark bg-[#0a0a0c] text-zinc-200' : 'bg-[#f8fafc] text-slate-700'
+        } font-sans antialiased`}
+      >
+        <div className="flex flex-col items-center gap-2.5 text-center px-4">
+          <div className="w-7 h-7 rounded-full border-2 border-teal-600/25 border-t-teal-600 animate-spin" />
+          <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+            Checking Event Planner session...
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (authStatus === 'unauthenticated') {
+    return (
+      <WeddingAuthGate
+        isDarkMode={isDarkMode}
+        initialError={authErrorMessage}
+        onAuthenticated={() => {
+          setAuthStatus('checking');
+          setAuthErrorMessage(null);
+          void hydrateIdentity();
+        }}
+      />
+    );
+  }
+
+  const canGoBackMobile =
+    navHistory.length > 0 || activeTab !== 'wedding_os' || weddingSubTab !== 'dashboard';
+
   return (
     <WeddingActiveBundleProvider>
       <div
@@ -649,7 +823,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
         className={`salon-app-viewport-root flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${
-          isDarkMode ? 'dark bg-[#0a0a0c] text-zinc-100' : 'bg-[#f8fafc] text-[#111b21]'
+          isDarkMode ? 'dark bg-[#0a0a0c] text-zinc-100' : 'bg-[#f8fafc] text-slate-900'
         } font-sans antialiased transition-colors duration-150 relative`}
       >
         <TahoeDelegatedTooltips />
@@ -672,23 +846,14 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
           onToggleDarkMode={onToggleDarkMode}
           activePanel={activeUtilityPanel}
           onTogglePanel={handleToggleUtilityPanel}
-          onClosePanel={() => setActiveUtilityPanel(null)}
-          onOpenEditWidgets={() => {
-            setActiveUtilityPanel(null);
-            setIsProfileOpen(false);
-            setIsSettingsOpen(false);
-            setIsEditWidgetsOpen((prev) => !prev);
-          }}
+          onClosePanel={handleCloseUtilityPanel}
+          onOpenEditWidgets={handleOpenEditWidgetsFromShell}
           isEditWidgetsOpen={isEditWidgetsOpen}
           canGoBack={navHistory.length > 0}
           onGoBack={handleGoBack}
-          onOpenProfile={() => {
-            setActiveUtilityPanel(null);
-            setIsSettingsOpen(false);
-            setIsProfileOpen(true);
-          }}
-          onOpenSettings={(section) => handleOpenSettings(section ?? 'agency')}
-          onOpenSettingsSearch={() => handleOpenSettings(null, { focusSearch: true })}
+          onOpenProfile={handleOpenProfile}
+          onOpenSettings={handleOpenSettingsFromRail}
+          onOpenSettingsSearch={handleOpenSettingsSearch}
           onSelectVertical={onSelectVertical}
           isWeddingHostLocked={isWeddingHostLocked}
           weddingHasActiveSlug={Boolean(activeWeddingSlug)}
@@ -700,44 +865,38 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
         <WeddingNavRail
           isDarkMode={isDarkMode}
           activeTab={activeTab}
-          onTabChange={(tab) => handleNavigateTab(tab)}
+          onTabChange={handleNavigateTab}
           weddingSubTab={weddingSubTab}
           onWeddingSubTabChange={handleNavigateWeddingSubTab}
           weddingHasActiveSlug={Boolean(activeWeddingSlug)}
           isWeddingHostLocked={isWeddingHostLocked}
           isMobileOpen={isWorkspaceOpen}
-          onCloseMobile={() => setIsWorkspaceOpen(false)}
-          onOpenEditWidgets={() => {
-            setIsWorkspaceOpen(false);
-            setIsEditWidgetsOpen(true);
-          }}
+          onCloseMobile={handleCloseWorkspace}
+          onOpenEditWidgets={handleOpenEditWidgetsFromShell}
           plannerLabel={plannerIdentity?.name || agencyName}
+          agencyName={agencyName}
         />
 
         {/* Center Main Column */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden relative z-10">
           <WeddingHeader
             activeTab={activeTab}
-            onTabChange={(tab) => handleNavigateTab(tab)}
+            onTabChange={handleNavigateTab}
             setIsWorkspaceOpen={setIsWorkspaceOpen}
             onToggleDarkMode={onToggleDarkMode}
             isDarkMode={isDarkMode}
-            onOpenNotifications={() => {
-              setActiveUtilityPanel(null);
-              setIsNotificationOpen(true);
-            }}
+            onOpenNotifications={handleOpenNotifications}
             unreadNotificationCount={notificationManager.unreadCount}
-            onOpenProfile={() => {
-              setActiveUtilityPanel(null);
-              setIsProfileOpen(true);
-            }}
+            onOpenProfile={handleOpenProfile}
             onOpenSettings={handleOpenSettings}
-            onOpenBilling={() => handleOpenSettings('billing')}
+            onOpenBilling={handleOpenBilling}
             isNotificationOpen={isNotificationOpen}
             isPipoOpen={isPipoOpen}
-            onTogglePipo={() => setIsPipoOpen((prev) => !prev)}
+            onTogglePipo={handleTogglePipo}
             onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
             weddingHasActiveSlug={Boolean(activeWeddingSlug)}
+            canGoBack={canGoBackMobile}
+            onGoBack={handleGoBack}
           />
 
           <PlatformStatusBanner status={platformStatus} />
@@ -806,22 +965,15 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
                   return;
                 }
 
-                if (activeTab === 'wedding_os' && activeWeddingSlug) {
-                  const idx = WEDDING_SUBTAB_SWIPE_ORDER.indexOf(weddingSubTab);
-                  if (idx !== -1) {
-                    const nextIdx = dx < 0 ? idx + 1 : idx - 1;
-                    if (nextIdx >= 0 && nextIdx < WEDDING_SUBTAB_SWIPE_ORDER.length) {
-                      handleNavigateWeddingSubTab(WEDDING_SUBTAB_SWIPE_ORDER[nextIdx]);
-                    }
-                  }
-                  return;
-                }
-
                 if (MOBILE_DOCK_SWIPE_ORDER.includes(activeTab)) {
-                  const idx = MOBILE_DOCK_SWIPE_ORDER.indexOf(activeTab);
+                  const dockOrder = !activeWeddingSlug
+                    ? MOBILE_DOCK_SWIPE_ORDER.filter((tab) => tab !== 'automation')
+                    : MOBILE_DOCK_SWIPE_ORDER;
+                  const idx = dockOrder.indexOf(activeTab);
+                  if (idx === -1) return;
                   const nextIdx = dx < 0 ? idx + 1 : idx - 1;
-                  if (nextIdx >= 0 && nextIdx < MOBILE_DOCK_SWIPE_ORDER.length) {
-                    handleNavigateTab(MOBILE_DOCK_SWIPE_ORDER[nextIdx], dx < 0 ? 1 : -1);
+                  if (nextIdx >= 0 && nextIdx < dockOrder.length) {
+                    handleNavigateTab(dockOrder[nextIdx], dx < 0 ? 1 : -1);
                   }
                 }
               }}
@@ -829,128 +981,132 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
                 isDarkMode ? 'bg-[#0c0c0f]' : 'bg-white'
               } transition-colors duration-200`}
             >
-              <motion.div
-                key={activeTab === 'wedding_os' || activeTab === 'contacts' ? 'wedding_os_hub' : activeTab}
-                initial={tabSlideDir !== 0 ? { opacity: 0.72, x: tabSlideDir * 28 } : { opacity: 0.88 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className="flex-1 flex min-w-0 min-h-0 overflow-hidden relative"
+              {/* Keep WeddingPlannerHubView permanently mounted so Top-Bar tab switches never unmount or flash */}
+              <div
+                className={
+                  activeTab === 'wedding_os' || activeTab === 'contacts'
+                    ? 'flex-1 flex min-w-0 min-h-0 overflow-hidden relative'
+                    : 'hidden'
+                }
+                aria-hidden={!(activeTab === 'wedding_os' || activeTab === 'contacts')}
               >
-                {activeTab === 'chats' && (
-                  <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative">
-                    <WeddingWhatsAppChatsView
+                <WeddingPlannerHubView
+                  key="wedding-planner-hub"
+                  isDarkMode={isDarkMode}
+                  controlledSubTab={activeTab === 'contacts' ? 'contacts' : weddingSubTab}
+                  controlledWeddingSlug={activeWeddingSlug}
+                  onWeddingSlugChange={handleSelectWeddingSlug}
+                  onSubTabChange={handleNavigateWeddingSubTab}
+                  onNavigateToChats={handleNavigateToChats}
+                  onNavigateToBroadcast={handleNavigateToBroadcast}
+                  onActiveWeddingLifecycleResolved={handleActiveWeddingLifecycleResolved}
+                />
+              </div>
+
+              {activeTab !== 'wedding_os' && activeTab !== 'contacts' && (
+                <motion.div
+                  key={activeTab}
+                  initial={tabSlideDir !== 0 ? { opacity: 0.72, x: tabSlideDir * 28 } : { opacity: 0.88 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex-1 flex min-w-0 min-h-0 overflow-hidden relative"
+                >
+                  {activeTab === 'chats' && (
+                    <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative">
+                      <WeddingWhatsAppChatsView
+                        isDarkMode={isDarkMode}
+                        isReadOnly={activeWeddingIsViewOnly}
+                        controlledWeddingSlug={activeWeddingSlug}
+                        onWeddingSlugChange={handleSelectWeddingSlug}
+                        onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
+                        onNavigateTab={handleNavigateStringTab}
+                        onMobileThreadOpenChange={setIsMobileChatThreadOpen}
+                      />
+                    </div>
+                  )}
+
+                  {activeTab === 'templates' && (
+                    <WeddingTemplatesView
                       isDarkMode={isDarkMode}
-                      controlledWeddingSlug={activeWeddingSlug}
-                      onWeddingSlugChange={handleSelectWeddingSlug}
+                      isReadOnly={activeWeddingIsViewOnly}
                       onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
-                      onNavigateTab={(tab) => handleNavigateTab(tab as TabType)}
-                      onMobileThreadOpenChange={setIsMobileChatThreadOpen}
+                      onSelectForBroadcast={handleSelectForBroadcast}
                     />
-                  </div>
-                )}
+                  )}
 
-                {activeTab === 'templates' && (
-                  <WeddingTemplatesView
-                    isDarkMode={isDarkMode}
-                    onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
-                    onSelectForBroadcast={(tplBody) => {
-                      setWeddingBroadcastDraftBody(tplBody);
-                      handleNavigateTab('broadcast');
-                    }}
-                  />
-                )}
+                  {activeTab === 'broadcast' && (
+                    <WeddingBroadcastView
+                      isDarkMode={isDarkMode}
+                      isReadOnly={activeWeddingIsViewOnly}
+                      initialTemplateBody={weddingBroadcastDraftBody}
+                      onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
+                    />
+                  )}
 
-                {activeTab === 'broadcast' && (
-                  <WeddingBroadcastView
-                    isDarkMode={isDarkMode}
-                    initialTemplateBody={weddingBroadcastDraftBody}
-                    onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
-                  />
-                )}
+                  {activeTab === 'connectors' && (
+                    <WeddingConnectorsView
+                      isDarkMode={isDarkMode}
+                      isReadOnly={activeWeddingIsViewOnly}
+                      onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
+                    />
+                  )}
 
-                {activeTab === 'connectors' && (
-                  <WeddingConnectorsView
-                    isDarkMode={isDarkMode}
-                    onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
-                  />
-                )}
+                  {activeTab === 'automation' && (
+                    <WeddingAutomationsView
+                      isDarkMode={isDarkMode}
+                      isReadOnly={activeWeddingIsViewOnly}
+                      onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
+                    />
+                  )}
 
-                {activeTab === 'automation' && (
-                  <WeddingAutomationsView
-                    isDarkMode={isDarkMode}
-                    onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
-                  />
-                )}
+                  {activeTab === 'suggestions' && (
+                    <WeddingSuggestionsView
+                      isDarkMode={isDarkMode}
+                      onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
+                      onNavigateTab={handleNavigateStringTab}
+                      isPopupDismissed={isNextStepDismissed}
+                      onSetPopupDismissed={setIsNextStepDismissed}
+                      engine={suggestionsEngine}
+                      originPageGuide={originPageGuide}
+                      onExecuteTarget={handleExecuteSuggestionTarget}
+                    />
+                  )}
 
-                {activeTab === 'suggestions' && (
-                  <WeddingSuggestionsView
-                    isDarkMode={isDarkMode}
-                    onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
-                    onNavigateTab={(tab) => handleNavigateTab(tab as TabType)}
-                    isPopupDismissed={isNextStepDismissed}
-                    onSetPopupDismissed={setIsNextStepDismissed}
-                    engine={suggestionsEngine}
-                    originPageGuide={originPageGuide}
-                    onExecuteTarget={handleExecuteSuggestionTarget}
-                  />
-                )}
-
-                {activeTab === 'profile' && (
-                  <WeddingMobileProfileView
-                    isDarkMode={isDarkMode}
-                    onToggleDarkMode={onToggleDarkMode}
-                    onOpenEditProfile={() => setIsProfileOpen(true)}
-                    onOpenSettings={handleOpenSettings}
-                    onSelectVertical={onSelectVertical}
-                    isWeddingHostLocked={isWeddingHostLocked}
-                    agencyName={agencyName}
-                    plannerIdentity={plannerIdentity}
-                  />
-                )}
-
-                {(activeTab === 'wedding_os' || activeTab === 'contacts') && (
-                  <WeddingPlannerHubView
-                    key="wedding-planner-hub"
-                    isDarkMode={isDarkMode}
-                    controlledSubTab={activeTab === 'contacts' ? 'contacts' : weddingSubTab}
-                    controlledWeddingSlug={activeWeddingSlug}
-                    onWeddingSlugChange={handleSelectWeddingSlug}
-                    onSubTabChange={handleNavigateWeddingSubTab}
-                    onNavigateToChats={() => handleNavigateTab('chats')}
-                    onNavigateToBroadcast={(tplBody) => {
-                      if (tplBody) setWeddingBroadcastDraftBody(tplBody);
-                      handleNavigateTab('broadcast');
-                    }}
-                    onActiveWeddingLifecycleResolved={handleActiveWeddingLifecycleResolved}
-                  />
-                )}
-              </motion.div>
+                  {activeTab === 'profile' && (
+                    <WeddingMobileProfileView
+                      isDarkMode={isDarkMode}
+                      onToggleDarkMode={onToggleDarkMode}
+                      onOpenEditProfile={handleOpenProfile}
+                      onOpenSettings={handleOpenSettings}
+                      onSelectVertical={onSelectVertical}
+                      isWeddingHostLocked={isWeddingHostLocked}
+                      agencyName={agencyName}
+                      plannerIdentity={plannerIdentity}
+                    />
+                  )}
+                </motion.div>
+              )}
             </main>
 
             <WeddingPipoDrawer
               isOpen={isPipoOpen}
-              onClose={() => setIsPipoOpen(false)}
+              onClose={handleClosePipo}
               weddingId={activeWeddingId}
               weddingTitle={activeWeddingTitle}
+              isReadOnly={activeWeddingIsViewOnly}
               onNavigateSubTab={handleNavigateWeddingSubTab}
-              onActionComplete={() => {
-                void suggestionsEngine.refreshTelemetry();
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('tharo:wedding-session-updated'));
-                }
-              }}
+              onActionComplete={handlePipoActionComplete}
               isDarkMode={isDarkMode}
             />
           </div>
         </div>
 
-        {/* Mobile Floating 5-Slot Dock */}
+        {/* Mobile Floating 4-Slot Dock (1:1 Salon OS Parity) */}
         {!isMobileChatThreadOpen && (
           <WeddingMobileDock
             activeTab={activeTab}
-            weddingSubTab={weddingSubTab}
-            onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
-            onNavigateProfile={() => handleNavigateTab('profile')}
+            onNavigateTab={handleNavigateTab}
+            weddingHasActiveSlug={Boolean(activeWeddingSlug)}
             initials={plannerInitials}
           />
         )}

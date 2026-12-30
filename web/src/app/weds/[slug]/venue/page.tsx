@@ -24,9 +24,6 @@ export default async function GuestVenuePage({
   if (!session?.authenticated) {
     redirect(`${buildWeddingHref(host, slug, '')}#enter-celebration`);
   }
-  if (session.role === 'MOMENTS_VIEWER') {
-    redirect(buildWeddingHref(host, slug, 'moments'));
-  }
 
   return (
     <GuestVenueView

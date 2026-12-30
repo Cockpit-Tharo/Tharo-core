@@ -20,14 +20,8 @@ export default async function LogisticsRbacGuardPage({
   if (!session?.authenticated) {
     redirect(`${buildWeddingHref(host, slug, '')}#enter-celebration`);
   }
-  if (session.role === 'MOMENTS_VIEWER') {
-    redirect(buildWeddingHref(host, slug, 'moments'));
-  }
-  if (session.role === 'GUEST') {
-    redirect(buildWeddingHref(host, slug, 'timetable'));
-  }
-  if (session.role === 'CREW') {
-    redirect(buildWeddingHref(host, slug, 'crew'));
+  if (session.role === 'GUEST' || session.role === 'CREW' || session.role === 'MOMENTS_VIEWER') {
+    redirect(buildWeddingHref(host, slug, 'home'));
   }
 
   redirect(buildWeddingHref(host, slug, session.role === 'PLANNER' ? 'planner-live' : 'host'));

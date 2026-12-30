@@ -35,6 +35,7 @@ export interface WeddingMobileVerticalFlowProps {
   selectedNodeIds: string[];
   diagnosticsByNode: Record<string, WeddingWorkflowDiagnosticIssue>;
   traceState?: WeddingCanvasTraceMap;
+  isReadOnly?: boolean;
   onSelectNode: (nodeId: string | null) => void;
   onInspectNode: (nodeId: string) => void;
   onInsertStepAfter: (
@@ -235,7 +236,7 @@ export const WeddingMobileVerticalFlow: React.FC<WeddingMobileVerticalFlowProps>
                   {getWeddingNodeSummaryText(node)}
                 </p>
 
-                {(diag || isPassed) && (
+                {(diag || isPassed || isSkipped || isFailed) && (
                   <div
                     className={`rounded-xl px-2.5 py-1.5 text-[11px] font-medium flex items-center gap-1.5 ${
                       diag?.level === 'error' || isFailed
@@ -250,7 +251,7 @@ export const WeddingMobileVerticalFlow: React.FC<WeddingMobileVerticalFlowProps>
                     ) : (
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     )}
-                    <span>{traceState?.byNodeMessage?.[node.id] || diag?.message}</span>
+                    <span>{traceState?.byNodeMessage?.[node.id] || diag?.message || (isSkipped ? 'Step skipped by rule gate' : 'Step failed')}</span>
                   </div>
                 )}
 

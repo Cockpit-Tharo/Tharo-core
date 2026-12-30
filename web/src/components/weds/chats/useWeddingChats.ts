@@ -568,12 +568,11 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
             method: 'POST',
             body: JSON.stringify({
               householdId: thread.householdId,
-              mode: mode === 'maybe' ? 'attending' : mode,
+              mode,
             }),
           }
         );
-      }
-      if (!replyId || mode === 'maybe') {
+      } else {
         const rsvpStatus = mode === 'attending' ? 'confirmed' : mode === 'maybe' ? 'maybe' : 'declined';
         await weddingApiFetch(
           `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(thread.householdId)}`,
@@ -613,7 +612,7 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
   );
 
   const actOnUnlinkedThread = useCallback(
-    async (fromPhoneE164: string, action: 'mark_read' | 'resolve') => {
+    async (fromPhoneE164: string, action: 'mark_read' | 'resolve' | 'reopen') => {
       if (!wedding?._id || !fromPhoneE164) return;
       await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/replies/unlinked-action`,

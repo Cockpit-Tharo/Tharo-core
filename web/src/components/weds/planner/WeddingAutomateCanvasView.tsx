@@ -25,6 +25,7 @@ import {
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { useActiveWeddingBundle } from './weddingTopBarShared';
+import { WeddingReadOnlyGuard } from './WeddingFormControls';
 import { WeddingCanvasTraceMap, WeddingWorkflowCanvas2D } from './WeddingWorkflowCanvas2D';
 import { WeddingMobileVerticalFlow } from './WeddingMobileVerticalFlow';
 import { WeddingWorkflowNodeInspector } from './WeddingWorkflowNodeInspector';
@@ -49,6 +50,7 @@ import {
 
 interface WeddingAutomateCanvasViewProps {
   isDarkMode?: boolean;
+  isReadOnly?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
 }
 
@@ -64,9 +66,13 @@ function createId(prefix: string): string {
 
 export function WeddingAutomateCanvasView({
   isDarkMode = false,
+  isReadOnly = false,
   onNavigateWeddingSubTab,
 }: WeddingAutomateCanvasViewProps) {
-  const { wedding, ceremonies, templates } = useActiveWeddingBundle();
+  const { wedding, ceremonies, templates, canEditActiveWedding } = useActiveWeddingBundle();
+  const effectiveReadOnly = Boolean(
+    isReadOnly || canEditActiveWedding === false || wedding?.myAccess === 'view'
+  );
   const weddingId = wedding?._id ? String(wedding._id) : null;
   const venueTimezone = String(wedding?.venueTimezone || 'Asia/Kolkata');
 
@@ -92,7 +98,13 @@ export function WeddingAutomateCanvasView({
   const [inspectedNodeId, setInspectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [highlightedNodeId, setHighlightedNodeId] = useState<string | null>(null);
+  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
+  const [focusNodeNonce, setFocusNodeNonce] = useState(0);
   const [fitViewNonce, setFitViewNonce] = useState(0);
+  const [serverDiagnostics, setServerDiagnostics] = useState<{
+    errors: any[];
+    warnings: any[];
+  } | null>(null);
 
   const [paletteOpen, setPaletteOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
@@ -194,10 +206,43 @@ export function WeddingAutomateCanvasView({
     setLatestRun(null);
   }, [activeWorkflowId]);
 
-  const diagnostics = useMemo(
+  const clientDiagnostics = useMemo(
     () => validateWeddingWorkflowClient(activeNodes, activeEdges),
     [activeNodes, activeEdges]
   );
+
+  const diagnostics = useMemo(() => {
+    if (!serverDiagnostics) return clientDiagnostics;
+    const seen = new Set(
+      [...clientDiagnostics.errors, ...clientDiagnostics.warnings].map(
+        (d) => `${d.code}:${d.nodeId || ''}:${d.message}`
+      )
+    );
+    const errors = [...clientDiagnostics.errors];
+    const warnings = [...clientDiagnostics.warnings];
+    const byNodeId = { ...clientDiagnostics.byNodeId };
+    for (const err of serverDiagnostics.errors || []) {
+      const k = `${err.code || 'SERVER_ERROR'}:${err.nodeId || ''}:${err.message}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        errors.push({ level: 'error', code: err.code || 'SERVER_ERROR', nodeId: err.nodeId, message: err.message });
+      }
+      if (err.nodeId) {
+        byNodeId[err.nodeId] = { level: 'error', code: err.code || 'SERVER_ERROR', nodeId: err.nodeId, message: err.message };
+      }
+    }
+    for (const warn of serverDiagnostics.warnings || []) {
+      const k = `${warn.code || 'SERVER_WARN'}:${warn.nodeId || ''}:${warn.message}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        warnings.push({ level: 'warning', code: warn.code || 'SERVER_WARN', nodeId: warn.nodeId, message: warn.message });
+      }
+      if (warn.nodeId && !byNodeId[warn.nodeId]) {
+        byNodeId[warn.nodeId] = { level: 'warning', code: warn.code || 'SERVER_WARN', nodeId: warn.nodeId, message: warn.message };
+      }
+    }
+    return { valid: errors.length === 0, errors, warnings, byNodeId };
+  }, [clientDiagnostics, serverDiagnostics]);
 
   const commitGraphEdit = useCallback(
     (
@@ -206,7 +251,8 @@ export function WeddingAutomateCanvasView({
       label: string,
       pushHistory = true
     ) => {
-      if (!activeWorkflowId || !activeDraft) return;
+      if (effectiveReadOnly || !activeWorkflowId || !activeDraft) return;
+      setServerDiagnostics(null);
       if (pushHistory) {
         setUndoStack((prev) => [
           ...prev.slice(-29),
@@ -228,7 +274,7 @@ export function WeddingAutomateCanvasView({
         },
       }));
     },
-    [activeWorkflowId, activeDraft]
+    [effectiveReadOnly, activeWorkflowId, activeDraft]
   );
 
   const handleUndo = useCallback(() => {
@@ -403,6 +449,10 @@ export function WeddingAutomateCanvasView({
           body: JSON.stringify({ nodes: activeDraft.nodes, edges: activeDraft.edges }),
         }
       );
+      setServerDiagnostics({
+        errors: Array.isArray(res?.errors) ? res.errors : [],
+        warnings: Array.isArray(res?.warnings) ? res.warnings : [],
+      });
       if (res?.valid) {
         showToast(
           res.warnings?.length > 0
@@ -412,7 +462,13 @@ export function WeddingAutomateCanvasView({
         if (res.warnings?.length > 0) setDiagnosticsOpen(true);
       } else {
         setDiagnosticsOpen(true);
-        showToast(res?.errors?.[0]?.message || 'Validation issues found');
+        const firstErr = res?.errors?.[0];
+        if (firstErr?.nodeId) {
+          setFocusNodeId(firstErr.nodeId);
+          setFocusNodeNonce((n) => n + 1);
+          setHighlightedNodeId(firstErr.nodeId);
+        }
+        showToast(firstErr?.message || 'Validation issues found');
       }
     } catch (err: any) {
       showToast(err?.message || 'Validation check failed');
@@ -755,7 +811,7 @@ export function WeddingAutomateCanvasView({
     <MotionConfig reducedMotion="user">
       <div
         data-tahoe-tooltip-scope="true"
-        className={`relative w-full h-full flex flex-col overflow-hidden ${styles.studioShell} ${
+        className={`relative w-full h-full flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0 ${styles.studioShell} ${
           isDarkMode ? styles.studioShellDark : ''
         }`}
       >
@@ -776,22 +832,24 @@ export function WeddingAutomateCanvasView({
                 className={`min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
                   libraryOpen
                     ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                    : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
+                    : 'bg-black/[0.04] dark:bg-[#17181b] text-slate-800 dark:text-zinc-100 hover:bg-black/[0.08] dark:hover:bg-[#1c1c22]'
                 }`}
               >
                 <FolderOpen className="w-3.5 h-3.5" />
                 <span>Library</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => void handleCreateBlank()}
-                aria-label="New Workflow"
-                className="min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3 rounded-xl text-xs font-medium bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14] inline-flex items-center gap-1 cursor-pointer transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New</span>
-              </button>
+              {!effectiveReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => void handleCreateBlank()}
+                  aria-label="New Workflow"
+                  className="min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3 rounded-xl text-xs font-medium bg-black/[0.04] dark:bg-[#17181b] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-[#1c1c22] inline-flex items-center gap-1 cursor-pointer transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -804,7 +862,7 @@ export function WeddingAutomateCanvasView({
                 className={`min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
                   eventsOpen
                     ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                    : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
+                    : 'bg-black/[0.04] dark:bg-[#17181b] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-[#1c1c22]'
                 }`}
               >
                 <Zap className="w-3.5 h-3.5" />
@@ -815,26 +873,28 @@ export function WeddingAutomateCanvasView({
                 <div className="flex items-center gap-1.5 min-w-0">
                   <input
                     type="text"
+                    disabled={effectiveReadOnly}
                     value={activeDraft.name}
                     onChange={(e) => {
-                      if (!activeWorkflowId) return;
+                      if (!activeWorkflowId || effectiveReadOnly) return;
                       setDraftCache((prev) => ({
                         ...prev,
                         [activeWorkflowId]: { ...activeDraft, name: e.target.value, dirty: true },
                       }));
                     }}
                     aria-label="Workflow title"
-                    className="w-36 sm:w-52 min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-2.5 text-base md:text-[13px] font-semibold rounded-xl bg-transparent hover:bg-black/[0.04] focus:bg-white dark:hover:bg-white/[0.06] dark:focus:bg-[#14151a] text-slate-900 dark:text-white outline-none border border-transparent focus:border-slate-400 dark:focus:border-white/25 transition"
+                    className="w-36 sm:w-52 min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-2.5 text-base md:text-[13px] font-semibold rounded-xl bg-transparent hover:bg-black/[0.04] focus:bg-white dark:hover:bg-[#17181b] dark:focus:bg-[#14151a] text-slate-900 dark:text-white outline-none border border-transparent focus:border-slate-400 dark:focus:border-white/25 transition disabled:opacity-75"
                   />
                   <button
                     type="button"
+                    disabled={effectiveReadOnly}
                     onClick={() =>
                       void handleSave(activeDraft.status === 'active' ? 'paused' : 'active')
                     }
-                    className={`min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                    className={`min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50 ${
                       activeDraft.status === 'active'
                         ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400'
-                        : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300'
+                        : 'bg-black/[0.04] dark:bg-[#17181b] text-slate-600 dark:text-zinc-300'
                     }`}
                   >
                     <Power className="w-3.5 h-3.5" />
@@ -869,21 +929,21 @@ export function WeddingAutomateCanvasView({
                 <>
                   <button
                     type="button"
-                    disabled={undoStack.length === 0}
+                    disabled={effectiveReadOnly || undoStack.length === 0}
                     onClick={handleUndo}
                     aria-label="Undo"
                     data-tahoe-tooltip="Undo (Cmd+Z)"
-                    className="min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] md:w-8 md:h-8 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] md:w-8 md:h-8 rounded-xl bg-black/[0.04] dark:bg-[#17181b] text-slate-700 dark:text-zinc-200 flex items-center justify-center disabled:opacity-40 cursor-pointer"
                   >
                     <Undo2 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
-                    disabled={redoStack.length === 0}
+                    disabled={effectiveReadOnly || redoStack.length === 0}
                     onClick={handleRedo}
                     aria-label="Redo"
                     data-tahoe-tooltip="Redo (Cmd+Shift+Z)"
-                    className="min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] md:w-8 md:h-8 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] md:w-8 md:h-8 rounded-xl bg-black/[0.04] dark:bg-[#17181b] text-slate-700 dark:text-zinc-200 flex items-center justify-center disabled:opacity-40 cursor-pointer"
                   >
                     <Redo2 className="w-3.5 h-3.5" />
                   </button>
@@ -895,40 +955,44 @@ export function WeddingAutomateCanvasView({
                     className={`min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
                       diagnostics.errors.length > 0
                         ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
-                        : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200'
+                        : 'bg-black/[0.04] dark:bg-[#17181b] text-slate-700 dark:text-zinc-200'
                     }`}
                   >
                     <ClipboardCheck className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Validate</span>
                   </button>
+                  {!effectiveReadOnly && (
+                    <button
+                      type="button"
+                      onClick={handleAutoLayout}
+                      aria-label="Auto-Layout workflow"
+                      data-tahoe-tooltip="Smart Arrange (Auto-Layout)"
+                      className="hidden sm:inline-flex min-h-[32px] h-8 px-2.5 rounded-xl bg-black/[0.04] dark:bg-[#17181b] text-slate-700 dark:text-zinc-200 text-xs font-semibold items-center gap-1 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Auto-Layout</span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={handleAutoLayout}
-                    aria-label="Auto-Layout workflow"
-                    data-tahoe-tooltip="Smart Arrange (Auto-Layout)"
-                    className="hidden sm:inline-flex min-h-[32px] h-8 px-2.5 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 text-xs font-semibold items-center gap-1 cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Auto-Layout</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={testing}
+                    disabled={effectiveReadOnly || testing}
                     onClick={() => void handleTestRun()}
-                    className="min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3 rounded-xl bg-black/[0.05] dark:bg-white/[0.1] hover:bg-black/[0.09] text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3 rounded-xl bg-black/[0.05] dark:bg-[#17181b] hover:bg-black/[0.09] dark:hover:bg-[#1c1c22] text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <Play className="w-3.5 h-3.5" />
                     <span>{testing ? 'Running' : 'Test Run'}</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void handleSave()}
-                    className="min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{saving ? 'Saving' : 'Save'}</span>
-                  </button>
+                  {!effectiveReadOnly && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSave()}
+                      className="min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{saving ? 'Saving' : 'Save'}</span>
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -966,6 +1030,9 @@ export function WeddingAutomateCanvasView({
                       if (issue.nodeId) {
                         setSelectedNodeIds([issue.nodeId]);
                         setInspectedNodeId(issue.nodeId);
+                        setFocusNodeId(issue.nodeId);
+                        setFocusNodeNonce((n) => n + 1);
+                        setHighlightedNodeId(issue.nodeId);
                         setEventsOpen(false);
                       }
                       setDiagnosticsOpen(false);
@@ -988,7 +1055,7 @@ export function WeddingAutomateCanvasView({
         </header>
 
         {/* Main Workspace */}
-        <div className="relative flex-1 flex overflow-hidden">
+        <div className="relative flex-1 flex min-h-0 lg:overflow-hidden">
           {/* Palette Toggle Pill (Desktop/Tablet) */}
           {!paletteOpen && activeDraft && (
             <button
@@ -1090,7 +1157,7 @@ export function WeddingAutomateCanvasView({
           )}
 
           {/* Center Dot-Grid Canvas */}
-          <div className="relative flex-1 h-full overflow-hidden">
+          <div className="relative flex-1 min-h-0 lg:h-full lg:overflow-hidden">
             {loading ? (
               <div className="w-full h-full flex items-center justify-center text-xs text-slate-500 dark:text-zinc-400">
                 Loading Wedding Automate Canvas...
@@ -1135,6 +1202,7 @@ export function WeddingAutomateCanvasView({
                     selectedNodeIds={selectedNodeIds}
                     diagnosticsByNode={diagnostics.byNodeId}
                     traceState={traceState}
+                    isReadOnly={effectiveReadOnly}
                     onSelectNode={(id) => {
                       setSelectedNodeIds(id ? [id] : []);
                       if (!id) setInspectedNodeId(null);
@@ -1160,6 +1228,9 @@ export function WeddingAutomateCanvasView({
                     diagnosticsByNode={diagnostics.byNodeId}
                     traceState={traceState}
                     fitViewNonce={fitViewNonce}
+                    focusNodeId={focusNodeId}
+                    focusNodeNonce={focusNodeNonce}
+                    readOnly={effectiveReadOnly}
                     isDarkMode={isDarkMode}
                     rightDrawerOffsetPx={
                       eventsOpen ? 412 : inspectedNode ? 376 : 0
@@ -1187,6 +1258,7 @@ export function WeddingAutomateCanvasView({
                     }
                     onConnectEdge={handleConnectEdge}
                     onDeleteNode={(id) => handleDeleteNodes([id])}
+                    onDeleteNodes={handleDeleteNodes}
                     onDeleteEdge={(edgeId) => {
                       commitGraphEdit(
                         activeNodes,
@@ -1215,6 +1287,7 @@ export function WeddingAutomateCanvasView({
                   starterFlows={starterFlows}
                   activeWorkflowId={activeWorkflowId}
                   initialTab={libraryInitialTab}
+                  isReadOnly={effectiveReadOnly}
                   onSelectWorkflow={(wf) => {
                     hydrateWorkflow(wf);
                     setActiveWorkflowId(wf._id);
@@ -1253,6 +1326,7 @@ export function WeddingAutomateCanvasView({
                   templates={templates || []}
                   venueTimezone={venueTimezone}
                   diagnostic={diagnostics.byNodeId[inspectedNode.id]}
+                  isReadOnly={effectiveReadOnly}
                   onChangeNode={(updated) =>
                     commitGraphEdit(
                       activeNodes.map((n) => (n.id === updated.id ? updated : n)),
@@ -1277,13 +1351,15 @@ export function WeddingAutomateCanvasView({
                     setHighlightedNodeId(nodeId);
                     setSelectedNodeIds([nodeId]);
                     setInspectedNodeId(nodeId);
+                    setFocusNodeId(nodeId);
+                    setFocusNodeNonce((n) => n + 1);
                     setEventsOpen(false);
                   }}
                   onClose={() => setEventsOpen(false)}
                 />
               )}
 
-              {selectedNodeIds.length > 1 && (
+              {selectedNodeIds.length > 1 && !effectiveReadOnly && (
                 <div
                   onPointerDown={(e) => e.stopPropagation()}
                   className={`absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full ${styles.glassPanel}`}

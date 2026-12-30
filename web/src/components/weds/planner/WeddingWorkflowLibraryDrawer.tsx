@@ -27,6 +27,7 @@ interface WeddingWorkflowLibraryDrawerProps {
   starterFlows: WeddingStarterFlowOption[];
   activeWorkflowId: string | null;
   initialTab?: 'saved' | 'starters' | 'quick_rules';
+  isReadOnly?: boolean;
   onSelectWorkflow: (wf: WeddingWorkflowRecord) => void;
   onCreateBlank: () => void;
   onCloneStarter: (starterKey: string) => void;
@@ -54,6 +55,7 @@ export const WeddingWorkflowLibraryDrawer: React.FC<WeddingWorkflowLibraryDrawer
   starterFlows,
   activeWorkflowId,
   initialTab = 'saved',
+  isReadOnly = false,
   onSelectWorkflow,
   onCreateBlank,
   onCloneStarter,
@@ -109,21 +111,23 @@ export const WeddingWorkflowLibraryDrawer: React.FC<WeddingWorkflowLibraryDrawer
             Workflow Library
           </h3>
           <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
-            {workflows.length} saved · {starterFlows.length} Wedding Starters · 8 Quick Rules
+            {workflows.length} saved · {starterFlows.length} Wedding Starters · Quick Rules
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onCreateBlank();
-              onClose();
-            }}
-            className="min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Blank</span>
-          </button>
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={() => {
+                onCreateBlank();
+                onClose();
+              }}
+              className="min-h-[44px] md:min-h-[32px] h-11 md:h-8 px-3 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Blank</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -206,7 +210,7 @@ export const WeddingWorkflowLibraryDrawer: React.FC<WeddingWorkflowLibraryDrawer
                   className="min-h-[44px] md:min-h-[34px] px-3.5 rounded-xl bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Browse 8 Wedding Starters</span>
+                  <span>Browse Wedding Starters</span>
                 </button>
               </div>
             ) : (
@@ -370,16 +374,18 @@ export const WeddingWorkflowLibraryDrawer: React.FC<WeddingWorkflowLibraryDrawer
                     </span>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onCloneStarter(tpl.starterKey);
-                    onClose();
-                  }}
-                  className="w-full min-h-[44px] md:min-h-[34px] rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold cursor-pointer transition"
-                >
-                  Clone to Canvas
-                </button>
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloneStarter(tpl.starterKey);
+                      onClose();
+                    }}
+                    className="w-full min-h-[44px] md:min-h-[34px] rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold cursor-pointer transition"
+                  >
+                    Clone to Canvas
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -388,7 +394,7 @@ export const WeddingWorkflowLibraryDrawer: React.FC<WeddingWorkflowLibraryDrawer
 
       {viewTab === 'quick_rules' && (
         <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-4">
-          <WeddingAutomateView onNavigateWeddingSubTab={onNavigateWeddingSubTab} />
+          <WeddingAutomateView isReadOnly={isReadOnly} onNavigateWeddingSubTab={onNavigateWeddingSubTab} />
         </div>
       )}
 

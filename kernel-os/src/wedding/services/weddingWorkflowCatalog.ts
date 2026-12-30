@@ -68,16 +68,16 @@ export const WEDDING_WORKFLOW_NODE_CATALOG: WeddingWorkflowNodeDef[] = [
   {
     type: 'trigger_daily_or_vendor_schedule',
     category: 'trigger',
-    label: 'Daily / Vendor Schedule',
-    subtitle: '8 PM Host Digest or T-24h Caterer & Hotel schedule',
+    label: 'Vendor Snapshot Schedule',
+    subtitle: 'T-24h / T-6h Caterer & Hotel Desk schedule',
     accentBg: 'bg-amber-700',
-    defaultData: { scheduleKind: 'host_daily_digest', scheduleTimeLocal: '20:00' },
+    defaultData: { scheduleKind: 'vendor_snapshots', scheduleTimeLocal: '09:00' },
   },
   {
     type: 'trigger_post_wedding',
     category: 'trigger',
-    label: 'Post-Wedding Follow-Up',
-    subtitle: 'Hours after Reception ends in venue timezone',
+    label: 'Post-Wedding Thank-You',
+    subtitle: 'Hours after final ceremony in venue timezone',
     accentBg: 'bg-rose-600',
     defaultData: { offsetHours: 18, scheduleTimeLocal: '11:00' },
   },
@@ -158,8 +158,8 @@ export const WEDDING_WORKFLOW_NODE_CATALOG: WeddingWorkflowNodeDef[] = [
   {
     type: 'action_notify_planner_or_crew',
     category: 'action',
-    label: 'Notify Planner / Crew',
-    subtitle: 'Push live dashboard alert or Ground Crew briefing ping',
+    label: 'Notify Planner Team',
+    subtitle: 'Push live dashboard alert to Event Planners',
     accentBg: 'bg-slate-700',
     defaultData: {
       audience: 'planner',
@@ -410,40 +410,6 @@ export const WEDDING_STARTER_WORKFLOWS: WeddingStarterFlowTemplate[] = [
     ],
   },
   {
-    starterKey: 'starter_daily_host_digest',
-    name: 'Daily 8 PM Host Celebration Digest',
-    description:
-      'Delivers nightly side-isolated RSVP & moderation summaries to authorized Hosts at 8 PM venue time (skips quiet days).',
-    category: 'vendors_hosts',
-    nodes: [
-      {
-        id: 'n_trig_digest',
-        type: 'trigger_daily_or_vendor_schedule',
-        category: 'trigger',
-        label: 'Daily 20:00 (Venue Clock)',
-        position: { x: 80, y: 180 },
-        data: { scheduleKind: 'host_daily_digest', scheduleTimeLocal: '20:00' },
-      },
-      {
-        id: 'n_send_host',
-        type: 'action_send_whatsapp_template',
-        category: 'action',
-        label: 'Send Side-Isolated Host Digest',
-        position: { x: 420, y: 180 },
-        data: {
-          recipientRole: 'authorized_hosts',
-          templateName: 'tharo_wedding_utility_v1',
-          messageBody:
-            'Daily Host Digest for {{coupleNames}}: Confirmed families, pending requests & photos await in Host Lounge.',
-          skipZeroDelta: true,
-        },
-      },
-    ],
-    edges: [
-      { id: 'e_1', source: 'n_trig_digest', sourceHandle: 'default', target: 'n_send_host', targetHandle: 'default' },
-    ],
-  },
-  {
     starterKey: 'starter_vendor_snapshots',
     name: 'Caterer & Hotel Desk T-24h/T-6h Snapshots',
     description:
@@ -478,10 +444,10 @@ export const WEDDING_STARTER_WORKFLOWS: WeddingStarterFlowTemplate[] = [
     ],
   },
   {
-    starterKey: 'starter_post_wedding_album',
-    name: 'Post-Wedding Thank-You & Google Photos Album Blast',
+    starterKey: 'starter_post_wedding_thank_you',
+    name: 'Post-Wedding Thank-You Message',
     description:
-      'Verifies Google Photos / Drive album URL is present after Reception before sending the thank-you & album message.',
+      'Sends a heartfelt gratitude note to confirmed families after the celebration wraps.',
     category: 'post_wedding',
     nodes: [
       {
@@ -493,31 +459,22 @@ export const WEDDING_STARTER_WORKFLOWS: WeddingStarterFlowTemplate[] = [
         data: { offsetHours: 18, scheduleTimeLocal: '11:00' },
       },
       {
-        id: 'n_if_album',
-        type: 'logic_if_branch',
-        category: 'logic',
-        label: 'If Official Album URL Set',
-        position: { x: 420, y: 160 },
-        data: { conditionRule: 'album_url_present', expectedValue: 'true' },
-      },
-      {
-        id: 'n_send_album',
+        id: 'n_send_thanks',
         type: 'action_send_whatsapp_template',
         category: 'action',
-        label: 'Send Thank-You + Album Link',
-        position: { x: 760, y: 120 },
+        label: 'Send Thank-You Message',
+        position: { x: 420, y: 180 },
         data: {
           recipientRole: 'guest_household',
           templateName: 'tharo_wedding_utility_v1',
           messageBody:
-            'Thank you {{salutation}} {{householdName}} for gracing {{coupleNames}}! Open Google Photos / Drive Album: {{albumUrl}}',
-          requireAlbumUrl: true,
+            'Thank you {{salutation}} {{householdName}} for gracing {{coupleNames}} with your blessings and presence!',
+          requireAlbumUrl: false,
         },
       },
     ],
     edges: [
-      { id: 'e_1', source: 'n_trig_post', sourceHandle: 'default', target: 'n_if_album', targetHandle: 'default' },
-      { id: 'e_2', source: 'n_if_album', sourceHandle: 'true', target: 'n_send_album', targetHandle: 'default', label: 'True' },
+      { id: 'e_1', source: 'n_trig_post', sourceHandle: 'default', target: 'n_send_thanks', targetHandle: 'default' },
     ],
   },
 ];

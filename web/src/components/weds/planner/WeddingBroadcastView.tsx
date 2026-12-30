@@ -76,9 +76,12 @@ import {
   pluralize,
   WEDDING_SLATE_INPUT_CLASS,
   WEDDING_SLATE_TEXTAREA_CLASS,
+  WeddingReadOnlyGuard,
 } from './WeddingFormControls';
 import {
   getWeddingMetaCategoryRate,
+  localDateTimeInZoneToIso,
+  parseLocalHour,
   useActiveWeddingBundle,
   WEDDING_META_GST_RATE,
   type WeddingCampaignLogItem,
@@ -86,6 +89,7 @@ import {
 
 interface WeddingBroadcastViewProps {
   isDarkMode?: boolean;
+  isReadOnly?: boolean;
   initialTemplateBody?: string | null;
   onNavigateWeddingSubTab?: (subTab: string) => void;
   embedded?: boolean;
@@ -143,6 +147,7 @@ const subscribeBroadcastWidgets = (cb: () => void) => {
 };
 
 export function WeddingBroadcastView({
+  isReadOnly = false,
   initialTemplateBody,
   onNavigateWeddingSubTab,
   embedded = false,
@@ -155,6 +160,9 @@ export function WeddingBroadcastView({
 }: WeddingBroadcastViewProps) {
   const bundle = useActiveWeddingBundle({ skipCoreData: embedded });
   const wedding = externalWedding ?? bundle.wedding;
+  const effectiveReadOnly = Boolean(
+    isReadOnly || bundle.canEditActiveWedding === false || wedding?.myAccess === 'view'
+  );
   const ceremonies = externalCeremonies ?? bundle.ceremonies ?? [];
   const households = externalHouseholds ?? bundle.households;
   const groups = externalGroups ?? bundle.groups;
@@ -192,6 +200,7 @@ export function WeddingBroadcastView({
   const [page, setPage] = useState(1);
   const [selectedPipelineItem, setSelectedPipelineItem] = useState<any | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const overflowWrapRef = useRef<HTMLDivElement | null>(null);
   const [highlightedBroadcastId, triggerBroadcastPulse] = useSalonAtlasReturnPulse();
   const campaignLogs: WeddingCampaignLogItem[] = bundle.campaigns || [];
   const templates = bundle.templates || [];
@@ -265,6 +274,36 @@ export function WeddingBroadcastView({
     }
   }, [initialTemplateBody]);
 
+  // Honor Dashboard "Nudge X Pending Families" preset cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const applyPreset = () => {
+      try {
+        const preset = window.sessionStorage.getItem('tharo_wedding_broadcast_preset');
+        if (preset === 'pending_non_opted_out') {
+          window.sessionStorage.removeItem('tharo_wedding_broadcast_preset');
+          setSelectedGroupId('');
+          setFilterSide('');
+          setFilterVip('');
+          setFilterCustomTag('');
+          setFilterCeremonyId('');
+          setRetargetHouseholdIds(null);
+          setFilterRsvp('pending');
+          setAudienceMode('household');
+          setViewMode('composer');
+          setCampaignTitle('Gentle RSVP Reminder');
+          const nudgeTpl = templates.find(
+            (t) => t.name === 'tharo_wedding_rsvp_nudge_v1' || t.id === 'tpl_rsvp_gentle'
+          );
+          if (nudgeTpl?.body) setMessageTemplate(nudgeTpl.body);
+        }
+      } catch {}
+    };
+    applyPreset();
+    window.addEventListener('tharo:wedding-broadcast-preset', applyPreset);
+    return () => window.removeEventListener('tharo:wedding-broadcast-preset', applyPreset);
+  }, [initialTemplateBody, templates]);
+
   useEffect(() => {
     setPage(1);
   }, [pipelineTab, audienceFilter, sortBy, search]);
@@ -281,6 +320,12 @@ export function WeddingBroadcastView({
     filterCeremonyId,
     ceremonyGateMode,
     retargetHouseholdIds,
+    messageTemplate,
+    campaignTitle,
+    pricingCategory,
+    scheduleMode,
+    scheduleDate,
+    scheduleTime,
   ]);
 
   const inspectorOpen = viewMode === 'pipeline' && Boolean(selectedPipelineItem);
@@ -467,9 +512,11 @@ export function WeddingBroadcastView({
 
   const computeScheduledIso = (): string | undefined => {
     if (scheduleMode !== 'later' || !scheduleDate) return undefined;
-    const dt = new Date(`${scheduleDate}T${scheduleTime || '10:00'}:00`);
-    if (Number.isNaN(dt.getTime())) return undefined;
-    return dt.toISOString();
+    return localDateTimeInZoneToIso(
+      scheduleDate,
+      scheduleTime || '10:00',
+      wedding?.venueTimezone || 'Asia/Kolkata'
+    );
   };
 
   const distinctCustomTags = useMemo(() => {
@@ -712,7 +759,7 @@ export function WeddingBroadcastView({
 
   const sampleRendered = useMemo(() => {
     const first = households[0];
-    const slug = wedding?.subdomainSlug || 'ananyakabir';
+    const slug = wedding?.subdomainSlug || 'your-wedding';
     const token = first?.accessToken || 'guest';
     return messageTemplate
       .replaceAll('{{salutation}}', first?.salutation || 'Shri')
@@ -952,29 +999,36 @@ export function WeddingBroadcastView({
                     onPageChange={setPage}
                     onOpenAtlas={() => setPipelineLayout('atlas')}
                   />
-                  <SalonToolbarOverflowMenu
-                    compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                    viewToggle={{
-                      layoutId: 'wedding-broadcast-layout',
-                      ariaLabel: 'Broadcast pipeline view',
-                      value: pipelineLayout,
-                      onChange: (next) => setPipelineLayout(next as 'table' | 'grid' | 'atlas'),
-                      options: appendAtlasViewOption([
-                        { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                        { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                      ]),
-                    }}
-                    items={[
-                      {
-                        id: 'queue-official-invites',
-                        label: 'Queue Official Invites',
-                        title: 'Queue official invite template to invited households',
-                        icon: <Send className="w-3.5 h-3.5 shrink-0" />,
-                        disabled: sending,
-                        onClick: () => setConfirmDispatch({ mode: 'invites', anchorEl: null }),
-                      },
-                    ]}
-                  />
+                  <div ref={overflowWrapRef} className="shrink-0">
+                    <SalonToolbarOverflowMenu
+                      compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
+                      viewToggle={{
+                        layoutId: 'wedding-broadcast-layout',
+                        ariaLabel: 'Broadcast pipeline view',
+                        value: pipelineLayout,
+                        onChange: (next) => setPipelineLayout(next as 'table' | 'grid' | 'atlas'),
+                        options: appendAtlasViewOption([
+                          { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                          { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                        ]),
+                      }}
+                      items={
+                        effectiveReadOnly
+                          ? []
+                          : [
+                              {
+                                id: 'queue-official-invites',
+                                label: 'Queue Official Invites',
+                                title: 'Queue official invite template to invited households',
+                                icon: <Send className="w-3.5 h-3.5 shrink-0" />,
+                                disabled: sending,
+                                onClick: () =>
+                                  setConfirmDispatch({ mode: 'invites', anchorEl: overflowWrapRef.current }),
+                              },
+                            ]
+                      }
+                    />
+                  </div>
                   <SalonToolbarPrimaryButton
                     label="New Broadcast"
                     mobileLabel="Studio"
@@ -988,7 +1042,7 @@ export function WeddingBroadcastView({
               <div
                 ref={listContainerRef}
                 data-salon-scroll-canvas="true"
-                className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+                className={`flex-1 min-w-0 lg:min-h-0 pb-2 lg:pb-2 @container ${
                   pipelineRows.length > 0 && pipelineLayout === 'table'
                     ? 'lg:flex lg:flex-col lg:overflow-hidden'
                     : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
@@ -1393,7 +1447,11 @@ export function WeddingBroadcastView({
         </>
       ) : (
         /* ── STUDIO COMPOSER VIEW (Mobile + Tablet + Desktop Responsive Dual Pane) ── */
-        <div className={`flex-1 min-h-0 flex flex-col overflow-y-auto scrollbar-none ${!embedded ? 'pb-24 lg:pb-4' : 'pb-2'}`}>
+        <div
+          className={`flex-1 min-h-0 flex flex-col lg:overflow-y-auto scrollbar-none ${
+            !embedded ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-2'
+          }`}
+        >
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-3 items-start">
             <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1417,14 +1475,32 @@ export function WeddingBroadcastView({
                   </span>
                   <button
                     type="button"
-                    disabled={sending}
+                    data-wedding-mutating="true"
+                    disabled={effectiveReadOnly || sending}
                     onClick={(e) => setConfirmDispatch({ mode: 'invites', anchorEl: e.currentTarget })}
-                    className="h-8 px-3 rounded-xl border border-teal-500/35 bg-teal-50/80 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 text-xs font-semibold hover:bg-teal-100/80 cursor-pointer"
+                    className="h-8 px-3 rounded-xl border border-teal-500/35 bg-teal-50/80 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 text-xs font-semibold hover:bg-teal-100/80 cursor-pointer disabled:opacity-45"
                   >
                     Queue Official Invites
                   </button>
                 </div>
               </div>
+
+              {filterRsvp === 'pending' && !selectedGroupId && !retargetHouseholdIds && (
+                <div className="rounded-xl border border-teal-500/25 bg-teal-500/[0.08] dark:bg-teal-500/[0.12] px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-teal-900 dark:text-teal-200">
+                    Active audience filter: Pending RSVP · Non-Opted-Out
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFilterRsvp('')}
+                    aria-label="Clear pending RSVP filter"
+                    className="text-[11px] font-semibold text-teal-800 dark:text-teal-300 hover:underline cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Clear</span>
+                  </button>
+                </div>
+              )}
 
               {retargetHouseholdIds && retargetHouseholdIds.length > 0 && (
                 <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-3 py-2 flex items-center justify-between gap-2 text-xs">
@@ -1540,14 +1616,14 @@ export function WeddingBroadcastView({
                   <>
                     <label className="block space-y-1">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                        Ceremony Gate Filter
+                        Ceremony Eligibility
                       </span>
                       <SalonSelect
                         value={filterCeremonyId}
                         onChange={(e) => setFilterCeremonyId(e.target.value)}
                         className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
                       >
-                        <option value="">All Ceremonies (No Gate Filter)</option>
+                        <option value="">All Ceremonies (No Ceremony Filter)</option>
                         {ceremonies.map((c: any) => (
                           <option key={String(c._id)} value={String(c._id)}>
                             {c.title}
@@ -1558,16 +1634,16 @@ export function WeddingBroadcastView({
                     {filterCeremonyId && (
                       <label className="block space-y-1">
                         <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                          Gate Filtering Depth
+                          Delivery Eligibility
                         </span>
                         <SalonSelect
                           value={ceremonyGateMode}
                           onChange={(e) => setCeremonyGateMode(e.target.value as any)}
                           className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
                         >
-                          <option value="full_3_gate">Full 3-Gate (Invited + Attending + Arrival Ready)</option>
-                          <option value="gate2_attending">Gate 2 (Invited + Attending Only)</option>
-                          <option value="gate1_invited">Gate 1 (Invited Only)</option>
+                          <option value="full_3_gate">Invited, Attending &amp; Arrived</option>
+                          <option value="gate2_attending">Invited &amp; Attending Only</option>
+                          <option value="gate1_invited">All Invited Families</option>
                         </SalonSelect>
                       </label>
                     )}
@@ -1612,7 +1688,7 @@ export function WeddingBroadcastView({
                       onClick={() => {
                         setCampaignTitle(tpl.title);
                         setMessageTemplate(tpl.body);
-                        setPricingCategory(tpl.category);
+                        setPricingCategory(tpl.category === 'MARKETING' ? 'MARKETING' : 'UTILITY');
                       }}
                       className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#14151a] text-[11px] font-medium text-slate-700 dark:text-zinc-200 cursor-pointer"
                     >
@@ -1675,27 +1751,44 @@ export function WeddingBroadcastView({
                 </div>
 
                 {scheduleMode === 'later' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                        Scheduled Date
-                      </span>
-                      <SalonDatePicker
-                        value={scheduleDate}
-                        onValueChange={setScheduleDate}
-                        className="w-full h-8 rounded-xl"
-                      />
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          Scheduled Date
+                        </span>
+                        <SalonDatePicker
+                          value={scheduleDate}
+                          onValueChange={setScheduleDate}
+                          className="w-full h-8 rounded-xl"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            Scheduled Time
+                          </span>
+                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 truncate">
+                            {wedding?.venueTimezone || 'Asia/Kolkata'}
+                          </span>
+                        </div>
+                        <SalonTimePicker
+                          value={scheduleTime}
+                          onValueChange={setScheduleTime}
+                          className="w-full h-8 rounded-xl"
+                        />
+                      </div>
                     </div>
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                        Scheduled Time
-                      </span>
-                      <SalonTimePicker
-                        value={scheduleTime}
-                        onValueChange={setScheduleTime}
-                        className="w-full h-8 rounded-xl"
-                      />
-                    </div>
+                    {(() => {
+                      const hr = parseLocalHour(scheduleTime);
+                      if (hr === null || (hr >= 7 && hr < 22)) return null;
+                      return (
+                        <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.08] dark:bg-amber-500/[0.12] px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                          Quiet hours notice: {scheduleTime} ({wedding?.venueTimezone || 'Asia/Kolkata'}) falls outside
+                          07:00–22:00 guest-friendly hours.
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -1740,9 +1833,10 @@ export function WeddingBroadcastView({
                   </button>
                   <button
                     type="button"
-                    disabled={sending}
+                    data-wedding-mutating="true"
+                    disabled={effectiveReadOnly || sending}
                     onClick={(e) => setConfirmDispatch({ mode: 'custom', anchorEl: e.currentTarget })}
-                    className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                   >
                     {scheduleMode === 'later' ? <Clock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
                     <span>{scheduleMode === 'later' ? 'Schedule Broadcast' : 'Queue Broadcast'}</span>
@@ -1775,7 +1869,7 @@ export function WeddingBroadcastView({
                 maxWidthClass="max-w-[288px]"
                 statusTone="light"
                 statusBarClassName="bg-[#075e54]"
-                screenClassName="bg-[#efeae2] dark:bg-[#0b141a]"
+                screenClassName="bg-[#efeae2] dark:bg-[#131316]"
               >
                 <div className="px-3.5 py-2 bg-[#075e54] text-white flex items-center gap-2">
                   <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center text-[10px] font-bold">
@@ -1818,9 +1912,9 @@ export function WeddingBroadcastView({
                   </div>
                   {dryRunPreview.skippedCounts && dryRunPreview.skippedCounts.total > 0 && (
                     <p className="text-[11px] text-amber-800 dark:text-amber-300 tabular-nums">
-                      Filtered out: {dryRunPreview.skippedCounts.total} (G1 Not Invited:{' '}
-                      {dryRunPreview.skippedCounts.gate1}, G2 Not Attending:{' '}
-                      {dryRunPreview.skippedCounts.gate2}, G3 Late Arrival:{' '}
+                      Filtered out: {dryRunPreview.skippedCounts.total} (Not Invited:{' '}
+                      {dryRunPreview.skippedCounts.gate1}, Not Attending:{' '}
+                      {dryRunPreview.skippedCounts.gate2}, Arriving After Start:{' '}
                       {dryRunPreview.skippedCounts.gate3})
                     </p>
                   )}
@@ -1984,7 +2078,7 @@ export function WeddingBroadcastView({
       </header>
 
       <div
-        id="wedding-os-workspace"
+        id="wedding-broadcast-workspace"
         data-wedding-surface="true"
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
@@ -1992,7 +2086,9 @@ export function WeddingBroadcastView({
           !embedded ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-3 sm:pb-4'
         }`}
       >
-        {workspaceBody}
+        <WeddingReadOnlyGuard isReadOnly={effectiveReadOnly}>
+          {workspaceBody}
+        </WeddingReadOnlyGuard>
       </div>
     </div>
   );

@@ -127,7 +127,6 @@ const SKIP_REASON_LABELS: Record<string, string> = {
   sender_offboarded: 'Sender Offboarded',
   room_visibility_off: 'Rooms Hidden from Guests',
   uninvited_ceremony: 'Not Invited to Ceremony',
-  missing_album_url: 'Album URL Blank',
   missing_phone: 'Missing Phone',
   declined: 'Declined RSVP',
   zero_delta: 'Zero Activity Delta',
@@ -142,7 +141,6 @@ const VARIABLE_CHIPS = [
   '{{ceremony_time}}',
   '{{venue_name}}',
   '{{portal_link}}',
-  '{{album_url}}',
 ];
 
 const OFFSET_PRESETS = [

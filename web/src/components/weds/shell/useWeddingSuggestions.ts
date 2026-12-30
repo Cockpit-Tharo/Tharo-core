@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { TabType } from '@/types';
-import { resolvePageGuidance, type PageGuideEntry } from '@/components/suggestions/pageGuidanceCatalog';
+import { resolveWeddingPageGuidance } from './weddingPageGuidance';
+import type { PageGuideEntry } from '@/components/suggestions/pageGuidanceCatalog';
 import type {
   PlaybookStep,
   ReadinessItem,
@@ -47,14 +48,15 @@ const DEFAULT_PERSISTED_STATE: PersistedWeddingSuggestionsState = {
   mutedGuidePages: [],
 };
 
-function getStorageKey(scopeKey: string): string {
-  return `tharo_suggestions_state_wedding_v1_${scopeKey}`;
+function getStorageKey(scopeKey: string, weddingScope = 'default'): string {
+  const safeWed = (weddingScope || 'default').trim() || 'default';
+  return `tharo_suggestions_state_wedding_v2_${scopeKey}_${safeWed}`;
 }
 
-function readPersistedState(scopeKey: string): PersistedWeddingSuggestionsState {
+function readPersistedState(scopeKey: string, weddingScope = 'default'): PersistedWeddingSuggestionsState {
   if (!scopeKey || typeof window === 'undefined') return DEFAULT_PERSISTED_STATE;
   try {
-    const raw = localStorage.getItem(getStorageKey(scopeKey));
+    const raw = localStorage.getItem(getStorageKey(scopeKey, weddingScope));
     if (!raw) return DEFAULT_PERSISTED_STATE;
     const parsed = JSON.parse(raw) as Partial<PersistedWeddingSuggestionsState>;
     return {
@@ -77,16 +79,22 @@ function readPersistedState(scopeKey: string): PersistedWeddingSuggestionsState 
   }
 }
 
-function writePersistedState(scopeKey: string, state: PersistedWeddingSuggestionsState): void {
+function writePersistedState(
+  scopeKey: string,
+  weddingScope: string,
+  state: PersistedWeddingSuggestionsState
+): void {
   if (!scopeKey || typeof window === 'undefined') return;
+  const scopedComposite = `${scopeKey}:${weddingScope || 'default'}`;
   try {
-    localStorage.setItem(getStorageKey(scopeKey), JSON.stringify(state));
+    localStorage.setItem(getStorageKey(scopeKey, weddingScope), JSON.stringify(state));
   } catch {}
-  window.dispatchEvent(new CustomEvent(PREFS_UPDATED_EVENT, { detail: { scopeKey, state } }));
+  window.dispatchEvent(new CustomEvent(PREFS_UPDATED_EVENT, { detail: { scopeKey: scopedComposite, state } }));
 }
 
 async function fetchWeddingTelemetrySnapshot(
   cacheKey: string,
+  preferredWeddingId?: string | null,
   force = false
 ): Promise<WeddingSnapshot> {
   const cached = snapshotCache.get(cacheKey);
@@ -98,12 +106,25 @@ async function fetchWeddingTelemetrySnapshot(
     return inFlight;
   }
 
-  const emptyMetrics: WeddingTelemetryMetrics = {
+  const emptyMetrics: WeddingTelemetryMetrics & {
+    pendingRsvpCount: number;
+    unassignedOutstationRooms: number;
+    pendingPickupDetails: number;
+    wabaConnected: boolean;
+    inviteHeroConfigured: boolean;
+    openGuestIssues: number;
+  } = {
     weddingTitle: 'Wedding Studio',
     isDemo: false,
     householdsCount: 0,
     confirmedRsvp: 0,
     pendingRsvp: 0,
+    pendingRsvpCount: 0,
+    unassignedOutstationRooms: 0,
+    pendingPickupDetails: 0,
+    wabaConnected: true,
+    inviteHeroConfigured: false,
+    openGuestIssues: 0,
     roomsTotal: 0,
     draftRooms: 0,
     publishedRooms: 0,
@@ -126,6 +147,10 @@ async function fetchWeddingTelemetrySnapshot(
         _id?: string;
         title?: string;
         isDemo?: boolean;
+        inviteHeroMode?: string;
+        customInviteMedia?: { storageKey?: string; url?: string };
+        backdropWebpKey?: string;
+        customCoverBannerUrl?: string;
         hostESign?: { approved?: boolean };
         eSignApproval?: { approved?: boolean };
         hostDesignRequest?: { status?: string };
@@ -142,6 +167,7 @@ async function fetchWeddingTelemetrySnapshot(
       const demo: WeddingSummaryRaw | null = weddingsRes?.demoWedding || null;
       const allKnown = demo ? [...list, demo] : list;
       const activeId =
+        (preferredWeddingId ? String(preferredWeddingId).trim() : '') ||
         (typeof window !== 'undefined' && window.localStorage.getItem('tharo_wedding_active_id')) ||
         String((list.find((w) => !w.isDemo) || list[0] || demo)?._id || '');
       const selected = allKnown.find((w) => String(w._id) === activeId) || list[0] || demo || null;
@@ -153,26 +179,41 @@ async function fetchWeddingTelemetrySnapshot(
       }
 
       const wid = encodeURIComponent(String(selected._id));
-      const [hhRes, rmRes, trRes, wbRes, tplRes, cmpRes] = await Promise.allSettled([
-        weddingApiFetch<{ households?: Array<{ rsvpStatus?: string }> }>(`/planner/weddings/${wid}/households`),
+      const [hhRes, rmRes, trRes, wbRes, tplRes, cmpRes, issRes] = await Promise.allSettled([
+        weddingApiFetch<{
+          households?: Array<{
+            rsvpStatus?: string;
+            needsRoom?: string;
+            needsPickup?: string;
+            guestOrigin?: string;
+            roomIds?: unknown[];
+            members?: Array<{ travelLegs?: unknown[] }>;
+          }>;
+        }>(`/planner/weddings/${wid}/households`),
         weddingApiFetch<{ rooms?: Array<{ visibility?: string }> }>(`/planner/weddings/${wid}/rooms`),
         weddingApiFetch<{
           audioReplies?: Array<{ hasUnreviewedReply?: boolean }>;
           textReplies?: Array<{ hasUnreviewedReply?: boolean }>;
           unlinkedNumbers?: unknown[];
         }>(`/planner/weddings/${wid}/replies/triage`),
-        weddingApiFetch<{ mode?: string; brandName?: string; coExEnabled?: boolean }>('/planner/waba-config'),
+        weddingApiFetch<{ mode?: string; brandName?: string; coExEnabled?: boolean; connectionStatus?: string }>(
+          '/planner/waba-config'
+        ),
         weddingApiFetch<{ templates?: Array<{ status?: string }> }>('/planner/templates'),
         weddingApiFetch<{ campaigns?: unknown[] }>(`/planner/weddings/${wid}/campaigns`),
+        weddingApiFetch<{ issues?: Array<{ status?: string }> }>(`/planner/weddings/${wid}/issues`),
       ]);
 
-      const hadPartialError = [hhRes, rmRes, trRes, wbRes, tplRes, cmpRes].some((r) => r.status === 'rejected');
+      const hadPartialError = [hhRes, rmRes, trRes, wbRes, tplRes, cmpRes, issRes].some(
+        (r) => r.status === 'rejected'
+      );
       const households = hhRes.status === 'fulfilled' ? hhRes.value.households || [] : [];
       const rooms = rmRes.status === 'fulfilled' ? rmRes.value.rooms || [] : [];
       const triage = trRes.status === 'fulfilled' ? trRes.value : {};
       const waba = wbRes.status === 'fulfilled' ? wbRes.value : {};
       const tpls = tplRes.status === 'fulfilled' ? tplRes.value.templates || [] : [];
       const cmps = cmpRes.status === 'fulfilled' ? cmpRes.value.campaigns || [] : [];
+      const issues = issRes.status === 'fulfilled' ? issRes.value.issues || [] : [];
 
       const draftRooms = rooms.filter((r) => r.visibility === 'draft_assigned').length;
       const publishedRooms = rooms.filter(
@@ -185,6 +226,26 @@ async function fetchWeddingTelemetrySnapshot(
       const confirmedRsvp = households.filter(
         (h) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial'
       ).length;
+      const unassignedOutstationRooms = households.filter(
+        (h) =>
+          (h.needsRoom === 'yes' || h.guestOrigin !== 'local') &&
+          h.rsvpStatus !== 'declined' &&
+          (!Array.isArray(h.roomIds) || h.roomIds.length === 0)
+      ).length;
+      const pendingPickupDetails = households.filter(
+        (h) =>
+          h.needsPickup === 'yes' &&
+          h.rsvpStatus === 'confirmed' &&
+          !(h.members || []).some((m) => Array.isArray(m.travelLegs) && m.travelLegs.length > 0)
+      ).length;
+      const openGuestIssues = issues.filter((i) => i.status !== 'resolved').length;
+      const inviteHeroConfigured = Boolean(
+        selected.inviteHeroMode ||
+          selected.customInviteMedia?.storageKey ||
+          selected.customInviteMedia?.url ||
+          selected.backdropWebpKey ||
+          selected.customCoverBannerUrl
+      );
 
       const snap: WeddingSnapshot = {
         hadPartialError,
@@ -196,6 +257,12 @@ async function fetchWeddingTelemetrySnapshot(
           householdsCount: households.length,
           confirmedRsvp,
           pendingRsvp,
+          pendingRsvpCount: pendingRsvp,
+          unassignedOutstationRooms,
+          pendingPickupDetails,
+          wabaConnected: waba?.connectionStatus !== 'offboarded_reconnecting',
+          inviteHeroConfigured,
+          openGuestIssues,
           roomsTotal: rooms.length,
           draftRooms,
           publishedRooms,
@@ -210,7 +277,7 @@ async function fetchWeddingTelemetrySnapshot(
           coExEnabled: waba?.coExEnabled !== false,
           approvedTemplatesCount: tpls.filter((t) => t.status === 'APPROVED').length,
           campaignsCount: cmps.length,
-        },
+        } as WeddingTelemetryMetrics,
       };
       snapshotCache.set(cacheKey, snap);
       return snap;
@@ -228,9 +295,11 @@ async function fetchWeddingTelemetrySnapshot(
 export function useWeddingSuggestions({
   activeTab,
   currentSubTab = 'dashboard',
+  activeWeddingId,
 }: {
   activeTab: TabType | string;
   currentSubTab?: string;
+  activeWeddingId?: string | null;
 }): SuggestionsEngineResult {
   const [userScope, setUserScope] = useState<string>(() => {
     if (typeof window === 'undefined') return 'anon';
@@ -249,7 +318,7 @@ export function useWeddingSuggestions({
     }
   });
 
-  const [weddingScope, setWeddingScope] = useState<string>(() => {
+  const [storageWeddingScope, setStorageWeddingScope] = useState<string>(() => {
     if (typeof window === 'undefined') return 'default';
     try {
       return window.localStorage.getItem('tharo_wedding_active_id') || 'default';
@@ -257,6 +326,8 @@ export function useWeddingSuggestions({
       return 'default';
     }
   });
+
+  const weddingScope = (activeWeddingId || '').trim() || storageWeddingScope || 'default';
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -275,9 +346,9 @@ export function useWeddingSuggestions({
     };
     const onWeddingChanged = () => {
       try {
-        setWeddingScope(window.localStorage.getItem('tharo_wedding_active_id') || 'default');
+        setStorageWeddingScope(window.localStorage.getItem('tharo_wedding_active_id') || 'default');
       } catch {
-        setWeddingScope('default');
+        setStorageWeddingScope('default');
       }
       snapshotCache.clear();
     };
@@ -292,6 +363,7 @@ export function useWeddingSuggestions({
   }, []);
 
   const cacheKey = `wedding_os:${userScope}:${weddingScope}`;
+  const persistedScopeComposite = `${userScope}:${weddingScope}`;
 
   const [snapshotState, setSnapshotState] = useState<{
     key: string;
@@ -311,14 +383,14 @@ export function useWeddingSuggestions({
     scopeKey: string;
     state: PersistedWeddingSuggestionsState;
   }>(() => ({
-    scopeKey: userScope,
-    state: readPersistedState(userScope),
+    scopeKey: persistedScopeComposite,
+    state: readPersistedState(userScope, weddingScope),
   }));
 
   const persistedState = useMemo(() => {
-    if (persistedEnvelope.scopeKey === userScope) return persistedEnvelope.state;
-    return readPersistedState(userScope);
-  }, [persistedEnvelope, userScope]);
+    if (persistedEnvelope.scopeKey === persistedScopeComposite) return persistedEnvelope.state;
+    return readPersistedState(userScope, weddingScope);
+  }, [persistedEnvelope, persistedScopeComposite, userScope, weddingScope]);
 
   const [recentAction, setRecentAction] = useState<WorkspaceActionEvent | null>(null);
   const [actionRevision, setActionRevision] = useState(0);
@@ -335,18 +407,18 @@ export function useWeddingSuggestions({
         setIsFetching(true);
       }
       try {
-        const snap = await fetchWeddingTelemetrySnapshot(cacheKey, force);
+        const snap = await fetchWeddingTelemetrySnapshot(cacheKey, activeWeddingId, force);
         setSnapshotState({ key: cacheKey, snap });
       } finally {
         setIsFetching(false);
       }
     },
-    [cacheKey]
+    [cacheKey, activeWeddingId]
   );
 
   useEffect(() => {
     let cancelled = false;
-    fetchWeddingTelemetrySnapshot(cacheKey, false)
+    fetchWeddingTelemetrySnapshot(cacheKey, activeWeddingId, false)
       .then((snap) => {
         if (!cancelled) {
           setSnapshotState({ key: cacheKey, snap });
@@ -359,7 +431,7 @@ export function useWeddingSuggestions({
     return () => {
       cancelled = true;
     };
-  }, [cacheKey]);
+  }, [cacheKey, activeWeddingId]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockMs(Date.now()), 60_000);
@@ -372,8 +444,8 @@ export function useWeddingSuggestions({
         scopeKey: string;
         state: PersistedWeddingSuggestionsState;
       }>;
-      if (!customEvt.detail || customEvt.detail.scopeKey !== userScope) return;
-      setPersistedEnvelope({ scopeKey: userScope, state: customEvt.detail.state });
+      if (!customEvt.detail || customEvt.detail.scopeKey !== persistedScopeComposite) return;
+      setPersistedEnvelope({ scopeKey: persistedScopeComposite, state: customEvt.detail.state });
     };
     const onActionCompleted = (evt: Event) => {
       const customEvt = evt as CustomEvent<WorkspaceActionEvent>;
@@ -391,16 +463,16 @@ export function useWeddingSuggestions({
       window.removeEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
       window.removeEventListener(ACTION_EVENT_NAME, onActionCompleted);
     };
-  }, [userScope, refreshTelemetry]);
+  }, [persistedScopeComposite, refreshTelemetry]);
 
   const updatePersisted = useCallback(
     (updater: (prev: PersistedWeddingSuggestionsState) => PersistedWeddingSuggestionsState) => {
-      const current = readPersistedState(userScope);
+      const current = readPersistedState(userScope, weddingScope);
       const next = updater(current);
-      setPersistedEnvelope({ scopeKey: userScope, state: next });
-      writePersistedState(userScope, next);
+      setPersistedEnvelope({ scopeKey: persistedScopeComposite, state: next });
+      writePersistedState(userScope, weddingScope, next);
     },
-    [userScope]
+    [persistedScopeComposite, userScope, weddingScope]
   );
 
   const dismissSuggestion = useCallback(
@@ -492,9 +564,8 @@ export function useWeddingSuggestions({
 
   const currentPageGuide: PageGuideEntry = useMemo(
     () =>
-      resolvePageGuidance({
+      resolveWeddingPageGuidance({
         activeTab,
-        activeVertical: 'wedding_os',
         currentSubTab,
       }),
     [activeTab, currentSubTab]
@@ -622,13 +693,13 @@ export function useWeddingSuggestions({
         phase: 'before',
         contextLabel: 'Pre-Broadcast Governance',
         category: 'Account',
-        title: 'Collect Host E-Sign Approval Before Full Launch',
-        description: 'Share the Host Portal link from Live Control so hosts sign off prior to large invite broadcasts.',
-        actionLabel: 'Open Live Control',
+        title: 'Collect Host Approval Before Full Launch',
+        description: 'Share the Host Portal link from Host Portal so hosts sign off prior to large invite broadcasts.',
+        actionLabel: 'Open Host Portal',
         targetTab: 'wedding_os',
-        weddingSubTab: 'live_control',
+        weddingSubTab: 'team_hosts',
         relevantTabs: ['broadcast', 'wedding_os'],
-        relevantSubTabs: ['live_control', 'dashboard'],
+        relevantSubTabs: ['team_hosts', 'dashboard'],
         priorityScore: 83,
       });
     }
@@ -798,20 +869,20 @@ export function useWeddingSuggestions({
       pendingTemplatesCount: 0,
       rejectedTemplates: [],
       workflowHealth: [],
-      workflowsTotal: 4,
-      activeWorkflowsCount: 4,
+      workflowsTotal: 0,
+      activeWorkflowsCount: 0,
       pausedWorkflowsCount: 0,
       recentFailingWorkflows: [],
       failedLast24hTotal: 0,
       invalidWorkflows: [],
       stuckWorkflows: [],
       activeWaitingTotal: 0,
-      hasInactivityFlow: true,
-      hasPaymentFlow: true,
+      hasInactivityFlow: false,
+      hasPaymentFlow: false,
       campaignsTotal: wm?.campaignsCount ?? 0,
       activeCampaignsCount: 0,
       walletBalance: 0,
-      channelsCount: wm ? 1 : 0,
+      channelsCount: 0,
       channelsSummary: undefined,
       teamSummary: undefined,
       workspaceStatus: undefined,

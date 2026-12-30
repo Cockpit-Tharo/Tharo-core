@@ -775,6 +775,12 @@ export async function submitGuestRsvp(input: {
   needsPickup?: 'unknown' | 'yes' | 'self_arranged' | 'not_needed';
   earlyArrivalRequested?: boolean;
   lateCheckoutRequested?: boolean;
+  importantNotes?: string;
+  wheelchairNeeded?: boolean;
+  cribNeeded?: boolean;
+  stayNeeded?: 'hotel_room' | 'own_stay' | 'undecided';
+  beverageSelections?: string[];
+  customQuestionAnswers?: Record<string, string | boolean | string[]>;
   source?: 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
   memberUpdates?: Array<{
     memberId: string;
@@ -861,7 +867,51 @@ export async function submitGuestRsvp(input: {
           status: 'maybe' as const,
         }));
       }
+      const upd = input.memberUpdates?.find((u) => u.memberId === String(member._id));
+      const memberLegs = upd?.travelLegs?.length
+        ? upd.travelLegs
+        : upd?.travelLeg
+        ? [upd.travelLeg]
+        : [];
+      for (const leg of memberLegs) {
+        if (!leg) continue;
+        const direction = leg.direction === 'departure' ? 'departure' : 'arrival';
+        const existingLeg = member.travelLegs.find((l) => l.direction === direction);
+        const toValidDate = (v?: string | Date): Date | undefined => {
+          if (!v) return undefined;
+          const d = new Date(v);
+          return Number.isNaN(d.getTime()) ? undefined : d;
+        };
+        const parsedArrival = direction === 'arrival' ? toValidDate(leg.arrivalTime) : undefined;
+        const parsedDeparture =
+          direction === 'departure'
+            ? toValidDate(leg.departureTime) || toValidDate(leg.arrivalTime)
+            : toValidDate(leg.departureTime);
+        if (existingLeg) {
+          existingLeg.mode = leg.mode || existingLeg.mode || 'flight';
+          existingLeg.carrierCode = leg.carrierCode;
+          if (direction === 'arrival') existingLeg.arrivalTime = parsedArrival;
+          else existingLeg.departureTime = parsedDeparture;
+          existingLeg.originCity = leg.originCity;
+          existingLeg.destinationCity = leg.destinationCity;
+          existingLeg.terminalOrStation = leg.terminalOrStation;
+          if (!existingLeg.pickupStatus) existingLeg.pickupStatus = 'pending';
+        } else {
+          member.travelLegs.push({
+            _id: new Types.ObjectId(),
+            direction,
+            mode: leg.mode || 'flight',
+            carrierCode: leg.carrierCode,
+            ...(direction === 'arrival' ? { arrivalTime: parsedArrival } : { departureTime: parsedDeparture }),
+            originCity: leg.originCity,
+            destinationCity: leg.destinationCity,
+            terminalOrStation: leg.terminalOrStation,
+            pickupStatus: 'pending',
+          });
+        }
+      }
     }
+    household.markModified('members');
   } else {
     let anyAttending = false;
     let anyMaybe = false;
@@ -883,11 +933,18 @@ export async function submitGuestRsvp(input: {
           status: 'attending',
         }));
       } else if (upd?.ceremonyRsvps) {
+        const invitedSet = new Set((member.invitedCeremonyIds || []).map((id) => String(id)));
         for (const cr of upd.ceremonyRsvps) {
+          if (!invitedSet.has(String(cr.ceremonyId))) {
+            const err: any = new Error('One or more selected ceremonies are not on your invitation.');
+            err.status = 403;
+            err.code = 'UNINVITED_CEREMONY';
+            throw err;
+          }
           const existing = member.ceremonyRsvps.find((x) => String(x.ceremonyId) === cr.ceremonyId);
           if (existing) {
             existing.status = cr.status;
-          } else if (member.invitedCeremonyIds.some((id) => String(id) === cr.ceremonyId)) {
+          } else {
             member.ceremonyRsvps.push({
               ceremonyId: new Types.ObjectId(cr.ceremonyId),
               status: cr.status,
@@ -895,8 +952,17 @@ export async function submitGuestRsvp(input: {
           }
         }
       } else if (Array.isArray(upd?.attendingCeremonyIds) || Array.isArray(upd?.maybeCeremonyIds)) {
+        const invitedSet = new Set((member.invitedCeremonyIds || []).map((id) => String(id)));
         const chosenAttending = new Set((upd?.attendingCeremonyIds || []).map(String));
         const chosenMaybe = new Set((upd?.maybeCeremonyIds || []).map(String));
+        for (const cid of [...chosenAttending, ...chosenMaybe]) {
+          if (!invitedSet.has(cid)) {
+            const err: any = new Error('One or more selected ceremonies are not on your invitation.');
+            err.status = 403;
+            err.code = 'UNINVITED_CEREMONY';
+            throw err;
+          }
+        }
         member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => {
           const cidStr = String(cid);
           return {
@@ -968,6 +1034,7 @@ export async function submitGuestRsvp(input: {
             existingLeg.departureTime = parsedDeparture;
           }
           existingLeg.originCity = leg.originCity;
+          existingLeg.destinationCity = leg.destinationCity;
           existingLeg.terminalOrStation = leg.terminalOrStation;
           if (!existingLeg.pickupStatus) {
             existingLeg.pickupStatus = 'pending';
@@ -980,6 +1047,7 @@ export async function submitGuestRsvp(input: {
             carrierCode: leg.carrierCode,
             ...(direction === 'arrival' ? { arrivalTime: parsedArrival } : { departureTime: parsedDeparture }),
             originCity: leg.originCity,
+            destinationCity: leg.destinationCity,
             terminalOrStation: leg.terminalOrStation,
             pickupStatus: 'pending',
           });
@@ -994,17 +1062,7 @@ export async function submitGuestRsvp(input: {
     }
 
     if (input.mode !== 'preserve') {
-      if (anyAttending || anyMaybe || anyDeclined) {
-        if (anyAttending && (anyDeclined || anyMaybe)) {
-          household.rsvpStatus = 'partial';
-        } else if (anyAttending) {
-          household.rsvpStatus = 'confirmed';
-        } else if (anyMaybe) {
-          household.rsvpStatus = 'maybe';
-        } else {
-          household.rsvpStatus = 'declined';
-        }
-      }
+      recomputeHouseholdRsvpStatusFromMembers(household);
       household.rsvpSource = input.source || 'portal';
     }
   }
@@ -1037,6 +1095,49 @@ export async function submitGuestRsvp(input: {
   if (input.lateCheckoutRequested !== undefined) {
     household.lateCheckoutRequested = Boolean(input.lateCheckoutRequested);
   }
+  if (input.importantNotes !== undefined) {
+    household.importantNotes = String(input.importantNotes || '').trim().slice(0, 600) || undefined;
+  }
+  if (input.wheelchairNeeded !== undefined) {
+    household.wheelchairNeeded = Boolean(input.wheelchairNeeded);
+  }
+  if (input.cribNeeded !== undefined) {
+    household.cribNeeded = Boolean(input.cribNeeded);
+  }
+  if (input.stayNeeded && ['hotel_room', 'own_stay', 'undecided'].includes(input.stayNeeded)) {
+    household.stayNeeded = input.stayNeeded;
+    if (!input.needsRoom) {
+      if (input.stayNeeded === 'hotel_room') household.needsRoom = 'yes';
+      else if (input.stayNeeded === 'own_stay') household.needsRoom = 'own_stay';
+    }
+  }
+  if (Array.isArray(input.beverageSelections)) {
+    household.beverageSelections = Array.from(
+      new Set(input.beverageSelections.map((b) => String(b || '').trim().slice(0, 60)).filter(Boolean))
+    ).slice(0, 12);
+  }
+  if (input.customQuestionAnswers && typeof input.customQuestionAnswers === 'object') {
+    const cleanedCustom: Record<string, string | boolean | string[]> = {};
+    for (const [k, rawVal] of Object.entries(input.customQuestionAnswers)) {
+      const cleanKey = String(k || '').trim().slice(0, 64);
+      if (!cleanKey) continue;
+      if (typeof rawVal === 'boolean') {
+        cleanedCustom[cleanKey] = rawVal;
+      } else if (Array.isArray(rawVal)) {
+        cleanedCustom[cleanKey] = rawVal
+          .map((v) => String(v || '').trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 12);
+      } else {
+        cleanedCustom[cleanKey] = String(rawVal || '').trim().slice(0, 240);
+      }
+    }
+    household.customQuestionAnswers = {
+      ...(household.customQuestionAnswers || {}),
+      ...cleanedCustom,
+    };
+    household.markModified('customQuestionAnswers');
+  }
 
   const cleanSubmittedMemberId = String(input.submittedByMemberId || '').trim();
   const submittedByMember = cleanSubmittedMemberId
@@ -1054,6 +1155,9 @@ export async function submitGuestRsvp(input: {
   }
 
   if (input.requirePendingStatus) {
+    if (!household.initialRsvpSubmittedAt) {
+      household.initialRsvpSubmittedAt = new Date();
+    }
     const plainDoc = household.toObject() as Record<string, any>;
     delete plainDoc._id;
     delete plainDoc.__v;
@@ -1292,6 +1396,8 @@ export async function computeWeddingCateringSummary(
   let pendingHouseholds = 0;
   let totalAttendingPax = 0;
   let totalMaybePax = 0;
+  let totalVipPax = 0;
+  let totalVvipPax = 0;
   let chauviharCount = 0;
   let vegCount = 0;
   let jainCount = 0;
@@ -1326,6 +1432,7 @@ export async function computeWeddingCateringSummary(
       nonVegCount: number;
       kidsCount: number;
       barCount: number;
+      vipCount: number;
       dietarySplit: Record<string, number>;
       beverageSplit: Record<string, number>;
     }
@@ -1354,6 +1461,7 @@ export async function computeWeddingCateringSummary(
       nonVegCount: 0,
       kidsCount: 0,
       barCount: 0,
+      vipCount: 0,
       dietarySplit: {},
       beverageSplit: {},
     });
@@ -1380,6 +1488,7 @@ export async function computeWeddingCateringSummary(
           entry.attendingCount += 1;
           memberAttendingAny = true;
           if (m.ageGroup === 'child') entry.kidsCount += 1;
+          if (hh.vipTier === 'vip' || hh.vipTier === 'vvip') entry.vipCount += 1;
 
           const effectiveCeremonyTags = dedupeDietaryTagsForMember(
             ceremonyObj?.rsvpOverrides?.pureVegOnly
@@ -1434,6 +1543,12 @@ export async function computeWeddingCateringSummary(
 
       if (memberAttendingAny) {
         totalAttendingPax += 1;
+        if (hh.vipTier === 'vvip') {
+          totalVvipPax += 1;
+          totalVipPax += 1;
+        } else if (hh.vipTier === 'vip') {
+          totalVipPax += 1;
+        }
         const ag = (m.ageGroup || 'adult') as 'adult' | 'child' | 'elder';
         ageTotals[ag] = (ageTotals[ag] || 0) + 1;
         if (ag === 'child') kidsCount += 1;
@@ -1481,6 +1596,8 @@ export async function computeWeddingCateringSummary(
     totalAttendingPax,
     totalConfirmedPax: totalAttendingPax,
     totalMaybePax,
+    totalVipPax,
+    totalVvipPax,
     vegCount,
     jainCount,
     nonVegCount,

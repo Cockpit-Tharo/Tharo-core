@@ -85,7 +85,24 @@ export function assertValidWeddingSlug(slug: string): string {
  * by ensuring a dev Planner Agency + 40-household Demo Wedding + `wed_planner_sid` session exist.
  * Strictly blocked in production (`NODE_ENV === 'production'`).
  */
+let inFlightDevBootstrap: Promise<Awaited<ReturnType<typeof devBootstrapPlannerSessionInner>>> | null = null;
+
+/**
+ * Single-flight local dev planner bootstrap: coalesces concurrent unauthenticated cold-start
+ * requests onto one execution so parallel `/planner/agency`, `/planner/weddings`, and
+ * `/planner/notifications` calls never race creating duplicate agencies or half-seeded demos.
+ */
 export async function devBootstrapPlannerSession() {
+  if (inFlightDevBootstrap) {
+    return inFlightDevBootstrap;
+  }
+  inFlightDevBootstrap = devBootstrapPlannerSessionInner().finally(() => {
+    inFlightDevBootstrap = null;
+  });
+  return inFlightDevBootstrap;
+}
+
+async function devBootstrapPlannerSessionInner() {
   if (process.env.NODE_ENV === 'production') {
     const err: any = new Error('Dev bootstrap is disabled in production.');
     err.status = 403;

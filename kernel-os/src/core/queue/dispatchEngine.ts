@@ -803,11 +803,17 @@ export async function handleCronDispatch(req: Request, res: Response) {
     try {
       const { dispatchDueWeddingMessageJobs } = await import('../../wedding/services/messagingOrchestrator');
       const { runWeddingRetentionSweep } = await import('../../wedding/services/mediaAndArchiveService');
-      const [dispatchStats, retentionStats] = await Promise.all([
+      const { runWeddingEventCompletedAutoLockSweep } = await import('../../wedding/services/ceremonyStateService');
+      const [dispatchStats, retentionStats, eventCompletedStats] = await Promise.all([
         dispatchDueWeddingMessageJobs(50),
-        runWeddingRetentionSweep(now)
+        runWeddingRetentionSweep(now),
+        runWeddingEventCompletedAutoLockSweep(now).catch(() => ({
+          scannedWeddings: 0,
+          completedCount: 0,
+          cancelledJobsCount: 0,
+        })),
       ]);
-      weddingSweeps = { ...dispatchStats, ...retentionStats };
+      weddingSweeps = { ...dispatchStats, ...retentionStats, eventCompletedStats };
     } catch (wedErr: any) {
       console.warn('[Cron Wedding Sweeps Warning]', wedErr.message);
     }

@@ -226,12 +226,53 @@ export async function validateWeddingWorkflowGraph(input: {
     }
   }
 
-  // Scope checks (ceremonies + webhook SSRF)
+  // Scope & required-config checks (ceremonies, action payloads, webhook SSRF)
   const ceremonyIdsToCheck: string[] = [];
   for (const node of nodes) {
     const data = node.data || {};
     if (data.ceremonyId && String(data.ceremonyId).trim()) {
       ceremonyIdsToCheck.push(String(data.ceremonyId).trim());
+    }
+    if (node.type === 'logic_if_branch' && data.conditionRule === 'invited_to_ceremony') {
+      if (!String(data.ceremonyId || '').trim()) {
+        errors.push({
+          level: 'error',
+          code: 'CEREMONY_REQUIRED',
+          nodeId: node.id,
+          message: 'Select a target Ceremony for the "Invited to Ceremony" branch rule.',
+        });
+      }
+    }
+    if (node.type === 'action_send_whatsapp_template') {
+      if (!String(data.messageBody || '').trim() && !String(data.templateName || '').trim()) {
+        errors.push({
+          level: 'error',
+          code: 'TEMPLATE_OR_MESSAGE_REQUIRED',
+          nodeId: node.id,
+          message: 'Send WhatsApp Template node requires a template or message body.',
+        });
+      }
+    }
+    if (node.type === 'action_update_household_tag') {
+      const op = String(data.operation || 'add_tag');
+      if (op === 'append_note' ? !String(data.note || data.tag || '').trim() : !String(data.tag || '').trim()) {
+        errors.push({
+          level: 'error',
+          code: 'TAG_VALUE_REQUIRED',
+          nodeId: node.id,
+          message: 'Update Household Tag node requires a tag label or note.',
+        });
+      }
+    }
+    if (node.type === 'action_notify_planner_or_crew') {
+      if (!String(data.title || '').trim() && !String(data.message || '').trim()) {
+        errors.push({
+          level: 'error',
+          code: 'NOTIFICATION_MESSAGE_REQUIRED',
+          nodeId: node.id,
+          message: 'Notify Planner Team node requires an alert title or message.',
+        });
+      }
     }
     if (node.type === 'action_http_webhook') {
       const rawUrl = String(data.url || '').trim();

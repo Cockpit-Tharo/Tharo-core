@@ -45,12 +45,6 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
   const { data, loading, error, isOffline, reload } = useGuestPortalData(slug, weddingId);
   const [selectedId, setSelectedId] = useState<string>('');
 
-  useEffect(() => {
-    if (data?.role === 'MOMENTS_VIEWER' || data?.isMomentsViewer) {
-      router.replace(buildWeddingHref(host, slug, 'moments'));
-    }
-  }, [data?.role, data?.isMomentsViewer, host, slug, router]);
-
   const wedding = data?.wedding;
   const household = data?.household;
   const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';

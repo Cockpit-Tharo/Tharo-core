@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { notFound } from 'next/navigation';
 import {
@@ -7,6 +8,39 @@ import {
   getWeddingRequestHost,
 } from '@/weds/lib/serverSession';
 import { PublicInviteExperience } from '@/components/weds/guest/PublicInviteExperience';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string; token: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const cover = await fetchPublicInviteServer(slug);
+  if (!cover) {
+    return {
+      title: 'Wedding Invitation',
+      referrer: 'no-referrer',
+      robots: { index: false, follow: false, nocache: true },
+    };
+  }
+  const coupleTitle = `${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`;
+  return {
+    title: `${coupleTitle} — Wedding Invitation`,
+    description: `${cover.title} · ${cover.venueCity}`,
+    referrer: 'no-referrer',
+    robots: { index: false, follow: false, nocache: true },
+    openGraph: {
+      title: `${coupleTitle} — Wedding Celebration`,
+      description: `Celebrating in ${cover.venueCity}`,
+      type: 'website',
+    },
+    twitter: {
+      card: 'summary',
+      title: `${coupleTitle} — Wedding Celebration`,
+      description: `Celebrating in ${cover.venueCity}`,
+    },
+  };
+}
 
 export default async function WeddingTokenInvitePage({
   params,
@@ -43,8 +77,6 @@ export default async function WeddingTokenInvitePage({
           : 'home'
         : session?.role === 'HOST'
         ? 'host'
-        : session?.role === 'MOMENTS_VIEWER'
-        ? 'moments'
         : 'home'
       : null;
 
@@ -52,6 +84,11 @@ export default async function WeddingTokenInvitePage({
     <PublicInviteExperience
       cover={cover}
       host={host}
+      tokenHero={tokenData.hero || null}
+      rsvpFieldPolicy={tokenData.rsvpFieldPolicy || null}
+      lifecycleStatus={tokenData.wedding?.lifecycleStatus || (cover as any).lifecycleStatus || 'active'}
+      officialAlbumUrl={tokenData.wedding?.officialAlbumUrl || (cover as any).officialAlbumUrl || null}
+      officialAlbumLabel={tokenData.wedding?.officialAlbumLabel || (cover as any).officialAlbumLabel || null}
       isPostRsvpAutoGeneral={isPostRsvpAutoGeneral}
       personalized={
         isPostRsvpAutoGeneral || !tokenData.household
@@ -64,7 +101,6 @@ export default async function WeddingTokenInvitePage({
               inviteScope: tokenData.household.inviteScope,
               customGreetingSuffix: tokenData.household.customGreetingSuffix,
               invitedSeatCap: tokenData.household.invitedSeatCap ?? tokenData.household.maxMembersCap,
-              momentsViewerCode: tokenData.household.momentsViewerCode || null,
               isVerifiedSession: Boolean(tokenData.isVerifiedSession),
               accessMode: tokenData.accessMode,
               pendingRsvpAllowed: Boolean(tokenData.pendingRsvpAllowed),

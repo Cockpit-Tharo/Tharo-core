@@ -11,10 +11,11 @@ export interface PlannerLogisticsTabProps {
   rooms: any[];
   households: any[];
   batches: any[];
-  crewPasses: any[];
   showKpiWidgets?: boolean;
   isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
+  onOpenIssues?: (opts?: { roomId?: string; pickupBatchId?: string; householdId?: string }) => void;
+  openIssuesCount?: number;
 }
 
 export function PlannerLogisticsTab({
@@ -24,10 +25,11 @@ export function PlannerLogisticsTab({
   rooms,
   households,
   batches,
-  crewPasses,
   showKpiWidgets = true,
   isReadOnly = false,
   onRefresh,
+  onOpenIssues,
+  openIssuesCount = 0,
 }: PlannerLogisticsTabProps) {
   if (mode === 'rooms') {
     return (
@@ -38,6 +40,8 @@ export function PlannerLogisticsTab({
         showKpiWidgets={showKpiWidgets}
         isReadOnly={isReadOnly}
         onRefresh={onRefresh}
+        onOpenIssues={onOpenIssues ? (roomId?: string) => onOpenIssues({ roomId }) : undefined}
+        openIssuesCount={openIssuesCount}
       />
     );
   }
@@ -49,10 +53,13 @@ export function PlannerLogisticsTab({
       rooms={rooms}
       households={households}
       batches={batches}
-      crewPasses={crewPasses}
       showKpiWidgets={showKpiWidgets}
       isReadOnly={isReadOnly}
       onRefresh={onRefresh}
+      onOpenIssues={
+        onOpenIssues ? (pickupBatchId?: string) => onOpenIssues({ pickupBatchId }) : undefined
+      }
+      openIssuesCount={openIssuesCount}
     />
   );
 }

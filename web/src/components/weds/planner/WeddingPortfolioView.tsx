@@ -12,7 +12,6 @@ import {
   List,
   MapPin,
   Minus,
-  Palette,
   PanelLeftClose,
   Pencil,
   Plus,
@@ -171,12 +170,6 @@ interface WeddingPortfolioViewProps {
   tonePacks: any[];
   host: string;
   showKpiWidgets: boolean;
-  launchpad?: {
-    hasConfiguredWaba?: boolean;
-    hasRealWedding?: boolean;
-    hasImportedContacts?: boolean;
-    launchpadDismissed?: boolean;
-  } | null;
   onSelectWedding: (weddingId: string) => void;
   onWeddingCreated?: (wedding: any) => void;
   onOpenDemoWorkspace?: (demoWedding: any) => void;
@@ -203,15 +196,15 @@ export function WeddingPortfolioView({
   tonePacks,
   host,
   showKpiWidgets,
-  launchpad = null,
   onSelectWedding,
   onWeddingCreated,
   onOpenDemoWorkspace,
   onRefresh,
   onNavigateSubTab,
 }: WeddingPortfolioViewProps) {
-  const isAgencySuperAdmin =
-    !currentUser || (currentUser.agencyRole || 'super_admin') === 'super_admin';
+  const isAgencySuperAdmin = Boolean(
+    currentUser && (currentUser.agencyRole || '') === 'super_admin'
+  );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | WeddingLifecycleStage>('all');
   const [accessFilter, setAccessFilter] = useState<'all' | 'edit' | 'view'>('all');
@@ -229,7 +222,6 @@ export function WeddingPortfolioView({
   const [slugTouched, setSlugTouched] = useState(false);
   const [showAdvancedSlug, setShowAdvancedSlug] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dismissingLaunchpad, setDismissingLaunchpad] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [planConfirm, setPlanConfirm] = useState<{
     anchorEl: HTMLElement | null;
@@ -237,7 +229,7 @@ export function WeddingPortfolioView({
     description: string;
     confirmLabel: string;
     payload: {
-      action: 'select_plan' | 'add_custom_events' | 'dev_topup';
+      action: 'select_plan' | 'add_custom_events' | 'dev_topup' | 'reset_demo';
       planType?: string;
       customEventsCount?: number;
       maxGuestsPerWedding?: number;
@@ -327,14 +319,19 @@ export function WeddingPortfolioView({
       ? [...weddings, localDemoWedding || weddings.find((w) => w.isDemo)]
       : weddings;
     const fresh = allKnown.find((w: any) => w && String(w._id) === String(viewingWedding._id));
-    if (fresh) setViewingWedding(fresh);
+    if (fresh) {
+      setViewingWedding(fresh);
+    } else {
+      setViewingWedding(null);
+      setRightDrawer((prev) => (prev === 'view' ? null : prev));
+    }
   }, [weddings, localDemoWedding, viewingWedding?._id]);
 
   const realWeddings = useMemo(() => weddings.filter((w) => !w.isDemo), [weddings]);
   const demoWedding = localDemoWedding || weddings.find((w) => w.isDemo) || null;
-  const demoModeAvailable = Boolean(
-    demoVisibility?.demoModeAvailable ?? demoVisibility?.demoVisible ?? isDevMode
-  );
+  const demoModeAvailable =
+    process.env.NODE_ENV !== 'production' &&
+    Boolean(demoVisibility?.demoModeAvailable ?? demoVisibility?.demoVisible ?? isDevMode);
 
   const lifecycleCounts = useMemo(() => {
     const counts: Record<'all' | WeddingLifecycleStage, number> = {
@@ -504,8 +501,9 @@ export function WeddingPortfolioView({
   };
 
   const openDemoModeDrawer = async () => {
+    if (process.env.NODE_ENV === 'production' || !isAgencySuperAdmin || !demoModeAvailable) return;
     setRightDrawer('demo');
-    if (demoWedding || !isAgencySuperAdmin || !demoModeAvailable) return;
+    if (demoWedding) return;
     setDemoLoading(true);
     try {
       const res = await weddingApiFetch('/planner/demo');
@@ -514,7 +512,7 @@ export function WeddingPortfolioView({
         await onRefresh();
       }
     } catch (err: any) {
-      setNotice(err?.message || 'Unable to load Pre-Sale Demo sandbox');
+      setNotice(err?.message || 'Unable to load local sandbox workspace');
     } finally {
       setDemoLoading(false);
     }
@@ -526,18 +524,25 @@ export function WeddingPortfolioView({
     try {
       const res = await weddingApiFetch('/planner/demo/reset', { method: 'POST' });
       if (res?.wedding) setLocalDemoWedding(res.wedding);
-      setNotice('Pre-Sale Udaipur Demo reset cleanly (40 households, 5 ceremonies, 15 rooms). Real weddings untouched.');
+      setNotice('Local Udaipur sandbox reset cleanly (40 households, 5 ceremonies, 15 rooms). Real weddings untouched.');
       await onRefresh();
     } catch (err: any) {
-      setNotice(err?.message || 'Unable to reset demo wedding');
+      setNotice(err?.message || 'Unable to reset sandbox wedding');
     } finally {
       setBusy(false);
     }
   };
 
   const autoBuildSlug = (p1: string, p2: string, dateStr?: string) => {
-    const c1 = p1.toLowerCase().replace(/[^a-z0-9-]+/g, '').slice(0, 12);
-    const c2 = p2.toLowerCase().replace(/[^a-z0-9-]+/g, '').slice(0, 12);
+    const clean = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9.-]+/g, '')
+        .replace(/\.{2,}/g, '.')
+        .replace(/^[.-]+|[.-]+$/g, '')
+        .slice(0, 12);
+    const c1 = clean(p1);
+    const c2 = clean(p2);
     const yr = (dateStr || startDate || '').slice(0, 4);
     const yearSuffix = /^\d{4}$/.test(yr) ? `-${yr}` : '';
     if (!c1 && !c2) return '';
@@ -598,8 +603,18 @@ export function WeddingPortfolioView({
     setCustomCommunityLabel(w.customCommunityLabel || '');
     setDietaryPreset((w.dietaryPreset as WeddingDietaryPresetKey) || 'non_veg_bar');
     setSacredCrest(w.sacredCrest || '');
-    setStartDate(w.startDate ? new Date(w.startDate).toISOString().slice(0, 10) : startDate);
-    setEndDate(w.endDate ? new Date(w.endDate).toISOString().slice(0, 10) : endDate);
+    setStartDate(
+      w.startDate
+        ? new Date(w.startDate).toISOString().slice(0, 10)
+        : new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+    );
+    setEndDate(
+      w.endDate
+        ? new Date(w.endDate).toISOString().slice(0, 10)
+        : w.startDate
+          ? new Date(w.startDate).toISOString().slice(0, 10)
+          : new Date(Date.now() + 16 * 86400000).toISOString().slice(0, 10)
+    );
     setLeadPartnerName(w.leadPartnerName || '');
     setLeadPartnerPhone(w.leadPartnerPhoneE164 || '');
     setEditStatus(w.status || 'active');
@@ -639,7 +654,7 @@ export function WeddingPortfolioView({
           venueSetting,
           sacredCrest,
           status: editStatus,
-          leadPartnerName: cleanLeadPhone ? leadPartnerName.trim() : '',
+          leadPartnerName: leadPartnerName.trim(),
           leadPartnerPhone: cleanLeadPhone,
           leadPartnerPhoneE164: cleanLeadPhone,
         }),
@@ -804,7 +819,7 @@ export function WeddingPortfolioView({
                       setStartDate(nextStart);
                       if (endDate < nextStart) setEndDate(nextStart);
                     }}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs"
+                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
@@ -812,7 +827,7 @@ export function WeddingPortfolioView({
                   <SalonDatePicker
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value < startDate ? startDate : e.target.value)}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs"
+                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs"
                   />
                 </label>
               </div>
@@ -851,7 +866,7 @@ export function WeddingPortfolioView({
                         setVenueTimezone(getTimezoneForCountry(code, venueTimezone));
                       }
                     }}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                   >
                     {WEDDING_COUNTRY_TIMEZONES.map((c) => (
                       <option key={c.code} value={c.code}>
@@ -871,7 +886,7 @@ export function WeddingPortfolioView({
                   />
                 </label>
               </div>
-              {venueCountry === 'CUSTOM' && (
+              {venueCountry === 'CUSTOM' ? (
                 <label className="flex flex-col gap-1">
                   <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
                     Custom IANA Timezone
@@ -884,6 +899,10 @@ export function WeddingPortfolioView({
                     className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
                   />
                 </label>
+              ) : (
+                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                  Auto-mapped timezone: <span className="font-mono text-slate-700 dark:text-zinc-200">{venueTimezone}</span>
+                </p>
               )}
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="flex flex-col gap-1">
@@ -892,7 +911,7 @@ export function WeddingPortfolioView({
                     aria-label="Wedding status"
                     value={editStatus}
                     onChange={(e) => setEditStatus(e.target.value as any)}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                   >
                     <option value="draft">Draft</option>
                     <option value="active">Active</option>
@@ -907,7 +926,7 @@ export function WeddingPortfolioView({
                     aria-label="Edit Venue Setting"
                     value={venueSetting}
                     onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                   >
                     {VENUE_SETTING_OPTIONS.map((o) => (
                       <option key={o.key} value={o.key}>
@@ -959,7 +978,7 @@ export function WeddingPortfolioView({
                     const meta = COMMUNITY_OPTIONS.find((c) => c.key === nextComm);
                     if (meta && !sacredCrest.trim()) setSacredCrest(meta.defaultCrest);
                   }}
-                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                 >
                   {COMMUNITY_OPTIONS.map((c) => (
                     <option key={c.key} value={c.key}>
@@ -989,12 +1008,13 @@ export function WeddingPortfolioView({
                 <SalonSegmentedControl
                   layoutId="edit-wedding-dietary-preset"
                   ariaLabel="Edit Family Dietary Preset"
-                  value={dietaryPreset === 'custom' ? 'non_veg_bar' : dietaryPreset}
+                  value={dietaryPreset}
                   onChange={(v) => setDietaryPreset(v as WeddingDietaryPresetKey)}
                   options={[
                     { value: 'pure_veg', label: 'Pure Veg' },
                     { value: 'jain', label: 'Jain' },
                     { value: 'non_veg_bar', label: 'Non-Veg + Bar' },
+                    ...(dietaryPreset === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
                   ]}
                 />
               </div>
@@ -1029,7 +1049,7 @@ export function WeddingPortfolioView({
                       setLeadPartnerName('');
                       setLeadPartnerPhone('');
                     }}
-                    className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                    className="tahoe-touch-target relative text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
                   >
                     Clear Lead
                   </button>
@@ -1048,7 +1068,7 @@ export function WeddingPortfolioView({
                       setLeadPartnerPhone(String(chosen.phoneE164 || ''));
                     }
                   }}
-                  className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                  className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                 >
                   <option value="">Quick-pick from Agency Team</option>
                   {agencyTeamAdmins.map((adm) => {
@@ -1160,7 +1180,7 @@ export function WeddingPortfolioView({
                   if (endDate < nextStart) setEndDate(nextStart);
                   if (!slugTouched) setSubdomainSlug(autoBuildSlug(partner1, partner2, nextStart));
                 }}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs text-slate-900 dark:text-white"
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -1168,7 +1188,7 @@ export function WeddingPortfolioView({
               <SalonDatePicker
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value < startDate ? startDate : e.target.value)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs text-slate-900 dark:text-white"
               />
             </label>
           </div>
@@ -1207,7 +1227,7 @@ export function WeddingPortfolioView({
                     setVenueTimezone(getTimezoneForCountry(code, venueTimezone));
                   }
                 }}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 {WEDDING_COUNTRY_TIMEZONES.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -1228,7 +1248,7 @@ export function WeddingPortfolioView({
               />
             </label>
           </div>
-          {venueCountry === 'CUSTOM' && (
+          {venueCountry === 'CUSTOM' ? (
             <label className="flex flex-col gap-1">
               <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
                 Custom IANA Timezone
@@ -1241,6 +1261,10 @@ export function WeddingPortfolioView({
                 className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
               />
             </label>
+          ) : (
+            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+              Auto-mapped timezone: <span className="font-mono text-slate-700 dark:text-zinc-200">{venueTimezone}</span>
+            </p>
           )}
           <label className="flex flex-col gap-1">
             <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Primary Venue / Hotel Name</span>
@@ -1280,7 +1304,7 @@ export function WeddingPortfolioView({
                   setSacredCrest(meta.defaultCrest);
                 }
               }}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
               {COMMUNITY_OPTIONS.map((c) => (
                 <option key={c.key} value={c.key}>
@@ -1359,7 +1383,7 @@ export function WeddingPortfolioView({
                     setLeadPartnerPhone(String(chosen.phoneE164 || ''));
                   }
                 }}
-                className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="">Quick-pick from Agency Team</option>
                 {agencyTeamAdmins.map((adm) => {
@@ -1422,7 +1446,7 @@ export function WeddingPortfolioView({
             <button
               type="button"
               onClick={() => setShowAdvancedSlug((v) => !v)}
-              className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+              className="tahoe-touch-target relative w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
             >
               <span className="truncate">
                 Advanced · Link auto-generated (<span className="font-mono font-normal">/{autoSlugPreview}</span>)
@@ -1444,10 +1468,15 @@ export function WeddingPortfolioView({
                     value={subdomainSlug}
                     onChange={(e) => {
                       setSlugTouched(true);
-                      setSubdomainSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''));
+                      setSubdomainSlug(
+                        e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9.-]/g, '')
+                          .replace(/\.{2,}/g, '.')
+                      );
                     }}
                     placeholder={autoSlugPreview}
-                    className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-mono text-slate-900 dark:text-white"
+                    className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs font-mono text-slate-900 dark:text-white"
                   />
                 </label>
                 <div className="flex flex-col gap-1">
@@ -1458,7 +1487,7 @@ export function WeddingPortfolioView({
                     aria-label="Venue Setting"
                     value={venueSetting}
                     onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
-                    className="h-8 w-full rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                    className="h-8 w-full rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                   >
                     {VENUE_SETTING_OPTIONS.map((o) => (
                       <option key={o.key} value={o.key}>
@@ -1476,7 +1505,7 @@ export function WeddingPortfolioView({
                     value={sacredCrest}
                     onChange={(e) => setSacredCrest(e.target.value)}
                     placeholder="|| Shree Ganeshay Namah ||"
-                    className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                    className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
                   />
                 </label>
                 <div className="flex flex-col gap-1">
@@ -1495,7 +1524,7 @@ export function WeddingPortfolioView({
                         setSacredCrest(rec.sacredCrest);
                       }
                     }}
-                    className="h-8 w-full rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                    className="h-8 w-full rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                   >
                     {(tonePacks.length > 0
                       ? tonePacks
@@ -1525,118 +1554,29 @@ export function WeddingPortfolioView({
   const draftCount = realWeddings.filter((w) => resolveWeddingLifecycleStage(w) === 'draft').length;
   const completedCount = Math.max(0, realCount - activeOrLiveCount - draftCount);
 
-  const launchpadAllComplete = Boolean(
-    launchpad?.hasConfiguredWaba && launchpad?.hasRealWedding && launchpad?.hasImportedContacts
-  );
-  const showLaunchpadCard = Boolean(
-    launchpad && !launchpad.launchpadDismissed && !launchpadAllComplete
-  );
-
-  const handleDismissLaunchpad = async () => {
-    setDismissingLaunchpad(true);
-    try {
-      await weddingApiFetch('/planner/agency', {
-        method: 'PATCH',
-        body: JSON.stringify({ launchpadDismissed: true }),
-      });
-      await onRefresh();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to dismiss launchpad.');
-    } finally {
-      setDismissingLaunchpad(false);
-    }
-  };
-
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      {showLaunchpadCard && (
-        <section className="shrink-0 mb-3 rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white/95 dark:bg-[#14151a] p-3.5 sm:p-4 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-              <div className="min-w-0">
-                <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
-                  5-Minute Agency Launchpad
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Complete these 3 setup steps once so every wedding runs on your brand number.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={dismissingLaunchpad}
-              onClick={() => void handleDismissLaunchpad()}
-              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-slate-50 dark:bg-[#17181b] text-[11px] font-semibold text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <X className="w-3 h-3" />
-              <span>{dismissingLaunchpad ? 'Dismissing…' : 'Dismiss'}</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => onNavigateSubTab('wedding_setup')}
-              className={`min-h-[44px] rounded-xl border p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                launchpad?.hasConfiguredWaba
-                  ? 'border-teal-500/35 bg-teal-500/[0.08] text-slate-900 dark:text-white'
-                  : 'border-slate-200/85 dark:border-white/10 bg-slate-50/75 dark:bg-[#17181b] text-slate-800 dark:text-zinc-100 hover:border-teal-500/40'
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-xs font-semibold truncate">1. Connect WhatsApp Sender</p>
-                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                  {launchpad?.hasConfiguredWaba ? 'Agency WABA linked' : 'Open Details & Privacy → Sender'}
-                </p>
-              </div>
-              {launchpad?.hasConfiguredWaba && (
-                <Check className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openCreateDrawer()}
-              className={`min-h-[44px] rounded-xl border p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                launchpad?.hasRealWedding
-                  ? 'border-teal-500/35 bg-teal-500/[0.08] text-slate-900 dark:text-white'
-                  : 'border-slate-200/85 dark:border-white/10 bg-slate-50/75 dark:bg-[#17181b] text-slate-800 dark:text-zinc-100 hover:border-teal-500/40'
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-xs font-semibold truncate">2. Create First Wedding</p>
-                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                  {launchpad?.hasRealWedding ? 'Client wedding ready' : 'Launch client workspace'}
-                </p>
-              </div>
-              {launchpad?.hasRealWedding && (
-                <Check className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigateSubTab('contacts')}
-              className={`min-h-[44px] rounded-xl border p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                launchpad?.hasImportedContacts
-                  ? 'border-teal-500/35 bg-teal-500/[0.08] text-slate-900 dark:text-white'
-                  : 'border-slate-200/85 dark:border-white/10 bg-slate-50/75 dark:bg-[#17181b] text-slate-800 dark:text-zinc-100 hover:border-teal-500/40'
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-xs font-semibold truncate">3. Import Contacts</p>
-                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                  {launchpad?.hasImportedContacts ? 'Phonebook seeded' : 'Open Master Contacts'}
-                </p>
-              </div>
-              {launchpad?.hasImportedContacts && (
-                <Check className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-              )}
-            </button>
-          </div>
-        </section>
-      )}
+      <div className="shrink-0 mb-2.5 overflow-x-auto scrollbar-none">
+        <SalonSegmentedControl
+          layoutId="wedding-portfolio-lifecycle-tabs"
+          ariaLabel="Filter weddings by lifecycle stage"
+          equalWidth={false}
+          buttonClassName="px-3 whitespace-nowrap"
+          value={statusFilter}
+          onChange={(next) => {
+            setStatusFilter(next as 'all' | WeddingLifecycleStage);
+            setCurrentPage(1);
+          }}
+          options={[
+            { value: 'all', label: `All (${lifecycleCounts.all})` },
+            { value: 'live', label: `Live (${lifecycleCounts.live})` },
+            { value: 'active', label: `Active (${lifecycleCounts.active})` },
+            { value: 'upcoming', label: `Upcoming (${lifecycleCounts.upcoming})` },
+            { value: 'draft', label: `Draft (${lifecycleCounts.draft})` },
+            { value: 'completed', label: `Completed (${lifecycleCounts.completed})` },
+          ]}
+        />
+      </div>
 
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
@@ -1713,7 +1653,7 @@ export function WeddingPortfolioView({
           value={`${completedCount} · ${credits} cr`}
           subtext={`${planLabel} · Up to ${maxGuests.toLocaleString('en-IN')} guests (Manage)`}
           tone={credits > 0 ? 'teal' : 'amber'}
-          onClick={() => setRightDrawer('plan')}
+          onClick={isAgencySuperAdmin ? () => setRightDrawer('plan') : undefined}
           microVisual={
             <MicroGradientRing
               pct={credits > 0 ? Math.min(100, credits * 10) : 0}
@@ -1888,7 +1828,7 @@ export function WeddingPortfolioView({
                     type="button"
                     onClick={() => setStatusFilter('all')}
                     aria-label="Clear lifecycle filter"
-                    className="w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer"
+                    className="tahoe-touch-target relative w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -1936,12 +1876,12 @@ export function WeddingPortfolioView({
                         },
                       ]
                     : []),
-                  ...(isAgencySuperAdmin && demoModeAvailable
+                  ...(process.env.NODE_ENV !== 'production' && isAgencySuperAdmin && demoModeAvailable
                     ? [
                         {
-                          id: 'open-presale-demo',
-                          label: isDemoWorkspaceActive ? 'Demo Mode (Active)' : 'Pre-Sale Demo Mode',
-                          title: 'Open isolated 40-family Udaipur Pitch Sandbox',
+                          id: 'open-local-sandbox',
+                          label: isDemoWorkspaceActive ? 'Local Sandbox (Active)' : 'Local Sandbox Tools',
+                          title: 'Open isolated 40-family Udaipur dev sandbox',
                           icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
                           isActive: rightDrawer === 'demo',
                           onClick: () => void openDemoModeDrawer(),
@@ -1974,7 +1914,7 @@ export function WeddingPortfolioView({
           <div
             ref={listContainerRef}
             data-salon-scroll-canvas="true"
-            className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+            className={`flex-1 min-w-0 lg:min-h-0 pb-2 @container ${
               viewMode === 'table' && pagedWeddings.length > 0
                 ? 'lg:flex lg:flex-col lg:overflow-hidden'
                 : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
@@ -1991,7 +1931,7 @@ export function WeddingPortfolioView({
                 hint={
                   activeFilterCount > 0 || search.trim()
                     ? 'Try clearing your search or lifecycle filters.'
-                    : 'Create your first client wedding workspace, or open Pre-Sale Demo Mode to pitch clients with the 40-family Udaipur sandbox.'
+                    : 'Create your first client wedding workspace to configure ceremonies, stationery, rooms, and guest invites.'
                 }
                 actionLabel={
                   activeFilterCount > 0 || search.trim()
@@ -2117,7 +2057,6 @@ export function WeddingPortfolioView({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         onSelectWedding(String(w._id));
-                                        onNavigateSubTab('dashboard');
                                       }}
                                       className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:border-teal-300 hover:bg-teal-50/80 dark:hover:bg-teal-500/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
                                     >
@@ -2243,9 +2182,8 @@ export function WeddingPortfolioView({
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   onSelectWedding(String(w._id));
-                                  onNavigateSubTab('dashboard');
                                 }}
-                                className={`flex-1 h-8 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                                className={`tahoe-touch-target relative flex-1 h-8 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                                   isSelected
                                     ? 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white'
                                     : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
@@ -2263,7 +2201,7 @@ export function WeddingPortfolioView({
                                   }}
                                   aria-label={`Edit ${w.title}`}
                                   data-tahoe-tooltip="Edit details & Lead Partner"
-                                  className="h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer shrink-0"
+                                  className="tahoe-touch-target relative h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer shrink-0"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
@@ -2312,7 +2250,7 @@ export function WeddingPortfolioView({
           </div>
         </div>
 
-        {/* Non-Blocking Tahoe Right Split Inspector: View Inspector, 3-Step Launchpad, Edit Wedding, Plan & Credits, OR Pre-Sale Demo Mode */}
+        {/* Non-Blocking Tahoe Right Split Inspector: View Inspector, Create Wedding, Edit Wedding, Plan & Credits, or Local Sandbox */}
         <SalonSplitInspector
           isOpen={rightDrawer !== null}
           panelKey={
@@ -2321,13 +2259,15 @@ export function WeddingPortfolioView({
               : rightDrawer === 'plan'
               ? 'wedding-plan-credits'
               : rightDrawer === 'demo'
-              ? 'wedding-presale-demo'
+              ? 'wedding-local-sandbox'
               : rightDrawer === 'edit'
               ? `wedding-edit-${editingWedding?._id || 'none'}`
               : 'wedding-create'
           }
           onClose={() => {
             setRightDrawer(null);
+            setViewingWedding(null);
+            setPlanConfirm(null);
           }}
           size="standard"
           workspaceId="wedding-os-workspace"
@@ -2337,10 +2277,10 @@ export function WeddingPortfolioView({
               : rightDrawer === 'plan'
               ? 'Plan and event credits'
               : rightDrawer === 'demo'
-              ? 'Pre-Sale Demo Mode'
+              ? 'Local Sandbox Tools'
               : rightDrawer === 'edit'
               ? 'Edit Wedding Details'
-              : 'New Wedding Launchpad'
+              : 'New Wedding'
           }
         >
           {rightDrawer === 'view' && viewingWedding ? (
@@ -2384,10 +2324,13 @@ export function WeddingPortfolioView({
                   />
                   <button
                     type="button"
-                    onClick={() => setRightDrawer(null)}
+                    onClick={() => {
+                      setRightDrawer(null);
+                      setViewingWedding(null);
+                    }}
                     aria-label="Close"
                     data-tahoe-tooltip="Close"
-                    className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                    className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2442,9 +2385,8 @@ export function WeddingPortfolioView({
                   type="button"
                   onClick={() => {
                     onSelectWedding(String(viewingWedding._id));
-                    onNavigateSubTab('dashboard');
                   }}
-                  className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                  className="tahoe-touch-target relative flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
                 >
                   Open Wedding Cockpit
                 </button>
@@ -2452,22 +2394,22 @@ export function WeddingPortfolioView({
                   <button
                     type="button"
                     onClick={() => openEditDrawer(viewingWedding)}
-                    className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                    className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
                   >
                     Edit
                   </button>
                 )}
               </div>
             </div>
-          ) : rightDrawer === 'demo' ? (
+          ) : rightDrawer === 'demo' && process.env.NODE_ENV !== 'production' && isAgencySuperAdmin && demoModeAvailable ? (
             <div className="flex flex-col flex-1 min-h-0 p-4 gap-3.5 overflow-y-auto scrollbar-none">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    Pre-Sale Demo Mode
+                    Local Sandbox Tools
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Isolated 40-family Udaipur pitch sandbox — never mixed into client weddings
+                    Isolated 40-family Udaipur dev sandbox — never mixed into client weddings
                   </p>
                 </div>
                 <button
@@ -2475,21 +2417,21 @@ export function WeddingPortfolioView({
                   onClick={() => setRightDrawer(null)}
                   aria-label="Close"
                   data-tahoe-tooltip="Close"
-                  className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 p-3 text-[11.5px] text-amber-950 dark:text-amber-100 leading-relaxed">
-                Creating or running real client weddings never hides or deletes this demo sandbox. Unauthenticated outsiders always receive 404 on demo links.
+                Creating or running real client weddings never hides or deletes this local sandbox. Unauthenticated outsiders always receive 404 on sandbox links.
               </div>
 
               {demoLoading ? (
-                <div className="rounded-2xl bg-white/82 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-5 text-center space-y-2">
+                <div className="rounded-2xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-5 text-center space-y-2">
                   <RefreshCw className="w-4 h-4 mx-auto animate-spin text-teal-600" />
                   <p className="text-xs font-medium text-slate-600 dark:text-zinc-300">
-                    Preparing 40-household Udaipur Demo...
+                    Preparing 40-household Udaipur sandbox...
                   </p>
                 </div>
               ) : demoWedding ? (
@@ -2497,11 +2439,11 @@ export function WeddingPortfolioView({
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
-                        Sample Pitch Wedding
+                        Sample Sandbox Wedding
                       </span>
                       {isDemoWorkspaceActive && (
                         <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-bold uppercase">
-                          Active Demo
+                          Active
                         </span>
                       )}
                     </div>
@@ -2520,7 +2462,7 @@ export function WeddingPortfolioView({
                     <button
                       type="button"
                       onClick={() => void openWeddingPreviewTab(demoWedding, host, 'guest')}
-                      className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="tahoe-touch-target relative h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <span>Preview as Guest</span>
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -2528,7 +2470,7 @@ export function WeddingPortfolioView({
                     <button
                       type="button"
                       onClick={() => void openWeddingPreviewTab(demoWedding, host, 'host')}
-                      className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <span>Preview as Host</span>
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -2541,12 +2483,11 @@ export function WeddingPortfolioView({
                           onOpenDemoWorkspace(demoWedding);
                         } else {
                           onSelectWedding(String(demoWedding._id));
-                          onNavigateSubTab('dashboard');
                         }
                       }}
-                      className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <span>Open Demo Planner Workspace</span>
+                      <span>Open Sandbox Planner Workspace</span>
                     </button>
                   </div>
 
@@ -2554,11 +2495,20 @@ export function WeddingPortfolioView({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={handleResetDemo}
-                      className="w-full h-8 px-3 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/75 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      onClick={(e) =>
+                        setPlanConfirm({
+                          anchorEl: e.currentTarget,
+                          title: 'Restore Udaipur sandbox?',
+                          description: 'Resets only the isolated sandbox wedding to 40 households, 5 ceremonies, and 15 rooms.',
+                          confirmLabel: 'Restore Sandbox',
+                          payload: { action: 'reset_demo' },
+                          successLabel: 'Local Udaipur sandbox reset cleanly.',
+                        })
+                      }
+                      className="tahoe-touch-target relative w-full h-8 px-3 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/75 dark:bg-[#17181b] hover:bg-white dark:hover:bg-[#202227] text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
-                      <span>{busy ? 'Restoring...' : 'Restore Udaipur Demo Data'}</span>
+                      <span>{busy ? 'Restoring...' : 'Restore Udaipur Sandbox Data'}</span>
                     </button>
                   </div>
                 </div>
@@ -2567,10 +2517,10 @@ export function WeddingPortfolioView({
                   type="button"
                   disabled={busy}
                   onClick={handleResetDemo}
-                  className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="tahoe-touch-target relative h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Initialize Udaipur Demo Sandbox</span>
+                  <span>Initialize Udaipur Sandbox</span>
                 </button>
               )}
             </div>
@@ -2587,9 +2537,12 @@ export function WeddingPortfolioView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setRightDrawer(null)}
+                  onClick={() => {
+                    setRightDrawer(null);
+                    setPlanConfirm(null);
+                  }}
                   aria-label="Close"
-                  className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2603,7 +2556,7 @@ export function WeddingPortfolioView({
               />
 
               {isDevMode && process.env.NODE_ENV !== 'production' && (
-                <div className="rounded-xl bg-white/85 dark:bg-white/[0.06] border border-teal-500/25 p-3 space-y-2">
+                <div className="rounded-xl bg-white/85 dark:bg-[#17181b] border border-teal-500/25 p-3 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300">
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>Development Mode Credit Controls</span>
@@ -2673,7 +2626,7 @@ export function WeddingPortfolioView({
                   ].map((p) => (
                     <div
                       key={p.key}
-                      className={`rounded-xl bg-white/82 dark:bg-white/[0.05] border p-3 flex items-center justify-between gap-2 ${
+                      className={`rounded-xl bg-white/82 dark:bg-[#17181b] border p-3 flex items-center justify-between gap-2 ${
                         planType === p.key
                           ? 'border-teal-600/60 dark:border-teal-400/50'
                           : 'border-slate-200/85 dark:border-white/10'
@@ -2707,7 +2660,7 @@ export function WeddingPortfolioView({
               </div>
 
               {/* Customized Extra Events Top-Up */}
-              <div className="rounded-xl bg-white/82 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
+              <div className="rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
                 <div>
                   <p className="text-xs font-semibold text-slate-900 dark:text-white">
                     Customized Event Top-Up
@@ -2768,7 +2721,7 @@ export function WeddingPortfolioView({
                   <SalonSelect
                     value={String(customGuestCap)}
                     onChange={(e) => setCustomGuestCap(Number(e.target.value))}
-                    className="h-8 w-36 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/15 px-2 text-base md:text-xs tabular-nums"
+                    className="h-8 w-36 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/15 px-2 text-base md:text-xs tabular-nums"
                   >
                     <option value="250">250 Guests</option>
                     <option value="500">500 Guests</option>
@@ -2842,12 +2795,12 @@ export function WeddingPortfolioView({
                 }
               />
             </div>
-          ) : (
+          ) : rightDrawer === 'create' ? (
             <div className="flex flex-col flex-1 min-h-0">
               <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
                 <div className="min-w-0">
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    New Wedding Launchpad
+                    New Wedding
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                     Couple, Parents, Venue &amp; Starter Ceremonies
@@ -2860,7 +2813,7 @@ export function WeddingPortfolioView({
                   }}
                   aria-label="Close"
                   data-tahoe-tooltip="Close"
-                  className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2886,17 +2839,24 @@ export function WeddingPortfolioView({
                           <button
                             type="button"
                             onClick={() => setRightDrawer('plan')}
-                            className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                            className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
                           >
                             Add Plan / Credits
                           </button>
-                          {isDevMode && (
+                          {isDevMode && process.env.NODE_ENV !== 'production' && (
                             <button
                               type="button"
-                              onClick={() =>
-                                handlePlanUpdate({ action: 'dev_topup' }, 'Granted +10 Dev Credits')
+                              onClick={(e) =>
+                                setPlanConfirm({
+                                  anchorEl: e.currentTarget,
+                                  title: 'Grant +10 dev credits?',
+                                  description: 'Local development mode only — adds 10 sandbox event credits.',
+                                  confirmLabel: 'Grant +10',
+                                  payload: { action: 'dev_topup' },
+                                  successLabel: 'Granted +10 Dev Credits',
+                                })
                               }
-                              className="h-7 px-2.5 rounded-lg bg-white dark:bg-white/10 border border-amber-300/70 text-[11px] font-semibold cursor-pointer"
+                              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white dark:bg-[#17181b] border border-amber-300/70 text-[11px] font-semibold cursor-pointer"
                             >
                               Grant +10 Dev Credits
                             </button>
@@ -2911,7 +2871,7 @@ export function WeddingPortfolioView({
                   }
                 />
             </div>
-          )}
+          ) : null}
         </SalonSplitInspector>
         <TahoeConfirmPopover
           open={Boolean(planConfirm)}
@@ -2925,7 +2885,19 @@ export function WeddingPortfolioView({
             if (!planConfirm) return;
             const c = planConfirm;
             setPlanConfirm(null);
-            await handlePlanUpdate(c.payload, c.successLabel);
+            if (c.payload.action === 'reset_demo') {
+              await handleResetDemo();
+              return;
+            }
+            await handlePlanUpdate(
+              {
+                action: c.payload.action,
+                planType: c.payload.planType,
+                customEventsCount: c.payload.customEventsCount,
+                maxGuestsPerWedding: c.payload.maxGuestsPerWedding,
+              },
+              c.successLabel
+            );
           }}
           onCancel={() => setPlanConfirm(null)}
         />

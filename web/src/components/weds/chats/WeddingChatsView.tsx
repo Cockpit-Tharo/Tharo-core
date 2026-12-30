@@ -25,9 +25,10 @@ import {
   ShieldCheck,
   Smile,
   Sparkles,
-  UserCheck,
+  User,
   X,
 } from 'lucide-react';
+import { WeddingReadOnlyGuard } from '../planner/WeddingFormControls';
 import styles from '@/components/chats/ChatsView.module.css';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
@@ -56,6 +57,7 @@ import { WeddingComposerQuickBar } from './WeddingComposerQuickBar';
 
 export interface WeddingChatsViewProps {
   isDarkMode: boolean;
+  isReadOnly?: boolean;
   controlledWeddingSlug?: string | null;
   onWeddingSlugChange?: (slug: string | null) => void;
   onNavigateWeddingSubTab: (subTab: string) => void;
@@ -103,6 +105,7 @@ function getInitials(name: string): string {
  */
 export function WeddingChatsView({
   isDarkMode,
+  isReadOnly = false,
   controlledWeddingSlug,
   onNavigateWeddingSubTab,
   onMobileThreadOpenChange,
@@ -142,13 +145,17 @@ export function WeddingChatsView({
   const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
   const [inChatQuery, setInChatQuery] = useState('');
   const [replyingTo, setReplyingTo] = useState<WeddingChatMessageItem | null>(null);
-  const [reactionTargetId, setReactionTargetId] = useState<string | null>(null);
+  const [reactionMenu, setReactionMenu] = useState<{
+    message: WeddingChatMessageItem;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [msgMenuState, setMsgMenuState] = useState<{
     message: WeddingChatMessageItem;
     anchorEl: HTMLElement | null;
   } | null>(null);
   const [sending, setSending] = useState(false);
   const [rsvpBusy, setRsvpBusy] = useState(false);
+  const [updatingPipoMode, setUpdatingPipoMode] = useState(false);
   const [assignWeddingId, setAssignWeddingId] = useState('');
   const [assignBusy, setAssignBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -205,19 +212,7 @@ export function WeddingChatsView({
     setPage(1);
   }, [queueTab, sideFilter, voiceOnly, search]);
 
-  useEffect(() => {
-    if (!reactionTargetId) return;
-    const onPointerDown = () => setReactionTargetId(null);
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setReactionTargetId(null);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [reactionTargetId]);
+  const effectiveReadOnly = Boolean(isReadOnly || wedding?.myAccess === 'view');
 
   const { workspaceWidth, isDesktopViewport } = useAdaptiveWorkspaceLayout('wedding-os-workspace', {
     isRightInspectorOpen: drawerOpen,
@@ -273,7 +268,7 @@ export function WeddingChatsView({
     setMobileOpen(true);
     setMoreOpen(false);
     setReplyingTo(null);
-    setReactionTargetId(null);
+    setReactionMenu(null);
     setMsgMenuState(null);
     setInChatSearchOpen(false);
     setInChatQuery('');
@@ -285,13 +280,35 @@ export function WeddingChatsView({
   };
 
   const handleToggleReaction = async (m: WeddingChatMessageItem, emoji: string) => {
+    if (effectiveReadOnly) {
+      showNotice('View-only access: reactions require edit permission');
+      return;
+    }
     if (!m.rawId || (m.direction !== 'inbound' && m.direction !== 'outbound')) return;
     const nextEmoji = m.plannerReaction === emoji ? '' : emoji;
-    setReactionTargetId(null);
+    setReactionMenu(null);
     try {
       await reactToMessage(m.direction, m.rawId, nextEmoji);
     } catch (err: any) {
       showNotice(err?.message || 'Could not update reaction');
+    }
+  };
+
+  const handleToggleHeaderPipoMode = async (nextMode: 'pipo' | 'human') => {
+    if (effectiveReadOnly || !activeThread?.householdId || updatingPipoMode) return;
+    if ((nextMode === 'human') === (activeThread.pipoChatMode === 'human')) return;
+    setUpdatingPipoMode(true);
+    try {
+      await setHouseholdPipoMode(activeThread.householdId, nextMode);
+      showNotice(
+        nextMode === 'human'
+          ? 'Switched to Human mode (Pipo paused until switched back)'
+          : 'Switched to Pipo 24×7 mode'
+      );
+    } catch (err: any) {
+      showNotice(err?.message || 'Could not update Pipo mode');
+    } finally {
+      setUpdatingPipoMode(false);
     }
   };
 
@@ -374,23 +391,21 @@ export function WeddingChatsView({
     <WeddingFamilyDrawer
       thread={activeThread}
       households={households || []}
+      isReadOnly={effectiveReadOnly}
+      updatingPipoMode={updatingPipoMode}
       onClose={() => setDrawerOpen(false)}
       onApplyRsvp={async (mode) => {
+        if (effectiveReadOnly) return;
         await applyRsvpStatus(activeThread, mode, activeThread.latestUnreviewedReplyId);
       }}
       onSaveMeta={async (patch) => {
-        if (!activeThread.householdId) return;
+        if (effectiveReadOnly || !activeThread.householdId) return;
         await updateThreadMeta(activeThread.householdId, patch);
       }}
       onTogglePipoMode={
         activeThread.householdId
           ? async (mode) => {
-              await setHouseholdPipoMode(activeThread.householdId!, mode);
-              showNotice(
-                mode === 'human'
-                  ? 'Switched to Human mode (Pipo silent)'
-                  : 'Switched to Pipo 24×7 mode'
-              );
+              await handleToggleHeaderPipoMode(mode);
             }
           : undefined
       }
@@ -406,14 +421,18 @@ export function WeddingChatsView({
   ) : null;
 
   return (
-    <div
-      id="wedding-os-workspace"
-      data-wedding-chats-workspace="true"
-      data-wedding-surface="true"
-      data-tharo-workspace="true"
-      data-salon-mint-selects="true"
+    <WeddingReadOnlyGuard
+      isReadOnly={effectiveReadOnly}
       className="flex-1 min-w-0 min-h-0 flex h-full overflow-hidden bg-transparent relative"
     >
+      <div
+        id="wedding-os-workspace"
+        data-wedding-chats-workspace="true"
+        data-wedding-surface="true"
+        data-tharo-workspace="true"
+        data-salon-mint-selects="true"
+        className="flex-1 min-w-0 min-h-0 flex h-full overflow-hidden bg-transparent relative"
+      >
       <TahoeDelegatedTooltips />
       <SalonNoticeToast notice={toast ? { message: toast, tone: 'info' } : null} onDismiss={() => setToast(null)} />
 
@@ -540,7 +559,7 @@ export function WeddingChatsView({
                     className={`tahoe-touch-target relative h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                       sideFilter === opt.value
                         ? 'bg-teal-700 text-white'
-                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-white/[0.12]'
+                        : 'bg-slate-100 dark:bg-[#1c1c22] text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-[#24262e]'
                     }`}
                   >
                     {opt.label}
@@ -576,7 +595,9 @@ export function WeddingChatsView({
         {/* Thread List */}
         <div
           ref={threadListContainerRef}
-          className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1 pb-24 lg:pb-2 scrollbar-none"
+          className={`flex-1 min-h-0 overflow-y-auto p-2 space-y-1 scrollbar-none ${
+            filteredThreads.length > threadPageSize ? 'pb-2' : 'pb-24 lg:pb-2'
+          }`}
         >
           {pagedThreads.length === 0 ? (
             <div className="p-6 text-center space-y-1.5">
@@ -656,7 +677,7 @@ export function WeddingChatsView({
 
         {/* Subtle Footer Pagination */}
         {filteredThreads.length > threadPageSize && (
-          <div className="px-3 py-1.5 border-t border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between shrink-0">
+          <div className="px-3 pt-1.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-1.5 border-t border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between shrink-0 bg-white/95 dark:bg-[#14151a]">
             <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
               {wedding?.title || 'Wedding Inbox'}
             </span>
@@ -681,7 +702,7 @@ export function WeddingChatsView({
       >
         {!activeThread ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-white/85 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-teal-600 dark:text-teal-400">
+            <div className="w-12 h-12 rounded-2xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-teal-600 dark:text-teal-400">
               <MessageSquare className="w-6 h-6" />
             </div>
             <p className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -780,10 +801,18 @@ export function WeddingChatsView({
                 {(activeThread.householdId || activeThread.isUnlinked) && (
                   <button
                     type="button"
+                    disabled={effectiveReadOnly}
+                    data-wedding-mutating="true"
                     onClick={() => {
+                      if (effectiveReadOnly) return;
                       if (activeThread.isUnlinked) {
-                        void actOnUnlinkedThread(activeThread.phone, 'resolve').then(() =>
-                          showNotice('Unlisted thread marked resolved')
+                        const action = activeThread.resolved ? 'reopen' : 'resolve';
+                        void actOnUnlinkedThread(activeThread.phone, action).then(() =>
+                          showNotice(
+                            action === 'reopen'
+                              ? 'Unlisted thread reopened'
+                              : 'Unlisted thread marked resolved'
+                          )
                         );
                         return;
                       }
@@ -795,7 +824,7 @@ export function WeddingChatsView({
                     }}
                     data-tahoe-tooltip={activeThread.resolved ? 'Reopen thread' : 'Mark resolved'}
                     aria-label={activeThread.resolved ? 'Reopen thread' : 'Mark resolved'}
-                    className={`hidden @[480px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold items-center gap-1 cursor-pointer ${
+                    className={`hidden @[480px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold items-center gap-1 cursor-pointer disabled:opacity-45 ${
                       activeThread.resolved
                         ? 'text-emerald-700 dark:text-emerald-300'
                         : 'text-slate-700 dark:text-zinc-200'
@@ -809,44 +838,54 @@ export function WeddingChatsView({
                 )}
 
                 {!activeThread.isUnlinked && activeThread.householdId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextMode = activeThread.pipoChatMode === 'human' ? 'pipo' : 'human';
-                      void setHouseholdPipoMode(activeThread.householdId!, nextMode)
-                        .then(() =>
-                          showNotice(
-                            nextMode === 'human'
-                              ? 'Switched to Human mode (Pipo silent)'
-                              : 'Switched to Pipo 24×7 mode'
-                          )
-                        )
-                        .catch((err: any) => showNotice(err?.message || 'Could not update Pipo mode'));
-                    }}
+                  <div
+                    role="group"
+                    aria-label="Reply handling mode"
                     data-tahoe-tooltip={
                       activeThread.pipoChatMode === 'human'
-                        ? 'Human handling manually — click to re-enable Pipo 24×7'
-                        : 'Pipo 24×7 Concierge active — click to switch to Human'
+                        ? 'Human mode active — Pipo is paused until switched back manually'
+                        : 'Pipo 24×7 AI auto-replies are active'
                     }
-                    aria-label="Toggle Pipo 24x7 or Human reply mode"
-                    className={`tahoe-touch-target relative min-h-[34px] sm:min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0 ${
-                      activeThread.pipoChatMode === 'human'
-                        ? 'bg-amber-500/15 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-500/30'
-                        : 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
+                    className={`inline-flex items-center p-0.5 rounded-full border shrink-0 ${
+                      isDarkMode
+                        ? 'bg-[#17181b]/95 border-white/10'
+                        : 'bg-white/85 border-slate-200/80 shadow-2xs'
                     }`}
                   >
-                    {activeThread.pipoChatMode === 'human' ? (
-                      <>
-                        <UserCheck className="w-3 h-3 shrink-0" />
-                        <span>Human</span>
-                      </>
-                    ) : (
-                      <>
-                        <Bot className="w-3 h-3 shrink-0" />
-                        <span>Pipo 24×7</span>
-                      </>
-                    )}
-                  </button>
+                    <button
+                      type="button"
+                      disabled={updatingPipoMode || effectiveReadOnly}
+                      data-wedding-mutating="true"
+                      onClick={() => void handleToggleHeaderPipoMode('pipo')}
+                      aria-pressed={activeThread.pipoChatMode !== 'human'}
+                      aria-label="Switch to Pipo 24x7 AI mode"
+                      className={`relative px-1.5 @[560px]:px-2.5 py-1 rounded-full text-[10.5px] @[560px]:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
+                        activeThread.pipoChatMode !== 'human'
+                          ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      <Bot className="w-3 h-3 shrink-0" />
+                      <span className="hidden @[560px]:inline">Pipo 24×7</span>
+                      <span className="@[560px]:hidden">AI</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={updatingPipoMode || effectiveReadOnly}
+                      data-wedding-mutating="true"
+                      onClick={() => void handleToggleHeaderPipoMode('human')}
+                      aria-pressed={activeThread.pipoChatMode === 'human'}
+                      aria-label="Switch to Human mode"
+                      className={`relative px-1.5 @[560px]:px-2.5 py-1 rounded-full text-[10.5px] @[560px]:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
+                        activeThread.pipoChatMode === 'human'
+                          ? 'bg-amber-500/20 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200 border border-amber-400/40'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      <User className="w-3 h-3 shrink-0" />
+                      <span className="hidden @[420px]:inline">Human</span>
+                    </button>
+                  </div>
                 )}
 
                 <button
@@ -896,11 +935,19 @@ export function WeddingChatsView({
                     {(activeThread.householdId || activeThread.isUnlinked) && (
                       <button
                         type="button"
+                        disabled={effectiveReadOnly}
+                        data-wedding-mutating="true"
                         onClick={() => {
                           setMoreOpen(false);
+                          if (effectiveReadOnly) return;
                           if (activeThread.isUnlinked) {
-                            void actOnUnlinkedThread(activeThread.phone, 'resolve').then(() =>
-                              showNotice('Unlisted thread marked resolved')
+                            const action = activeThread.resolved ? 'reopen' : 'resolve';
+                            void actOnUnlinkedThread(activeThread.phone, action).then(() =>
+                              showNotice(
+                                action === 'reopen'
+                                  ? 'Unlisted thread reopened'
+                                  : 'Unlisted thread marked resolved'
+                              )
                             );
                             return;
                           }
@@ -910,7 +957,7 @@ export function WeddingChatsView({
                             showNotice(activeThread.resolved ? 'Thread reopened' : 'Thread marked resolved')
                           );
                         }}
-                        className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer @[480px]:hidden"
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer disabled:opacity-45 @[480px]:hidden"
                       >
                         <span>{activeThread.resolved ? 'Reopen Thread' : 'Mark Resolved'}</span>
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -961,7 +1008,7 @@ export function WeddingChatsView({
               </div>
             </header>
 
-            {activeThread.needsWeddingTag && (availableWeddings || []).length > 1 && (
+            {activeThread.needsWeddingTag && (availableWeddings || []).length >= 1 && (
               <div className="relative z-10 shrink-0 px-3 sm:px-4 py-2 bg-amber-50/95 dark:bg-amber-950/40 border-b border-amber-300/70 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-amber-950 dark:text-amber-100">
                   Shared sender matched multiple weddings — assign this conversation to a wedding:
@@ -971,6 +1018,7 @@ export function WeddingChatsView({
                     aria-label="Assign target wedding"
                     value={assignWeddingId}
                     onChange={(e) => setAssignWeddingId(e.target.value)}
+                    disabled={effectiveReadOnly}
                     className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-amber-300/80 dark:border-white/15 px-2 text-base md:text-xs min-w-[160px]"
                   >
                     <option value="">Choose wedding</option>
@@ -982,9 +1030,10 @@ export function WeddingChatsView({
                   </SalonSelect>
                   <button
                     type="button"
-                    disabled={assignBusy || !assignWeddingId || !activeThread.phone}
+                    data-wedding-mutating="true"
+                    disabled={effectiveReadOnly || assignBusy || !assignWeddingId || !activeThread.phone}
                     onClick={async () => {
-                      if (!assignWeddingId || !activeThread.phone) return;
+                      if (effectiveReadOnly || !assignWeddingId || !activeThread.phone) return;
                       setAssignBusy(true);
                       try {
                         await assignThreadToWedding(activeThread.phone, assignWeddingId);
@@ -1057,7 +1106,7 @@ export function WeddingChatsView({
                   const prevDay = idx > 0 ? formatChatDayChip(displayedMessages[idx - 1].createdAt, venueTimezone) : '';
                   const currDay = formatChatDayChip(m.createdAt, venueTimezone);
                   const showDay = currDay !== prevDay;
-                  const reactionOpenHere = reactionTargetId === m.id;
+                  const reactionOpenHere = reactionMenu?.message.id === m.id;
 
                   return (
                     <React.Fragment key={m.id}>
@@ -1090,7 +1139,7 @@ export function WeddingChatsView({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setReactionTargetId(null);
+                                setReactionMenu(null);
                                 setMsgMenuState({ message: m, anchorEl: e.currentTarget });
                               }}
                               aria-label="Message actions"
@@ -1175,37 +1224,25 @@ export function WeddingChatsView({
                           <div className="relative shrink-0">
                             <button
                               type="button"
+                              disabled={effectiveReadOnly}
+                              data-wedding-mutating="true"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setMsgMenuState(null);
-                                setReactionTargetId((prev) => (prev === m.id ? null : m.id));
+                                const anchor = e.currentTarget;
+                                setReactionMenu((prev) =>
+                                  prev?.message.id === m.id ? null : { message: m, anchorEl: anchor }
+                                );
                               }}
                               aria-label="React to message"
-                              className={`tahoe-touch-target relative w-7 h-7 rounded-full bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
-                                reactionOpenHere ? 'opacity-100' : 'opacity-0 [@media(pointer:coarse)]:opacity-85 group-hover:opacity-100 focus:opacity-100'
+                              className={`tahoe-touch-target relative w-7 h-7 rounded-full bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity disabled:opacity-40 ${
+                                reactionMenu?.message.id === m.id
+                                  ? 'opacity-100'
+                                  : 'opacity-0 [@media(pointer:coarse)]:opacity-85 group-hover:opacity-100 focus:opacity-100'
                               }`}
                             >
                               <Smile className="w-3.5 h-3.5" />
                             </button>
-                            {reactionOpenHere && (
-                              <div
-                                onPointerDown={(e) => e.stopPropagation()}
-                                className="absolute left-0 bottom-8 z-30 max-w-[calc(100vw-2rem)] overflow-x-auto scrollbar-none flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-lg"
-                              >
-                                {QUICK_REACTIONS.map((emoji) => (
-                                  <button
-                                    key={emoji}
-                                    type="button"
-                                    onClick={() => void handleToggleReaction(m, emoji)}
-                                    className={`tahoe-touch-target relative w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
-                                      m.plannerReaction === emoji ? 'bg-teal-500/15' : ''
-                                    }`}
-                                  >
-                                    {emoji}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         </div>
                       ) : (
@@ -1214,37 +1251,25 @@ export function WeddingChatsView({
                           <div className="relative shrink-0">
                             <button
                               type="button"
+                              disabled={effectiveReadOnly}
+                              data-wedding-mutating="true"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setMsgMenuState(null);
-                                setReactionTargetId((prev) => (prev === m.id ? null : m.id));
+                                const anchor = e.currentTarget;
+                                setReactionMenu((prev) =>
+                                  prev?.message.id === m.id ? null : { message: m, anchorEl: anchor }
+                                );
                               }}
                               aria-label="React to message"
-                              className={`tahoe-touch-target relative w-7 h-7 rounded-full bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
-                                reactionOpenHere ? 'opacity-100' : 'opacity-0 [@media(pointer:coarse)]:opacity-85 group-hover:opacity-100 focus:opacity-100'
+                              className={`tahoe-touch-target relative w-7 h-7 rounded-full bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity disabled:opacity-40 ${
+                                reactionMenu?.message.id === m.id
+                                  ? 'opacity-100'
+                                  : 'opacity-0 [@media(pointer:coarse)]:opacity-85 group-hover:opacity-100 focus:opacity-100'
                               }`}
                             >
                               <Smile className="w-3.5 h-3.5" />
                             </button>
-                            {reactionOpenHere && (
-                              <div
-                                onPointerDown={(e) => e.stopPropagation()}
-                                className="absolute right-0 bottom-8 z-30 max-w-[calc(100vw-2rem)] overflow-x-auto scrollbar-none flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-lg"
-                              >
-                                {QUICK_REACTIONS.map((emoji) => (
-                                  <button
-                                    key={emoji}
-                                    type="button"
-                                    onClick={() => void handleToggleReaction(m, emoji)}
-                                    className={`tahoe-touch-target relative w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
-                                      m.plannerReaction === emoji ? 'bg-teal-500/15' : ''
-                                    }`}
-                                  >
-                                    {emoji}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
                           </div>
 
                           <div className="relative max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tr-md bg-[#dcf8c6] dark:bg-[#0d4d42] border border-emerald-600/15 dark:border-teal-400/20 px-3.5 py-2 shadow-2xs space-y-1">
@@ -1253,7 +1278,7 @@ export function WeddingChatsView({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setReactionTargetId(null);
+                                setReactionMenu(null);
                                 setMsgMenuState({ message: m, anchorEl: e.currentTarget });
                               }}
                               aria-label="Message actions"
@@ -1295,9 +1320,11 @@ export function WeddingChatsView({
                             {m.plannerReaction && (
                               <button
                                 type="button"
+                                disabled={effectiveReadOnly}
+                                data-wedding-mutating="true"
                                 onClick={() => void handleToggleReaction(m, m.plannerReaction!)}
                                 title="Click to remove reaction"
-                                className="absolute -bottom-3 right-2.5 h-5 px-1.5 rounded-full bg-white dark:bg-[#242a34] border border-slate-200/90 dark:border-white/15 shadow-xs text-[11px] leading-none inline-flex items-center justify-center cursor-pointer"
+                                className="absolute -bottom-3 right-2.5 h-5 px-1.5 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-xs text-[11px] leading-none inline-flex items-center justify-center cursor-pointer"
                               >
                                 {m.plannerReaction}
                               </button>
@@ -1309,6 +1336,35 @@ export function WeddingChatsView({
                   );
                 })
               )}
+
+              {/* Viewport-clamped Message Reaction Popover (safe on 360px + Escape/outside-click dismiss) */}
+              <TahoeAnchoredPopover
+                open={Boolean(reactionMenu)}
+                onClose={() => setReactionMenu(null)}
+                anchorEl={reactionMenu?.anchorEl || null}
+                preferredPlacement="top-start"
+                width={232}
+                ariaLabel="Choose message reaction"
+              >
+                {reactionMenu && (
+                  <div className="flex items-center justify-between gap-0.5 px-2 py-1.5">
+                    {QUICK_REACTIONS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        disabled={effectiveReadOnly}
+                        data-wedding-mutating="true"
+                        onClick={() => void handleToggleReaction(reactionMenu.message, emoji)}
+                        className={`tahoe-touch-target relative w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-[#1c1c22] text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
+                          reactionMenu.message.plannerReaction === emoji ? 'bg-teal-500/15' : ''
+                        }`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </TahoeAnchoredPopover>
 
               {/* Message Action Menu Popover (Reply, Copy, Update RSVP) */}
               <TahoeAnchoredPopover
@@ -1410,6 +1466,7 @@ export function WeddingChatsView({
                 venueTimezone={venueTimezone}
                 templates={templates || []}
                 sending={sending}
+                isReadOnly={effectiveReadOnly}
                 replyingTo={replyingTo}
                 onClearReply={() => setReplyingTo(null)}
                 onSend={async (payload) => {
@@ -1468,7 +1525,8 @@ export function WeddingChatsView({
           </AnimatePresence>
         </MotionConfig>
       )}
-    </div>
+      </div>
+    </WeddingReadOnlyGuard>
   );
 }
 

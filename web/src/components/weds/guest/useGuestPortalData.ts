@@ -122,8 +122,7 @@ export function useGuestPortalData(slug: string, weddingId: string) {
       es.addEventListener('family_slot_claimed', refreshHandler);
       es.addEventListener('wedding.post_wedding_published', refreshHandler);
       es.addEventListener('wedding.theme_published', refreshHandler);
-      es.addEventListener('guest.blessing_posted', refreshHandler);
-      es.addEventListener('media.moderated', refreshHandler);
+      es.addEventListener('wedding.updated', refreshHandler);
     };
 
     connect();

@@ -1,16 +1,18 @@
-import React from 'react';
-import { TableQrUploadView } from '@/components/weds/guest/TableQrUploadView';
+import { redirect } from 'next/navigation';
+import { getWeddingRequestHost } from '@/weds/lib/serverSession';
+import { buildWeddingHref } from '@/weds/lib/routing';
 
 export const dynamic = 'force-dynamic';
 
-export default async function WeddingTableQrUploadPage({
+/**
+ * Retired Table QR upload route — cleanly redirects to the wedding invitation / guest home with zero 500s.
+ */
+export default async function RetiredTableQrUploadPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ t?: string; token?: string }>;
 }) {
-  const [{ slug }, sp] = await Promise.all([params, searchParams]);
-  const token = String(sp?.t || sp?.token || '').trim();
-  return <TableQrUploadView slug={slug} token={token} />;
+  const { slug } = await params;
+  const host = await getWeddingRequestHost();
+  redirect(buildWeddingHref(host, slug, 'home'));
 }

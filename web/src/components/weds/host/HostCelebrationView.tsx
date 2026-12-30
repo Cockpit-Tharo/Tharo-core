@@ -16,7 +16,9 @@ import {
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
-import { HostInfoSheet } from './HostConciergeSheets';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
+import { HostInfoSheet, HostLogIssueSheet } from './HostConciergeSheets';
+import { HostCoupleStorySheet } from './HostCoupleStorySheet';
 import {
   HostDashboardTab,
   HostEventsTab,
@@ -30,11 +32,13 @@ import {
   buildHouseholdStayRecords,
   buildRoomsByHouseholdMap,
   formatHostStageLabel,
+  formatWeddingDateRange,
   HostGuestStatusFilter,
+  normalizeHostPermissions,
 } from './hostViewModel';
 
 type HostTab = 'dashboard' | 'guests' | 'support' | 'stay_travel' | 'events';
-const HOST_TAB_ORDER: HostTab[] = ['dashboard', 'guests', 'support', 'stay_travel', 'events'];
+const ALL_HOST_TABS: HostTab[] = ['dashboard', 'guests', 'support', 'stay_travel', 'events'];
 
 interface HostCelebrationViewProps {
   slug: string;
@@ -60,12 +64,17 @@ export function HostCelebrationView({
   const [staySubTab, setStaySubTab] = useState<'arrivals' | 'rooms'>('arrivals');
   const [highlightedCeremonyId, setHighlightedCeremonyId] = useState<string | null>(null);
 
+  const { activeScript, setActiveLocale, t } = useWeddingLocale();
   const [hostLargeText, setHostLargeText] = useState(false);
   const [langPopoverOpen, setLangPopoverOpen] = useState(false);
   const [hostInfoOpen, setHostInfoOpen] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [logIssueOpen, setLogIssueOpen] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [portalDisabled, setPortalDisabled] = useState(false);
+  const [authRevoked, setAuthRevoked] = useState(false);
   const [refreshError, setRefreshError] = useState(false);
   const [sseDisconnected, setSseDisconnected] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -139,9 +148,19 @@ export function HostCelebrationView({
       );
       setDashboard(data);
       hasLoadedOnceRef.current = true;
+      setPortalDisabled(
+        Boolean(data?.wedding?.hostPortalEnabled === false && !isPlannerPreview)
+      );
+      setAuthRevoked(false);
       setError(null);
       setRefreshError(false);
     } catch (err: any) {
+      if (err?.code === 'HOST_PORTAL_DISABLED') {
+        setPortalDisabled(true);
+        setAuthRevoked(true);
+      } else if (err?.status === 401 || err?.status === 403) {
+        setAuthRevoked(true);
+      }
       if (!hasLoadedOnceRef.current) {
         setError(err?.message || 'Unable to load Host Dashboard.');
       } else {
@@ -151,15 +170,15 @@ export function HostCelebrationView({
       setLoading(false);
       setRetrying(false);
     }
-  }, [slug, weddingId]);
+  }, [slug, weddingId, isPlannerPreview]);
 
   useEffect(() => {
     void loadHostDashboard();
   }, [loadHostDashboard]);
 
-  // Same-origin SSE live sync with debounce & exponential backoff
+  // Same-origin SSE live sync with debounce & exponential backoff (stops cleanly on 401/403)
   useEffect(() => {
-    if (!weddingId || typeof EventSource === 'undefined') {
+    if (!weddingId || authRevoked || typeof EventSource === 'undefined') {
       return;
     }
     const streamUrl = `/api/wedding/host/weddings/${encodeURIComponent(weddingId)}/events/stream`;
@@ -207,13 +226,15 @@ export function HostCelebrationView({
       es.addEventListener('ceremony.status_changed', refresh);
       es.addEventListener('wedding.theme_published', refresh);
       es.addEventListener('wedding.theme_updated', refresh);
+      es.addEventListener('wedding.updated', refresh);
       es.addEventListener('rsvp.updated', refresh);
       es.addEventListener('room.published', refresh);
       es.addEventListener('room.updated', refresh);
+      es.addEventListener('room.hamper_updated', refresh);
       es.addEventListener('pickup.updated', refresh);
       es.addEventListener('host.guest_request_reviewed', refresh);
-      es.addEventListener('guest.blessing_posted', refresh);
-      es.addEventListener('media.moderated', refresh);
+      es.addEventListener('host.permissions_updated', refresh);
+      es.addEventListener('issue.updated', refresh);
     };
 
     connect();
@@ -223,7 +244,18 @@ export function HostCelebrationView({
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       es?.close();
     };
-  }, [weddingId, loadHostDashboard]);
+  }, [weddingId, authRevoked, loadHostDashboard]);
+
+  // 20-second resilient fallback polling while SSE is disconnected
+  useEffect(() => {
+    if (!weddingId || authRevoked || !sseDisconnected) return;
+    const poll = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void loadHostDashboard();
+      }
+    }, 20000);
+    return () => window.clearInterval(poll);
+  }, [weddingId, authRevoked, sseDisconnected, loadHostDashboard]);
 
   const wedding = dashboard?.wedding;
   const viewer = dashboard?.viewer || null;
@@ -233,6 +265,40 @@ export function HostCelebrationView({
   const rooms: any[] = dashboard?.roomsOverview || [];
   const batches: any[] = dashboard?.pickupTracker || [];
   const liveFeed: any[] = dashboard?.liveFeed || [];
+  const issuesSummary = dashboard?.issuesSummary || null;
+  const permissions = useMemo(
+    () => normalizeHostPermissions(wedding?.hostPermissions),
+    [wedding?.hostPermissions]
+  );
+
+  const visibleTabs = useMemo<HostTab[]>(() => {
+    const allowed: Record<HostTab, boolean> = {
+      dashboard: true,
+      guests: permissions.showGuestsTab,
+      support: permissions.showSupportTab,
+      stay_travel: permissions.showSojournArrivals || permissions.showSojournRooms,
+      events: permissions.showEventsTab,
+    };
+    return ALL_HOST_TABS.filter((tab) => allowed[tab]);
+  }, [permissions]);
+
+  useEffect(() => {
+    if (visibleTabs.length > 0 && !visibleTabs.includes(activeTab)) {
+      setActiveTab(visibleTabs[0]);
+    }
+  }, [visibleTabs, activeTab]);
+
+  useEffect(() => {
+    if (staySubTab === 'arrivals' && !permissions.showSojournArrivals && permissions.showSojournRooms) {
+      setStaySubTab('rooms');
+    } else if (
+      staySubTab === 'rooms' &&
+      !permissions.showSojournRooms &&
+      permissions.showSojournArrivals
+    ) {
+      setStaySubTab('arrivals');
+    }
+  }, [staySubTab, permissions.showSojournArrivals, permissions.showSojournRooms]);
 
   const { roomsByHouseholdId } = useMemo(
     () => buildRoomsByHouseholdMap(rooms, households),
@@ -317,14 +383,14 @@ export function HostCelebrationView({
       const dy = t1.clientY - start.y;
       if (Math.abs(dx) <= 55 || Math.abs(dx) <= 2.2 * Math.abs(dy)) return;
 
-      const idx = HOST_TAB_ORDER.indexOf(activeTab);
-      if (dx < 0 && idx < HOST_TAB_ORDER.length - 1) {
-        setActiveTab(HOST_TAB_ORDER[idx + 1]);
+      const idx = visibleTabs.indexOf(activeTab);
+      if (dx < 0 && idx >= 0 && idx < visibleTabs.length - 1) {
+        setActiveTab(visibleTabs[idx + 1]);
       } else if (dx > 0 && idx > 0) {
-        setActiveTab(HOST_TAB_ORDER[idx - 1]);
+        setActiveTab(visibleTabs[idx - 1]);
       }
     },
-    [activeTab]
+    [activeTab, visibleTabs]
   );
 
   if (loading) {
@@ -334,6 +400,29 @@ export function HostCelebrationView({
       >
         <div className="weds-host-card rounded-2xl px-6 py-4 host-fs-body text-[#57534E]">
           Opening Host Dashboard...
+        </div>
+      </div>
+    );
+  }
+
+  if (portalDisabled) {
+    return (
+      <div
+        className={`weds-host-root ${hostLargeText ? 'weds-host-large' : ''} min-h-[100dvh] flex items-center justify-center p-6`}
+      >
+        <div className="weds-host-card max-w-md rounded-2xl p-6 text-center space-y-3">
+          <h1 className="host-fs-title font-semibold text-[#1C1917]">
+            {t('host_portal_paused_title')}
+          </h1>
+          <p className="host-fs-body text-[#57534E]">
+            {t('host_portal_paused_body')}
+          </p>
+          <Link
+            href={buildWeddingHref(host, slug)}
+            className="inline-flex min-h-[44px] px-5 rounded-full bg-[#8C5A2B] text-white host-fs-meta font-semibold items-center"
+          >
+            Return to Invitation
+          </Link>
         </div>
       </div>
     );
@@ -368,20 +457,30 @@ export function HostCelebrationView({
     wedding.status,
     venueTz
   );
-  const upperMetaLine = [wedding.venueCity, stageLabel].filter(Boolean).join(' · ');
+  const datesLabel = formatWeddingDateRange(wedding.startDate, wedding.endDate, venueTz);
+  const upperMetaLine = [wedding.venueCity, datesLabel, stageLabel].filter(Boolean).join(' · ');
   const showConnectionErrorPill = sseDisconnected || refreshError;
+  const canShowStory = Boolean(
+    wedding?.coupleStory?.enabled || wedding?.myAccess === 'edit' || isPlannerPreview
+  );
 
-  const dockItems: Array<{
+  const dockCatalog: Array<{
     key: HostTab;
     label: string;
     Icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { key: 'dashboard', label: 'Dashboard', Icon: LayoutGrid },
-    { key: 'guests', label: 'Guests', Icon: Users },
-    { key: 'support', label: 'Support', Icon: Headphones },
-    { key: 'stay_travel', label: 'Stay & Travel', Icon: BedDouble },
-    { key: 'events', label: 'Events', Icon: CalendarDays },
+    { key: 'dashboard', label: t('host_nav_dashboard'), Icon: LayoutGrid },
+    { key: 'guests', label: t('host_nav_guests'), Icon: Users },
+    { key: 'support', label: t('host_nav_support'), Icon: Headphones },
+    { key: 'stay_travel', label: t('host_nav_stay_travel'), Icon: BedDouble },
+    { key: 'events', label: t('host_nav_events'), Icon: CalendarDays },
   ];
+  const dockItems = dockCatalog.filter((item) => visibleTabs.includes(item.key));
+  const dockTemplateColumns = dockItems
+    .map((item) =>
+      item.key === 'stay_travel' ? '1.35fr' : item.key === 'dashboard' ? '1.1fr' : '0.88fr'
+    )
+    .join(' ');
 
   return (
     <div
@@ -390,15 +489,32 @@ export function HostCelebrationView({
       {/* Minimalist Sticky Upper Bar (`h-14`, 2 crisp lines left, 3 icon-only 44x44px buttons right) */}
       <header className="weds-host-topbar sticky top-0 z-30 h-14">
         <div className="max-w-3xl mx-auto h-full px-3.5 sm:px-6 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="host-fs-title font-semibold text-[#1C1917] truncate leading-tight">
-              {coupleTitle || wedding.title}
-            </p>
-            {upperMetaLine && (
-              <p className="host-fs-meta text-[#78716C] truncate leading-tight">
-                {upperMetaLine}
+          <div className="min-w-0 flex items-center gap-2">
+            <div className="min-w-0">
+              <p className="host-fs-title font-semibold text-[#1C1917] truncate leading-tight">
+                {coupleTitle || wedding.title}
               </p>
-            )}
+              {upperMetaLine && (
+                <p className="host-fs-meta text-[#78716C] truncate leading-tight">
+                  {upperMetaLine}
+                </p>
+              )}
+            </div>
+            <span
+              aria-label={sseDisconnected ? t('host_sse_reconnecting') : t('host_sse_live')}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 ${
+                sseDisconnected
+                  ? 'bg-[#FFF5F6] border-[#BE123C]/25 text-[#BE123C]'
+                  : 'bg-[#ECFDF5] border-[#047857]/25 text-[#047857]'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  sseDisconnected ? 'bg-[#BE123C]' : 'bg-[#047857]'
+                }`}
+              />
+              <span>{sseDisconnected ? t('host_sse_reconnecting') : t('host_sse_live')}</span>
+            </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -430,26 +546,42 @@ export function HostCelebrationView({
               {langPopoverOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-1.5 w-48 rounded-2xl bg-white border border-[#E7E2D8] p-1.5 shadow-xl z-40"
+                  className="absolute right-0 mt-1.5 w-48 rounded-2xl bg-white border border-[#E7E2D8] p-1.5 shadow-xl z-40 space-y-0.5"
                 >
                   <button
                     type="button"
                     role="menuitemradio"
-                    aria-checked="true"
-                    onClick={() => setLangPopoverOpen(false)}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#F5EFE6] text-[#1C1917] flex items-center justify-between gap-2 host-fs-meta font-semibold cursor-pointer"
+                    aria-checked={activeScript !== 'hi'}
+                    onClick={() => {
+                      setActiveLocale('en');
+                      setLangPopoverOpen(false);
+                    }}
+                    className={`w-full min-h-[44px] px-3 rounded-xl flex items-center justify-between gap-2 host-fs-meta font-semibold cursor-pointer ${
+                      activeScript !== 'hi'
+                        ? 'bg-[#F5EFE6] text-[#1C1917]'
+                        : 'text-[#57534E] hover:bg-[#F7F5F0]'
+                    }`}
                   >
                     <span>English</span>
-                    <Check className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+                    {activeScript !== 'hi' && <Check className="w-4 h-4 text-[#8C5A2B] shrink-0" />}
                   </button>
-                  <div
-                    role="menuitem"
-                    aria-disabled="true"
-                    className="w-full min-h-[44px] px-3 rounded-xl text-[#78716C] flex items-center justify-between gap-2 host-fs-meta opacity-75"
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={activeScript === 'hi'}
+                    onClick={() => {
+                      setActiveLocale('hi');
+                      setLangPopoverOpen(false);
+                    }}
+                    className={`w-full min-h-[44px] px-3 rounded-xl flex items-center justify-between gap-2 host-fs-meta font-semibold cursor-pointer ${
+                      activeScript === 'hi'
+                        ? 'bg-[#F5EFE6] text-[#1C1917]'
+                        : 'text-[#57534E] hover:bg-[#F7F5F0]'
+                    }`}
                   >
-                    <span>Hindi</span>
-                    <span className="text-[11px] font-medium">Coming Soon</span>
-                  </div>
+                    <span>हिन्दी (Hindi)</span>
+                    {activeScript === 'hi' && <Check className="w-4 h-4 text-[#8C5A2B] shrink-0" />}
+                  </button>
                 </div>
               )}
             </div>
@@ -490,10 +622,10 @@ export function HostCelebrationView({
                 setRetrying(true);
                 void loadHostDashboard();
               }}
-              className="min-h-[36px] px-3 rounded-full bg-white border border-[#BE123C]/30 text-[#BE123C] host-fs-meta font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+              className="min-h-[44px] px-3.5 rounded-full bg-white border border-[#BE123C]/30 text-[#BE123C] host-fs-meta font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${retrying ? 'animate-spin' : ''}`} />
-              <span>Retry</span>
+              <span>{t('host_cta_retry')}</span>
             </button>
           </div>
         )}
@@ -504,22 +636,29 @@ export function HostCelebrationView({
             ceremonies={ceremonies}
             households={households}
             liveFeed={liveFeed}
+            issuesSummary={issuesSummary}
             metrics={metrics}
+            permissions={permissions}
+            canShowStory={canShowStory}
             venueTz={venueTz}
             nowMs={nowMs}
             onOpenGuests={openGuestsTab}
             onOpenStayTravel={openStayTravelTab}
             onOpenEvents={openEventsTab}
+            onOpenSupport={() => setActiveTab('support')}
+            onOpenStory={() => setStoryOpen(true)}
           />
         )}
 
-        {activeTab === 'guests' && (
+        {activeTab === 'guests' && permissions.showGuestsTab && (
           <HostGuestsTab
             households={households}
             ceremonies={ceremonies}
             roomsByHouseholdId={roomsByHouseholdId}
             arrivalByHouseholdId={arrivalByHouseholdId}
             metrics={metrics}
+            permissions={permissions}
+            hidePendingGuestNames={Boolean(wedding?.hidePendingGuestNames)}
             venueTz={venueTz}
             search={guestSearch}
             onSearchChange={setGuestSearch}
@@ -530,24 +669,36 @@ export function HostCelebrationView({
           />
         )}
 
-        {activeTab === 'support' && <HostSupportTab wedding={wedding} />}
-
-        {activeTab === 'stay_travel' && (
-          <HostStayTravelTab
-            subTab={staySubTab}
-            onSubTabChange={setStaySubTab}
-            arrivalRecords={arrivalRecords}
-            hasAnyDepartureLegs={hasAnyDepartureLegs}
-            stayRecords={stayRecords}
-            uniqueHotels={uniqueHotels}
-            venueTz={venueTz}
+        {activeTab === 'support' && permissions.showSupportTab && (
+          <HostSupportTab
+            wedding={wedding}
+            permissions={permissions}
+            issuesSummary={issuesSummary}
+            onOpenLogIssue={() => setLogIssueOpen(true)}
           />
         )}
 
-        {activeTab === 'events' && (
+        {activeTab === 'stay_travel' &&
+          (permissions.showSojournArrivals || permissions.showSojournRooms) && (
+            <HostStayTravelTab
+              subTab={staySubTab}
+              onSubTabChange={setStaySubTab}
+              arrivalRecords={arrivalRecords}
+              hasAnyDepartureLegs={hasAnyDepartureLegs}
+              stayRecords={stayRecords}
+              uniqueHotels={uniqueHotels}
+              permissions={permissions}
+              hidePendingGuestNames={Boolean(wedding?.hidePendingGuestNames)}
+              venueTz={venueTz}
+            />
+          )}
+
+        {activeTab === 'events' && permissions.showEventsTab && (
           <HostEventsTab
             ceremonies={ceremonies}
             households={households}
+            permissions={permissions}
+            venueMapFallback={wedding?.venueMapUrl}
             venueTz={venueTz}
             nowMs={nowMs}
             highlightedCeremonyId={highlightedCeremonyId}
@@ -556,45 +707,78 @@ export function HostCelebrationView({
         )}
       </main>
 
-      {/* Uniform 5-Tab Floating Pill Bottom Dock */}
-      <nav
-        aria-label="Host navigation"
-        className="fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 px-1.5 sm:px-4 pointer-events-none"
-      >
-        <div className="max-w-lg mx-auto weds-host-dock rounded-full p-1 sm:p-1.5 pointer-events-auto weds-host-dock-grid">
-          {dockItems.map(({ key, label, Icon }) => {
-            const active = activeTab === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setActiveTab(key)}
-                aria-current={active ? 'page' : undefined}
-                className={`min-h-[46px] px-0.5 sm:px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer min-w-0 ${
-                  active
-                    ? 'bg-[#F5EFE6] text-[#8C5A2B]'
-                    : 'text-[#57534E] hover:text-[#1C1917] hover:bg-[#F7F5F0]'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="host-fs-dock font-semibold whitespace-nowrap truncate max-w-full">
-                  {label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Dynamic Permission-Scoped Floating Pill Bottom Dock */}
+      {dockItems.length > 0 && (
+        <nav
+          aria-label="Host navigation"
+          className="fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 px-1.5 sm:px-4 pointer-events-none"
+        >
+          <div
+            style={{ gridTemplateColumns: dockTemplateColumns }}
+            className="max-w-lg mx-auto weds-host-dock rounded-full p-1 sm:p-1.5 pointer-events-auto weds-host-dock-grid"
+          >
+            {dockItems.map(({ key, label, Icon }) => {
+              const active = activeTab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActiveTab(key)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`min-h-[46px] px-0.5 sm:px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer min-w-0 ${
+                    active
+                      ? 'bg-[#F5EFE6] text-[#8C5A2B]'
+                      : 'text-[#57534E] hover:text-[#1C1917] hover:bg-[#F7F5F0]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="host-fs-dock font-semibold whitespace-nowrap truncate max-w-full">
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {/* Minimal Host Info Sheet */}
       <HostInfoSheet
         open={hostInfoOpen}
         onClose={() => setHostInfoOpen(false)}
+        slug={slug}
+        host={host}
         wedding={wedding}
         viewer={viewer}
         isPlannerPreview={isPlannerPreview}
         largeText={hostLargeText}
+        onOpenStory={() => setStoryOpen(true)}
       />
+
+      {/* Couple Story & Family Tree Sheet */}
+      {wedding?._id && (
+        <HostCoupleStorySheet
+          open={storyOpen}
+          onClose={() => setStoryOpen(false)}
+          weddingId={String(wedding._id)}
+          wedding={wedding}
+          coupleLabel={coupleTitle || wedding.title}
+          canEdit={Boolean(wedding?.myAccess === 'edit' || isPlannerPreview)}
+          onSaved={loadHostDashboard}
+        />
+      )}
+
+      {/* Log Family Concern Sheet (gated by allowHostLogIssue) */}
+      {wedding?._id && permissions.allowHostLogIssue && (
+        <HostLogIssueSheet
+          open={logIssueOpen}
+          onClose={() => setLogIssueOpen(false)}
+          weddingId={String(wedding._id)}
+          households={households}
+          largeText={hostLargeText}
+          onCreated={loadHostDashboard}
+        />
+      )}
     </div>
   );
 }

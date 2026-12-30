@@ -152,7 +152,7 @@ export function WeddingTeamAccessSettingsSection() {
     loadTeam();
   }, [loadTeam]);
 
-  const isSuperAdmin = (currentUser?.agencyRole || 'super_admin') === 'super_admin';
+  const isSuperAdmin = currentUser?.agencyRole === 'super_admin';
   const pendingRequests = editRequests.filter((r) => r.status === 'pending');
 
   const notify = (text: string, tone: 'success' | 'error' = 'success') => {
@@ -306,7 +306,7 @@ export function WeddingTeamAccessSettingsSection() {
   const handleDeleteAdmin = async (userId: string) => {
     setBusyId(`del:${userId}`);
     try {
-      await weddingApiFetch(`/planner/team/admins/${userId}`, { method: 'DELETE' });
+      await weddingApiFetch(`/planner/team/admins/${encodeURIComponent(userId)}`, { method: 'DELETE' });
       setConfirmDeleteUserId(null);
       await loadTeam();
       notify('Event Lead removed', 'success');
@@ -403,13 +403,13 @@ export function WeddingTeamAccessSettingsSection() {
         )}
       </div>
 
-      {/* Dev-Only RBAC Persona Switcher (strictly hidden in production) */}
+      {/* Dev-Only Persona Switcher (strictly hidden in production) */}
       {isDevMode && process.env.NODE_ENV !== 'production' && (
         <div className="rounded-2xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/75 dark:bg-amber-950/25 p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-xs font-semibold text-amber-950 dark:text-amber-200">
-                Local Dev RBAC Persona Switcher
+                Local Dev Access Switcher
               </p>
               <p className="text-[11px] text-amber-800/85 dark:text-amber-300/80">
                 Switch active session cookie across Super Admin, Edit Admin &amp; View-Only Coordinator
@@ -591,21 +591,29 @@ export function WeddingTeamAccessSettingsSection() {
                           <SalonSegmentedControl
                             ariaLabel={`Permission for ${w.title}`}
                             layoutId={`invite-perm-${w._id}`}
-                            value={row.access}
-                            onChange={(nextVal) =>
+                            value={row.weddingRole === 'view_only' && row.access === 'edit' ? 'view' : row.access}
+                            onChange={(nextVal) => {
+                              if (row.weddingRole === 'view_only' && nextVal === 'edit') return;
                               setInvitePerms((prev) => ({
                                 ...prev,
                                 [w._id]: {
                                   ...row,
                                   access: nextVal as 'none' | 'view' | 'edit',
                                 },
-                              }))
+                              }));
+                            }}
+                            options={
+                              row.weddingRole === 'view_only'
+                                ? [
+                                    { value: 'none', label: 'None' },
+                                    { value: 'view', label: 'View' },
+                                  ]
+                                : [
+                                    { value: 'none', label: 'None' },
+                                    { value: 'view', label: 'View' },
+                                    { value: 'edit', label: 'Edit' },
+                                  ]
                             }
-                            options={[
-                              { value: 'none', label: 'None' },
-                              { value: 'view', label: 'View' },
-                              { value: 'edit', label: 'Edit' },
-                            ]}
                           />
                         </div>
                       </div>
@@ -902,21 +910,29 @@ export function WeddingTeamAccessSettingsSection() {
                                 <SalonSegmentedControl
                                   ariaLabel={`Edit access for ${w.title}`}
                                   layoutId={`edit-perm-${admin.userId}-${w._id}`}
-                                  value={row.access}
-                                  onChange={(nextVal) =>
+                                  value={row.weddingRole === 'view_only' && row.access === 'edit' ? 'view' : row.access}
+                                  onChange={(nextVal) => {
+                                    if (row.weddingRole === 'view_only' && nextVal === 'edit') return;
                                     setEditPerms((prev) => ({
                                       ...prev,
                                       [w._id]: {
                                         ...row,
                                         access: nextVal as 'none' | 'view' | 'edit',
                                       },
-                                    }))
+                                    }));
+                                  }}
+                                  options={
+                                    row.weddingRole === 'view_only'
+                                      ? [
+                                          { value: 'none', label: 'None' },
+                                          { value: 'view', label: 'View' },
+                                        ]
+                                      : [
+                                          { value: 'none', label: 'None' },
+                                          { value: 'view', label: 'View' },
+                                          { value: 'edit', label: 'Edit' },
+                                        ]
                                   }
-                                  options={[
-                                    { value: 'none', label: 'None' },
-                                    { value: 'view', label: 'View' },
-                                    { value: 'edit', label: 'Edit' },
-                                  ]}
                                 />
                               </div>
                             </div>

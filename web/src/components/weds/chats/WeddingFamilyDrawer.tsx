@@ -47,6 +47,8 @@ interface WeddingFamilyDrawerProps {
   onNavigateWeddingSubTab: (subTab: string) => void;
   onToast: (msg: string) => void;
   onTogglePipoMode?: (mode: 'pipo' | 'human') => Promise<void>;
+  isReadOnly?: boolean;
+  updatingPipoMode?: boolean;
 }
 
 const DESK_TAGS = [
@@ -67,6 +69,8 @@ export function WeddingFamilyDrawer({
   onNavigateWeddingSubTab,
   onToast,
   onTogglePipoMode,
+  isReadOnly = false,
+  updatingPipoMode = false,
 }: WeddingFamilyDrawerProps) {
   const [deskTag, setDeskTag] = useState(thread.deskTag || '');
   const [notes, setNotes] = useState(thread.notes || '');
@@ -95,6 +99,7 @@ export function WeddingFamilyDrawer({
   };
 
   const handleRsvp = async (mode: 'attending' | 'maybe' | 'declined') => {
+    if (isReadOnly) return;
     setBusy(true);
     try {
       await onApplyRsvp(mode);
@@ -113,6 +118,7 @@ export function WeddingFamilyDrawer({
   };
 
   const handleSaveNotes = async () => {
+    if (isReadOnly) return;
     setBusy(true);
     try {
       await onSaveMeta({ deskTag, notes });
@@ -126,6 +132,7 @@ export function WeddingFamilyDrawer({
 
   const handleResolveUnlinked = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnly) return;
     setBusy(true);
     try {
       if (unlinkedMode === 'create') {
@@ -283,7 +290,8 @@ export function WeddingFamilyDrawer({
 
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || isReadOnly}
+                data-wedding-mutating="true"
                 className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {unlinkedMode === 'create' ? <UserPlus className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
@@ -333,9 +341,10 @@ export function WeddingFamilyDrawer({
               <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || isReadOnly}
+                  data-wedding-mutating="true"
                   onClick={() => void handleRsvp('attending')}
-                  className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                  className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-50 ${
                     thread.rsvpStatus === 'confirmed'
                       ? 'bg-teal-700 dark:bg-teal-600 text-white'
                       : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-teal-50 dark:hover:bg-teal-500/15'
@@ -346,9 +355,10 @@ export function WeddingFamilyDrawer({
                 </button>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || isReadOnly}
+                  data-wedding-mutating="true"
                   onClick={() => void handleRsvp('maybe')}
-                  className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                  className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-50 ${
                     thread.rsvpStatus === 'maybe'
                       ? 'bg-amber-600 text-white'
                       : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-amber-50 dark:hover:bg-amber-500/15'
@@ -359,9 +369,10 @@ export function WeddingFamilyDrawer({
                 </button>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || isReadOnly}
+                  data-wedding-mutating="true"
                   onClick={() => void handleRsvp('declined')}
-                  className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                  className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-50 ${
                     thread.rsvpStatus === 'declined'
                       ? 'bg-rose-600 text-white'
                       : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-rose-50 dark:hover:bg-rose-500/15'
@@ -410,29 +421,33 @@ export function WeddingFamilyDrawer({
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    disabled={busy || thread.pipoChatMode !== 'human'}
+                    disabled={busy || updatingPipoMode || isReadOnly || thread.pipoChatMode !== 'human'}
+                    data-wedding-mutating="true"
                     onClick={() => {
+                      if (isReadOnly) return;
                       setBusy(true);
                       void onTogglePipoMode('pipo').finally(() => setBusy(false));
                     }}
-                    className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                    className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-55 ${
                       thread.pipoChatMode !== 'human'
                         ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
-                        : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-emerald-50 dark:hover:bg-white/[0.08]'
+                        : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-emerald-50 dark:hover:bg-[#1c1c22]'
                     }`}
                   >
                     <span>Pipo 24×7</span>
                   </button>
                   <button
                     type="button"
-                    disabled={busy || thread.pipoChatMode === 'human'}
+                    disabled={busy || updatingPipoMode || isReadOnly || thread.pipoChatMode === 'human'}
+                    data-wedding-mutating="true"
                     onClick={() => {
+                      if (isReadOnly) return;
                       setBusy(true);
                       void onTogglePipoMode('human').finally(() => setBusy(false));
                     }}
-                    className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                    className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-55 ${
                       thread.pipoChatMode === 'human'
-                        ? 'bg-amber-600 text-white'
+                        ? 'bg-amber-500/20 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200 border border-amber-400/40'
                         : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-amber-50 dark:hover:bg-amber-500/15'
                     }`}
                   >
@@ -597,7 +612,8 @@ export function WeddingFamilyDrawer({
               </label>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || isReadOnly}
+                data-wedding-mutating="true"
                 onClick={() => void handleSaveNotes()}
                 className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >

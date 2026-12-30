@@ -933,6 +933,129 @@ export function buildHostSpecialCareLines(hh: any, assignedRooms: any[]): string
   return lines;
 }
 
+export interface HostPermissionsView {
+  showGuestsTab: boolean;
+  allowHostCallPrimaryContact: boolean;
+  showGuestDietary: boolean;
+  showGuestTierAndTags: boolean;
+  showGuestArrivalRoomBadges: boolean;
+  showSojournArrivals: boolean;
+  showSojournRooms: boolean;
+  showSojournDriverCall: boolean;
+  showSojournCheckInKey: boolean;
+  showSojournHamper: boolean;
+  showEventsTab: boolean;
+  showEventsHeadcount: boolean;
+  showEventsDressCodeWayfinding: boolean;
+  showSupportTab: boolean;
+  showSupportGuestIssues: boolean;
+  allowHostLogIssue: boolean;
+  showDashboardRsvpKpis: boolean;
+  showDashboardRoomsKpi: boolean;
+  showDashboardArrivalsKpi: boolean;
+  showDashboardLiveCeremony: boolean;
+  showDashboardRecentUpdates: boolean;
+}
+
+export function normalizeHostPermissions(raw?: Record<string, any> | null): HostPermissionsView {
+  const p = raw || {};
+  return {
+    showGuestsTab: p.showGuestsTab !== false,
+    allowHostCallPrimaryContact: p.allowHostCallPrimaryContact !== false,
+    showGuestDietary: p.showGuestDietary !== false,
+    showGuestTierAndTags: p.showGuestTierAndTags !== false,
+    showGuestArrivalRoomBadges: p.showGuestArrivalRoomBadges !== false,
+    showSojournArrivals: p.showSojournArrivals !== false,
+    showSojournRooms: p.showSojournRooms !== false,
+    showSojournDriverCall: p.showSojournDriverCall !== false,
+    showSojournCheckInKey: p.showSojournCheckInKey !== false,
+    showSojournHamper: p.showSojournHamper !== false,
+    showEventsTab: p.showEventsTab !== false,
+    showEventsHeadcount: p.showEventsHeadcount !== false,
+    showEventsDressCodeWayfinding: p.showEventsDressCodeWayfinding !== false,
+    showSupportTab: p.showSupportTab !== false,
+    showSupportGuestIssues: p.showSupportGuestIssues !== false,
+    allowHostLogIssue: Boolean(p.allowHostLogIssue),
+    showDashboardRsvpKpis: p.showDashboardRsvpKpis !== false,
+    showDashboardRoomsKpi: p.showDashboardRoomsKpi !== false,
+    showDashboardArrivalsKpi: p.showDashboardArrivalsKpi !== false,
+    showDashboardLiveCeremony: p.showDashboardLiveCeremony !== false,
+    showDashboardRecentUpdates: p.showDashboardRecentUpdates !== false,
+  };
+}
+
+export function formatHostHamperLabel(
+  status?: string | null,
+  placedFallback?: boolean
+): { label: string; tone: HostPillTone; key: string } | null {
+  const normalized = String(status || (placedFallback ? 'placed_in_room' : '')).toLowerCase();
+  if (!normalized || normalized === 'not_needed') return null;
+  if (normalized === 'handed_over') {
+    return { label: 'Hamper Delivered', tone: 'positive-rich', key: 'host_hamper_delivered' };
+  }
+  if (normalized === 'placed_in_room') {
+    return { label: 'Hamper In Room', tone: 'positive', key: 'host_hamper_placed' };
+  }
+  if (normalized === 'packed') {
+    return { label: 'Hamper Packed', tone: 'bronze', key: 'host_hamper_packed' };
+  }
+  return { label: 'Hamper Pending', tone: 'waiting', key: 'host_hamper_pending' };
+}
+
+export function formatIssueCategoryLabel(category?: string | null): string {
+  switch (String(category || '').toLowerCase()) {
+    case 'room_housekeeping':
+      return 'Room & Housekeeping';
+    case 'airport_delay':
+      return 'Airport & Transfer';
+    case 'dietary_meal':
+      return 'Meals & Dietary';
+    case 'elder_medical':
+      return 'Elder & Medical Care';
+    case 'rsvp_pass':
+      return 'Invite & RSVP Pass';
+    default:
+      return 'Hospitality';
+  }
+}
+
+export function formatIssueStatusPill(
+  status?: string | null,
+  priority?: string | null
+): { label: string; tone: HostPillTone } {
+  const s = String(status || 'open').toLowerCase();
+  if (s === 'resolved') return { label: 'Resolved', tone: 'positive' };
+  if (s === 'in_progress') return { label: 'In Progress', tone: 'bronze' };
+  if (String(priority || '').toLowerCase() === 'urgent') {
+    return { label: 'Urgent · Open', tone: 'alert' };
+  }
+  return { label: 'Open', tone: 'waiting' };
+}
+
+/**
+ * Formats live-feed attribution without duplicating parenthetical roles such as
+ * `"Riya Kapoor (Lead Planner) (Planner)"`.
+ */
+export function formatHostFeedActor(actorName?: string | null, actorRole?: string | null): string {
+  const roleRaw = String(actorRole || 'planner').toLowerCase();
+  const roleLabel =
+    roleRaw === 'planner'
+      ? 'Planner'
+      : roleRaw === 'crew'
+      ? 'Ground Crew'
+      : roleRaw === 'guest'
+      ? 'Guest'
+      : roleRaw === 'host'
+      ? 'Host'
+      : 'System';
+  const rawName = String(actorName || '').trim();
+  if (!rawName) return roleLabel;
+  if (rawName.toLowerCase().includes(roleLabel.toLowerCase()) || /\([^)]+\)\s*$/.test(rawName)) {
+    return rawName;
+  }
+  return `${rawName} (${roleLabel})`;
+}
+
 export {
   buildHospitalityEntries,
   formatCeremonyTimeRange,

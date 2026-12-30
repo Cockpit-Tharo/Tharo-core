@@ -13,6 +13,7 @@ import {
   WeddingPipoActorScope,
   WeddingPipoDraftActionType,
 } from './weddingPipoTools';
+import { recordWeddingAiUsage } from '../../../wedding/models/WeddingAiUsageLedger';
 
 export interface WeddingPipoSuggestedAction {
   label: string;
@@ -212,7 +213,7 @@ export class MockWeddingPipoProvider {
         toolsUsed,
         requiresConfirmation: true,
         stagedAction: buildStagedConfirmationFromToolOutput(drafted),
-        suggestedActions: [{ label: 'Open Live Control', subTab: 'live_control' }],
+        suggestedActions: [{ label: 'Open Broadcast', subTab: 'broadcast' }],
       };
     }
 
@@ -308,7 +309,7 @@ export class MockWeddingPipoProvider {
         requiresConfirmation: false,
         suggestedActions: [
           { label: 'Open Ceremonies', subTab: 'ceremonies' },
-          { label: 'Open Live Control', subTab: 'live_control' },
+          { label: 'Open Households & CSV', subTab: 'households' },
         ],
         dataPreview: schedule,
       };
@@ -323,7 +324,7 @@ export class MockWeddingPipoProvider {
         provider: 'mock_wedding_pipo',
         toolsUsed,
         requiresConfirmation: false,
-        suggestedActions: [{ label: 'Open Automate', subTab: 'automate' }],
+        suggestedActions: [{ label: 'Open Automate', subTab: 'automation' }],
         dataPreview: auto,
       };
     }
@@ -510,6 +511,12 @@ export class GeminiWeddingPipoProvider {
   ): Promise<WeddingPipoChatResponse> {
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
     if (!apiKey) {
+      if (process.env.NODE_ENV === 'production' && process.env.WEDDING_FORCE_MOCK_PIPO !== 'true') {
+        const err: any = new Error('GEMINI_API_KEY is not configured for Wedding Pipo AI.');
+        err.status = 503;
+        err.code = 'GEMINI_API_KEY_MISSING';
+        throw err;
+      }
       return this.fallback.chat(scope, message);
     }
 
@@ -554,8 +561,16 @@ export class GeminiWeddingPipoProvider {
             systemInstruction,
             temperature: 0.2,
             maxOutputTokens: 900,
+            thinkingConfig: { thinkingBudget: 0 },
             tools: [{ functionDeclarations: declarations }],
           },
+        });
+        void recordWeddingAiUsage({
+          agencyId: scope.agencyId || null,
+          weddingId: scope.weddingId || null,
+          feature: 'pipo_copilot',
+          model,
+          usageMetadata: (resp as any)?.usageMetadata,
         });
 
         const calls = (resp as any)?.functionCalls;
@@ -618,9 +633,20 @@ export async function runWeddingPipoCopilotChat(
   message: string,
   history: Array<{ role: 'user' | 'assistant'; text: string }> = []
 ): Promise<WeddingPipoChatResponse> {
-  const forceMock =
-    process.env.WEDDING_FORCE_MOCK_PIPO === 'true' || !String(process.env.GEMINI_API_KEY || '').trim();
+  const forceMock = process.env.WEDDING_FORCE_MOCK_PIPO === 'true';
   if (forceMock) {
+    return new MockWeddingPipoProvider().chat(scope, message);
+  }
+  const hasKey = Boolean(String(process.env.GEMINI_API_KEY || '').trim());
+  if (!hasKey && process.env.NODE_ENV === 'production') {
+    const err: any = new Error(
+      'Pipo AI is temporarily unavailable because GEMINI_API_KEY is not configured.'
+    );
+    err.status = 503;
+    err.code = 'GEMINI_API_KEY_MISSING';
+    throw err;
+  }
+  if (!hasKey) {
     return new MockWeddingPipoProvider().chat(scope, message);
   }
   return new GeminiWeddingPipoProvider().chat(scope, message, history);

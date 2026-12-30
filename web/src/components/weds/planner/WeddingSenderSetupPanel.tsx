@@ -73,19 +73,16 @@ export function WeddingSenderSetupPanel({
   const [activatePin, setActivatePin] = useState('');
   const [detachConfirmOpen, setDetachConfirmOpen] = useState(false);
   const detachBtnRef = useRef<HTMLButtonElement | null>(null);
+  const isDirtyRef = useRef(false);
 
   // Mode 3 CoEx mandatory 4-checkbox pre-flight checklist
   const [coexChecklist, setCoexChecklist] = useState<Record<string, boolean>>({});
 
-  // Daily Host Digest & Vendor Snapshots
-  const [digestEnabled, setDigestEnabled] = useState(false);
-  const [digestTime, setDigestTime] = useState('20:00');
-  const [digestLastSent, setDigestLastSent] = useState<string | null>(null);
+  // Vendor Snapshots
   const [catererPhone, setCatererPhone] = useState('');
   const [catererT24, setCatererT24] = useState(false);
   const [catererT6, setCatererT6] = useState(false);
   const [hotelSnap, setHotelSnap] = useState(false);
-  const [galleryOptInCount, setGalleryOptInCount] = useState(0);
 
   // Phase 8.3: Pipo 24x7 Guest WhatsApp Concierge
   const [pipoEnabled, setPipoEnabled] = useState(Boolean(wedding?.pipoConfig?.conciergeEnabled));
@@ -111,7 +108,7 @@ export function WeddingSenderSetupPanel({
     return raw.split(/\s+/).slice(0, 2).join('') || 'Studio';
   }, [wabaConfig?.brandName]);
 
-  const suggestedDisplayName = `${coupleShort} by${agencyShort}`;
+  const suggestedDisplayName = `${coupleShort} by ${agencyShort}`;
 
   const loadStatus = useCallback(
     async (refresh = false) => {
@@ -123,23 +120,22 @@ export function WeddingSenderSetupPanel({
         const s = res?.sender || null;
         setSenderData(s);
         setWabaConfig(res?.wabaConfig || null);
-        setDpAbout(s?.businessProfile?.about || '');
-        setDpDescription(s?.businessProfile?.description || '');
-        setDpPictureUrl(s?.businessProfile?.profilePictureUrl || '');
-        setDisplayNameInput(s?.pendingDisplayName || s?.verifiedName || suggestedDisplayName);
-        setDigestEnabled(Boolean(res?.dailyHostDigestEnabled));
-        setDigestTime(res?.dailyHostDigestTime || '20:00');
-        setDigestLastSent(res?.dailyHostDigestLastSentDateKey || null);
-        setCatererPhone(res?.vendorSnapshots?.catererPhoneE164 || '');
-        setCatererT24(Boolean(res?.vendorSnapshots?.catererT24Enabled));
-        setCatererT6(Boolean(res?.vendorSnapshots?.catererT6Enabled));
-        setHotelSnap(Boolean(res?.vendorSnapshots?.hotelDeskSnapshotsEnabled));
-        setGalleryOptInCount(Number(res?.galleryOptInCount || 0));
-        if (res?.pipoConfig) {
-          setPipoEnabled(Boolean(res.pipoConfig.conciergeEnabled));
-          setPipoCulturalTone(String(res.pipoConfig.culturalTone || 'warm_en'));
-          setPipoAllowRsvpUpdates(res.pipoConfig.allowGuestRsvpUpdates !== false);
-          setPipoQuietHours(Boolean(res.pipoConfig.quietHoursEnabled));
+        if (refresh || !isDirtyRef.current) {
+          setDpAbout(s?.businessProfile?.about || '');
+          setDpDescription(s?.businessProfile?.description || '');
+          setDpPictureUrl(s?.businessProfile?.profilePictureUrl || '');
+          setDisplayNameInput(s?.pendingDisplayName || s?.verifiedName || suggestedDisplayName);
+          setCatererPhone(res?.vendorSnapshots?.catererPhoneE164 || '');
+          setCatererT24(Boolean(res?.vendorSnapshots?.catererT24Enabled));
+          setCatererT6(Boolean(res?.vendorSnapshots?.catererT6Enabled));
+          setHotelSnap(Boolean(res?.vendorSnapshots?.hotelDeskSnapshotsEnabled));
+          if (res?.pipoConfig) {
+            setPipoEnabled(Boolean(res.pipoConfig.conciergeEnabled));
+            setPipoCulturalTone(String(res.pipoConfig.culturalTone || 'warm_en'));
+            setPipoAllowRsvpUpdates(res.pipoConfig.allowGuestRsvpUpdates !== false);
+            setPipoQuietHours(Boolean(res.pipoConfig.quietHoursEnabled));
+          }
+          if (refresh) isDirtyRef.current = false;
         }
       } catch (err: any) {
         setNotice({ text: err?.message || 'Unable to load WhatsApp sender status.', tone: 'error' });
@@ -283,6 +279,7 @@ export function WeddingSenderSetupPanel({
           }),
         }
       );
+      isDirtyRef.current = false;
       setNotice({
         text: res?.syncedWithMeta
           ? 'Couple DP & Bio synced to WhatsApp Cloud API.'
@@ -310,6 +307,7 @@ export function WeddingSenderSetupPanel({
           body: JSON.stringify({ displayName: displayNameInput.trim() }),
         }
       );
+      isDirtyRef.current = false;
       setNotice({
         text: `Display Name "${displayNameInput.trim()}" submitted for Meta review.`,
         tone: 'success',
@@ -370,49 +368,6 @@ export function WeddingSenderSetupPanel({
     }
   };
 
-  const handleSaveHostDigest = async () => {
-    if (isReadOnly) return;
-    setSaving(true);
-    setNotice(null);
-    try {
-      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/host-digest`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          dailyHostDigestEnabled: digestEnabled,
-          dailyHostDigestTime: digestTime,
-        }),
-      });
-      setNotice({ text: 'Daily Host Digest schedule updated.', tone: 'success' });
-      await onSaved();
-    } catch (err: any) {
-      setNotice({ text: err?.message || 'Unable to save digest settings.', tone: 'error' });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleSendDigestNow = async () => {
-    setSaving(true);
-    setNotice(null);
-    try {
-      const res = await weddingApiFetch<any>(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/host-digest/send-now`,
-        { method: 'POST', body: JSON.stringify({ force: true }) }
-      );
-      setNotice({
-        text:
-          Number(res?.digestsQueued || 0) > 0
-            ? `Sent ${res.digestsQueued} side-isolated Host Digest message(s).`
-            : `Skipped digest (${res?.skippedZeroDelta || 0} side(s) had zero changes or no phone).`,
-        tone: 'info',
-      });
-    } catch (err: any) {
-      setNotice({ text: err?.message || 'Unable to send Host Digest.', tone: 'error' });
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleSaveVendorConfig = async () => {
     if (isReadOnly) return;
     setSaving(true);
@@ -430,6 +385,7 @@ export function WeddingSenderSetupPanel({
           }),
         }
       );
+      isDirtyRef.current = false;
       setNotice({ text: 'Vendor Snapshot triggers saved.', tone: 'success' });
       await onSaved();
     } catch (err: any) {
@@ -481,6 +437,7 @@ export function WeddingSenderSetupPanel({
           }),
         }
       );
+      isDirtyRef.current = false;
       setNotice({ text: 'Saved Pipo AI Guest Concierge settings.', tone: 'success' });
       await notifySync();
     } catch (err: any) {
@@ -700,14 +657,17 @@ export function WeddingSenderSetupPanel({
                     <input
                       type="text"
                       value={displayNameInput}
-                      onChange={(e) => setDisplayNameInput(e.target.value)}
+                      onChange={(e) => {
+                        isDirtyRef.current = true;
+                        setDisplayNameInput(e.target.value);
+                      }}
                       placeholder={suggestedDisplayName}
                       className={WEDDING_SLATE_INPUT_CLASS}
                     />
                     <button
                       type="submit"
                       disabled={isReadOnly || saving || !displayNameInput.trim()}
-                      className="min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg bg-slate-900 dark:bg-white/15 text-white text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                      className="min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg bg-slate-900 dark:bg-[#1c1c22] text-white text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
                     >
                       Submit
                     </button>
@@ -744,14 +704,20 @@ export function WeddingSenderSetupPanel({
                     type="text"
                     maxLength={139}
                     value={dpAbout}
-                    onChange={(e) => setDpAbout(e.target.value)}
+                    onChange={(e) => {
+                      isDirtyRef.current = true;
+                      setDpAbout(e.target.value);
+                    }}
                     placeholder="Celebrating Aanya & Dev · Nov 24–26"
                     className={WEDDING_SLATE_INPUT_CLASS}
                   />
                   <input
                     type="url"
                     value={dpPictureUrl}
-                    onChange={(e) => setDpPictureUrl(e.target.value)}
+                    onChange={(e) => {
+                      isDirtyRef.current = true;
+                      setDpPictureUrl(e.target.value);
+                    }}
                     placeholder="Couple Monogram Image URL (https://...)"
                     className={WEDDING_SLATE_INPUT_CLASS}
                   />
@@ -880,63 +846,8 @@ export function WeddingSenderSetupPanel({
         </article>
       </div>
 
-      {/* Role 2 Daily 8 PM Host Digest + Role 5 Vendor Snapshots */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-        <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <MessageSquare className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span>Daily 8 PM Host WhatsApp Digest</span>
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                Side-isolated summary of confirmed RSVPs, regrets, pending +1 requests &amp; photo queue. Automatically skips quiet days with zero changes.
-              </p>
-            </div>
-            {digestLastSent && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-300 shrink-0 tabular-nums">
-                Last: {digestLastSent}
-              </span>
-            )}
-          </div>
-
-          <WeddingTahoeToggle
-            checked={digestEnabled}
-            onChange={setDigestEnabled}
-            label="Enable Automated Daily Host Digest"
-            description="Sends once per evening in the venue timezone only when counters change."
-          />
-
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-300">
-              <span className="font-semibold text-[11px]">Venue Send Time:</span>
-              <input
-                type="time"
-                value={digestTime}
-                onChange={(e) => setDigestTime(e.target.value)}
-                className="h-9 md:h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-white tabular-nums"
-              />
-            </label>
-            <button
-              type="button"
-              disabled={isReadOnly || saving}
-              onClick={handleSaveHostDigest}
-              className="min-h-[44px] sm:min-h-[32px] px-3 rounded-xl bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-            >
-              Save Digest Schedule
-            </button>
-            <button
-              type="button"
-              disabled={isReadOnly || saving}
-              onClick={handleSendDigestNow}
-              className="min-h-[44px] sm:min-h-[32px] px-3 rounded-xl border border-slate-200/85 dark:border-white/15 bg-white dark:bg-[#17181b] text-xs font-semibold text-slate-800 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Send className="w-3 h-3" />
-              <span>Send Now</span>
-            </button>
-          </div>
-        </section>
-
+      {/* Automated Vendor Snapshots (Caterer & Hotel) */}
+      <div className="grid grid-cols-1 gap-3">
         <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -945,7 +856,7 @@ export function WeddingSenderSetupPanel({
                 <span>Automated Vendor Snapshots (Caterer &amp; Hotel)</span>
               </h4>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                Zero-PII aggregate meal counts (Veg / Jain / Chauvihar) &amp; hotel room check-in sheet triggers. Table QR Gallery opt-ins: {galleryOptInCount}.
+                Aggregate meal counts (Veg / Jain / Early Sunset Meal) and hotel room check-in sheet triggers without exposing private guest contact details.
               </p>
             </div>
           </div>
@@ -957,7 +868,10 @@ export function WeddingSenderSetupPanel({
             <input
               type="tel"
               value={catererPhone}
-              onChange={(e) => setCatererPhone(e.target.value)}
+              onChange={(e) => {
+                isDirtyRef.current = true;
+                setCatererPhone(e.target.value);
+              }}
               placeholder="+91 98200 12345"
               className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
             />
@@ -966,17 +880,26 @@ export function WeddingSenderSetupPanel({
           <div className="flex flex-wrap gap-3 text-xs">
             <WeddingTahoeToggle
               checked={catererT24}
-              onChange={setCatererT24}
+              onChange={(next) => {
+                isDirtyRef.current = true;
+                setCatererT24(next);
+              }}
               label="T-24h Caterer Snapshot"
             />
             <WeddingTahoeToggle
               checked={catererT6}
-              onChange={setCatererT6}
+              onChange={(next) => {
+                isDirtyRef.current = true;
+                setCatererT6(next);
+              }}
               label="T-6h Caterer Update"
             />
             <WeddingTahoeToggle
               checked={hotelSnap}
-              onChange={setHotelSnap}
+              onChange={(next) => {
+                isDirtyRef.current = true;
+                setHotelSnap(next);
+              }}
               label="T-24h Hotel Desk Snapshot"
             />
           </div>
@@ -1035,7 +958,10 @@ export function WeddingSenderSetupPanel({
 
         <WeddingTahoeToggle
           checked={pipoEnabled}
-          onChange={setPipoEnabled}
+          onChange={(next) => {
+            isDirtyRef.current = true;
+            setPipoEnabled(next);
+          }}
           label="Enable 24×7 Guest WhatsApp AI Concierge"
           description="Manual replies in Chats or WhatsApp Business App immediately switch that family thread to Human permanently until you re-enable Pipo."
         />
@@ -1048,7 +974,10 @@ export function WeddingSenderSetupPanel({
             <SalonSelect
               disabled={isReadOnly}
               value={pipoCulturalTone}
-              onChange={(e) => setPipoCulturalTone(e.target.value)}
+              onChange={(e) => {
+                isDirtyRef.current = true;
+                setPipoCulturalTone(e.target.value);
+              }}
               className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs"
             >
               <option value="warm_en">Warm English (Namaste)</option>
@@ -1062,12 +991,18 @@ export function WeddingSenderSetupPanel({
           <div className="space-y-2 pt-1">
             <WeddingTahoeToggle
               checked={pipoAllowRsvpUpdates}
-              onChange={setPipoAllowRsvpUpdates}
+              onChange={(next) => {
+                isDirtyRef.current = true;
+                setPipoAllowRsvpUpdates(next);
+              }}
               label="Allow Bounded In-Chat RSVP Updates"
             />
             <WeddingTahoeToggle
               checked={pipoQuietHours}
-              onChange={setPipoQuietHours}
+              onChange={(next) => {
+                isDirtyRef.current = true;
+                setPipoQuietHours(next);
+              }}
               label="Respect Venue Quiet Hours (10 PM – 7 AM)"
             />
           </div>

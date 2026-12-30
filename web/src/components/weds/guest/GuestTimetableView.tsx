@@ -48,12 +48,6 @@ export function GuestTimetableView({
   const [detailCeremonyId, setDetailCeremonyId] = useState<string | null>(null);
   const [openInfoSection, setOpenInfoSection] = useState<GuestMyInfoFocusSection>(null);
 
-  useEffect(() => {
-    if (data?.role === 'MOMENTS_VIEWER' || data?.isMomentsViewer) {
-      router.replace(buildWeddingHref(host, slug, 'moments'));
-    }
-  }, [data?.role, data?.isMomentsViewer, host, slug, router]);
-
   const wedding = data?.wedding;
   const household = data?.household;
   const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';

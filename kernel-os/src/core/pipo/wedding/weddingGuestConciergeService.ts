@@ -15,6 +15,7 @@ import {
   syncHouseholdPrepReminders,
 } from '../../../wedding/services/messagingOrchestrator';
 import { isWithinQuietHours } from '../../../wedding/services/weddingAutomationService';
+import { recordWeddingAiUsage } from '../../../wedding/models/WeddingAiUsageLedger';
 
 export type WeddingCulturalTone =
   | 'warm_en'
@@ -482,7 +483,15 @@ async function generateGeminiConciergeReply(params: {
         ].join(' '),
         temperature: 0.2,
         maxOutputTokens: 250,
+        thinkingConfig: { thinkingBudget: 0 },
       },
+    });
+    void recordWeddingAiUsage({
+      agencyId: params.wedding?.agencyId ? String(params.wedding.agencyId) : null,
+      weddingId: params.wedding?._id ? String(params.wedding._id) : null,
+      feature: 'pipo_guest_concierge',
+      model,
+      usageMetadata: (resp as any)?.usageMetadata,
     });
     const text = String(resp.text || '').trim();
     return text || null;

@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   Bell,
   CalendarDays,
-  Camera,
   Headphones,
   MailOpen,
   MapPin,
@@ -19,7 +18,7 @@ import { GuestHelpdeskSheet } from './GuestHelpdeskSheet';
 import { GuestMyInfoFocusSection, GuestMyInfoSheet } from './GuestMyInfoSheet';
 import { GuestUpdatesSheet } from './GuestUpdatesSheet';
 
-export type GuestTabKey = 'invitation' | 'home' | 'timetable' | 'venue' | 'moments';
+export type GuestTabKey = 'invitation' | 'home' | 'timetable' | 'venue';
 
 interface GuestBottomNavShellProps {
   slug: string;
@@ -121,18 +120,17 @@ export function GuestBottomNavShell({
   }`;
   const scheduleHref = `${buildWeddingHref(host, slug, 'timetable')}${previewSuffix}`;
   const venueHref = `${buildWeddingHref(host, slug, 'venue')}${previewSuffix}`;
-  const momentsHref = `${buildWeddingHref(host, slug, 'moments')}${previewSuffix}`;
 
   const safeReload = reload || (async () => { });
 
   const renderFloatingDock = (showOnDesktop: boolean) => (
     <nav
       aria-label="Guest wedding navigation"
-      className={`${showOnDesktop ? '' : 'xl:hidden '}fixed left-2.5 right-2.5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[460px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[55] rounded-full weds-floating-pill-dock px-1.5 py-1.5 select-none transition-all duration-300 ${
+      className={`${showOnDesktop ? '' : 'xl:hidden '}fixed left-2.5 right-2.5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[420px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[55] rounded-full weds-floating-pill-dock px-1.5 py-1.5 select-none transition-all duration-300 ${
         dockVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'
       }`}
     >
-      <div className="grid grid-cols-5 items-center gap-0.5">
+      <div className="grid grid-cols-4 items-center gap-0.5">
         {/* Slot 1: Invitation */}
         <Link
           href={invitationHref}
@@ -172,20 +170,7 @@ export function GuestBottomNavShell({
           <span className="truncate max-w-full px-0.5">{t('nav_venue_short')}</span>
         </Link>
 
-        {/* Slot 4: Memories (Instagram-style Stories, Feed, Games & Blessings) */}
-        <Link
-          href={momentsHref}
-          className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
-            activeTab === 'moments'
-              ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
-              : 'text-[color:var(--wed-muted-ink)]'
-          }`}
-        >
-          <Camera className="w-[18px] h-[18px]" />
-          <span className="truncate max-w-full px-0.5">{t('nav_memories_short')}</span>
-        </Link>
-
-        {/* Slot 5: Helpdesk Concierge & Pass — calm matching hairline accent instead of heavy solid blob */}
+        {/* Slot 4: Helpdesk Concierge & Pass */}
         <button
           type="button"
           onClick={openHelpdesk}
@@ -267,7 +252,7 @@ export function GuestBottomNavShell({
             </Link>
           </div>
 
-          {/* Center Desktop 5-Slot Navigation: Invitation | Schedule | Venue | Memories | Helpdesk */}
+          {/* Center Desktop 4-Slot Navigation: Invitation | Schedule | Venue | Helpdesk */}
           {!isMomentsViewer && (
             <nav aria-label="Wedding navigation" className="hidden xl:flex items-center gap-1 shrink-0 whitespace-nowrap">
               <Link
@@ -299,16 +284,6 @@ export function GuestBottomNavShell({
               >
                 <MapPin className="w-4 h-4 shrink-0" />
                 <span>{t('nav_venue')}</span>
-              </Link>
-              <Link
-                href={momentsHref}
-                className={`min-h-[40px] px-3 py-1.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${activeTab === 'moments'
-                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                  : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
-                  }`}
-              >
-                <Camera className="w-4 h-4 shrink-0" />
-                <span>{t('nav_memories')}</span>
               </Link>
               <button
                 type="button"

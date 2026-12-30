@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { TabType } from '@/types';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
@@ -14,6 +14,7 @@ import {
   Search,
   Bell,
   Menu,
+  ChevronLeft,
   X,
   Settings,
   MessageSquare,
@@ -45,6 +46,8 @@ interface WeddingHeaderProps {
   onTogglePipo: () => void;
   onNavigateWeddingSubTab: (subTab: string) => void;
   weddingHasActiveSlug: boolean;
+  canGoBack?: boolean;
+  onGoBack?: () => void;
 }
 
 const WHATSAPP_TABS: { id: TabType; label: string }[] = [
@@ -145,9 +148,12 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
   onTogglePipo,
   onNavigateWeddingSubTab,
   weddingHasActiveSlug,
+  canGoBack = false,
+  onGoBack,
 }) => {
   const [isWhatsAppExpanded, setIsWhatsAppExpanded] = useState(true);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const handleCloseSearch = useCallback(() => setIsSearchOpen(false), []);
   const [searchQuery, setSearchQuery] = useState('');
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletLoading, setWalletLoading] = useState(false);
@@ -271,12 +277,25 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
         <button
           type="button"
           onClick={() => setIsWorkspaceOpen(true)}
-          className="tahoe-touch-target relative lg:hidden w-8 h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+          className="tahoe-touch-target relative lg:hidden w-7 h-7 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           title="Open Navigation"
           aria-label="Open Navigation"
         >
           <Menu className="w-[18px] h-[18px] sm:w-4 sm:h-4" />
         </button>
+
+        {canGoBack && onGoBack && (
+          <button
+            type="button"
+            onClick={onGoBack}
+            className="tahoe-touch-target relative md:hidden w-7 h-7 rounded-xl bg-slate-900/5 dark:bg-white/10 hover:bg-slate-900/10 dark:hover:bg-white/15 flex items-center justify-center text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer shrink-0"
+            title="Go Back"
+            aria-label="Go Back"
+            data-testid="mobile-topbar-back-btn"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        )}
 
         <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
           <button
@@ -286,7 +305,7 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
             aria-label={isWhatsAppExpanded ? 'Collapse WhatsApp suite' : 'Expand WhatsApp suite'}
             title={isWhatsAppExpanded ? 'Collapse WhatsApp tools' : 'Expand WhatsApp tools'}
             data-testid="whatsapp-pill-toggle"
-            className={`w-[30px] h-[30px] rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
+            className={`w-[28px] h-[28px] sm:w-[30px] sm:h-[30px] rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
               isDarkMode
                 ? 'shadow-[0_3px_10px_-2px_rgba(0,0,0,0.68)]'
                 : 'shadow-[0_2px_7px_-1px_rgba(20,182,78,0.36)]'
@@ -340,7 +359,7 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
                           if (!isLocked) onTabChange(tab.id);
                         }}
                         data-testid={`top-tab-${tab.id}`}
-                        className={`relative w-8 h-8 sm:w-auto sm:h-auto ${
+                        className={`relative w-7 h-7 sm:w-auto sm:h-auto ${
                           showExpandedSearchInput ? 'sm:px-2 lg:px-3' : 'sm:px-2.5 lg:px-3'
                         } sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
                           isLocked
@@ -658,7 +677,7 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
 
           <WeddingCommandSearchModal
             isOpen={isSearchOpen}
-            onClose={() => setIsSearchOpen(false)}
+            onClose={handleCloseSearch}
             onTabChange={onTabChange}
             onNavigateWeddingSubTab={onNavigateWeddingSubTab}
             onToggleWorkspace={() => setIsWorkspaceOpen(true)}
@@ -673,17 +692,19 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
           />
         </div>
 
-        <button
-          type="button"
-          onClick={onTogglePipo}
-          aria-expanded={isPipoOpen}
-          aria-label="Toggle Pipo AI Assistant"
-          title="Pipo Wedding Copilot"
-          data-testid="topbar-pipo-btn"
-          className={`${actionPillClass(isPipoOpen)} w-9 h-9 sm:w-8 sm:h-8 justify-center`}
-        >
-          <PipoAIIcon isRotated={isPipoOpen} className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
-        </button>
+        {weddingHasActiveSlug && (
+          <button
+            type="button"
+            onClick={onTogglePipo}
+            aria-expanded={isPipoOpen}
+            aria-label="Toggle Pipo AI Assistant"
+            title="Pipo Wedding Copilot"
+            data-testid="topbar-pipo-btn"
+            className={`${actionPillClass(isPipoOpen)} tahoe-touch-target relative w-8 h-8 justify-center`}
+          >
+            <PipoAIIcon isRotated={isPipoOpen} className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -693,7 +714,7 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
           tabIndex={isNotificationOpen ? -1 : undefined}
           title="Notification Centre"
           data-testid="topbar-notifications-btn"
-          className={`${actionPillClass(false)} w-9 h-9 sm:w-8 sm:h-8 justify-center relative transition-opacity duration-100 ${
+          className={`${actionPillClass(false)} tahoe-touch-target relative w-8 h-8 justify-center transition-opacity duration-100 ${
             isNotificationOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         >

@@ -17,6 +17,7 @@ import {
   Send,
 } from 'lucide-react';
 import { PipoAIIcon } from '@/components/pipo/PipoAIIcon';
+import { WeddingReadOnlyGuard } from '@/components/weds/planner/WeddingFormControls';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import styles from '@/components/layout/TahoeShell.module.css';
 
@@ -57,6 +58,7 @@ interface WeddingPipoDrawerProps {
   onClose: () => void;
   weddingId?: string | null;
   weddingTitle?: string | null;
+  isReadOnly?: boolean;
   onNavigateSubTab?: (subTab: string) => void;
   onActionComplete?: () => void;
   isDarkMode?: boolean;
@@ -109,6 +111,7 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
   onClose,
   weddingId,
   weddingTitle,
+  isReadOnly = false,
   onNavigateSubTab,
   onActionComplete,
   isDarkMode = false,
@@ -288,11 +291,18 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
         createdAt: new Date().toISOString(),
       });
     } catch (err: any) {
+      const status = Number(err?.status || 0);
+      const code = String(err?.code || '');
+      const message =
+        status === 503 || code === 'GEMINI_API_KEY_MISSING'
+          ? 'Pipo AI is temporarily unavailable because the AI provider key is not configured on this server. You can retry shortly or check Settings.'
+          : err?.message || 'Unable to reach Wedding Pipo Copilot right now.';
       appendMessagesToThread(userMsg, {
         id: nextMsgId('err'),
         role: 'assistant',
-        text: err?.message || 'Unable to reach Wedding Pipo Copilot right now.',
+        text: message,
         isError: true,
+        suggestedActions: [{ label: 'Retry Prompt', prompt: trimmed }],
         createdAt: new Date().toISOString(),
       });
     } finally {
@@ -333,10 +343,12 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
         return { ...t, messages: updatedMsgs };
       });
       persistThreads(nextThreads);
-      if (typeof window !== 'undefined') {
+      // Parent onActionComplete dispatches tharo:wedding-session-updated once
+      if (onActionComplete) {
+        onActionComplete();
+      } else if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('tharo:wedding-session-updated'));
       }
-      onActionComplete?.();
     } catch (err: any) {
       const nextThreads = threads.map((t) =>
         t.id !== activeThread.id
@@ -481,7 +493,7 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
 
       {showThreadSearch && (
         <div className="px-3 py-2 border-b border-slate-200/70 dark:border-white/[0.08] shrink-0">
-          <div className="h-8 px-2.5 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] flex items-center gap-2">
+          <div className="h-8 px-2.5 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/[0.10] flex items-center gap-2">
             <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
             <input
               type="text"
@@ -558,7 +570,10 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
                 <div className="text-[11.5px] font-medium text-slate-400 dark:text-zinc-500">
                   Suggested commands
                 </div>
-                {WEDDING_STARTER_PROMPTS.map((prompt) => (
+                {(isReadOnly
+                  ? WEDDING_STARTER_PROMPTS.filter((p) => !/^Draft\b/i.test(p))
+                  : WEDDING_STARTER_PROMPTS
+                ).map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
@@ -598,7 +613,7 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
                                 key={`${msg.id}_ex_${example}`}
                                 type="button"
                                 onClick={() => void dispatchTextCommand(example)}
-                                className="px-2.5 py-1 rounded-xl bg-slate-900/5 dark:bg-white/[0.07] hover:bg-slate-900/10 dark:hover:bg-white/[0.12] text-[11px] font-medium text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer text-left whitespace-normal break-words"
+                                className="px-2.5 py-1 rounded-xl bg-slate-900/5 dark:bg-[#1c1c22] hover:bg-slate-900/10 dark:hover:bg-[#23242d] text-[11px] font-medium text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer text-left whitespace-normal break-words"
                               >
                                 {example}
                               </button>
@@ -607,28 +622,38 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
                         )}
 
                         {msg.requiresConfirmation && msg.stagedPayload && !msg.confirmed && (
-                          <div className="pt-1 flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => void handleConfirmStaged(msg)}
-                              disabled={confirmingMsgId === msg.id}
-                              className="h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[11.5px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              {confirmingMsgId === msg.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Send className="w-3.5 h-3.5" />
-                              )}
-                              <span>{confirmingMsgId === msg.id ? 'Confirming' : 'Confirm & Execute'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDismissStaged(msg.id)}
-                              disabled={confirmingMsgId === msg.id}
-                              className="h-8 px-3 rounded-xl bg-white/82 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11.5px] font-medium transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              Dismiss
-                            </button>
+                          <div className="pt-1 space-y-1.5">
+                            {isReadOnly ? (
+                              <WeddingReadOnlyGuard isReadOnly>
+                                <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                                  View-only access: Ask a Super Admin for edit permissions to execute staged actions.
+                                </span>
+                              </WeddingReadOnlyGuard>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleConfirmStaged(msg)}
+                                  disabled={confirmingMsgId === msg.id}
+                                  className="h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[11.5px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  {confirmingMsgId === msg.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Send className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{confirmingMsgId === msg.id ? 'Confirming' : 'Confirm & Execute'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDismissStaged(msg.id)}
+                                  disabled={confirmingMsgId === msg.id}
+                                  className="h-8 px-3 rounded-xl bg-white/82 dark:bg-[#1c1c22] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11.5px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  Dismiss
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -656,7 +681,15 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
                                   type="button"
                                   onClick={() => {
                                     if (targetSubTab && onNavigateSubTab && !prompt) {
-                                      onNavigateSubTab(targetSubTab === 'portfolio' ? 'weddings' : String(targetSubTab));
+                                      const normalizedSub =
+                                        targetSubTab === 'portfolio'
+                                          ? 'weddings'
+                                          : targetSubTab === 'live_control'
+                                          ? 'ceremonies'
+                                          : targetSubTab === 'automate'
+                                          ? 'automation'
+                                          : String(targetSubTab);
+                                      onNavigateSubTab(normalizedSub);
                                       return;
                                     }
                                     if (prompt) void dispatchTextCommand(prompt);
@@ -706,7 +739,7 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
           )}
 
           {isBusy && (
-            <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-white/75 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] text-xs text-slate-600 dark:text-zinc-300 shadow-2xs w-fit">
+            <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-white/75 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.08] text-xs text-slate-600 dark:text-zinc-300 shadow-2xs w-fit">
               <PipoAIIcon isRotated={isOpen} className="w-4 h-4 animate-pulse shrink-0" />
               <span className="font-medium tracking-tight animate-pulse">
                 {PIPO_WORKING_VERBS[workingVerbIndex]}
@@ -724,7 +757,10 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
             <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
               Quick Command Templates
             </div>
-            {WEDDING_QUICK_PRESETS.map((preset) => (
+            {(isReadOnly
+              ? WEDDING_QUICK_PRESETS.filter((p) => !/^Draft\b/i.test(p))
+              : WEDDING_QUICK_PRESETS
+            ).map((preset) => (
               <button
                 key={preset}
                 type="button"
@@ -792,7 +828,9 @@ export const WeddingPipoDrawer: React.FC<WeddingPipoDrawerProps> = ({
         </form>
 
         <p className="px-1 text-[10.5px] leading-snug text-slate-400 dark:text-zinc-500">
-          Staged broadcasts or updates always preview before sending.
+          {isReadOnly
+            ? 'Read-only access: Pipo can answer operational queries without making edits.'
+            : 'Staged broadcasts or updates always preview before sending.'}
         </p>
       </div>
     </aside>

@@ -2,12 +2,20 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CalendarCheck2, Check, CheckCircle2, Copy, HeartHandshake, Lock, QrCode, RotateCcw, Sparkles, Utensils, X } from 'lucide-react';
+import { ArrowRight, CalendarCheck2, Check, CheckCircle2, Copy, ExternalLink, HeartHandshake, Lock, QrCode, RotateCcw, ShieldCheck, Sparkles, Utensils } from 'lucide-react';
 import { ThemeCoverLoader } from '../themes/ThemeCoverLoader';
 import { resolveRegistryKey } from '../themes/registry';
 import { RoyalAanganStoryExperience } from './RoyalAanganStoryExperience';
 import { RoyalHaveliStoryExperience } from './royal-haveli/RoyalHaveliStoryExperience';
-import type { PublicInviteCoverData } from '../themes/types';
+import {
+  PublicInviteCoverWithPhase6,
+  ResolvedInviteHeroPayload,
+  ResolvedRsvpFieldPolicyPayload,
+} from './guestHeroTypes';
+import { resolveFrontendRsvpFieldPolicy } from '@/weds/lib/rsvpFieldPolicy';
+import { GuestVideoHero } from './GuestVideoHero';
+import { GuestImageDeckHero } from './GuestImageDeckHero';
+import { useHeroMediaRefresh } from './useHeroMediaRefresh';
 import {
   buildWeddingThemeCssVars,
   LEGACY_BUILTIN_THEME_KEYS,
@@ -18,7 +26,7 @@ import { LocalePillSwitcher } from '../LocalePillSwitcher';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { EnterCelebrationLoginCard } from './EnterCelebrationLoginCard';
 import { WeddingEnvelopeSeal } from './WeddingEnvelopeSeal';
-import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { weddingApiFetch, WeddingApiError } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
 import { GuestBottomSheet } from './GuestBottomSheet';
@@ -53,8 +61,13 @@ interface PersonalizedTokenInfo {
 }
 
 interface PublicInviteExperienceProps {
-  cover: PublicInviteCoverData;
+  cover: PublicInviteCoverWithPhase6;
   host: string;
+  tokenHero?: ResolvedInviteHeroPayload | null;
+  rsvpFieldPolicy?: ResolvedRsvpFieldPolicyPayload | null;
+  lifecycleStatus?: 'active' | 'completed';
+  officialAlbumUrl?: string | null;
+  officialAlbumLabel?: string | null;
   personalized?: PersonalizedTokenInfo | null;
   isPostRsvpAutoGeneral?: boolean;
   authenticatedDefaultSubpath?: string | null;
@@ -73,6 +86,11 @@ function renderTemplate(str: string, vars: Record<string, string>) {
 export function PublicInviteExperience({
   cover,
   host,
+  tokenHero = null,
+  rsvpFieldPolicy = null,
+  lifecycleStatus,
+  officialAlbumUrl = null,
+  officialAlbumLabel = null,
   personalized,
   isPostRsvpAutoGeneral = false,
   authenticatedDefaultSubpath,
@@ -83,18 +101,64 @@ export function PublicInviteExperience({
   const { activeLocale, t } = useWeddingLocale();
   const [showDeclineBox, setShowDeclineBox] = useState(false);
   const [showAvailabilitySheet, setShowAvailabilitySheet] = useState(false);
+  const [showOneShotRsvpSheet, setShowOneShotRsvpSheet] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [copiedInviteUrl, setCopiedInviteUrl] = useState(false);
   const [envelopeOpened, setEnvelopeOpened] = useState(() =>
     initialReplaySeal ? false : Boolean(authenticatedDefaultSubpath || personalized?.isVerifiedSession)
   );
+  const [identityConfirmed, setIdentityConfirmed] = useState(false);
   const [blessingNote, setBlessingNote] = useState('');
   const [declineSaved, setDeclineSaved] = useState(personalized?.rsvpStatus === 'declined');
+  const [oneShotRsvpSaved, setOneShotRsvpSaved] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [declineError, setDeclineError] = useState<string | null>(null);
-  const [loginInitialTab, setLoginInitialTab] = useState<'invited' | 'family_code' | 'moments'>('invited');
   const [loginPrefillCode, setLoginPrefillCode] = useState<string>('');
   const [showStorySheet, setShowStorySheet] = useState(false);
+
+  // 1-Shot Pending Tokenized RSVP Draft State (honors rsvpFieldPolicy)
+  const resolvedPolicy = useMemo(
+    () => resolveFrontendRsvpFieldPolicy({ rsvpConfig: {} }, null, rsvpFieldPolicy),
+    [rsvpFieldPolicy]
+  );
+  const pendingMemberList = useMemo(
+    () => (Array.isArray(personalized?.pendingMembers) ? personalized!.pendingMembers : []),
+    [personalized]
+  );
+  const [memberResponses, setMemberResponses] = useState<
+    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealKey: string }>
+  >({});
+  const [oneShotSong, setOneShotSong] = useState('');
+  const [oneShotBeverage, setOneShotBeverage] = useState('');
+  const [oneShotWheelchair, setOneShotWheelchair] = useState(false);
+  const [oneShotCrib, setOneShotCrib] = useState(false);
+  const [oneShotStayNeeded, setOneShotStayNeeded] = useState<'yes' | 'own_stay' | 'no'>('yes');
+  const [oneShotAnswers, setOneShotAnswers] = useState<Record<string, string>>({});
+  const [submittingOneShot, setSubmittingOneShot] = useState(false);
+  const [oneShotError, setOneShotError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const defaultMeal = resolvedPolicy.dietaryOptions[0]?.label || '';
+    const init: Record<string, { status: 'attending' | 'maybe' | 'declined'; mealKey: string }> = {};
+    for (const m of pendingMemberList) {
+      init[String(m.memberId)] = { status: 'attending', mealKey: defaultMeal };
+    }
+    setMemberResponses(init);
+  }, [pendingMemberList, resolvedPolicy.dietaryOptions]);
+
+  const { hero, mediaFailed, handleMediaLoadError } = useHeroMediaRefresh({
+    slug: cover.slug,
+    accessToken: personalized?.accessToken || null,
+    initialHero: tokenHero || cover.hero || null,
+  });
+
+  const effectiveLifecycleStatus = lifecycleStatus || cover.lifecycleStatus || 'active';
+  const isCompletedWedding = effectiveLifecycleStatus === 'completed';
+  const rawAlbumUrl = String(officialAlbumUrl || cover.officialAlbumUrl || '').trim();
+  const safeAlbumUrl = /^https:\/\//i.test(rawAlbumUrl) ? rawAlbumUrl : '';
+  const safeAlbumLabel =
+    String(officialAlbumLabel || cover.officialAlbumLabel || '').trim() ||
+    t('cta_open_official_album');
 
   const personalizedScopeLabel = useMemo(() => {
     if (!personalized) return '';
@@ -195,16 +259,97 @@ export function PublicInviteExperience({
     setDeclining(true);
     setDeclineError(null);
     try {
-      await weddingApiFetch(`/g/${encodeURIComponent(personalized.accessToken)}/decline`, {
-        method: 'POST',
-        body: JSON.stringify({ blessingNote: blessingNote.trim() || undefined }),
-      });
+      await weddingApiFetch(
+        `/guest/portal/${encodeURIComponent(cover.slug)}/g/${encodeURIComponent(personalized.accessToken)}/decline`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            confirmedIdentity: true,
+            blessingNote: blessingNote.trim() || undefined,
+          }),
+        }
+      );
       setDeclineSaved(true);
       setShowDeclineBox(false);
     } catch (err: any) {
-      setDeclineError(err?.message || 'Unable to save decline right now.');
+      if (err instanceof WeddingApiError && (err.status === 409 || err.code === 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED')) {
+        setDeclineError(t('msg_rsvp_already_recorded'));
+      } else {
+        setDeclineError(err?.message || 'Unable to save decline right now.');
+      }
     } finally {
       setDeclining(false);
+    }
+  };
+
+  const handleOneShotTokenRsvpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!personalized?.accessToken || submittingOneShot) return;
+    setSubmittingOneShot(true);
+    setOneShotError(null);
+    try {
+      const updates = pendingMemberList.map((m) => {
+        const resp = memberResponses[String(m.memberId)] || {
+          status: 'attending',
+          mealKey: resolvedPolicy.dietaryOptions[0]?.label || '',
+        };
+        const cerIds = Array.isArray(m.invitedCeremonyIds) ? m.invitedCeremonyIds : [];
+        return {
+          memberId: String(m.memberId),
+          attendingCeremonyIds: resp.status === 'attending' ? cerIds : [],
+          maybeCeremonyIds: resp.status === 'maybe' ? cerIds : [],
+          dietaryTags: resp.status !== 'declined' && resp.mealKey ? [resp.mealKey] : [],
+        };
+      });
+      const anyAttending = updates.some((u) => u.attendingCeremonyIds.length > 0);
+      const anyMaybe = updates.some((u) => u.maybeCeremonyIds.length > 0);
+      const mode: 'attending' | 'maybe' | 'declined' = anyAttending
+        ? 'attending'
+        : anyMaybe
+        ? 'maybe'
+        : 'declined';
+
+      await weddingApiFetch(
+        `/guest/portal/${encodeURIComponent(cover.slug)}/g/${encodeURIComponent(personalized.accessToken)}/rsvp`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            confirmedIdentity: true,
+            mode,
+            expectedVersion: personalized.householdVersion,
+            submittedByMemberId: personalized.recipientMember?.memberId || undefined,
+            memberUpdates: updates,
+            ...(resolvedPolicy.songRequestEnabled && oneShotSong.trim()
+              ? { songRequest: oneShotSong.trim() }
+              : {}),
+            ...(resolvedPolicy.wheelchairToggleEnabled && oneShotWheelchair
+              ? { wheelchairNeeded: true }
+              : {}),
+            ...(resolvedPolicy.cribToggleEnabled && oneShotCrib
+              ? { cribNeeded: true }
+              : {}),
+            ...(resolvedPolicy.showStayNeeded
+              ? { stayNeeded: oneShotStayNeeded }
+              : {}),
+            ...(resolvedPolicy.beverageConfig.enabled && oneShotBeverage
+              ? { beverageSelections: { household: oneShotBeverage } }
+              : {}),
+            ...(Object.keys(oneShotAnswers).length > 0
+              ? { customQuestionAnswers: oneShotAnswers }
+              : {}),
+          }),
+        }
+      );
+      setOneShotRsvpSaved(true);
+      setShowOneShotRsvpSheet(false);
+    } catch (err: any) {
+      if (err instanceof WeddingApiError && (err.status === 409 || err.code === 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED')) {
+        setOneShotError(t('msg_rsvp_already_recorded'));
+      } else {
+        setOneShotError(err?.message || 'Unable to save RSVP right now.');
+      }
+    } finally {
+      setSubmittingOneShot(false);
     }
   };
 
@@ -337,43 +482,143 @@ export function PublicInviteExperience({
     </div>
   );
 
-  const personalizedSlot = personalized ? (
+  const isPendingTokenFlow = Boolean(
+    !isSignedIn &&
+      !isPostRsvpAutoGeneral &&
+      personalized &&
+      (personalized.pendingRsvpAllowed || personalized.accessMode === 'pending_open')
+  );
+
+  const personalizedSlot = isCompletedWedding ? (
+    <div className="space-y-3 pt-4 border-t border-[color:var(--wed-accent)]/25 text-center">
+      <p className="text-xs uppercase tracking-[0.18em] font-semibold text-[color:var(--wed-accent)]">
+        {t('title_celebration_completed')}
+      </p>
+      <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)] max-w-md mx-auto">
+        {t('subtitle_celebration_completed')}
+      </p>
+      {safeAlbumUrl && (
+        <a
+          href={safeAlbumUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-sm sm:text-base items-center justify-center gap-2"
+        >
+          <ExternalLink className="w-4 h-4 shrink-0" />
+          <span>{safeAlbumLabel}</span>
+        </a>
+      )}
+    </div>
+  ) : !isSignedIn && isPostRsvpAutoGeneral ? (
+    <div className="space-y-3 pt-4 border-t border-[color:var(--wed-accent)]/25 text-center">
+      <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 p-4 space-y-2">
+        <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)]">
+          <Lock className="w-3.5 h-3.5 shrink-0" />
+          <span>{t('title_private_pass_locked')}</span>
+        </div>
+        <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)] leading-relaxed max-w-md mx-auto">
+          {t('subtitle_private_pass_locked')}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          setShowShareModal(false);
+          setShowAvailabilitySheet(true);
+        }}
+        className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+      >
+        <ShieldCheck className="w-4 h-4 shrink-0" />
+        <span>{t('cta_verify_otp_instead')}</span>
+      </button>
+    </div>
+  ) : personalized ? (
     <div className="space-y-3 pt-4 border-t border-[color:var(--wed-accent)]/25">
       <p className="text-xs uppercase tracking-[0.18em] font-semibold text-[color:var(--wed-accent)]">
         {t('label_personal_invite_for')} {personalizedScopeLabel}
       </p>
 
-      {declineSaved ? (
+      {declineSaved || oneShotRsvpSaved ? (
         <div className="space-y-2.5">
           <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 p-4 text-sm text-[color:var(--wed-ink)] flex items-center justify-center gap-2">
             <HeartHandshake className="w-5 h-5 text-[color:var(--wed-primary)] shrink-0" />
-            <span>{t('msg_decline_thanks')}</span>
+            <span>
+              {oneShotRsvpSaved
+                ? 'Thank you! Your family response has been recorded. Verify via phone OTP anytime to view rooms, schedule & updates.'
+                : t('msg_decline_thanks')}
+            </span>
           </div>
-          {cover.allowMomentsViewerSharing && (
+          {oneShotRsvpSaved && (
             <button
               type="button"
               onClick={() => {
-                setLoginInitialTab('moments');
-                setLoginPrefillCode(personalized.momentsViewerCode || '');
+                setShowShareModal(false);
                 setShowAvailabilitySheet(true);
               }}
               className="w-full sm:w-auto min-h-[44px] px-5 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-sm font-semibold text-[color:var(--wed-primary)] inline-flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>{t('cta_watch_bts_afar')}</span>
+              <ShieldCheck className="w-4 h-4" />
+              <span>{t('cta_verify_otp_instead')}</span>
             </button>
           )}
+        </div>
+      ) : isPendingTokenFlow && !identityConfirmed ? (
+        <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 p-4 space-y-3 text-left">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)]">
+              {t('title_identity_check')}
+            </p>
+            <p className="text-sm font-semibold text-[color:var(--wed-ink)]">
+              {personalized.householdName}
+            </p>
+            <p className="text-xs text-[color:var(--wed-muted-ink)] leading-snug">
+              {t('subtitle_identity_check')}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={() => setIdentityConfirmed(true)}
+              className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Check className="w-4 h-4 shrink-0" />
+              <span>{t('cta_confirm_identity')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowShareModal(false);
+                setShowAvailabilitySheet(true);
+              }}
+              className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0 text-[color:var(--wed-primary)]" />
+              <span>{t('cta_wrong_invite_otp')}</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           {isSignedIn ? (
             <Link
-              href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath || 'timetable')}
+              href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath || 'home')}
               className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>{t('cta_enter_portal')}</span>
             </Link>
+          ) : isPendingTokenFlow && pendingMemberList.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setShowShareModal(false);
+                setShowOneShotRsvpSheet(true);
+              }}
+              className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{t('cta_confirm_availability')}</span>
+            </button>
           ) : (
             <button
               type="button"
@@ -456,7 +701,7 @@ export function PublicInviteExperience({
     celebrationSummaryCard
   );
 
-  const footerActionSlot = authenticatedDefaultSubpath ? (
+  const footerActionSlot = isCompletedWedding ? null : authenticatedDefaultSubpath ? (
     <div className="weds-ornamental-card rounded-[26px] p-5 sm:p-6 text-center space-y-3">
       <p className="text-sm font-medium text-[color:var(--wed-muted-ink)]">
         {isPlannerPreview
@@ -539,9 +784,101 @@ export function PublicInviteExperience({
     );
   }
 
+  const coupleLabel = `${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`;
+  const isVideoHero = hero?.heroMode === 'video' && Boolean(hero.video?.url) && !mediaFailed;
+  const isDeckHero =
+    hero?.heroMode === 'image_carousel' &&
+    Array.isArray(hero.slides) &&
+    hero.slides.length > 0 &&
+    !mediaFailed;
+
+  const heroBodySlot = (
+    <div className="space-y-4">
+      {personalizedSlot}
+      {cover?.coupleStory?.enabled && !isCompletedWedding && (
+        <button
+          type="button"
+          onClick={() => setShowStorySheet(true)}
+          className="w-full text-left weds-ornamental-card rounded-[26px] p-5 flex items-center justify-between gap-3.5 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <span className="w-11 h-11 rounded-2xl bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0">
+              <HeartHandshake className="w-5 h-5" />
+            </span>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
+                {t('label_our_story_family')}
+              </p>
+              <p className="weds-editorial-heading text-lg font-semibold text-[color:var(--wed-ink)] truncate">
+                {cover.coupleStory.headline?.trim() || t('cta_explore_story')}
+              </p>
+              <p className="text-xs text-[color:var(--wed-muted-ink)] truncate">
+                {t('msg_story_teaser_fallback')}
+              </p>
+            </div>
+          </div>
+          <span className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0">
+            <span className="hidden sm:inline">{t('cta_explore_story')}</span>
+            <ArrowRight className="w-4 h-4 shrink-0" />
+          </span>
+        </button>
+      )}
+      {footerActionSlot}
+    </div>
+  );
+
+  if (isCompletedWedding && !isVideoHero && !isDeckHero) {
+    return (
+      <div style={envelopeThemeVars} className="min-h-[100dvh] weds-paper-canvas text-[color:var(--wed-ink)] px-4 sm:px-6 py-8 flex items-center justify-center">
+        <div className="w-full max-w-xl space-y-5">
+          {topBarSlot}
+          <section className="weds-ornamental-card rounded-[28px] p-6 sm:p-8 text-center space-y-4">
+            <h1 className="weds-editorial-heading text-3xl sm:text-4xl font-semibold text-[color:var(--wed-ink)]">
+              {coupleLabel}
+            </h1>
+            <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
+              {[dateRangeLabel, cover.venueCity].filter(Boolean).join(' · ')}
+            </p>
+            {personalizedSlot}
+          </section>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
-      {isRoyalHaveliTheme ? (
+      {isVideoHero && hero?.video ? (
+        <div style={envelopeThemeVars}>
+          <GuestVideoHero
+            video={hero.video}
+            coupleLabel={coupleLabel}
+            dateRangeLabel={dateRangeLabel}
+            venueCity={cover.venueCity}
+            sacredCrest={cover.sacredCrest || resolvedBlessing}
+            greetingLine={resolvedWelcome || resolvedGreeting}
+            topBarSlot={topBarSlot}
+            onMediaError={handleMediaLoadError}
+          >
+            {heroBodySlot}
+          </GuestVideoHero>
+        </div>
+      ) : isDeckHero && hero?.slides ? (
+        <div style={envelopeThemeVars}>
+          <GuestImageDeckHero
+            slides={hero.slides}
+            coupleLabel={coupleLabel}
+            dateRangeLabel={dateRangeLabel}
+            venueCity={cover.venueCity}
+            sacredCrest={cover.sacredCrest || resolvedBlessing}
+            greetingLine={resolvedWelcome || resolvedGreeting}
+            topBarSlot={topBarSlot}
+            onMediaError={handleMediaLoadError}
+          >
+            {heroBodySlot}
+          </GuestImageDeckHero>
+        </div>
+      ) : isRoyalHaveliTheme ? (
         <RoyalHaveliStoryExperience
           cover={cover}
           host={host}
@@ -581,11 +918,6 @@ export function PublicInviteExperience({
           onOpenShareModal={() => {
             setShowAvailabilitySheet(false);
             setShowShareModal(true);
-          }}
-          onOpenMomentsSheet={() => {
-            setLoginInitialTab('moments');
-            setLoginPrefillCode(personalized?.momentsViewerCode || '');
-            setShowAvailabilitySheet(true);
           }}
           declineControl={
             personalized
@@ -647,15 +979,264 @@ export function PublicInviteExperience({
               </div>
             }
           />
-
-          <GuestCoupleStorySheet
-            open={showStorySheet}
-            onClose={() => setShowStorySheet(false)}
-            story={cover?.coupleStory}
-            coupleLabel={`${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`}
-          />
         </>
       )}
+
+      <GuestCoupleStorySheet
+        open={showStorySheet}
+        onClose={() => setShowStorySheet(false)}
+        story={cover?.coupleStory}
+        coupleLabel={coupleLabel}
+      />
+
+      {/* State 3: Pending Tokenized 1-Shot RSVP Sheet (honors rsvpFieldPolicy) */}
+      <GuestBottomSheet
+        open={showOneShotRsvpSheet && isPendingTokenFlow && !oneShotRsvpSaved && !declineSaved}
+        onClose={() => setShowOneShotRsvpSheet(false)}
+        title={t('cta_confirm_availability')}
+        subtitle={personalizedScopeLabel || coupleLabel}
+        maxWidth="lg"
+      >
+        <form onSubmit={handleOneShotTokenRsvpSubmit} className="space-y-4">
+          {pendingMemberList.map((m) => {
+            const mId = String(m.memberId);
+            const cur = memberResponses[mId] || {
+              status: 'attending',
+              mealKey: resolvedPolicy.dietaryOptions[0]?.label || '',
+            };
+            return (
+              <div
+                key={mId}
+                className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="text-sm font-semibold text-[color:var(--wed-ink)]">
+                    {m.fullName}
+                  </p>
+                  <div className="inline-flex rounded-full p-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMemberResponses((prev) => ({ ...prev, [mId]: { ...cur, status: 'attending' } }))
+                      }
+                      className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer ${
+                        cur.status === 'attending'
+                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                          : 'text-[color:var(--wed-muted-ink)]'
+                      }`}
+                    >
+                      {t('pill_going')}
+                    </button>
+                    {resolvedPolicy.allowMaybeRsvp && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMemberResponses((prev) => ({ ...prev, [mId]: { ...cur, status: 'maybe' } }))
+                        }
+                        className={`min-h-[44px] px-3 rounded-full text-xs font-semibold cursor-pointer ${
+                          cur.status === 'maybe'
+                            ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-accent-ink)]'
+                            : 'text-[color:var(--wed-muted-ink)]'
+                        }`}
+                      >
+                        {t('pill_maybe_short')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMemberResponses((prev) => ({ ...prev, [mId]: { ...cur, status: 'declined' } }))
+                      }
+                      className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer ${
+                        cur.status === 'declined'
+                          ? 'bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)]'
+                          : 'text-[color:var(--wed-muted-ink)]'
+                      }`}
+                    >
+                      {t('pill_unable')}
+                    </button>
+                  </div>
+                </div>
+
+                {cur.status !== 'declined' && resolvedPolicy.dietaryOptions.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {resolvedPolicy.dietaryOptions.map((opt) => {
+                      const active = cur.mealKey === opt.label;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() =>
+                            setMemberResponses((prev) => ({
+                              ...prev,
+                              [mId]: { ...cur, mealKey: opt.label },
+                            }))
+                          }
+                          className={`min-h-[44px] px-3 rounded-full text-xs font-semibold border cursor-pointer ${
+                            active
+                              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                              : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {resolvedPolicy.beverageConfig.enabled && resolvedPolicy.beverageConfig.options.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                {resolvedPolicy.beverageConfig.label}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {resolvedPolicy.beverageConfig.options.map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setOneShotBeverage(opt.label)}
+                    className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                      oneShotBeverage === opt.label
+                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                        : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {resolvedPolicy.showStayNeeded && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                {t('label_my_room_stay')}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { val: 'yes', label: 'Yes, Need Room' },
+                    { val: 'own_stay', label: 'Own Stay Arranged' },
+                    { val: 'no', label: 'No Stay Needed' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.val}
+                    type="button"
+                    onClick={() => setOneShotStayNeeded(opt.val)}
+                    className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                      oneShotStayNeeded === opt.val
+                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                        : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {resolvedPolicy.songRequestEnabled && (
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                Song Request (Optional)
+              </span>
+              <input
+                type="text"
+                value={oneShotSong}
+                onChange={(e) => setOneShotSong(e.target.value)}
+                placeholder="Track or artist for the celebration"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+              />
+            </label>
+          )}
+
+          {(resolvedPolicy.wheelchairToggleEnabled || resolvedPolicy.cribToggleEnabled) && (
+            <div className="flex flex-wrap gap-2">
+              {resolvedPolicy.wheelchairToggleEnabled && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={oneShotWheelchair}
+                  onClick={() => setOneShotWheelchair((v) => !v)}
+                  className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
+                    oneShotWheelchair
+                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                      : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                  }`}
+                >
+                  Wheelchair Needed
+                </button>
+              )}
+              {resolvedPolicy.cribToggleEnabled && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={oneShotCrib}
+                  onClick={() => setOneShotCrib((v) => !v)}
+                  className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
+                    oneShotCrib
+                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                      : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                  }`}
+                >
+                  Baby Crib Needed
+                </button>
+              )}
+            </div>
+          )}
+
+          {resolvedPolicy.questions.map((q) => (
+            <label key={q.key} className="block space-y-1">
+              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                {q.label}
+              </span>
+              <input
+                type="text"
+                required={Boolean(q.required)}
+                value={oneShotAnswers[q.key] || ''}
+                onChange={(e) =>
+                  setOneShotAnswers((prev) => ({ ...prev, [q.key]: e.target.value }))
+                }
+                placeholder={q.helperText || ''}
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+              />
+            </label>
+          ))}
+
+          {oneShotError && (
+            <div className="space-y-2">
+              <p className="text-xs rounded-xl px-3 py-2 bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)] font-medium">
+                {oneShotError}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOneShotRsvpSheet(false);
+                  setShowAvailabilitySheet(true);
+                }}
+                className="w-full min-h-[44px] rounded-full border border-[color:var(--wed-primary)]/45 text-xs font-semibold text-[color:var(--wed-primary)] cursor-pointer"
+              >
+                {t('cta_verify_otp_instead')}
+              </button>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={submittingOneShot}
+            className="w-full min-h-[48px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-sm cursor-pointer disabled:opacity-50"
+          >
+            {submittingOneShot ? t('label_saving') : t('cta_save_rsvp_meals')}
+          </button>
+        </form>
+      </GuestBottomSheet>
 
       <GuestBottomSheet
         open={showShareModal}
@@ -713,9 +1294,8 @@ export function PublicInviteExperience({
           host={host}
           accessToken={personalized?.accessToken}
           householdNameHint={personalized?.householdName}
-          initialTab={loginInitialTab}
+          initialTab="invited"
           prefillCode={loginPrefillCode}
-          allowMomentsViewerSharing={Boolean(cover.allowMomentsViewerSharing)}
         />
       </GuestBottomSheet>
     </>

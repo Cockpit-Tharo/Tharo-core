@@ -524,6 +524,9 @@ export async function assignOrUnassignRoom(input: {
   expectedVersion?: number;
   keyHandedOver?: boolean;
   hamperPlaced?: boolean;
+  hamperStatus?: 'not_needed' | 'pending' | 'packed' | 'placed_in_room' | 'handed_over';
+  hamperTier?: string;
+  hamperNotes?: string;
   hotelName?: string;
   wing?: string;
   floor?: string | number;
@@ -641,8 +644,28 @@ export async function assignOrUnassignRoom(input: {
   if (input.hostPreferenceNote !== undefined) {
     updateFields.hostPreferenceNote = String(input.hostPreferenceNote).trim().slice(0, 240);
   }
-  if (input.hamperPlaced !== undefined) {
+  const validHamperStatuses = new Set(['not_needed', 'pending', 'packed', 'placed_in_room', 'handed_over']);
+  if (input.hamperStatus && validHamperStatuses.has(input.hamperStatus)) {
+    updateFields.hamperStatus = input.hamperStatus;
+    updateFields.hamperPlaced =
+      input.hamperStatus === 'placed_in_room' || input.hamperStatus === 'handed_over';
+    updateFields.hamperUpdatedBy = input.actorName || 'Planner';
+    updateFields.hamperUpdatedAt = new Date();
+  } else if (input.hamperPlaced !== undefined) {
     updateFields.hamperPlaced = Boolean(input.hamperPlaced);
+    updateFields.hamperStatus = input.hamperPlaced ? 'placed_in_room' : 'pending';
+    updateFields.hamperUpdatedBy = input.actorName || 'Planner';
+    updateFields.hamperUpdatedAt = new Date();
+  }
+  if (input.hamperTier !== undefined) {
+    updateFields.hamperTier = String(input.hamperTier || '').trim().slice(0, 60);
+    updateFields.hamperUpdatedBy = input.actorName || 'Planner';
+    updateFields.hamperUpdatedAt = new Date();
+  }
+  if (input.hamperNotes !== undefined) {
+    updateFields.hamperNotes = String(input.hamperNotes || '').trim().slice(0, 400);
+    updateFields.hamperUpdatedBy = input.actorName || 'Planner';
+    updateFields.hamperUpdatedAt = new Date();
   }
   if (input.keyHandedOver !== undefined) {
     const keyHandedOver = Boolean(input.keyHandedOver);

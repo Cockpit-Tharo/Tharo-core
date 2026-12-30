@@ -128,6 +128,18 @@ async function main() {
   await ensureSystemPresetsSeeded();
 
   try {
+    const seedAgency = await getWeddingAgencyModel().create({
+      name: 'Utsav Pipo Studio',
+      slug: `utsav-pipo-studio-${Date.now()}`,
+    });
+    await getWeddingUserModel().create({
+      agencyId: seedAgency._id,
+      role: 'planner',
+      agencyRole: 'super_admin',
+      name: 'Rhea Lead Planner',
+      phoneE164: '+919820830001',
+      isActive: true,
+    });
     const otp = await requestWeddingOtp({
       purpose: 'planner_auth',
       identifier: '9820830001',

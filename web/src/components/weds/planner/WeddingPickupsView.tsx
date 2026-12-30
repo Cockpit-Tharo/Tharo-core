@@ -3,16 +3,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Ban,
   Car,
   Check,
   ChevronDown,
   ChevronUp,
   Clock,
-  Copy,
   Download,
-  ExternalLink,
-  KeyRound,
+  FileSpreadsheet,
   LayoutGrid,
   List,
   MessageCircle,
@@ -21,7 +18,6 @@ import {
   Phone,
   Plane,
   Plus,
-  ShieldCheck,
   Sparkles,
   Trash2,
   UserMinus,
@@ -30,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
-import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
+import { buildWeddingHref } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
@@ -40,8 +36,10 @@ import {
   SalonAdaptiveFilterDrawer,
   SalonEmptyState,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
@@ -59,10 +57,6 @@ import {
   useSalonGridZoomGesture,
   useSalonScrollSelectedIntoView,
 } from '@/components/salon/shared/SalonSemanticAtlas';
-import {
-  SALON_BENTO_STATUS_SURFACES,
-  SALON_STATUS_BADGE_BASE,
-} from '@/components/salon/shared/SalonStatusTheme';
 import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
@@ -83,6 +77,7 @@ import {
   WEDDING_SLATE_INPUT_CLASS,
   WEDDING_SLATE_TEXTAREA_CLASS,
 } from './WeddingFormControls';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 
 export interface WeddingPickupsViewProps {
   wedding: any;
@@ -90,15 +85,16 @@ export interface WeddingPickupsViewProps {
   rooms: any[];
   households: any[];
   batches: any[];
-  crewPasses: any[];
   showKpiWidgets?: boolean;
   isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
+  onOpenIssues?: (pickupBatchId?: string) => void;
+  openIssuesCount?: number;
 }
 
 type VehicleType = 'sedan' | 'suv' | 'tempo_traveller' | 'bus' | 'coach' | 'other';
 type BatchStatus = 'scheduled' | 'en_route' | 'picked_up' | 'dropped';
-type PickupInspectorMode = null | 'view_batch' | 'create_batch' | 'edit_batch' | 'issue_crew' | 'edit_crew' | 'ocr_review';
+type PickupInspectorMode = null | 'view_batch' | 'create_batch' | 'edit_batch' | 'ocr_review';
 
 interface PickupQueueItem {
   householdId: string;
@@ -137,23 +133,19 @@ const VEHICLE_DEFAULT_CAPACITY: Record<VehicleType, number> = {
 const STATUS_META: Record<BatchStatus, { label: string; badgeClass: string }> = {
   scheduled: {
     label: 'Scheduled',
-    badgeClass:
-      'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10',
+    badgeClass: getWeddingStatusClass('neutral'),
   },
   en_route: {
     label: 'En Route',
-    badgeClass:
-      'bg-blue-500/12 text-blue-700 dark:text-blue-300 border border-blue-500/25',
+    badgeClass: getWeddingStatusClass('teal'),
   },
   picked_up: {
     label: 'Picked Up',
-    badgeClass:
-      'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/25',
+    badgeClass: getWeddingStatusClass('amber'),
   },
   dropped: {
     label: 'Dropped Off',
-    badgeClass:
-      'bg-teal-500/12 text-teal-800 dark:text-teal-300 border border-teal-500/25',
+    badgeClass: getWeddingStatusClass('emerald'),
   },
 };
 
@@ -212,31 +204,30 @@ export function WeddingPickupsView({
   rooms,
   households,
   batches,
-  crewPasses,
   showKpiWidgets = true,
   isReadOnly = false,
   onRefresh,
+  onOpenIssues,
+  openIssuesCount = 0,
 }: WeddingPickupsViewProps) {
   const venueTimezone = wedding?.venueTimezone || wedding?.timezone || 'Asia/Kolkata';
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'arrivals' | 'departures' | 'crew'>('arrivals');
+  const [activeTab, setActiveTab] = useState<'arrivals' | 'departures'>('arrivals');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('grid');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'completed' | BatchStatus>('all');
   const [vehicleTypeFilter, setVehicleTypeFilter] = useState<'all' | VehicleType>('all');
   const [driverFilter, setDriverFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
-  const [crewRoleFilter, setCrewRoleFilter] = useState<string>('all');
-  const [crewAvailabilityFilter, setCrewAvailabilityFilter] = useState<'all' | 'free' | 'busy' | 'break'>('all');
   const [sortBy, setSortBy] = useState<'time' | 'label' | 'stops'>('time');
-  const [statusSectionOpen, setStatusSectionOpen] = useState(true);
-  const [vehicleSectionOpen, setVehicleSectionOpen] = useState(true);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [statusSectionOpen, setStatusSectionOpen] = useState(false);
+  const [vehicleSectionOpen, setVehicleSectionOpen] = useState(false);
   const [driverSectionOpen, setDriverSectionOpen] = useState(false);
   const [sortSectionOpen, setSortSectionOpen] = useState(false);
-  const [crewRoleSectionOpen, setCrewRoleSectionOpen] = useState(true);
-  const [crewAvailSectionOpen, setCrewAvailSectionOpen] = useState(true);
   const [showQueuePanel, setShowQueuePanel] = useState(true);
   const [queueBucketTab, setQueueBucketTab] = useState<'ready' | 'pending'>('ready');
   const [currentPage, setCurrentPage] = useState(1);
@@ -272,12 +263,6 @@ export function WeddingPickupsView({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
-  const [editingCrewPass, setEditingCrewPass] = useState<any | null>(null);
-  const [revokeCrewTarget, setRevokeCrewTarget] = useState<{
-    passId: string;
-    label: string;
-    anchorEl: HTMLElement | null;
-  } | null>(null);
 
   // Create / Edit Vehicle form state
   const [vehDirection, setVehDirection] = useState<'arrival' | 'departure'>('arrival');
@@ -294,24 +279,6 @@ export function WeddingPickupsView({
   const [vehNotes, setVehNotes] = useState('');
   const [vehSelectedHouseholdIds, setVehSelectedHouseholdIds] = useState<string[]>([]);
   const [quickAssignHhId, setQuickAssignHhId] = useState('');
-
-  // Ground Crew Pass form state
-  const [crewRole, setCrewRole] = useState<'airport_desk' | 'hotel_desk' | 'bts_uploader' | 'family_helper'>(
-    'airport_desk'
-  );
-  const [crewLabel, setCrewLabel] = useState('');
-  const [crewPin, setCrewPin] = useState('1234');
-  const [crewPhone, setCrewPhone] = useState('');
-  const [crewAssignedHotels, setCrewAssignedHotels] = useState<string[]>([]);
-  const [crewAssignedBatchIds, setCrewAssignedBatchIds] = useState<string[]>([]);
-  const [lastIssuedPass, setLastIssuedPass] = useState<{
-    passId?: string;
-    passToken: string;
-    pin: string;
-    label: string;
-  } | null>(null);
-  const [resetPinResult, setResetPinResult] = useState<{ passId: string; pin: string } | null>(null);
-  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   const isInspectorOpen = inspectorMode !== null;
   const filterController = useSalonFilterController(
@@ -484,35 +451,58 @@ export function WeddingPickupsView({
     });
   }, [directionBatches, search, statusFilter, vehicleTypeFilter, driverFilter]);
 
-  const filteredCrew = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return crewPasses.filter((p) => {
-      if (crewRoleFilter !== 'all' && String(p.role || '') !== crewRoleFilter) return false;
-      if (crewAvailabilityFilter !== 'all' && String(p.availabilityStatus || 'free') !== crewAvailabilityFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        String(p.label || '').toLowerCase().includes(q) ||
-        String(p.role || '').toLowerCase().includes(q) ||
-        String(p.phone || '').toLowerCase().includes(q)
-      );
-    });
-  }, [crewPasses, crewRoleFilter, crewAvailabilityFilter, search]);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 180);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
+  const toggleSort = (col: 'time' | 'label' | 'stops') => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir(col === 'stops' ? 'desc' : 'asc');
+    }
+  };
 
   const sortedBatches = useMemo(() => {
-    return [...filteredBatches].sort((a, b) => {
+    const q = debouncedSearch.trim().toLowerCase();
+    const base = !q
+      ? filteredBatches
+      : directionBatches.filter((b: any) => {
+          if (statusFilter === 'completed' && b.status !== 'picked_up' && b.status !== 'dropped') return false;
+          if (statusFilter !== 'all' && statusFilter !== 'completed' && (b.status || 'scheduled') !== statusFilter) return false;
+          if (vehicleTypeFilter !== 'all' && (b.vehicleType || 'suv') !== vehicleTypeFilter) return false;
+          const hasDriver = Boolean(b.driverName) && !/^unassigned/i.test(String(b.driverName));
+          if (driverFilter === 'assigned' && !hasDriver) return false;
+          if (driverFilter === 'unassigned' && hasDriver) return false;
+          return (
+            String(b.vehicleLabel || b.batchLabel || '').toLowerCase().includes(q) ||
+            String(b.vehiclePlate || '').toLowerCase().includes(q) ||
+            String(b.driverName || '').toLowerCase().includes(q) ||
+            String(b.pickupGate || '').toLowerCase().includes(q) ||
+            (b.memberStops || []).some(
+              (s: any) =>
+                String(s.memberName || '').toLowerCase().includes(q) ||
+                String(s.householdName || '').toLowerCase().includes(q)
+            )
+          );
+        });
+    const mult = sortDir === 'asc' ? 1 : -1;
+    return [...base].sort((a, b) => {
       if (sortBy === 'label') {
-        return String(a.vehicleLabel || a.batchLabel || '').localeCompare(
-          String(b.vehicleLabel || b.batchLabel || '')
+        return (
+          String(a.vehicleLabel || a.batchLabel || '').localeCompare(
+            String(b.vehicleLabel || b.batchLabel || '')
+          ) * mult
         );
       }
       if (sortBy === 'stops') {
-        return (b.memberStops?.length || 0) - (a.memberStops?.length || 0);
+        return ((a.memberStops?.length || 0) - (b.memberStops?.length || 0)) * mult;
       }
-      return new Date(a.windowStart || 0).getTime() - new Date(b.windowStart || 0).getTime();
+      return (new Date(a.windowStart || 0).getTime() - new Date(b.windowStart || 0).getTime()) * mult;
     });
-  }, [filteredBatches, sortBy]);
+  }, [filteredBatches, directionBatches, debouncedSearch, statusFilter, vehicleTypeFilter, driverFilter, sortBy, sortDir]);
 
   useSalonGridZoomGesture({
     containerRef: listContainerRef,
@@ -527,6 +517,9 @@ export function WeddingPickupsView({
     viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: filterController.isRightDocked,
+    rightInspectorSize: 'standard',
+    deterministicTransition: true,
+    extraTopOffset: 0,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
     gridCardHeight: 224,
@@ -537,7 +530,7 @@ export function WeddingPickupsView({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, search, statusFilter, vehicleTypeFilter, driverFilter, sortBy, crewRoleFilter, crewAvailabilityFilter]);
+  }, [activeTab, debouncedSearch, statusFilter, vehicleTypeFilter, driverFilter, sortBy, sortDir]);
 
   const hhMemberCountById = useMemo(() => {
     const map = new Map<string, number>();
@@ -547,7 +540,7 @@ export function WeddingPickupsView({
     return map;
   }, [households]);
 
-  const activeItems = activeTab === 'crew' ? filteredCrew : sortedBatches;
+  const activeItems = sortedBatches;
   const paginated = useMemo(
     () => paginateSalonItems(activeItems, currentPage, pageSize),
     [activeItems, currentPage, pageSize]
@@ -570,38 +563,9 @@ export function WeddingPickupsView({
   );
 
   const atlasPickupItems = useMemo(() => {
-    if (activeTab === 'crew') {
-      return filteredCrew.map((p: any, index) => {
-        const av = String(p.availabilityStatus || 'free');
-        const statusSurface =
-          av === 'free'
-            ? SALON_BENTO_STATUS_SURFACES.teal
-            : av === 'busy'
-            ? SALON_BENTO_STATUS_SURFACES.pastelYellow
-            : SALON_BENTO_STATUS_SURFACES.lavender;
-        return {
-          id: String(p._id),
-          index,
-          title: p.label,
-          subtitle: `${String(p.role || 'crew').replace(/_/g, ' ')}${p.phone ? ` · ${p.phone}` : ''}`,
-          metric: new Date(p.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
-          statusLabel: av === 'free' ? 'Available' : av === 'busy' ? 'Busy' : 'On Break',
-          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
-          domainGroup: String(p.role || 'crew').replace(/_/g, ' ').replace(/\b\w/g, (ch: string) => ch.toUpperCase()),
-          dateValue: p.expiresAt,
-          isSelected: false,
-        };
-      });
-    }
     return sortedBatches.map((b: any, index) => {
       const sk = (b.status || 'scheduled') as BatchStatus;
       const meta = STATUS_META[sk] || STATUS_META.scheduled;
-      const statusSurface =
-        sk === 'picked_up' || sk === 'dropped'
-          ? SALON_BENTO_STATUS_SURFACES.teal
-          : sk === 'en_route'
-          ? SALON_BENTO_STATUS_SURFACES.cerulean
-          : SALON_BENTO_STATUS_SURFACES.pastelYellow;
       const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
       return {
         id: String(b._id),
@@ -610,23 +574,23 @@ export function WeddingPickupsView({
         subtitle: `${formatVehicleType(b.vehicleType)} · ${b.pickupGate || 'Main Arrival Gate'} · ${pluralize(stops.length, 'stop')}`,
         metric: formatDateTime(b.windowStart, venueTimezone),
         statusLabel: meta.label,
-        statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+        statusBadgeClass: meta.badgeClass,
         secondaryBadge: b.driverName || 'Needs Driver',
         domainGroup: meta.label,
         dateValue: b.windowStart,
         isSelected: String(selectedBatchId) === String(b._id) && isInspectorOpen,
       };
     });
-  }, [activeTab, filteredCrew, sortedBatches, selectedBatchId, isInspectorOpen, venueTimezone]);
+  }, [sortedBatches, selectedBatchId, isInspectorOpen, venueTimezone]);
 
   const resetAllPickupFilters = () => {
     setStatusFilter('all');
     setVehicleTypeFilter('all');
     setDriverFilter('all');
     setSortBy('time');
-    setCrewRoleFilter('all');
-    setCrewAvailabilityFilter('all');
+    setSortDir('asc');
     setSearch('');
+    setDebouncedSearch('');
     setCurrentPage(1);
   };
 
@@ -636,16 +600,13 @@ export function WeddingPickupsView({
     [batches]
   );
   const activeFilterCount = useMemo(() => {
-    if (activeTab === 'crew') {
-      return (crewRoleFilter !== 'all' ? 1 : 0) + (crewAvailabilityFilter !== 'all' ? 1 : 0);
-    }
     let c = 0;
     if (statusFilter !== 'all') c++;
     if (vehicleTypeFilter !== 'all') c++;
     if (driverFilter !== 'all') c++;
-    if (sortBy !== 'time') c++;
+    if (sortBy !== 'time' || sortDir !== 'asc') c++;
     return c;
-  }, [activeTab, crewRoleFilter, crewAvailabilityFilter, statusFilter, vehicleTypeFilter, driverFilter, sortBy]);
+  }, [statusFilter, vehicleTypeFilter, driverFilter, sortBy, sortDir]);
 
   // Households eligible for vehicle assignment (prioritize needsPickup !== 'not_needed')
   const assignableHouseholds = useMemo(() => {
@@ -885,172 +846,60 @@ export function WeddingPickupsView({
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  // Crew pass handlers (preserved 100%)
-  const handleResetCrewPin = async (passId: string, label: string) => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/crew-passes/${encodeURIComponent(passId)}/reset-pin`,
-        { method: 'POST', body: JSON.stringify({}) }
+  const handleExportDriverSheetCsv = useCallback(() => {
+    const csvEscape = (val: unknown) => {
+      const s = String(val ?? '');
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const header = [
+      'Direction',
+      'Vehicle Label',
+      'Vehicle Type',
+      'Number Plate',
+      'Capacity',
+      'Assigned Pax',
+      'Driver Name',
+      'Driver Phone',
+      'Pickup Gate',
+      `Scheduled Time (${venueTimezone})`,
+      'Status',
+      'Families',
+      'Notes',
+    ];
+    const rows = sortedBatches.map((b: any) => {
+      const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+      const pax = stops.reduce(
+        (sum: number, st: any) => sum + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
+        0
       );
-      if (res?.plainPin) {
-        setResetPinResult({ passId, pin: String(res.plainPin) });
-        setNotice(`Reset PIN for "${label}": ${res.plainPin}`);
-      }
-      await onRefresh();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to reset crew pass PIN');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSendCrewPassBriefing = async (passId: string, label: string, plainPin?: string) => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await weddingApiFetch<{
-        sent?: boolean;
-        waMeUrl?: string;
-      }>(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/crew-passes/${encodeURIComponent(passId)}/send-briefing`,
-        {
-          method: 'POST',
-          body: JSON.stringify(plainPin ? { pin: plainPin } : {}),
-        }
-      );
-      if (res?.sent) {
-        setNotice(`Crew Pass briefing sent on WhatsApp to "${label}".`);
-      } else if (res?.waMeUrl && typeof window !== 'undefined') {
-        window.open(res.waMeUrl, '_blank', 'noopener,noreferrer');
-        setNotice(`No saved phone on "${label}" — opened WhatsApp share draft.`);
-      }
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to send crew pass briefing on WhatsApp');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const openEditCrewPass = (pass: any) => {
-    setEditingCrewPass(pass);
-    setCrewRole((pass.role || 'airport_desk') as any);
-    setCrewLabel(String(pass.label || ''));
-    setCrewPhone(String(pass.phone || pass.phoneE164 || ''));
-    setCrewAssignedHotels(Array.isArray(pass.assignedHotelNames) ? pass.assignedHotelNames : []);
-    setCrewAssignedBatchIds(
-      Array.isArray(pass.assignedBatchIds) ? pass.assignedBatchIds.map((id: any) => String(id)) : []
-    );
-    setInspectorMode('edit_crew');
-  };
-
-  const handleSaveEditCrewPass = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingCrewPass?._id) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/crew-passes/${encodeURIComponent(editingCrewPass._id)}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            role: crewRole,
-            label: crewLabel.trim(),
-            phone: crewPhone.trim(),
-            assignedHotelNames: crewRole === 'hotel_desk' ? crewAssignedHotels : [],
-            assignedBatchIds: crewRole === 'airport_desk' ? crewAssignedBatchIds : [],
-          }),
-        }
-      );
-      setNotice(`Updated crew pass "${crewLabel.trim()}".`);
-      setEditingCrewPass(null);
-      setInspectorMode(null);
-      await onRefresh();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to update crew pass');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRevokeCrewPass = async () => {
-    if (!revokeCrewTarget) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/crew-passes/${encodeURIComponent(
-          revokeCrewTarget.passId
-        )}/revoke`,
-        { method: 'POST', body: JSON.stringify({}) }
-      );
-      setNotice(`Revoked crew pass "${revokeCrewTarget.label}".`);
-      setRevokeCrewTarget(null);
-      await onRefresh();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to revoke crew pass');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCreateCrewPass = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setNotice(null);
-    try {
-      const out = await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/crew-passes`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            role: crewRole,
-            label: crewLabel.trim() || 'Ground Crew Desk',
-            pin: crewPin.trim() || '1234',
-            pinRequired: true,
-            phone: crewPhone.trim() || undefined,
-            ...(crewRole === 'hotel_desk' && crewAssignedHotels.length > 0
-              ? { assignedHotelNames: crewAssignedHotels }
-              : {}),
-            ...(crewRole === 'airport_desk' && crewAssignedBatchIds.length > 0
-              ? { assignedBatchIds: crewAssignedBatchIds }
-              : {}),
-          }),
-        }
-      );
-      const token = out.pass?.passToken || out.passToken;
-      if (token) {
-        setLastIssuedPass({
-          passId: out.pass?._id ? String(out.pass._id) : undefined,
-          passToken: token,
-          pin: out.plainPin || crewPin || '1234',
-          label: out.pass?.label || crewLabel,
-        });
-      }
-      setCrewLabel('');
-      setCrewPhone('');
-      setCrewAssignedHotels([]);
-      setCrewAssignedBatchIds([]);
-      setNotice('72-Hour Offline Crew Pass issued');
-      setInspectorMode(null);
-      await onRefresh();
-    } catch (err: any) {
-      setNotice(err?.message || 'Could not issue crew pass');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const copyCrewUrl = async (passToken: string) => {
-    const path = buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(passToken)}`);
-    const full = typeof window !== 'undefined' ? `${window.location.origin}${path}` : path;
-    if (await copyTextSafe(full)) {
-      setCopiedUrl(passToken);
-      setTimeout(() => setCopiedUrl(null), 1800);
-    }
-  };
+      const families = stops.map((s: any) => s.householdName || s.memberName || '').filter(Boolean).join('; ');
+      return [
+        b.direction || activeDirection,
+        b.vehicleLabel || b.batchLabel || '',
+        formatVehicleType(b.vehicleType),
+        b.vehiclePlate || '',
+        b.capacity || '',
+        pax,
+        b.driverName || '',
+        b.driverPhoneE164 || '',
+        b.pickupGate || '',
+        b.windowStart ? formatDateTime(b.windowStart, venueTimezone) : '',
+        (STATUS_META[(b.status || 'scheduled') as BatchStatus] || STATUS_META.scheduled).label,
+        families,
+        b.notes || '',
+      ].map(csvEscape).join(',');
+    });
+    const csv = [header.map(csvEscape).join(','), ...rows].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${String(wedding?.subdomainSlug || 'wedding')}-${activeTab}-driver-sheet.csv`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice(`Exported ${sortedBatches.length} ${pluralize(sortedBatches.length, 'vehicle')} to Driver Sheet CSV.`);
+  }, [sortedBatches, hhMemberCountById, activeDirection, activeTab, venueTimezone, wedding?.subdomainSlug]);
 
   // ── SalonPagedForm Blocks: Add / Edit Vehicle & Driver ──────────────────────
   const vehicleFormBlocks: SalonPagedFormBlock[] = [
@@ -1089,6 +938,7 @@ export function WeddingPickupsView({
                 <option value="tempo_traveller">Tempo Traveller (12 pax)</option>
                 <option value="bus">Bus (32 pax)</option>
                 <option value="coach">Luxury Coach (40 pax)</option>
+                <option value="other">Other Vehicle</option>
               </SalonSelect>
             </div>
           </div>
@@ -1148,44 +998,45 @@ export function WeddingPickupsView({
             />
           </label>
 
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Scheduled Date
-              </span>
-              <SalonDatePicker
-                aria-label="Scheduled Pickup Date"
-                value={vehWindowStart ? vehWindowStart.slice(0, 10) : ''}
-                onChange={(e) => {
-                  const nextDate = e.target.value;
-                  if (!nextDate) {
-                    setVehWindowStart('');
-                    return;
-                  }
-                  const currentTime = vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : '12:00';
-                  setVehWindowStart(`${nextDate}T${currentTime}`);
-                }}
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Scheduled Time
-              </span>
-              <SalonTimePicker
-                aria-label="Scheduled Pickup Time"
-                value={vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : ''}
-                onChange={(e) => {
-                  const nextTime = e.target.value;
-                  const fallbackDate =
-                    (vehWindowStart && vehWindowStart.slice(0, 10)) ||
-                    (wedding?.startDate ? toDatetimeLocalValue(wedding.startDate).slice(0, 10) : '') ||
-                    new Date().toISOString().slice(0, 10);
-                  setVehWindowStart(nextTime ? `${fallbackDate}T${nextTime}` : '');
-                }}
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
+          <div className="grid grid-cols-1 gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                  Scheduled Date
+                </span>
+                <SalonDatePicker
+                  aria-label="Scheduled Pickup Date"
+                  value={vehWindowStart ? vehWindowStart.slice(0, 10) : ''}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    if (!nextDate) {
+                      setVehWindowStart('');
+                      return;
+                    }
+                    const currentTime = vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : '12:00';
+                    setVehWindowStart(`${nextDate}T${currentTime}`);
+                  }}
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                  Time ({venueTimezone})
+                </span>
+                <SalonTimePicker
+                  aria-label="Scheduled Pickup Time"
+                  disabled={!vehWindowStart || !vehWindowStart.slice(0, 10)}
+                  value={vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : ''}
+                  onChange={(e) => {
+                    const nextTime = e.target.value;
+                    const datePart = vehWindowStart ? vehWindowStart.slice(0, 10) : '';
+                    if (!datePart) return;
+                    setVehWindowStart(nextTime ? `${datePart}T${nextTime}` : '');
+                  }}
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+            </div>
           </div>
         </div>
       ),
@@ -1193,7 +1044,6 @@ export function WeddingPickupsView({
     {
       id: 'veh-driver-guests',
       pageGroup: 1,
-      strictPageBreak: true,
       content: (
         <div className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2">
@@ -1249,11 +1099,26 @@ export function WeddingPickupsView({
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Assign Guest Families ({vehSelectedHouseholdIds.length} selected)
-              </span>
-            </div>
+            {(() => {
+              const selectedPax = vehSelectedHouseholdIds.reduce(
+                (sum, hhId) => sum + (hhMemberCountById.get(hhId) || 1),
+                0
+              );
+              const cap = Number(vehCapacity) || 0;
+              const isOver = cap > 0 && selectedPax > cap;
+              return (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Assign Guest Families ({vehSelectedHouseholdIds.length} · {selectedPax} pax)
+                  </span>
+                  {isOver && (
+                    <span className="text-[10.5px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                      Exceeds {cap} seats by {selectedPax - cap}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
             <div className="max-h-36 overflow-y-auto scrollbar-none space-y-1 rounded-xl bg-white/85 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-1.5">
               {assignableHouseholds.map((hh) => {
                 const hhId = String(hh._id);
@@ -1306,168 +1171,6 @@ export function WeddingPickupsView({
     },
   ];
 
-  // ── SalonPagedForm Blocks: Issue 72h Offline Crew Pass ──────────────────────
-  const issueCrewBlocks: SalonPagedFormBlock[] = [
-    {
-      id: 'crew-identity',
-      pageGroup: 0,
-      content: (
-        <div className="space-y-2.5">
-          <div className="space-y-1">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Desk Role</span>
-            <SalonSelect
-              aria-label="Crew Desk Role"
-              value={crewRole}
-              onChange={(e) => setCrewRole(e.target.value as any)}
-              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-            >
-              <option value="airport_desk">Airport &amp; Station Runner Desk</option>
-              <option value="hotel_desk">Hotel Check-In &amp; Hamper Desk</option>
-              <option value="bts_uploader">Official BTS Content Creator</option>
-              <option value="family_helper">Family Helper</option>
-            </SalonSelect>
-          </div>
-          <label className="block space-y-1">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-              Person / Desk Label
-            </span>
-            <input
-              type="text"
-              required
-              value={crewLabel}
-              onChange={(e) => setCrewLabel(e.target.value)}
-              placeholder="e.g. Udaipur Airport Gate 2 — Ravi"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            {inspectorMode !== 'edit_crew' && (
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">4-Digit PIN</span>
-                <input
-                  type="text"
-                  required
-                  maxLength={6}
-                  value={crewPin}
-                  onChange={(e) => setCrewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="1234"
-                  className={`${WEDDING_SLATE_INPUT_CLASS} font-mono tabular-nums`}
-                />
-              </label>
-            )}
-            <label className={`block space-y-1 ${inspectorMode === 'edit_crew' ? 'col-span-2' : ''}`}>
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Phone (Optional)
-              </span>
-              <input
-                type="tel"
-                value={crewPhone}
-                onChange={(e) => setCrewPhone(e.target.value)}
-                placeholder="+91 98201 77777"
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-              />
-            </label>
-          </div>
-        </div>
-      ),
-    },
-    ...(crewRole === 'hotel_desk' || crewRole === 'airport_desk'
-      ? [
-          {
-            id: 'crew-scope',
-            pageGroup: 1,
-            strictPageBreak: true,
-            content: (
-              <div className="space-y-2.5">
-                {crewRole === 'hotel_desk' ? (
-                  <div className="space-y-2">
-                    <div>
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                        Restrict Hotel Scope (Optional)
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                        Select specific hotel(s) this check-in desk manages. Leave none selected for all properties.
-                      </p>
-                    </div>
-                    <div className="space-y-1.5 max-h-48 overflow-y-auto scrollbar-none">
-                      {uniqueHotels.map((h) => {
-                        const on = crewAssignedHotels.includes(h);
-                        return (
-                          <button
-                            key={h}
-                            type="button"
-                            onClick={() =>
-                              setCrewAssignedHotels((prev) =>
-                                prev.includes(h) ? prev.filter((item) => item !== h) : [...prev, h]
-                              )
-                            }
-                            className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center justify-between border transition cursor-pointer ${
-                              on
-                                ? 'bg-teal-700 dark:bg-teal-600 text-white border-teal-700 dark:border-teal-600'
-                                : 'bg-white/85 dark:bg-[#17181b] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
-                            }`}
-                          >
-                            <span>{h}</span>
-                            {on && <Check className="w-3.5 h-3.5" />}
-                          </button>
-                        );
-                      })}
-                      {uniqueHotels.length === 0 && (
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          No hotels configured yet — pass will apply to all check-ins.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div>
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                        Restrict Vehicle Scope (Optional)
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                        Select specific vehicles this airport runner handles. Leave none selected for all pickups.
-                      </p>
-                    </div>
-                    <div className="space-y-1.5 max-h-48 overflow-y-auto scrollbar-none">
-                      {batches.map((b) => {
-                        const id = String(b._id);
-                        const on = crewAssignedBatchIds.includes(id);
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() =>
-                              setCrewAssignedBatchIds((prev) =>
-                                prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-                              )
-                            }
-                            className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center justify-between border transition cursor-pointer ${
-                              on
-                                ? 'bg-teal-700 dark:bg-teal-600 text-white border-teal-700 dark:border-teal-600'
-                                : 'bg-white/85 dark:bg-[#17181b] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
-                            }`}
-                          >
-                            <span className="truncate">{b.vehicleLabel || b.batchLabel}</span>
-                            {on && <Check className="w-3.5 h-3.5 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                      {batches.length === 0 && (
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          No vehicles scheduled yet — pass will cover all arrivals and departures.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ),
-          } as SalonPagedFormBlock,
-        ]
-      : []),
-  ];
-
   // Filter Drawer Content
   const filterDrawerContent = (
     <div className="flex flex-col h-full min-h-0 overflow-hidden">
@@ -1504,73 +1207,13 @@ export function WeddingPickupsView({
       <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
         <SalonAtlasFilterSection
           layoutId={`wedding-pickups-atlas-${activeTab}`}
-          domainLabel={activeTab === 'crew' ? 'Role' : 'Status'}
+          domainLabel="Status"
           hasDateValues
           isVisible={viewMode === 'atlas'}
         />
 
-        {activeTab === 'crew' ? (
-          <>
-            <SalonFilterDisclosureSection
-              title="Crew Role"
-              isOpen={crewRoleSectionOpen}
-              onToggle={() => setCrewRoleSectionOpen((v) => !v)}
-            >
-              <div className="space-y-1">
-                {[
-                  { value: 'all', label: 'All Roles' },
-                  { value: 'airport_desk', label: 'Airport Runner' },
-                  { value: 'hotel_desk', label: 'Hotel Desk' },
-                  { value: 'bts_uploader', label: 'BTS Uploader' },
-                  { value: 'family_helper', label: 'Family Helper' },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setCrewRoleFilter(opt.value)}
-                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      crewRoleFilter === opt.value
-                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </SalonFilterDisclosureSection>
-
-            <SalonFilterDisclosureSection
-              title="Availability"
-              isOpen={crewAvailSectionOpen}
-              onToggle={() => setCrewAvailSectionOpen((v) => !v)}
-            >
-              <div className="space-y-1">
-                {[
-                  { value: 'all' as const, label: 'All Crew' },
-                  { value: 'free' as const, label: 'Available' },
-                  { value: 'busy' as const, label: 'Busy' },
-                  { value: 'break' as const, label: 'On Break' },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setCrewAvailabilityFilter(opt.value)}
-                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      crewAvailabilityFilter === opt.value
-                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </SalonFilterDisclosureSection>
-          </>
-        ) : (
-          <>
-            <SalonFilterDisclosureSection
+        <>
+          <SalonFilterDisclosureSection
               title="Dispatch Status"
               isOpen={statusSectionOpen}
               onToggle={() => setStatusSectionOpen((v) => !v)}
@@ -1676,34 +1319,21 @@ export function WeddingPickupsView({
               </div>
             </SalonFilterDisclosureSection>
 
-            <SalonFilterDisclosureSection
+            <SalonFilterSortSection
               title="Sort By"
               isOpen={sortSectionOpen}
               onToggle={() => setSortSectionOpen((v) => !v)}
-            >
-              <div className="space-y-1">
-                {[
-                  { value: 'time' as const, label: 'Pickup Window Time' },
-                  { value: 'label' as const, label: 'Vehicle Name (A–Z)' },
-                  { value: 'stops' as const, label: 'Most Families Assigned' },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setSortBy(opt.value)}
-                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      sortBy === opt.value
-                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </SalonFilterDisclosureSection>
+              activeValue={sortBy}
+              activeDirection={sortDir}
+              defaultValue="time"
+              options={[
+                { value: 'time', label: 'Pickup Window Time', direction: sortBy === 'time' ? sortDir : 'asc' },
+                { value: 'label', label: 'Vehicle Name (A–Z)', direction: sortBy === 'label' ? sortDir : 'asc' },
+                { value: 'stops', label: 'Most Families Assigned', direction: sortBy === 'stops' ? sortDir : 'desc' },
+              ]}
+              onSelect={(val) => toggleSort(val as 'time' | 'label' | 'stops')}
+            />
           </>
-        )}
       </div>
     </div>
   );
@@ -1719,9 +1349,8 @@ export function WeddingPickupsView({
           value={batches.length}
           subtext={`${arrivalBatches.length} arrivals · ${departureBatches.length} departures`}
           tone="teal"
-          isActive={activeTab !== 'crew' && statusFilter === 'all'}
+          isActive={statusFilter === 'all'}
           onClick={() => {
-            if (activeTab === 'crew') setActiveTab('arrivals');
             setStatusFilter('all');
             setCurrentPage(1);
           }}
@@ -1730,10 +1359,9 @@ export function WeddingPickupsView({
           label="Ready to Cluster"
           value={queues.readyToCluster.length}
           subtext="Confirmed flights needing a car"
-          tone="blue"
-          isActive={activeTab !== 'crew' && showQueuePanel && queueBucketTab === 'ready'}
+          tone="mint"
+          isActive={showQueuePanel && queueBucketTab === 'ready'}
           onClick={() => {
-            if (activeTab === 'crew') setActiveTab('arrivals');
             setQueueBucketTab('ready');
             setShowQueuePanel(true);
           }}
@@ -1743,9 +1371,8 @@ export function WeddingPickupsView({
           value={queues.flightDetailsPending.length}
           subtext="Needs pickup · send WhatsApp nudge"
           tone="amber"
-          isActive={activeTab !== 'crew' && showQueuePanel && queueBucketTab === 'pending'}
+          isActive={showQueuePanel && queueBucketTab === 'pending'}
           onClick={() => {
-            if (activeTab === 'crew') setActiveTab('arrivals');
             setQueueBucketTab('pending');
             setShowQueuePanel(true);
           }}
@@ -1754,10 +1381,9 @@ export function WeddingPickupsView({
           label="Picked Up / Dropped"
           value={`${completedCount} / ${batches.length}`}
           subtext={batches.length > 0 ? `${completedPct}% live dispatch progress` : 'No vehicles dispatched yet'}
-          tone="blue"
+          tone="teal"
           isActive={statusFilter === 'completed'}
           onClick={() => {
-            if (activeTab === 'crew') setActiveTab('arrivals');
             setStatusFilter((prev) => (prev === 'completed' ? 'all' : 'completed'));
             setCurrentPage(1);
           }}
@@ -1799,18 +1425,17 @@ export function WeddingPickupsView({
                 />
               )}
               <SalonSegmentedControl
-                layoutId="wedding-pickups-3tabs-v24"
+                layoutId="wedding-pickups-2tabs-v25"
                 ariaLabel="Pickups and vehicles tab"
                 equalWidth={false}
                 value={activeTab}
-                onChange={(v) => setActiveTab(v as 'arrivals' | 'departures' | 'crew')}
+                onChange={(v) => setActiveTab(v as 'arrivals' | 'departures')}
                 options={[
                   { value: 'arrivals', label: `Arrivals (${arrivalBatches.length})` },
                   { value: 'departures', label: `Departures (${departureBatches.length})` },
-                  { value: 'crew', label: `Ground Crew (${crewPasses.length})` },
                 ]}
               />
-              {activeTab !== 'crew' && !isReadOnly && (
+              {!isReadOnly && (
                 <button
                   type="button"
                   disabled={busy}
@@ -1821,7 +1446,7 @@ export function WeddingPickupsView({
                   <span>Auto-Cluster</span>
                 </button>
               )}
-              {activeTab !== 'crew' && totalQueueCount > 0 && (
+              {totalQueueCount > 0 && (
                 <button
                   type="button"
                   onClick={() => setShowQueuePanel((v) => !v)}
@@ -1830,6 +1455,20 @@ export function WeddingPickupsView({
                   <Plane className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span>Queue ({totalQueueCount})</span>
                   {showQueuePanel ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
+                </button>
+              )}
+              {onOpenIssues && (
+                <button
+                  type="button"
+                  onClick={() => onOpenIssues()}
+                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums ${
+                    openIssuesCount > 0
+                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-900 dark:text-amber-200'
+                      : 'border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200'
+                  }`}
+                >
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Issues ({openIssuesCount})</span>
                 </button>
               )}
               {ocrNeedsReviewCount > 0 && inspectorMode !== 'ocr_review' && (
@@ -1849,11 +1488,7 @@ export function WeddingPickupsView({
                 value={search}
                 onChange={setSearch}
                 compact={filterController.isSearchCompact}
-                placeholder={
-                  activeTab === 'crew'
-                    ? 'Search crew name, role, phone'
-                    : 'Search vehicle, plate, driver, family'
-                }
+                placeholder="Search vehicle, plate, driver, family"
               />
               <SalonListPagination
                 totalItems={activeItems.length}
@@ -1876,7 +1511,7 @@ export function WeddingPickupsView({
                   ]),
                 }}
                 items={[
-                  ...(!isReadOnly && activeTab !== 'crew'
+                  ...(!isReadOnly
                     ? [
                         {
                           id: 'auto-cluster',
@@ -1886,6 +1521,12 @@ export function WeddingPickupsView({
                         },
                       ]
                     : []),
+                  {
+                    id: 'export-driver-csv',
+                    label: 'Export Driver Sheet (.csv)',
+                    icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                    onClick: handleExportDriverSheetCsv,
+                  },
                   {
                     id: 'export-pickup',
                     label: 'Download Pickup Sheet (.xlsx)',
@@ -1900,25 +1541,13 @@ export function WeddingPickupsView({
                   },
                 ]}
               />
-              {!isReadOnly && activeTab !== 'crew' && inspectorMode !== 'create_batch' && (
+              {!isReadOnly && inspectorMode !== 'create_batch' && (
                 <SalonToolbarPrimaryButton
                   label="Add Vehicle"
                   mobileLabel="Add"
                   compact={filterController.isToolbarCompact || filterController.isRightDocked}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => openCreateVehicle()}
-                />
-              )}
-              {!isReadOnly && activeTab === 'crew' && inspectorMode !== 'issue_crew' && (
-                <SalonToolbarPrimaryButton
-                  label="Issue Crew Pass"
-                  mobileLabel="Add"
-                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
-                  icon={<KeyRound className="w-3.5 h-3.5" />}
-                  onClick={() => {
-                    setSelectedBatchId(null);
-                    setInspectorMode('issue_crew');
-                  }}
                 />
               )}
             </div>
@@ -1939,56 +1568,8 @@ export function WeddingPickupsView({
             </div>
           )}
 
-          {lastIssuedPass && activeTab === 'crew' && (
-            <div className="shrink-0 rounded-2xl bg-white/95 dark:bg-[#14151a] border border-teal-500/30 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold text-slate-900 dark:text-white">
-                Issued Pass: {lastIssuedPass.label} (PIN:{' '}
-                <span className="font-mono text-teal-700 dark:text-teal-300 tabular-nums">
-                  {lastIssuedPass.pin}
-                </span>
-                )
-              </p>
-              <div className="flex items-center gap-2">
-                <a
-                  href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(lastIssuedPass.passToken)}`)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-teal-700 dark:text-teal-300 underline font-semibold inline-flex items-center gap-1"
-                >
-                  <span>Open Crew PWA</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-                <button
-                  type="button"
-                  onClick={() => copyCrewUrl(lastIssuedPass.passToken)}
-                  className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/15 font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1 cursor-pointer"
-                >
-                  {copiedUrl === lastIssuedPass.passToken ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                  <span>Copy Link</span>
-                </button>
-                {lastIssuedPass.passId && !isReadOnly && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void handleSendCrewPassBriefing(
-                        lastIssuedPass.passId!,
-                        lastIssuedPass.label,
-                        lastIssuedPass.pin
-                      )
-                    }
-                    className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <MessageCircle className="w-3 h-3" />
-                    <span>Send Pass on WhatsApp</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
           {/* Two-Bucket Guest Queue Strip (`Ready to Cluster` vs `Flight Details Pending`) with Horizontal Scroll */}
-          {activeTab !== 'crew' && showQueuePanel && totalQueueCount > 0 && (
+          {showQueuePanel && totalQueueCount > 0 && (
             <section className="@container shrink-0 salon-tahoe-grid-card rounded-2xl p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -2121,7 +1702,7 @@ export function WeddingPickupsView({
                           <button
                             type="button"
                             onClick={() => openWhatsAppFlightReminder(item)}
-                            className="flex-1 h-8 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                            className="flex-1 h-8 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <MessageCircle className="w-3 h-3 shrink-0" />
                             <span>WhatsApp Reminder</span>
@@ -2164,7 +1745,7 @@ export function WeddingPickupsView({
                   }`
             }`}
           >
-            {activeTab !== 'crew' && directionBatches.length === 0 ? (
+            {directionBatches.length === 0 ? (
               <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-xl mx-auto my-6 text-center space-y-4">
                 <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/50 border border-teal-500/20 mx-auto flex items-center justify-center text-teal-700 dark:text-teal-300">
                   <Car className="w-6 h-6" />
@@ -2201,20 +1782,16 @@ export function WeddingPickupsView({
               </div>
             ) : activeItems.length === 0 ? (
               <SalonEmptyState
-                icon={activeTab === 'crew' ? <ShieldCheck className="w-5 h-5" /> : <Car className="w-5 h-5" />}
-                title={activeTab === 'crew' ? 'No ground crew passes match' : 'No vehicles match the active filters'}
-                hint={
-                  activeTab === 'crew'
-                    ? 'Issue a 72h runner link or clear your crew role and availability filters.'
-                    : 'Try adjusting your status, vehicle type, or driver filters.'
-                }
+                icon={<Car className="w-5 h-5" />}
+                title="No vehicles match the active filters"
+                hint="Try adjusting your status, vehicle type, or driver filters."
                 secondaryLabel="Reset Filters"
                 onSecondaryAction={resetAllPickupFilters}
               />
             ) : viewMode === 'atlas' ? (
               <SalonSemanticAtlas
                 layoutId={`wedding-pickups-atlas-${activeTab}`}
-                domainLabel={activeTab === 'crew' ? 'Role' : 'Status'}
+                domainLabel="Status"
                 gridPageSize={pageSize}
                 items={atlasPickupItems}
                 onSelectItem={(item, targetPage) => {
@@ -2222,341 +1799,18 @@ export function WeddingPickupsView({
                   setCurrentPage(targetPage);
                   setViewMode('grid');
                   triggerPickupPulse(item.id);
-                  if (activeTab !== 'crew' && target) openViewVehicle(target);
+                  if (target) openViewVehicle(target);
                 }}
                 onFocusGroup={(groupKey) => {
-                  if (activeTab === 'crew') {
-                    const matched = ['airport_desk', 'hotel_desk', 'bts_uploader', 'family_helper'].find(
-                      (r) => r.replace(/_/g, ' ').toLowerCase() === groupKey.toLowerCase()
-                    );
-                    if (matched) setCrewRoleFilter(matched);
-                  } else {
-                    const matchedStatus = (Object.entries(STATUS_META) as Array<[BatchStatus, any]>).find(
-                      ([, meta]) => meta.label === groupKey
-                    );
-                    if (matchedStatus) setStatusFilter(matchedStatus[0]);
-                  }
+                  const matchedStatus = (Object.entries(STATUS_META) as Array<[BatchStatus, any]>).find(
+                    ([, meta]) => meta.label === groupKey
+                  );
+                  if (matchedStatus) setStatusFilter(matchedStatus[0]);
                   setCurrentPage(1);
                   setViewMode('grid');
                 }}
                 onExitAtlas={() => setViewMode('grid')}
               />
-            ) : activeTab === 'crew' ? (
-              <>
-                {viewMode === 'table' && (
-                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                        <thead className="sticky top-0 z-10">
-                          <tr>
-                            <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Crew Pass &amp; Phone
-                            </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Role &amp; Status
-                            </th>
-                            <th className="hidden @[740px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Assigned Scope
-                            </th>
-                            <th className="hidden @[640px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Expires
-                            </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Action
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {paginated.pagedItems.map((p: any) => {
-                            const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
-                            const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
-                            const av = String(p.availabilityStatus || 'free');
-                            const avBadgeClass =
-                              av === 'free'
-                                ? 'bg-teal-500/12 text-teal-800 dark:text-teal-300'
-                                : av === 'busy'
-                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                : 'bg-slate-500/12 text-slate-700 dark:text-zinc-300';
-                            return (
-                              <tr
-                                key={String(p._id)}
-                                className={highlightedPickupId === String(p._id) ? 'salon-atlas-target-ring' : ''}
-                              >
-                                <td className="py-2.5 px-3 align-middle text-left">
-                                  <p className="font-semibold text-slate-900 dark:text-white">{p.label}</p>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                    {p.phone || 'No phone saved'}
-                                  </p>
-                                  {resetPinResult?.passId === String(p._id) && (
-                                    <span className="mt-1 inline-block px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[10.5px] font-mono font-bold tabular-nums">
-                                      New PIN: {resetPinResult.pin}
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
-                                  <div className="inline-flex flex-col items-center gap-0.5">
-                                    <span className="capitalize text-slate-700 dark:text-zinc-200 font-medium">
-                                      {String(p.role || 'crew').replace(/_/g, ' ')}
-                                    </span>
-                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${avBadgeClass}`}>
-                                      {av === 'free' ? 'Available' : av === 'busy' ? 'Busy' : 'On Break'}
-                                    </span>
-                                  </div>
-                                </td>
-                                <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-left text-[11px] text-slate-600 dark:text-zinc-300">
-                                  {hotelScope.length > 0
-                                    ? `Hotels: ${hotelScope.join(', ')}`
-                                    : batchScope.length > 0
-                                    ? `Scoped to ${pluralize(batchScope.length, 'vehicle')}`
-                                    : 'Full wedding desk scope'}
-                                </td>
-                                <td className="hidden @[640px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                                  {new Date(p.expiresAt).toLocaleDateString('en-IN', {
-                                    day: 'numeric',
-                                    month: 'short',
-                                  })}
-                                </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
-                                  <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
-                                    {!isReadOnly && !p.revokedAt && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          disabled={busy}
-                                          onClick={() => openEditCrewPass(p)}
-                                          aria-label={`Edit pass for ${p.label}`}
-                                          data-tahoe-tooltip="Edit Crew Pass"
-                                          className={getSalonTableIconBtnClass('default')}
-                                        >
-                                          <Pencil className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={busy}
-                                          onClick={() => handleResetCrewPin(String(p._id), p.label)}
-                                          aria-label={`Reset PIN for ${p.label}`}
-                                          data-tahoe-tooltip="Reset PIN"
-                                          className={getSalonTableIconBtnClass('amber')}
-                                        >
-                                          <KeyRound className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={busy}
-                                          onClick={(e) =>
-                                            setRevokeCrewTarget({
-                                              passId: String(p._id),
-                                              label: String(p.label || 'Crew Pass'),
-                                              anchorEl: e.currentTarget,
-                                            })
-                                          }
-                                          aria-label={`Revoke pass for ${p.label}`}
-                                          data-tahoe-tooltip="Revoke Pass"
-                                          className={getSalonTableIconBtnClass('rose')}
-                                        >
-                                          <Ban className="w-3.5 h-3.5" />
-                                        </button>
-                                      </>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => copyCrewUrl(p.passToken)}
-                                      aria-label={`Copy link for ${p.label}`}
-                                      data-tahoe-tooltip={copiedUrl === p.passToken ? 'Copied' : 'Copy Link'}
-                                      className={getSalonTableIconBtnClass('default')}
-                                    >
-                                      {copiedUrl === p.passToken ? (
-                                        <Check className="w-3.5 h-3.5 text-teal-600" />
-                                      ) : (
-                                        <Copy className="w-3.5 h-3.5" />
-                                      )}
-                                    </button>
-                                    {!isReadOnly && !p.revokedAt && (
-                                      <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          void handleSendCrewPassBriefing(
-                                            String(p._id),
-                                            String(p.label || 'Crew Pass'),
-                                            resetPinResult?.passId === String(p._id)
-                                              ? resetPinResult.pin
-                                              : undefined
-                                          )
-                                        }
-                                        aria-label={`Send pass on WhatsApp for ${p.label}`}
-                                        data-tahoe-tooltip="Send Pass on WhatsApp"
-                                        className={getSalonTableIconBtnClass('teal')}
-                                      >
-                                        <MessageCircle className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
-                                    <a
-                                      href={buildWeddingHref(
-                                        host,
-                                        wedding.subdomainSlug,
-                                        `crew/${encodeURIComponent(p.passToken)}`
-                                      )}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      aria-label={`Open ${p.label}`}
-                                      data-tahoe-tooltip="Open Crew PWA"
-                                      className={getSalonTableIconBtnClass('teal')}
-                                    >
-                                      <ExternalLink className="w-3.5 h-3.5" />
-                                    </a>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                <SalonZoomCanvas modeKey="wedding-pickups-crew-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
-                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
-                    {paginated.pagedItems.map((p: any) => {
-                      const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
-                      const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
-                      const av = String(p.availabilityStatus || 'free');
-                      const avBadgeClass =
-                        av === 'free'
-                          ? 'bg-teal-500/12 text-teal-800 dark:text-teal-300'
-                          : av === 'busy'
-                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                          : 'bg-slate-500/12 text-slate-700 dark:text-zinc-300';
-                      return (
-                        <article
-                          key={String(p._id)}
-                          className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 ${
-                            highlightedPickupId === String(p._id) ? 'salon-atlas-target-ring' : ''
-                          }`}
-                        >
-                          <div className="space-y-1.5">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                  {p.label}
-                                </h4>
-                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
-                                  {String(p.role || 'crew').replace(/_/g, ' ')}
-                                  {p.phone ? ` · ${p.phone}` : ''}
-                                </p>
-                              </div>
-                              <div className="flex flex-col items-end gap-1 shrink-0">
-                                <span className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold ${avBadgeClass}`}>
-                                  {av === 'free' ? 'Available' : av === 'busy' ? 'Busy' : 'On Break'}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold tabular-nums">
-                                  Exp{' '}
-                                  {new Date(p.expiresAt).toLocaleDateString('en-IN', {
-                                    day: 'numeric',
-                                    month: 'short',
-                                  })}
-                                </span>
-                              </div>
-                            </div>
-                            <p className="text-[11px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
-                              <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                              <span>
-                                {hotelScope.length > 0
-                                  ? `Scoped Hotels: ${hotelScope.join(', ')}`
-                                  : batchScope.length > 0
-                                  ? `Scoped to ${pluralize(batchScope.length, 'vehicle')}`
-                                  : 'Full wedding desk scope'}
-                              </span>
-                            </p>
-                            {resetPinResult?.passId === String(p._id) && (
-                              <div className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[11px] font-mono font-bold tabular-nums inline-block">
-                                New PIN: {resetPinResult.pin}
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-1.5">
-                            {!isReadOnly && !p.revokedAt && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => openEditCrewPass(p)}
-                                  className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer tahoe-touch-target relative"
-                                >
-                                  <Pencil className="w-3 h-3" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleResetCrewPin(String(p._id), p.label)}
-                                  className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer tahoe-touch-target relative"
-                                >
-                                  <KeyRound className="w-3 h-3" />
-                                  <span>Reset PIN</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={(e) =>
-                                    setRevokeCrewTarget({
-                                      passId: String(p._id),
-                                      label: String(p.label || 'Crew Pass'),
-                                      anchorEl: e.currentTarget,
-                                    })
-                                  }
-                                  className="h-7 px-2.5 rounded-lg border border-rose-200/80 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-950/35 text-[11px] font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 cursor-pointer tahoe-touch-target relative"
-                                >
-                                  <Ban className="w-3 h-3" />
-                                  <span>Revoke</span>
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => copyCrewUrl(p.passToken)}
-                              className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer tahoe-touch-target relative"
-                            >
-                              {copiedUrl === p.passToken ? <Check className="w-3 h-3 text-teal-600" /> : <Copy className="w-3 h-3" />}
-                              <span>Copy Link</span>
-                            </button>
-                            {!isReadOnly && !p.revokedAt && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void handleSendCrewPassBriefing(
-                                    String(p._id),
-                                    String(p.label || 'Crew Pass'),
-                                    resetPinResult?.passId === String(p._id)
-                                      ? resetPinResult.pin
-                                      : undefined
-                                  )
-                                }
-                                className="h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 tahoe-touch-target relative"
-                              >
-                                <MessageCircle className="w-3 h-3" />
-                                <span>WhatsApp</span>
-                              </button>
-                            )}
-                            <a
-                              href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(p.passToken)}`)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="tahoe-touch-target relative ml-auto h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
-                            >
-                              <span>Open</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </SalonZoomCanvas>
-              </>
             ) : (
               <>
                 {viewMode === 'table' && (
@@ -2566,13 +1820,28 @@ export function WeddingPickupsView({
                         <thead className="sticky top-0 z-10">
                           <tr>
                             <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Vehicle &amp; Pickup Point
+                              <SalonSortableHeader
+                                label="Vehicle & Pickup Point"
+                                active={sortBy === 'label'}
+                                direction={sortBy === 'label' ? sortDir : null}
+                                onClick={() => toggleSort('label')}
+                              />
                             </th>
                             <th className="hidden @[740px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Driver &amp; Time
+                              <SalonSortableHeader
+                                label="Driver & Time"
+                                active={sortBy === 'time'}
+                                direction={sortBy === 'time' ? sortDir : null}
+                                onClick={() => toggleSort('time')}
+                              />
                             </th>
                             <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Seats &amp; Families
+                              <SalonSortableHeader
+                                label="Seats & Families"
+                                active={sortBy === 'stops'}
+                                direction={sortBy === 'stops' ? sortDir : null}
+                                onClick={() => toggleSort('stops')}
+                              />
                             </th>
                             <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Status
@@ -2806,17 +2075,12 @@ export function WeddingPickupsView({
               ? `view-batch-${selectedBatch?._id}`
               : inspectorMode === 'edit_batch'
               ? `edit-batch-${selectedBatch?._id}`
-              : inspectorMode === 'create_batch'
-              ? 'create-batch'
-              : inspectorMode === 'edit_crew'
-              ? `edit-crew-${editingCrewPass?._id || 'none'}`
               : inspectorMode === 'ocr_review'
               ? 'ocr-review'
-              : 'issue-crew'
+              : 'create-batch'
           }
           onClose={() => {
             setInspectorMode(null);
-            setEditingCrewPass(null);
             setConfirmDeleteOpen(false);
           }}
           size="standard"
@@ -2826,13 +2090,9 @@ export function WeddingPickupsView({
               ? 'Vehicle and dispatch details'
               : inspectorMode === 'edit_batch'
               ? 'Edit vehicle and driver'
-              : inspectorMode === 'create_batch'
-              ? 'Add vehicle and driver'
-              : inspectorMode === 'edit_crew'
-              ? 'Edit ground crew pass'
               : inspectorMode === 'ocr_review'
               ? 'Document scan review queue'
-              : 'Issue 72-hour crew pass'
+              : 'Add vehicle and driver'
           }
         >
           {inspectorMode === 'ocr_review' ? (
@@ -3008,13 +2268,13 @@ export function WeddingPickupsView({
                               {stop.scheduledArrival ? formatDateTime(stop.scheduledArrival, venueTimezone) : 'Assigned stop'}
                             </p>
                           </div>
-                          <div ref={actionsMenuWrapRef} className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
                               onClick={() => openWhatsAppDriverCard(selectedBatch, stop)}
                               aria-label={`Send driver details to ${stop.householdName || stop.memberName}`}
                               data-tahoe-tooltip="Send Driver & Cab Details on WhatsApp"
-                              className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                             >
                               <MessageCircle className="w-3 h-3" />
                               <span>Share</span>
@@ -3115,7 +2375,7 @@ export function WeddingPickupsView({
                 </div>
               )}
             </div>
-          ) : inspectorMode === 'create_batch' || inspectorMode === 'edit_batch' ? (
+          ) : (
             <div className="flex flex-col flex-1 min-h-0">
               <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
                 <div>
@@ -3123,7 +2383,7 @@ export function WeddingPickupsView({
                     {inspectorMode === 'create_batch' ? 'Add Vehicle & Driver' : 'Edit Vehicle & Driver'}
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Syncs live to Guest My Stay and Airport Runner PWA
+                    Syncs live to Guest My Stay &amp; Host Logistics
                   </p>
                 </div>
                 <button
@@ -3154,95 +2414,8 @@ export function WeddingPickupsView({
                 footerClassName="!bg-transparent !border-t-0 px-4 py-3"
               />
             </div>
-          ) : inspectorMode === 'edit_crew' && editingCrewPass ? (
-            <div className="flex flex-col flex-1 min-h-0">
-              <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Edit Ground Crew Pass
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Update role, phone, or desk scope without invalidating the existing link
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close edit crew pass drawer"
-                  data-tahoe-tooltip="Close"
-                  onClick={() => {
-                    setEditingCrewPass(null);
-                    setInspectorMode(null);
-                  }}
-                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
-                </button>
-              </div>
-              <SalonPagedForm
-                resetKey={`edit-crew-${editingCrewPass._id}-${crewRole}`}
-                blocks={issueCrewBlocks}
-                onSubmit={handleSaveEditCrewPass}
-                onCancel={() => {
-                  setEditingCrewPass(null);
-                  setInspectorMode(null);
-                }}
-                cancelLabel="Cancel"
-                submitLabel="Save Pass"
-                submittingLabel="Saving"
-                isSubmitting={busy}
-                submitDisabled={!crewLabel.trim()}
-                bodyClassName="px-4 py-2"
-                footerClassName="!bg-transparent !border-t-0 px-4 py-3"
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col flex-1 min-h-0">
-              <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Issue 72h Offline Crew Pass
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    PIN-locked runner link with role &amp; hotel/vehicle scoping
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close crew pass drawer"
-                  data-tahoe-tooltip="Close"
-                  onClick={() => setInspectorMode(null)}
-                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
-                </button>
-              </div>
-              <SalonPagedForm
-                resetKey={`issue-crew-${crewRole}`}
-                blocks={issueCrewBlocks}
-                onSubmit={handleCreateCrewPass}
-                onCancel={() => setInspectorMode(null)}
-                cancelLabel="Cancel"
-                submitLabel="Issue 72h Pass"
-                submittingLabel="Issuing"
-                isSubmitting={busy}
-                submitDisabled={!crewLabel.trim()}
-                bodyClassName="px-4 py-2"
-                footerClassName="!bg-transparent !border-t-0 px-4 py-3"
-              />
-            </div>
           )}
         </SalonSplitInspector>
-        <TahoeConfirmPopover
-          open={Boolean(revokeCrewTarget)}
-          anchorEl={revokeCrewTarget?.anchorEl}
-          title={`Revoke "${revokeCrewTarget?.label || 'Crew Pass'}"?`}
-          description="Immediately blocks access to the offline Crew PWA on that link. You can issue a new pass anytime."
-          confirmLabel="Revoke Pass"
-          tone="danger"
-          isBusy={busy}
-          onConfirm={() => void handleRevokeCrewPass()}
-          onCancel={() => setRevokeCrewTarget(null)}
-        />
       </div>
     </div>
   );

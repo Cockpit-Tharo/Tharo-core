@@ -30,6 +30,63 @@ export type WeddingVenueSetting =
   | 'city_banquet';
 
 export type WeddingInviteCardMode = 'layered_theme' | 'full_custom_designer';
+export type WeddingInviteHeroMode = 'video' | 'image_carousel' | 'web_theme';
+
+export interface IInviteHeroVideo {
+  storageKey: string;
+  posterStorageKey: string;
+  mimeType: 'video/mp4';
+  sizeBytes: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '9:16' | '4:5' | '16:9';
+  hasAudio: boolean;
+  deliveryMode?: 'progressive_mp4' | 'hls_r2';
+  hlsManifestKey?: string;
+}
+
+export interface IInviteHeroSlide {
+  id: string;
+  order: number;
+  storageKey: string;
+  mimeType: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  scope: 'all' | 'cover' | 'ceremony' | 'closing';
+  ceremonyId?: Types.ObjectId | null;
+  altText?: string;
+}
+
+export interface IInviteHeroOverride {
+  id: string;
+  targetType: 'guest_group' | 'invite_tier';
+  targetId: string;
+  priority?: number;
+  heroMode: 'video' | 'image_carousel';
+  video?: IInviteHeroVideo | null;
+  slides?: IInviteHeroSlide[];
+  updatedAt?: Date;
+}
+
+export interface IHostSupportDirectoryItem {
+  id: string;
+  name: string;
+  responsibilityTag: string;
+  propertyScope?: string;
+  phoneE164: string;
+}
+
+export interface IWeddingPermitItem {
+  id: string;
+  permitType: string;
+  referenceNo?: string;
+  validUntil?: Date | null;
+  cutoffTime?: string;
+  fileStorageKey?: string;
+  notes?: string;
+}
 
 export interface IDesignerPaletteOverrides {
   background?: string;
@@ -150,6 +207,28 @@ export interface IHostPermissions {
   canApproveThemes: boolean;
   canModerateMoments: boolean;
   canManageGuestRequests: boolean;
+  // Granular view-only visibility toggles (Host Portal)
+  showDashboardRsvpKpis?: boolean;
+  showDashboardRoomsKpi?: boolean;
+  showDashboardArrivalsKpi?: boolean;
+  showDashboardLiveCeremony?: boolean;
+  showDashboardRecentUpdates?: boolean;
+  showGuestsTab?: boolean;
+  allowHostCallPrimaryContact?: boolean;
+  showGuestDietary?: boolean;
+  showGuestTierAndTags?: boolean;
+  showGuestArrivalRoomBadges?: boolean;
+  showSojournArrivals?: boolean;
+  showSojournDriverCall?: boolean;
+  showSojournRooms?: boolean;
+  showSojournCheckInKey?: boolean;
+  showSojournHamper?: boolean;
+  showEventsTab?: boolean;
+  showEventsHeadcount?: boolean;
+  showEventsDressCodeWayfinding?: boolean;
+  showSupportTab?: boolean;
+  showSupportGuestIssues?: boolean;
+  allowHostLogIssue?: boolean;
 }
 
 export const DEFAULT_HOST_PERMISSIONS: IHostPermissions = {
@@ -158,6 +237,27 @@ export const DEFAULT_HOST_PERMISSIONS: IHostPermissions = {
   canApproveThemes: true,
   canModerateMoments: true,
   canManageGuestRequests: true,
+  showDashboardRsvpKpis: true,
+  showDashboardRoomsKpi: true,
+  showDashboardArrivalsKpi: true,
+  showDashboardLiveCeremony: true,
+  showDashboardRecentUpdates: true,
+  showGuestsTab: true,
+  allowHostCallPrimaryContact: true,
+  showGuestDietary: true,
+  showGuestTierAndTags: true,
+  showGuestArrivalRoomBadges: true,
+  showSojournArrivals: true,
+  showSojournDriverCall: true,
+  showSojournRooms: true,
+  showSojournCheckInKey: true,
+  showSojournHamper: true,
+  showEventsTab: true,
+  showEventsHeadcount: true,
+  showEventsDressCodeWayfinding: true,
+  showSupportTab: true,
+  showSupportGuestIssues: true,
+  allowHostLogIssue: false,
 };
 
 export interface IWeddingRsvpConfig {
@@ -184,6 +284,7 @@ export interface IWeddingRsvpConfig {
   giftPolicy?: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
   giftPolicyNote?: string;
   requireIdProofForOutstation?: boolean;
+  hidePrivateVenuesUntilRsvp?: boolean;
   allowPlusOneRequests?: boolean;
   allowMaybeRsvp?: boolean;
   allowDanceOptIn?: boolean;
@@ -315,6 +416,14 @@ export interface IWedding extends Document {
   themeConfirmedAt?: Date | null;
   hostPermissions?: IHostPermissions;
   hostSideIsolation?: boolean;
+  hostSideIsolationEnabled?: boolean;
+  hostPortalEnabled?: boolean;
+  hostOtpRequired?: boolean;
+  hidePendingGuestNames?: boolean;
+  hostSupportDirectory?: IHostSupportDirectoryItem[];
+  permits?: IWeddingPermitItem[];
+  lifecycleStatus?: 'active' | 'completed';
+  completedAt?: Date | null;
   tableQrToken?: string;
   tableQrEnabled?: boolean;
   catererLinkToken?: string;
@@ -410,6 +519,11 @@ export interface IWedding extends Document {
   };
   themePresetKey: string;
   inviteCardMode?: WeddingInviteCardMode;
+  inviteHeroMode?: WeddingInviteHeroMode;
+  inviteHeroVideo?: IInviteHeroVideo | null;
+  inviteHeroSlides?: IInviteHeroSlide[];
+  inviteHeroOverrides?: IInviteHeroOverride[];
+  inviteHeroHostDraft?: Record<string, any> | null;
   baseThemeTokens: IThemeTokens;
   postWeddingThemeTokens?: IThemeTokens;
   customCrestUrl?: string;
@@ -638,8 +752,37 @@ const WeddingSchema = new Schema<IWedding>(
       canApproveThemes: { type: Boolean, default: true },
       canModerateMoments: { type: Boolean, default: true },
       canManageGuestRequests: { type: Boolean, default: true },
+      showDashboardRsvpKpis: { type: Boolean, default: true },
+      showDashboardRoomsKpi: { type: Boolean, default: true },
+      showDashboardArrivalsKpi: { type: Boolean, default: true },
+      showDashboardLiveCeremony: { type: Boolean, default: true },
+      showDashboardRecentUpdates: { type: Boolean, default: true },
+      showGuestsTab: { type: Boolean, default: true },
+      allowHostCallPrimaryContact: { type: Boolean, default: true },
+      showGuestDietary: { type: Boolean, default: true },
+      showGuestTierAndTags: { type: Boolean, default: true },
+      showGuestArrivalRoomBadges: { type: Boolean, default: true },
+      showSojournArrivals: { type: Boolean, default: true },
+      showSojournDriverCall: { type: Boolean, default: true },
+      showSojournRooms: { type: Boolean, default: true },
+      showSojournCheckInKey: { type: Boolean, default: true },
+      showSojournHamper: { type: Boolean, default: true },
+      showEventsTab: { type: Boolean, default: true },
+      showEventsHeadcount: { type: Boolean, default: true },
+      showEventsDressCodeWayfinding: { type: Boolean, default: true },
+      showSupportTab: { type: Boolean, default: true },
+      showSupportGuestIssues: { type: Boolean, default: true },
+      allowHostLogIssue: { type: Boolean, default: false },
     },
     hostSideIsolation: { type: Boolean, default: false },
+    hostSideIsolationEnabled: { type: Boolean, default: false },
+    hostPortalEnabled: { type: Boolean, default: true },
+    hostOtpRequired: { type: Boolean, default: true },
+    hidePendingGuestNames: { type: Boolean, default: false },
+    hostSupportDirectory: { type: [Schema.Types.Mixed], default: [] },
+    permits: { type: [Schema.Types.Mixed], default: [] },
+    lifecycleStatus: { type: String, enum: ['active', 'completed'], default: 'active' },
+    completedAt: { type: Date, default: null },
     tableQrToken: { type: String, trim: true },
     tableQrEnabled: { type: Boolean, default: true },
     catererLinkToken: { type: String, trim: true },
@@ -769,6 +912,15 @@ const WeddingSchema = new Schema<IWedding>(
       enum: ['layered_theme', 'full_custom_designer'],
       default: 'layered_theme',
     },
+    inviteHeroMode: {
+      type: String,
+      enum: ['video', 'image_carousel', 'web_theme'],
+      default: undefined,
+    },
+    inviteHeroVideo: { type: Schema.Types.Mixed, default: null },
+    inviteHeroSlides: { type: [Schema.Types.Mixed], default: [] },
+    inviteHeroOverrides: { type: [Schema.Types.Mixed], default: [] },
+    inviteHeroHostDraft: { type: Schema.Types.Mixed, default: null },
     baseThemeTokens: { type: ThemeTokenInlineSchema, required: true },
     postWeddingThemeTokens: { type: ThemeTokenInlineSchema },
     customCrestUrl: { type: String, trim: true, default: '' },

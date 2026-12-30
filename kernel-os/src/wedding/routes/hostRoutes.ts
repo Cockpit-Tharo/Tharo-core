@@ -21,10 +21,8 @@ import getTravelBatchModel from '../models/TravelBatch';
 import getActivityLogModel from '../models/ActivityLog';
 import getThemePresetModel from '../models/ThemePreset';
 import getCommunityTonePackModel from '../models/CommunityTonePack';
-import getMediaPostModel from '../models/MediaPost';
 import getHostGuestRequestModel from '../models/HostGuestRequest';
-import getWeddingBlessingModel from '../models/WeddingBlessing';
-import getWeddingGameModel from '../models/WeddingGame';
+import getWeddingGuestIssueModel from '../models/WeddingGuestIssue';
 import { getStorageAdapter } from '../adapters';
 import { normalizeToE164 } from '../utils/phoneUtils';
 import {
@@ -47,9 +45,6 @@ import { invalidateWeddingPhoneCache } from '../services/inboundReplyService';
 import { CONTINGENCY_SUGGESTION_PRESETS } from '../data/rsvpSuggestionRegistry';
 import { createCrewPass } from '../services/pickupClusterService';
 import {
-  ensureWeddingTableQrToken,
-  generateTableQrToken,
-  getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
   markPendingUploadsAttached,
 } from '../services/mediaAndArchiveService';
@@ -65,6 +60,7 @@ const hostStoryUpload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 import {
+  doesHostSideAllowEvent,
   emitWeddingDomainEvent,
   replayWeddingSseEvents,
   subscribeWeddingSse,
@@ -120,9 +116,11 @@ router.get('/weddings/by-slug/:slug', async (req: Request, res: Response) => {
 });
 
 function resolveEffectiveHostPermissions(wedding: { hostPermissions?: Partial<IHostPermissions> | null }): IHostPermissions {
+  const raw = wedding.hostPermissions as any;
+  const plain = raw && typeof raw.toObject === 'function' ? raw.toObject() : raw || {};
   return {
     ...DEFAULT_HOST_PERMISSIONS,
-    ...(wedding.hostPermissions || {}),
+    ...plain,
   };
 }
 
@@ -141,6 +139,15 @@ async function loadHostScopedWedding(
     throw err;
   }
   await assertWeddingVisibleForRole(wedding, 'host');
+
+  if (user.role === 'host' && wedding.hostPortalEnabled === false) {
+    const err: any = new Error(
+      'The Host Portal is currently turned off by your Wedding Planner.'
+    );
+    err.status = 403;
+    err.code = 'HOST_PORTAL_DISABLED';
+    throw err;
+  }
 
   if (opts.requireEdit && !canUserEditWedding(user, String(wedding.agencyId), String(wedding._id))) {
     const err: any = new Error(
@@ -168,14 +175,16 @@ async function loadHostScopedWedding(
 
 function getHostSideIsolationContext(
   req: Request,
-  wedding: { hostSideIsolation?: boolean }
+  wedding: { hostSideIsolation?: boolean; hostSideIsolationEnabled?: boolean }
 ) {
   const viewerHostSide: 'bride' | 'groom' | 'both' =
     req.weddingUser?.role === 'host' &&
     (req.weddingUser.hostSide === 'bride' || req.weddingUser.hostSide === 'groom')
       ? req.weddingUser.hostSide
       : 'both';
-  const isolateSide = Boolean(wedding.hostSideIsolation) && viewerHostSide !== 'both';
+  const isolateSide =
+    Boolean(wedding.hostSideIsolation || wedding.hostSideIsolationEnabled) &&
+    viewerHostSide !== 'both';
   return { viewerHostSide, isolateSide };
 }
 
@@ -200,32 +209,18 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
     const households = await getHouseholdModel()
       .find(householdSideQuery)
       .select(
-        'householdName salutation side vipTier guestOrigin city customTags isIndividualGuest needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag accessibilityNeeds gateCheckedInAt roomIds familyInviteCode ticketAttachments members._id members.fullName members.salutation members.isPrimary members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.invitedCeremonyIds members.dietaryTags members.accessibilityTags members.ceremonyRsvps members.travelLegs members.idDocKey'
+        'householdName salutation side vipTier guestOrigin city customTags isIndividualGuest needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest importantNotes wheelchairNeeded cribNeeded stayNeeded beverageSelections hamperStatus hamperTier hamperNotes hamperUpdatedAt inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag accessibilityNeeds gateCheckedInAt roomIds familyInviteCode ticketAttachments members._id members.fullName members.salutation members.isPrimary members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.invitedCeremonyIds members.dietaryTags members.accessibilityTags members.ceremonyRsvps members.travelLegs members.idDocKey'
       )
       .lean();
 
     const visibleHouseholdIds = households.map((h: any) => h._id);
     const visibleHouseholdIdSet = new Set(households.map((h: any) => String(h._id)));
 
-    const guestCamQuery: Record<string, any> = { weddingId: wedding._id, authorType: 'guest' };
-    if (isolateSide) {
-      guestCamQuery.$or = [
-        { authorHouseholdId: { $exists: false } },
-        { authorHouseholdId: null },
-        { authorHouseholdId: { $in: visibleHouseholdIds } },
-      ];
-    }
+    const issuesQuery: Record<string, any> = isolateSide
+      ? { weddingId: wedding._id, side: { $in: [viewerHostSide, 'both'] } }
+      : { weddingId: wedding._id };
 
-    const blessingsQuery: Record<string, any> = { weddingId: wedding._id };
-    if (isolateSide) {
-      blessingsQuery.$or = [
-        { householdId: { $exists: false } },
-        { householdId: null },
-        { householdId: { $in: visibleHouseholdIds } },
-      ];
-    }
-
-    const [agency, catering, ceremonies, roomsRaw, batchesRaw, liveFeedRaw, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, totalMediaCount, blessingDocs, totalBlessingsCount, gamesRaw, leaderboardRaw, signedCoupleStory] = await Promise.all([
+    const [agency, catering, ceremonies, roomsRaw, batchesRaw, liveFeedRaw, themes, tonePacks, automationSummaryRaw, guestRequests, guestIssuesRaw, signedCoupleStory] = await Promise.all([
       getAgencyModel().findById(wedding.agencyId).lean(),
       computeWeddingCateringSummary(
         String(wedding._id),
@@ -240,7 +235,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         .lean(),
       getRoomModel()
         .find({ weddingId: wedding._id })
-        .select('hotelName wing floor unitType roomNumber roomType capacity visibility assignedHouseholdId hamperPlaced hostPreferenceNote elderFriendly isAccessible preferredSide earlyArrivalReserved lateCheckoutReserved checkInDate checkOutDate keyHandedOver keyHandedOverAt')
+        .select('hotelName wing floor unitType roomNumber roomType capacity visibility assignedHouseholdId hamperPlaced hamperStatus hamperTier hamperNotes hamperUpdatedAt hostPreferenceNote elderFriendly isAccessible preferredSide earlyArrivalReserved lateCheckoutReserved checkInDate checkOutDate keyHandedOver keyHandedOverAt')
         .lean(),
       getTravelBatchModel()
         .find({ weddingId: wedding._id })
@@ -256,29 +251,19 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       getCommunityTonePackModel()
         .find({ $or: [{ scope: 'system' }, { agencyId: wedding.agencyId }] })
         .lean(),
-      getWeddingReminderSummary(String(wedding._id)),
+      isolateSide
+        ? Promise.resolve({ scopedOut: true, pendingCount: 0, sentTodayCount: 0, upcoming: [] })
+        : getWeddingReminderSummary(String(wedding._id)),
       getHostGuestRequestModel()
         .find(guestReqSideQuery)
         .sort({ createdAt: -1 })
         .limit(100)
         .lean(),
-      getMediaPostModel()
-        .find(guestCamQuery)
-        .sort({ createdAt: -1 })
-        .limit(mediaLimit)
+      getWeddingGuestIssueModel()
+        .find(issuesQuery)
+        .sort({ priority: -1, createdAt: -1 })
+        .limit(120)
         .lean(),
-      getMediaPostModel().countDocuments(guestCamQuery),
-      getWeddingBlessingModel()
-        .find(blessingsQuery)
-        .sort({ createdAt: -1 })
-        .limit(blessingsLimit)
-        .lean(),
-      getWeddingBlessingModel().countDocuments(blessingsQuery),
-      getWeddingGameModel()
-        .find({ weddingId: wedding._id })
-        .select('type title isEnabled isPausedByHost lockedDuringSolemnRitual questions bingoTiles responses')
-        .lean(),
-      getUnifiedGamesAndActivityLeaderboard(String(wedding._id)),
       resolveSignedCoupleStory(wedding, {
         viewerHostSide:
           isolateSide && (viewerHostSide === 'bride' || viewerHostSide === 'groom')
@@ -287,33 +272,120 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       }),
     ]);
 
+    const hidePendingNames =
+      req.weddingUser?.role === 'host' && Boolean(wedding.hidePendingGuestNames);
+    const roomsByHouseholdId = new Map<string, any[]>();
+    for (const r of roomsRaw as any[]) {
+      if (r.assignedHouseholdId) {
+        const key = String(r.assignedHouseholdId);
+        const list = roomsByHouseholdId.get(key) || [];
+        list.push(r);
+        roomsByHouseholdId.set(key, list);
+      }
+    }
+    const batchStopsByHouseholdId = new Map<string, any[]>();
+    for (const b of batchesRaw as any[]) {
+      for (const stop of b.memberStops || []) {
+        if (stop?.householdId) {
+          const key = String(stop.householdId);
+          const list = batchStopsByHouseholdId.get(key) || [];
+          list.push(b);
+          batchStopsByHouseholdId.set(key, list);
+        }
+      }
+    }
+
     // Strictly sanitize private R2 storage keys before returning households to Host Lounge
-    const sanitizedHouseholds = (households as any[]).map((h) => ({
-      ...h,
-      ticketAttachments: (Array.isArray(h.ticketAttachments) ? h.ticketAttachments : []).map((t: any) => ({
-        _id: t._id,
-        fileName: t.fileName,
-        mimeType: t.mimeType,
-        direction: t.direction,
-        appliesToMemberIds: t.appliesToMemberIds || [],
-        uploadedAt: t.uploadedAt,
-        uploadedByRole: t.uploadedByRole,
-      })),
-      members: (Array.isArray(h.members) ? h.members : []).map((m: any) => {
-        const { idDocKey, ...restMember } = m;
-        return {
-          ...restMember,
-          hasIdDoc: Boolean(idDocKey),
-          travelLegs: (Array.isArray(m.travelLegs) ? m.travelLegs : []).map((leg: any) => {
-            const { ticketStorageKey, ...safeLeg } = leg || {};
-            return {
-              ...safeLeg,
-              hasTicket: Boolean(ticketStorageKey),
-            };
-          }),
-        };
-      }),
-    }));
+    const sanitizedHouseholds = (households as any[]).map((h) => {
+      const hhKey = String(h._id);
+      const assignedRooms = roomsByHouseholdId.get(hhKey) || [];
+      const linkedBatches = batchStopsByHouseholdId.get(hhKey) || [];
+      const allLegs = (Array.isArray(h.members) ? h.members : []).flatMap((m: any) =>
+        (Array.isArray(m.travelLegs) ? m.travelLegs : []).map((leg: any) => {
+          const { ticketStorageKey, ...safeLeg } = leg || {};
+          return {
+            ...safeLeg,
+            memberId: String(m._id),
+            memberName: m.fullName,
+            hasTicket: Boolean(ticketStorageKey),
+          };
+        })
+      );
+      const hasArrivalLeg = allLegs.some((l: any) => l.direction === 'arrival' || l.arrivalTime);
+      const hasPickedUpBatch = linkedBatches.some((b: any) =>
+        ['picked_up', 'arrived', 'completed'].includes(String(b.status || '').toLowerCase())
+      );
+      const hasDriverBatch = linkedBatches.some(
+        (b: any) => Boolean(b.driverName || b.driverPhoneE164)
+      );
+      const arrivalState: 'details_pending' | 'awaiting_driver' | 'driver_assigned' | 'picked_up' =
+        hasPickedUpBatch
+          ? 'picked_up'
+          : hasDriverBatch
+          ? 'driver_assigned'
+          : hasArrivalLeg
+          ? 'awaiting_driver'
+          : 'details_pending';
+      const isMaskedPending = hidePendingNames && h.rsvpStatus === 'pending';
+
+      const invitedCeremonyIds = Array.from(
+        new Set(
+          (Array.isArray(h.members) ? h.members : []).flatMap((m: any) =>
+            (Array.isArray(m.invitedCeremonyIds) ? m.invitedCeremonyIds : []).map(String)
+          )
+        )
+      );
+      const ceremonyRsvps = (Array.isArray(h.members) ? h.members : []).flatMap((m: any) =>
+        (Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : []).map((cr: any) => ({
+          memberId: String(m._id),
+          ceremonyId: String(cr.ceremonyId),
+          status: cr.status,
+        }))
+      );
+
+      return {
+        ...h,
+        householdName: isMaskedPending ? 'Invited Family' : h.householdName,
+        primaryPhoneE164: isMaskedPending ? '' : h.primaryPhoneE164,
+        invitedCeremonyIds,
+        ceremonyRsvps,
+        travelLegs: allLegs,
+        assignedRooms,
+        arrivalState,
+        keyHandedOver: assignedRooms.some((r: any) => Boolean(r.keyHandedOver)),
+        keyHandedOverAt: assignedRooms.find((r: any) => r.keyHandedOverAt)?.keyHandedOverAt || null,
+        hamperStatus:
+          h.hamperStatus ||
+          assignedRooms.find((r: any) => r.hamperStatus)?.hamperStatus ||
+          (assignedRooms.some((r: any) => r.hamperPlaced) ? 'placed_in_room' : 'pending'),
+        hamperTier: h.hamperTier || assignedRooms.find((r: any) => r.hamperTier)?.hamperTier || '',
+        hamperNotes: h.hamperNotes || assignedRooms.find((r: any) => r.hamperNotes)?.hamperNotes || '',
+        ticketAttachments: (Array.isArray(h.ticketAttachments) ? h.ticketAttachments : []).map((t: any) => ({
+          _id: t._id,
+          fileName: t.fileName,
+          mimeType: t.mimeType,
+          direction: t.direction,
+          appliesToMemberIds: t.appliesToMemberIds || [],
+          uploadedAt: t.uploadedAt,
+          uploadedByRole: t.uploadedByRole,
+        })),
+        members: (Array.isArray(h.members) ? h.members : []).map((m: any) => {
+          const { idDocKey, ...restMember } = m;
+          return {
+            ...restMember,
+            fullName: isMaskedPending ? 'Invited Guest' : restMember.fullName,
+            hasIdDoc: Boolean(idDocKey),
+            travelLegs: (Array.isArray(m.travelLegs) ? m.travelLegs : []).map((leg: any) => {
+              const { ticketStorageKey, ...safeLeg } = leg || {};
+              return {
+                ...safeLeg,
+                hasTicket: Boolean(ticketStorageKey),
+              };
+            }),
+          };
+        }),
+      };
+    });
 
     const rooms = isolateSide
       ? roomsRaw.filter((r: any) => {
@@ -344,47 +416,31 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
           })
         : liveFeedRaw
     ).slice(0, 40);
-    const games = isolateSide
-      ? (gamesRaw as any[]).map((g) => ({
-          ...g,
-          responses: (g.responses || []).filter(
-            (r: any) => !r.householdId || visibleHouseholdIdSet.has(String(r.householdId))
-          ),
-        }))
-      : gamesRaw;
-    const leaderboard = isolateSide
-      ? (Array.isArray(leaderboardRaw)
-          ? leaderboardRaw.filter(
-              (row: any) => !row?.householdId || visibleHouseholdIdSet.has(String(row.householdId))
-            )
-          : leaderboardRaw)
-      : leaderboardRaw;
-
-    const storage = getStorageAdapter();
-    const guestCamPhotos = await Promise.all(
-      guestCamRaw
-        .sort((a: any, b: any) => {
-          if (a.moderationStatus === 'pending_review' && b.moderationStatus !== 'pending_review') return -1;
-          if (b.moderationStatus === 'pending_review' && a.moderationStatus !== 'pending_review') return 1;
-          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        })
-        .map(async (p: any) => {
-          const { reactedByKeys, ...safePost } = p;
-          return {
-            ...safePost,
-            signedUrl: await storage.createPresignedDownloadUrl(p.storageKey, 300),
-            thumbnailSignedUrl: p.thumbnailKey
-              ? await storage.createPresignedDownloadUrl(p.thumbnailKey, 300)
-              : undefined,
-          };
-        })
-    );
-
-    const tableQrToken = wedding.tableQrToken || (await ensureWeddingTableQrToken(String(wedding._id)));
+    const games: any[] = [];
+    const leaderboard: any[] = [];
+    const guestCamPhotos: any[] = [];
+    const blessingsFeed: any[] = [];
+    const totalMediaCount = 0;
+    const totalBlessingsCount = 0;
+    const pendingMediaCount = 0;
     const maybeCount = households.filter((h: any) => h.rsvpStatus === 'maybe').length;
-    const pendingMediaCount = guestCamPhotos.filter((p: any) => p.moderationStatus === 'pending_review').length;
-
-    // Unify cateringBreakdown with computeWeddingCateringSummary so Host Lounge & Caterer Link match 1:1
+    const automationSummary = automationSummaryRaw;
+    const effectiveHostPerms = resolveEffectiveHostPermissions(wedding);
+    const filteredHostSupportDirectory = (
+      Array.isArray(wedding.hostSupportDirectory) ? wedding.hostSupportDirectory : []
+    ).filter((entry: any) => Boolean(String(entry?.phoneE164 || '').trim()));
+    const issuesSummary = {
+      openCount: (guestIssuesRaw as any[]).filter((i) => i.status === 'open').length,
+      inProgressCount: (guestIssuesRaw as any[]).filter((i) => i.status === 'in_progress').length,
+      urgentOpenCount: (guestIssuesRaw as any[]).filter(
+        (i) => i.status !== 'resolved' && i.priority === 'urgent'
+      ).length,
+      resolvedCount: (guestIssuesRaw as any[]).filter((i) => i.status === 'resolved').length,
+      items:
+        effectiveHostPerms.showSupportGuestIssues === false
+          ? []
+          : (guestIssuesRaw as any[]).slice(0, 60),
+    };
     const cateringBreakdown = {
       totalAttendingGuests: catering.totalAttendingPax,
       maybePax: catering.totalMaybePax,
@@ -396,35 +452,6 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       barGuestsCount: catering.barGuestsCount,
       dietaryTagCounts: catering.dietaryTotals,
     };
-
-    const blessingsFeed = [
-      ...blessingDocs.map((b: any) => ({
-        blessingId: String(b._id),
-        householdId: b.householdId ? String(b.householdId) : undefined,
-        householdName: b.authorName,
-        authorName: b.authorName,
-        relationshipTag: b.relationshipTag || '',
-        blessingNote: b.message,
-        message: b.message,
-        source: b.source,
-        status: b.status || 'published',
-        createdAt: b.createdAt,
-      })),
-      ...households
-        .filter((h) => h.rsvpStatus === 'declined' && h.declineBlessingNote)
-        .map((h) => ({
-          blessingId: `decline:${String(h._id)}`,
-          householdId: String(h._id),
-          householdName: h.householdName,
-          authorName: h.householdName,
-          relationshipTag: 'Warm Wishes',
-          blessingNote: h.declineBlessingNote,
-          message: h.declineBlessingNote,
-          source: 'decline_note',
-          status: h.declineNoteHidden ? 'hidden' : 'published',
-          createdAt: (h as any).updatedAt || (h as any).createdAt || new Date(),
-        })),
-    ].sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
     const vvipAndElderArrivals = households.filter(
       (h) => h.vipTier === 'vvip' || h.vipTier === 'vip' || h.elderlyFlag
@@ -466,9 +493,14 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         themePresetKey: wedding.themePresetKey,
         themeConfirmedByHost: Boolean(wedding.themeConfirmedByHost),
         themeConfirmedAt: wedding.themeConfirmedAt || null,
-        hostSideIsolation: Boolean(wedding.hostSideIsolation),
-        tableQrEnabled: wedding.tableQrEnabled !== false,
-        tableQrToken,
+        hostSideIsolation: Boolean(wedding.hostSideIsolation || wedding.hostSideIsolationEnabled),
+        hostPortalEnabled: wedding.hostPortalEnabled !== false,
+        hidePendingGuestNames: Boolean(wedding.hidePendingGuestNames),
+        hostSupportDirectory: filteredHostSupportDirectory,
+        lifecycleStatus: wedding.lifecycleStatus || 'active',
+        momentsEnabled: false,
+        tableQrEnabled: false,
+        tableQrToken: null,
         hostIntake: wedding.hostIntake || { status: 'not_started' },
         viewerHostSide,
         baseThemeTokens: wedding.baseThemeTokens,
@@ -531,6 +563,8 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       pickupTracker: batches,
       liveFeed,
       automationSummary,
+      issuesSummary,
+      momentsEnabled: false,
       senderStatus: {
         mode: resolvedSender.mode,
         senderMode: resolvedSender.senderMode,
@@ -950,22 +984,101 @@ router.patch('/weddings/:weddingId/hospitality', async (req: Request, res: Respo
   }
 });
 
-router.patch('/weddings/:weddingId/games/:gameId/control', async (req: Request, res: Response) => {
+router.get('/weddings/:weddingId/issues', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    const perms = resolveEffectiveHostPermissions(wedding);
+    if (req.weddingUser?.role === 'host' && perms.showSupportGuestIssues === false) {
+      return res.status(403).json({
+        error: 'Guest issue visibility is disabled for Host accounts.',
+        code: 'HOST_PERMISSION_DISABLED',
+      });
+    }
+    const { viewerHostSide, isolateSide } = getHostSideIsolationContext(req, wedding);
+    const query: Record<string, any> = isolateSide
+      ? { weddingId: wedding._id, side: { $in: [viewerHostSide, 'both'] } }
+      : { weddingId: wedding._id };
+    const issues = await getWeddingGuestIssueModel()
+      .find(query)
+      .sort({ priority: -1, createdAt: -1 })
+      .limit(200)
+      .lean();
+    return res.json({ issues });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/issues', async (req: Request, res: Response) => {
   try {
     const wedding = await loadHostScopedWedding(req, {
-      requireEdit: true,
-      requiredHostPermission: 'canModerateMoments',
+      requiredHostPermission: 'allowHostLogIssue',
     });
-    const game = await getWeddingGameModel().findOne({
-      _id: req.params.gameId,
+    const { viewerHostSide, isolateSide } = getHostSideIsolationContext(req, wedding);
+    const title = String(req.body?.title || '').trim().slice(0, 180);
+    if (!title) {
+      return res.status(400).json({ error: 'Issue title is required.' });
+    }
+    const allowedCategories = new Set([
+      'room_housekeeping',
+      'airport_delay',
+      'dietary_meal',
+      'elder_medical',
+      'rsvp_pass',
+      'other',
+    ]);
+    const category = allowedCategories.has(String(req.body?.category || ''))
+      ? String(req.body.category)
+      : 'other';
+    const priority = req.body?.priority === 'urgent' ? 'urgent' : 'normal';
+    const pinnedSide: 'bride' | 'groom' | 'both' =
+      isolateSide && (viewerHostSide === 'bride' || viewerHostSide === 'groom')
+        ? viewerHostSide
+        : ['bride', 'groom', 'both'].includes(String(req.body?.side || ''))
+        ? (req.body.side as 'bride' | 'groom' | 'both')
+        : 'both';
+    const issue = await getWeddingGuestIssueModel().create({
+      agencyId: wedding.agencyId,
       weddingId: wedding._id,
+      householdId:
+        req.body?.householdId && Types.ObjectId.isValid(String(req.body.householdId))
+          ? new Types.ObjectId(String(req.body.householdId))
+          : null,
+      roomId:
+        req.body?.roomId && Types.ObjectId.isValid(String(req.body.roomId))
+          ? new Types.ObjectId(String(req.body.roomId))
+          : null,
+      pickupBatchId:
+        req.body?.pickupBatchId && Types.ObjectId.isValid(String(req.body.pickupBatchId))
+          ? new Types.ObjectId(String(req.body.pickupBatchId))
+          : null,
+      category,
+      priority,
+      title,
+      notes: req.body?.notes ? String(req.body.notes).trim().slice(0, 1000) : undefined,
+      status: 'open',
+      loggedByRole: 'host',
+      loggedByName: req.weddingUser?.name || 'Family Host',
+      side: pinnedSide,
     });
-    if (!game) return res.status(404).json({ error: 'Game not found.' });
-    if (req.body?.isPausedByHost !== undefined) game.isPausedByHost = Boolean(req.body.isPausedByHost);
-    if (req.body?.isEnabled !== undefined) game.isEnabled = Boolean(req.body.isEnabled);
-    if (req.body?.resetScores === true) game.responses = [];
-    await game.save();
-    return res.json({ game });
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'issue.updated',
+      audience: 'all',
+      side: pinnedSide,
+      data: { issueId: String(issue._id), status: issue.status, priority: issue.priority },
+      activity: {
+        actorRole: 'host',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name || 'Family Host',
+        summary: `Host logged concern: ${title}`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    }).catch(() => {});
+    return res.status(201).json({ issue });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
@@ -1144,7 +1257,16 @@ router.post('/weddings/:weddingId/guest-requests', async (req: Request, res: Res
       });
     }
 
-    const side = ['bride', 'groom', 'both', 'vip'].includes(req.body?.side) ? req.body.side : 'bride';
+    const isolateSideForCreate = Boolean(
+      (wedding.hostSideIsolation || (wedding as any).hostSideIsolationEnabled) &&
+        req.weddingUser!.role === 'host' &&
+        (req.weddingUser!.hostSide === 'bride' || req.weddingUser!.hostSide === 'groom')
+    );
+    const side = isolateSideForCreate
+      ? req.weddingUser!.hostSide
+      : ['bride', 'groom', 'both', 'vip'].includes(req.body?.side)
+      ? req.body.side
+      : 'bride';
     const estimatedSeats = Math.max(1, Math.min(30, Math.floor(Number(req.body?.estimatedSeats || 2))));
     const memberNames = Array.isArray(req.body?.memberNames)
       ? req.body.memberNames.map((n: any) => String(n).trim()).filter(Boolean).slice(0, 30)
@@ -1200,127 +1322,18 @@ router.post('/weddings/:weddingId/guest-requests', async (req: Request, res: Res
   }
 });
 
-/**
- * Host Guest Cam Photo Moderation (`PATCH /api/wedding/host/weddings/:weddingId/media/:postId/moderation`):
- * Toggles guest-submitted photo status between `published` and `hidden`.
- */
-router.patch('/weddings/:weddingId/media/:postId/moderation', async (req: Request, res: Response) => {
-  try {
-    const wedding = await loadHostScopedWedding(req, {
-      requireEdit: true,
-      requiredHostPermission: 'canModerateMoments',
-    });
-    const { viewerHostSide, isolateSide } = getHostSideIsolationContext(req, wedding);
-    const moderationStatus = req.body?.moderationStatus;
-    if (!['published', 'hidden'].includes(moderationStatus)) {
-      return res.status(400).json({ error: 'moderationStatus must be "published" or "hidden".' });
-    }
-    const existingPost = await getMediaPostModel().findOne({
-      _id: req.params.postId,
-      weddingId: wedding._id,
-      authorType: 'guest',
-    });
-    if (!existingPost) {
-      return res.status(404).json({ error: 'Guest Cam photo not found.' });
-    }
-    if (isolateSide && existingPost.authorHouseholdId) {
-      const hh = await getHouseholdModel()
-        .findOne({ _id: existingPost.authorHouseholdId, weddingId: wedding._id })
-        .select('side')
-        .lean();
-      if (hh && hh.side !== viewerHostSide && hh.side !== 'both') {
-        return res.status(403).json({
-          error: 'Photo belongs to the opposite family side.',
-          code: 'HOST_SIDE_ISOLATION_FORBIDDEN',
-        });
-      }
-    }
-    existingPost.moderationStatus = moderationStatus;
-    const post = await existingPost.save();
-
-    await emitWeddingDomainEvent({
-      agencyId: String(wedding.agencyId),
-      weddingId: String(wedding._id),
-      eventName: 'media.moderated',
-      audience: 'all',
-      data: { postId: String(post._id), moderationStatus },
-      activity: {
-        actorRole: 'host',
-        actorId: req.weddingUser!.userId,
-        actorName: req.weddingUser!.name || 'Family Host',
-        summary: `Host ${moderationStatus === 'published' ? 'approved' : 'hid'} a Guest Cam photo`,
-        entityType: 'media_post',
-        entityId: String(post._id),
-        hostVisible: true,
-      },
-    });
-
-    return res.json({ post });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
-
-/**
- * Host Couple Guestbook Moderation (`PATCH /api/wedding/host/weddings/:weddingId/blessings/:blessingId/moderation`):
- * Instant Hide / Restore for both WeddingBlessing posts and `decline:<householdId>` decline notes.
- */
-router.patch('/weddings/:weddingId/blessings/:blessingId/moderation', async (req: Request, res: Response) => {
-  try {
-    const wedding = await loadHostScopedWedding(req, {
-      requireEdit: true,
-      requiredHostPermission: 'canModerateMoments',
-    });
-    const { viewerHostSide, isolateSide } = getHostSideIsolationContext(req, wedding);
-    const nextStatus = req.body?.status === 'hidden' ? 'hidden' : 'published';
-    const rawId = String(req.params.blessingId || '');
-
-    if (rawId.startsWith('decline:')) {
-      const householdId = rawId.slice('decline:'.length);
-      const hh = await getHouseholdModel().findOne({ _id: householdId, weddingId: wedding._id });
-      if (!hh) return res.status(404).json({ error: 'Decline blessing record not found.' });
-      if (isolateSide && hh.side !== viewerHostSide && hh.side !== 'both') {
-        return res.status(403).json({
-          error: 'Blessing belongs to the opposite family side.',
-          code: 'HOST_SIDE_ISOLATION_FORBIDDEN',
-        });
-      }
-      hh.declineNoteHidden = nextStatus === 'hidden';
-      await hh.save();
-      return res.json({ blessingId: rawId, status: nextStatus });
-    }
-
-    const blessing = await getWeddingBlessingModel().findOne({ _id: rawId, weddingId: wedding._id });
-    if (!blessing) {
-      return res.status(404).json({ error: 'Blessing record not found.' });
-    }
-    if (isolateSide && blessing.householdId) {
-      const hh = await getHouseholdModel()
-        .findOne({ _id: blessing.householdId, weddingId: wedding._id })
-        .select('side')
-        .lean();
-      if (hh && hh.side !== viewerHostSide && hh.side !== 'both') {
-        return res.status(403).json({
-          error: 'Blessing belongs to the opposite family side.',
-          code: 'HOST_SIDE_ISOLATION_FORBIDDEN',
-        });
-      }
-    }
-    blessing.status = nextStatus;
-    blessing.moderatedByName = req.weddingUser!.name || 'Family Host';
-    blessing.moderatedAt = new Date();
-    await blessing.save();
-    return res.json({ blessingId: String(blessing._id), status: blessing.status });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  }
-});
-
 router.get('/weddings/:weddingId/events/stream', async (req: Request, res: Response) => {
   try {
     const wedding = await loadHostScopedWedding(req);
+    const isolateSide = Boolean(
+      (wedding.hostSideIsolation || (wedding as any).hostSideIsolationEnabled) &&
+        req.weddingUser!.role === 'host' &&
+        (req.weddingUser!.hostSide === 'bride' || req.weddingUser!.hostSide === 'groom')
+    );
+    const viewerHostSide = req.weddingUser!.hostSide || 'both';
     const channelKey = `wed:${String(wedding._id)}:host`;
     const writeSseFrame = (payload: any) => {
+      if (!doesHostSideAllowEvent(payload, viewerHostSide, isolateSide)) return;
       if (payload?.eventId) res.write(`id: ${payload.eventId}\n`);
       res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
     };
@@ -1402,49 +1415,6 @@ router.post('/weddings/:weddingId/intake', async (req: Request, res: Response) =
     return res.json({ hostIntake: wedding.hostIntake });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
-  }
-});
-
-/**
- * Host Pause / Resume Dining Table QR (`PATCH /weddings/:weddingId/table-qr`)
- */
-router.patch('/weddings/:weddingId/table-qr', async (req: Request, res: Response) => {
-  try {
-    const wedding = await loadHostScopedWedding(req, {
-      requireEdit: true,
-      requiredHostPermission: 'canModerateMoments',
-    });
-    if (typeof req.body?.enabled === 'boolean') {
-      wedding.tableQrEnabled = req.body.enabled;
-    }
-    if (req.body?.rotateToken === true || !wedding.tableQrToken) {
-      wedding.tableQrToken = generateTableQrToken();
-    }
-    await wedding.save();
-
-    await emitWeddingDomainEvent({
-      agencyId: String(wedding.agencyId),
-      weddingId: String(wedding._id),
-      eventName: 'media.moderated',
-      audience: 'all',
-      data: { tableQrEnabled: wedding.tableQrEnabled !== false },
-      activity: {
-        actorRole: 'host',
-        actorId: req.weddingUser!.userId,
-        actorName: req.weddingUser!.name || 'Family Host',
-        summary: `Host ${wedding.tableQrEnabled === false ? 'paused' : 'resumed'} Table QR photo uploads`,
-        entityType: 'wedding',
-        entityId: String(wedding._id),
-        hostVisible: true,
-      },
-    });
-
-    return res.json({
-      tableQrEnabled: wedding.tableQrEnabled !== false,
-      tableQrToken: wedding.tableQrToken,
-    });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

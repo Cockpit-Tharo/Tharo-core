@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Camera, KeyRound, Mail, Phone, ShieldCheck, Users } from 'lucide-react';
+import { ArrowRight, KeyRound, Mail, Phone, ShieldCheck, Users } from 'lucide-react';
 import { weddingApiFetch, WeddingApiError } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
@@ -12,10 +12,9 @@ interface EnterCelebrationLoginCardProps {
   host: string;
   accessToken?: string;
   householdNameHint?: string;
-  initialTab?: 'invited' | 'family_code' | 'moments';
+  initialTab?: 'invited' | 'family_code';
   prefillIdentifier?: string;
   prefillCode?: string;
-  allowMomentsViewerSharing?: boolean;
 }
 
 interface ClaimableMemberOption {
@@ -28,8 +27,7 @@ interface ClaimableMemberOption {
 /**
  * End-of-Invitation Theme-Matched Login Card:
  * - Tab 1: Already Invited / Shared Family Link (Phone/Email -> 6-digit OTP -> auto-link or 1-tap name claim)
- * - Tab 2: Join Family with Invite Code (`familyInviteCode` + Full Name + Phone/Email -> OTP -> `/timetable`)
- * - Tab 3 (Optional, Planner-enabled): Watch Moments (`momentsViewerCode` -> OTP -> read-only `/moments`)
+ * - Tab 2: Join Family with Invite Code (`familyInviteCode` + Full Name + Phone/Email -> OTP -> Guest Home)
  */
 export function EnterCelebrationLoginCard({
   slug,
@@ -39,19 +37,15 @@ export function EnterCelebrationLoginCard({
   initialTab = 'invited',
   prefillIdentifier = '',
   prefillCode = '',
-  allowMomentsViewerSharing = false,
 }: EnterCelebrationLoginCardProps) {
   const router = useRouter();
   const { t } = useWeddingLocale();
 
-  const [tab, setTab] = useState<'invited' | 'family_code' | 'moments'>(initialTab);
+  const [tab, setTab] = useState<'invited' | 'family_code'>(initialTab);
   const [identifierType, setIdentifierType] = useState<'phone' | 'email'>('phone');
   const [identifier, setIdentifier] = useState(prefillIdentifier);
   const [familyInviteCode, setFamilyInviteCode] = useState(
     initialTab === 'family_code' ? prefillCode : ''
-  );
-  const [momentsViewerCode, setMomentsViewerCode] = useState(
-    initialTab === 'moments' ? prefillCode : ''
   );
   const [memberName, setMemberName] = useState('');
 
@@ -62,7 +56,6 @@ export function EnterCelebrationLoginCard({
   const [claimToken, setClaimToken] = useState<string | null>(null);
   const [claimHouseholdName, setClaimHouseholdName] = useState<string>('');
   const [claimableMembers, setClaimableMembers] = useState<ClaimableMemberOption[]>([]);
-  const [canSwitchToMoments, setCanSwitchToMoments] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,38 +64,24 @@ export function EnterCelebrationLoginCard({
   }, [initialTab]);
 
   useEffect(() => {
-    if (prefillCode) {
-      if (initialTab === 'moments') {
-        setMomentsViewerCode(prefillCode.toUpperCase());
-      } else if (initialTab === 'family_code') {
-        setFamilyInviteCode(prefillCode.toUpperCase());
-      }
+    if (prefillCode && initialTab === 'family_code') {
+      setFamilyInviteCode(prefillCode.toUpperCase());
     }
   }, [prefillCode, initialTab]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
-    const mode = sp.get('mode');
     const code = (sp.get('code') || '').trim().toUpperCase();
-    if (mode === 'moments' && allowMomentsViewerSharing) {
-      setTab('moments');
-      if (code) setMomentsViewerCode(code);
-    } else if (code) {
-      if (code.startsWith('BTS-') && allowMomentsViewerSharing) {
-        setTab('moments');
-        setMomentsViewerCode(code);
-      } else {
-        setTab('family_code');
-        setFamilyInviteCode(code);
-      }
+    if (code && !code.startsWith('BTS-')) {
+      setTab('family_code');
+      setFamilyInviteCode(code);
     }
-  }, [allowMomentsViewerSharing]);
+  }, []);
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setCanSwitchToMoments(false);
     setBusy(true);
     try {
       const payload: Record<string, string> = {
@@ -117,11 +96,6 @@ export function EnterCelebrationLoginCard({
       } else if (tab === 'family_code') {
         payload.familyInviteCode = familyInviteCode.trim().toUpperCase();
         payload.memberName = memberName.trim();
-      } else if (tab === 'moments') {
-        payload.momentsViewerCode = momentsViewerCode.trim().toUpperCase();
-        if (memberName.trim()) {
-          payload.memberName = memberName.trim();
-        }
       }
       const res = await weddingApiFetch<{
         challengeId: string;
@@ -139,9 +113,6 @@ export function EnterCelebrationLoginCard({
       } else if (err instanceof WeddingApiError && err.code === 'UNLISTED_CONTACT') {
         setError('This number/email is not listed yet. Ask your family to forward their invitation link or share their Family Invite Code.');
       } else {
-        if (allowMomentsViewerSharing && err instanceof WeddingApiError && (err.code === 'FAMILY_MEMBER_CAP_REACHED' || err.code === 'HOUSEHOLD_DECLINED')) {
-          setCanSwitchToMoments(true);
-        }
         setError(err?.message || 'Could not send OTP. Please check your contact details.');
       }
     } finally {
@@ -155,10 +126,6 @@ export function EnterCelebrationLoginCard({
         ? 'planner-live'
         : role === 'HOST'
         ? 'host'
-        : role === 'CREW'
-        ? 'crew'
-        : role === 'MOMENTS_VIEWER'
-        ? 'moments'
         : 'home';
 
     router.push(buildWeddingHref(host, slug, subTarget));
@@ -196,9 +163,6 @@ export function EnterCelebrationLoginCard({
 
       navigateAfterRole(res.role || 'GUEST');
     } catch (err: any) {
-      if (allowMomentsViewerSharing && err instanceof WeddingApiError && err.code === 'MEMBER_DECLINED') {
-        setCanSwitchToMoments(true);
-      }
       setError(err?.message || 'Invalid verification code.');
     } finally {
       setBusy(false);
@@ -242,12 +206,8 @@ export function EnterCelebrationLoginCard({
         </p>
       </div>
 
-      {/* Tab Switcher: Already Invited vs Join with Family Invite Code vs Optional Watch Moments */}
-      <div
-        className={`grid gap-1.5 rounded-2xl p-1 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 ${
-          allowMomentsViewerSharing ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'
-        }`}
-      >
+      {/* Tab Switcher: Already Invited vs Join with Family Invite Code */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl p-1 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25">
         <button
           type="button"
           onClick={() => {
@@ -280,24 +240,6 @@ export function EnterCelebrationLoginCard({
           <Users className="w-4 h-4 shrink-0" />
           <span>{t('tab_family_code')}</span>
         </button>
-        {allowMomentsViewerSharing && (
-          <button
-            type="button"
-            onClick={() => {
-              setTab('moments');
-              setChallengeId(null);
-              setError(null);
-            }}
-            className={`min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-              tab === 'moments'
-                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                : 'text-[color:var(--wed-ink)]/75 hover:text-[color:var(--wed-ink)]'
-            }`}
-          >
-            <Camera className="w-4 h-4 shrink-0" />
-            <span>Watch Moments</span>
-          </button>
-        )}
       </div>
 
       {claimToken && claimableMembers.length > 0 ? (
@@ -402,44 +344,6 @@ export function EnterCelebrationLoginCard({
             </div>
           )}
 
-          {tab === 'moments' && (
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                    Moments Viewer Pass
-                  </span>
-                  <div className="relative">
-                    <Camera className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[color:var(--wed-accent)]" />
-                    <input
-                      type="text"
-                      required
-                      value={momentsViewerCode}
-                      onChange={(e) => setMomentsViewerCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. BTS-VERMA-482"
-                      className="w-full min-h-[46px] pl-10 pr-3 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-base font-semibold uppercase tracking-wider text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
-                    />
-                  </div>
-                </label>
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                    Your Name
-                  </span>
-                  <input
-                    type="text"
-                    value={memberName}
-                    onChange={(e) => setMemberName(e.target.value)}
-                    placeholder="Well-wisher name"
-                    className="w-full min-h-[46px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
-                  />
-                </label>
-              </div>
-              <p className="text-[11px] text-[color:var(--wed-muted-ink)] leading-snug">
-                Virtual read-only pass to view public celebration Moments &amp; Blessings from afar. Does not unlock hotel stay or timetable details.
-              </p>
-            </div>
-          )}
-
           {/* Contact Mode Switcher */}
           <div className="flex items-center gap-2">
             <button
@@ -483,24 +387,9 @@ export function EnterCelebrationLoginCard({
           </label>
 
           {error && (
-            <div className="space-y-2">
-              <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-badge-danger-bg)] border border-[color:var(--wed-badge-danger-ink)]/30 text-[color:var(--wed-badge-danger-ink)]">
-                {error}
-              </p>
-              {canSwitchToMoments && allowMomentsViewerSharing && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('moments');
-                    setError(null);
-                    setCanSwitchToMoments(false);
-                  }}
-                  className="w-full min-h-[44px] rounded-full border border-[color:var(--wed-primary)]/40 text-xs sm:text-sm font-semibold text-[color:var(--wed-primary)] cursor-pointer"
-                >
-                  Switch to Watch Moments Pass
-                </button>
-              )}
-            </div>
+            <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-badge-danger-bg)] border border-[color:var(--wed-badge-danger-ink)]/30 text-[color:var(--wed-badge-danger-ink)]">
+              {error}
+            </p>
           )}
 
           <button
@@ -537,24 +426,9 @@ export function EnterCelebrationLoginCard({
           </label>
 
           {error && (
-            <div className="space-y-2">
-              <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-badge-danger-bg)] border border-[color:var(--wed-badge-danger-ink)]/30 text-[color:var(--wed-badge-danger-ink)]">
-                {error}
-              </p>
-              {canSwitchToMoments && allowMomentsViewerSharing && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('moments');
-                    setError(null);
-                    setCanSwitchToMoments(false);
-                  }}
-                  className="w-full min-h-[44px] rounded-full border border-[color:var(--wed-primary)]/40 text-xs sm:text-sm font-semibold text-[color:var(--wed-primary)] cursor-pointer"
-                >
-                  Switch to Watch Moments Pass
-                </button>
-              )}
-            </div>
+            <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-badge-danger-bg)] border border-[color:var(--wed-badge-danger-ink)]/30 text-[color:var(--wed-badge-danger-ink)]">
+              {error}
+            </p>
           )}
 
           <div className="flex flex-col sm:flex-row gap-2.5">

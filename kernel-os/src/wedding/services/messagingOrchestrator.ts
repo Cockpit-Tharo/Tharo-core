@@ -121,49 +121,110 @@ export async function incrementWeddingMonthlyServiceReplyCount(input: {
   const freeLimit = 1000;
 
   if (input.weddingId && Types.ObjectId.isValid(input.weddingId)) {
-    const wed = await Wedding.findOne({
+    const wedMatch = {
       _id: input.weddingId,
       agencyId: input.agencyId,
       'wabaOverride.useAgencyDefault': false,
       'wabaOverride.phoneNumberId': input.phoneNumberId,
-    });
-    if (wed && wed.wabaOverride) {
-      const nextCount =
-        wed.wabaOverride.monthlyServiceReplyMonth === monthKey
-          ? Number(wed.wabaOverride.monthlyServiceReplyCount || 0) + 1
-          : 1;
-      wed.wabaOverride.monthlyServiceReplyMonth = monthKey;
-      wed.wabaOverride.monthlyServiceReplyCount = nextCount;
-      wed.markModified('wabaOverride');
-      await wed.save();
-      return { monthKey, count: nextCount, freeLimit };
+    };
+    const incRes = await Wedding.findOneAndUpdate(
+      { ...wedMatch, 'wabaOverride.monthlyServiceReplyMonth': monthKey },
+      { $inc: { 'wabaOverride.monthlyServiceReplyCount': 1 } },
+      { new: true }
+    ).lean();
+    if (incRes?.wabaOverride) {
+      return {
+        monthKey,
+        count: Number(incRes.wabaOverride.monthlyServiceReplyCount || 0),
+        freeLimit,
+      };
+    }
+    const resetRes = await Wedding.findOneAndUpdate(
+      { ...wedMatch, 'wabaOverride.monthlyServiceReplyMonth': { $ne: monthKey } },
+      {
+        $set: {
+          'wabaOverride.monthlyServiceReplyMonth': monthKey,
+          'wabaOverride.monthlyServiceReplyCount': 1,
+        },
+      },
+      { new: true }
+    ).lean();
+    if (resetRes?.wabaOverride) {
+      return {
+        monthKey,
+        count: Number(resetRes.wabaOverride.monthlyServiceReplyCount || 1),
+        freeLimit,
+      };
     }
   }
 
-  const agency = await Agency.findById(input.agencyId);
-  if (agency) {
-    const poolIdx = (agency.wabaPool || []).findIndex((p) => p.phoneNumberId === input.phoneNumberId);
-    if (poolIdx >= 0) {
-      const entry = agency.wabaPool![poolIdx];
-      const nextCount =
-        entry.monthlyServiceReplyMonth === monthKey ? Number(entry.monthlyServiceReplyCount || 0) + 1 : 1;
-      entry.monthlyServiceReplyMonth = monthKey;
-      entry.monthlyServiceReplyCount = nextCount;
-      agency.markModified('wabaPool');
-      await agency.save();
-      return { monthKey, count: nextCount, freeLimit };
-    }
-    if (agency.wabaConfig?.phoneNumberId === input.phoneNumberId) {
-      const nextCount =
-        agency.wabaConfig.monthlyServiceReplyMonth === monthKey
-          ? Number(agency.wabaConfig.monthlyServiceReplyCount || 0) + 1
-          : 1;
-      agency.wabaConfig.monthlyServiceReplyMonth = monthKey;
-      agency.wabaConfig.monthlyServiceReplyCount = nextCount;
-      agency.markModified('wabaConfig');
-      await agency.save();
-      return { monthKey, count: nextCount, freeLimit };
-    }
+  // Atomic increment/reset on Agency.wabaPool entry
+  const poolInc = await Agency.findOneAndUpdate(
+    {
+      _id: input.agencyId,
+      wabaPool: {
+        $elemMatch: { phoneNumberId: input.phoneNumberId, monthlyServiceReplyMonth: monthKey },
+      },
+    },
+    { $inc: { 'wabaPool.$.monthlyServiceReplyCount': 1 } },
+    { new: true }
+  ).lean();
+  if (poolInc) {
+    const entry = (poolInc.wabaPool || []).find((p) => p.phoneNumberId === input.phoneNumberId);
+    return { monthKey, count: Number(entry?.monthlyServiceReplyCount || 0), freeLimit };
+  }
+  const poolReset = await Agency.findOneAndUpdate(
+    {
+      _id: input.agencyId,
+      wabaPool: {
+        $elemMatch: {
+          phoneNumberId: input.phoneNumberId,
+          monthlyServiceReplyMonth: { $ne: monthKey },
+        },
+      },
+    },
+    {
+      $set: {
+        'wabaPool.$.monthlyServiceReplyMonth': monthKey,
+        'wabaPool.$.monthlyServiceReplyCount': 1,
+      },
+    },
+    { new: true }
+  ).lean();
+  if (poolReset) {
+    const entry = (poolReset.wabaPool || []).find((p) => p.phoneNumberId === input.phoneNumberId);
+    return { monthKey, count: Number(entry?.monthlyServiceReplyCount || 1), freeLimit };
+  }
+
+  // Atomic increment/reset on Agency.wabaConfig
+  const cfgInc = await Agency.findOneAndUpdate(
+    {
+      _id: input.agencyId,
+      'wabaConfig.phoneNumberId': input.phoneNumberId,
+      'wabaConfig.monthlyServiceReplyMonth': monthKey,
+    },
+    { $inc: { 'wabaConfig.monthlyServiceReplyCount': 1 } },
+    { new: true }
+  ).lean();
+  if (cfgInc?.wabaConfig) {
+    return { monthKey, count: Number(cfgInc.wabaConfig.monthlyServiceReplyCount || 0), freeLimit };
+  }
+  const cfgReset = await Agency.findOneAndUpdate(
+    {
+      _id: input.agencyId,
+      'wabaConfig.phoneNumberId': input.phoneNumberId,
+      'wabaConfig.monthlyServiceReplyMonth': { $ne: monthKey },
+    },
+    {
+      $set: {
+        'wabaConfig.monthlyServiceReplyMonth': monthKey,
+        'wabaConfig.monthlyServiceReplyCount': 1,
+      },
+    },
+    { new: true }
+  ).lean();
+  if (cfgReset?.wabaConfig) {
+    return { monthKey, count: Number(cfgReset.wabaConfig.monthlyServiceReplyCount || 1), freeLimit };
   }
 
   return { monthKey, count: 0, freeLimit };
@@ -2305,6 +2366,14 @@ export async function sendWeddingDirectChatMessage(input: {
     sentAt: sendResult.success ? new Date() : undefined,
     isDemoSimulated: sendResult.simulated,
   });
+
+  if (sendResult.success && !sendResult.simulated && !useTemplateDispatch) {
+    await incrementWeddingMonthlyServiceReplyCount({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      phoneNumberId,
+    }).catch(() => null);
+  }
 
   await emitWeddingDomainEvent({
     agencyId: input.agencyId,

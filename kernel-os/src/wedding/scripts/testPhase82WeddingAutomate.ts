@@ -14,6 +14,7 @@ import {
   runWeddingAutomationSweep,
 } from '../services/weddingAutomationService';
 import getWeddingAgencyModel from '../models/Agency';
+import getWeddingUserModel from '../models/WeddingUser';
 import getWeddingModelDef from '../models/Wedding';
 import getCeremonyModel from '../models/Ceremony';
 import getHouseholdModel from '../models/Household';
@@ -82,6 +83,18 @@ async function main() {
   await ensureSystemPresetsSeeded();
 
   try {
+    const seedAgency = await getWeddingAgencyModel().create({
+      name: 'Utsav Automate Studio',
+      slug: `utsav-automate-studio-${Date.now()}`,
+    });
+    await getWeddingUserModel().create({
+      agencyId: seedAgency._id,
+      role: 'planner',
+      agencyRole: 'super_admin',
+      name: 'Kavya Lead Planner',
+      phoneE164: '+919820820001',
+      isActive: true,
+    });
     const otp = await requestWeddingOtp({
       purpose: 'planner_auth',
       identifier: '9820820001',
@@ -170,8 +183,8 @@ async function main() {
         httpJson(baseUrl, 'GET', `/planner/weddings/${wedBId}/automations`, { Cookie: plannerCookie }),
       ]);
       assert.equal(autoResA.status, 200);
-      assert.equal(autoResA.data.rules.length, 8, 'Wedding A must seed exact 8 wedding blueprints');
-      assert.equal(autoResB.data.rules.length, 8, 'Wedding B must seed exact 8 wedding blueprints');
+      assert.equal(autoResA.data.rules.length, 6, 'Wedding A must seed exact 6 active wedding blueprints');
+      assert.equal(autoResB.data.rules.length, 6, 'Wedding B must seed exact 6 active wedding blueprints');
 
       const expectedKeys = [
         'rsvp_gentle_chaser',
@@ -179,9 +192,7 @@ async function main() {
         'missing_travel_nudge',
         'masked_id_proof_reminder',
         'room_assignment_reveal',
-        'daily_host_digest',
         'vendor_manifest_snapshots',
-        'post_wedding_album_blast',
       ];
       for (const k of expectedKeys) {
         assert.ok(
@@ -387,34 +398,8 @@ async function main() {
       );
       assert.equal(visibleRoomPreview.data.matchingCount, 1, 'Published room household must become eligible');
 
-      // 4. Post-Wedding Album Blank Guard -> URL Added
-      const albumRule = autoResA.data.rules.find((r: any) => r.ruleKey === 'post_wedding_album_blast');
-      const blankAlbumPreview = await httpJson(
-        baseUrl,
-        'GET',
-        `/planner/weddings/${wedAId}/automations/${albumRule._id}/audience-preview`,
-        { Cookie: plannerCookie }
-      );
-      assert.equal(blankAlbumPreview.data.matchingCount, 0);
-      assert.ok((blankAlbumPreview.data.skipReasons.missing_album_url || 0) >= 1);
-
+      // [RETIRED-PHASE-5] post_wedding_album_blast removed from active seeded blueprints
       const Wedding = getWeddingModelDef();
-      await Wedding.updateOne(
-        { _id: wedAId },
-        { $set: { officialAlbumUrl: 'https://photos.example.com/meera-dev' } }
-      );
-      const liveAlbumPreview = await httpJson(
-        baseUrl,
-        'GET',
-        `/planner/weddings/${wedAId}/automations/${albumRule._id}/audience-preview`,
-        { Cookie: plannerCookie }
-      );
-      assert.ok(liveAlbumPreview.data.matchingCount >= 2);
-      assert.ok(
-        String(liveAlbumPreview.data.renderedSamplePreview || '').includes(
-          'https://photos.example.com/meera-dev'
-        )
-      );
 
       // Pause unrelated seeded rules so sweep isolation focuses on rsvp_gentle_chaser cleanly
       const Rule = getWeddingAutomationRuleModel();
@@ -517,19 +502,7 @@ async function main() {
       assert.equal(delBlueprintRes.status, 403);
       assert.equal(delBlueprintRes.data.code, 'SYSTEM_BLUEPRINT_PROTECTED');
 
-      // Sync daily_host_digest toggle -> Wedding.dailyHostDigestEnabled
-      const digestRule = autoResA.data.rules.find((r: any) => r.ruleKey === 'daily_host_digest');
-      const syncDigestRes = await httpJson(
-        baseUrl,
-        'PATCH',
-        `/planner/weddings/${wedAId}/automations/${digestRule._id}`,
-        { Cookie: plannerCookie },
-        { enabled: true, scheduleTimeLocal: '20:30' }
-      );
-      assert.equal(syncDigestRes.status, 200);
-      const wedSynced = await Wedding.findById(wedAId).lean();
-      assert.equal(wedSynced?.dailyHostDigestEnabled, true);
-      assert.equal(wedSynced?.dailyHostDigestTime, '20:30');
+      // [RETIRED-PHASE-5] daily_host_digest removed from active seeded blueprints
 
       // Custom Rule Create -> Patch -> Delete
       const createCustomRes = await httpJson(

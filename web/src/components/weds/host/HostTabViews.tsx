@@ -11,18 +11,22 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  ExternalLink,
   FileCheck2,
+  Gift,
   Headphones,
+  HeartHandshake,
   HeartPulse,
   MapPin,
   MessageCircle,
+  MessageSquarePlus,
   Phone,
   PlaneLanding,
-  ShieldAlert,
   Sparkles,
   Users,
 } from 'lucide-react';
-import { buildWhatsAppHref, cleanDigits } from '../shared/consumerHelpers';
+import { cleanDigits } from '../shared/consumerHelpers';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 import {
   HostAccordionCard,
   HostFilterDropdown,
@@ -36,13 +40,15 @@ import {
   buildHostLogisticsSnapshot,
   buildHostSpecialCareLines,
   formatCeremonyTimeRange,
+  formatHostFeedActor,
+  formatHostHamperLabel,
+  formatIssueCategoryLabel,
+  formatIssueStatusPill,
   formatOriginLabel,
   formatShortVenueTime,
   formatSideLabel,
   formatTravelModeLabel,
   formatUnitLabel,
-  formatWeddingDateRange,
-  formatHostStageLabel,
   getCeremonyEffectiveBounds,
   getCeremonyGuestStats,
   getCeremonyStatusPill,
@@ -54,6 +60,7 @@ import {
   HostArrivalFilter,
   HostGuestStatusFilter,
   HostMetrics,
+  HostPermissionsView,
   HostPillTone,
   HostStayFilter,
   HouseholdArrivalRecord,
@@ -72,12 +79,23 @@ interface HostDashboardTabProps {
   ceremonies: any[];
   households: any[];
   liveFeed: any[];
+  issuesSummary?: {
+    openCount: number;
+    inProgressCount: number;
+    urgentOpenCount: number;
+    resolvedCount: number;
+    items?: any[];
+  } | null;
   metrics: HostMetrics;
+  permissions: HostPermissionsView;
+  canShowStory?: boolean;
   venueTz: string;
   nowMs: number;
   onOpenGuests: (status?: HostGuestStatusFilter, eventId?: string) => void;
   onOpenStayTravel: (subTab: 'arrivals' | 'rooms') => void;
   onOpenEvents: (ceremonyId?: string) => void;
+  onOpenSupport: () => void;
+  onOpenStory?: () => void;
 }
 
 export const HostDashboardTab = React.memo(function HostDashboardTab({
@@ -85,34 +103,20 @@ export const HostDashboardTab = React.memo(function HostDashboardTab({
   ceremonies,
   households,
   liveFeed,
+  issuesSummary,
   metrics,
+  permissions,
+  canShowStory = false,
   venueTz,
   nowMs,
   onOpenGuests,
   onOpenStayTravel,
   onOpenEvents,
+  onOpenSupport,
+  onOpenStory,
 }: HostDashboardTabProps) {
+  const { t } = useWeddingLocale();
   const [showAllUpdates, setShowAllUpdates] = useState(false);
-
-  const coupleWedsLine = useMemo(() => {
-    const p1 = String(wedding?.coupleNames?.partner1 || '').trim();
-    const p2 = String(wedding?.coupleNames?.partner2 || '').trim();
-    if (p1 && p2) return `${p1} weds ${p2}`;
-    return p1 || p2 || wedding?.title || 'Wedding Celebration';
-  }, [wedding]);
-
-  const stageLabel = useMemo(
-    () => formatHostStageLabel(wedding?.startDate, wedding?.endDate, wedding?.status, venueTz),
-    [wedding?.startDate, wedding?.endDate, wedding?.status, venueTz]
-  );
-
-  const stageTone: HostPillTone =
-    stageLabel === 'Live Today' ? 'positive-rich' : stageLabel === 'Completed' ? 'neutral' : 'bronze';
-
-  const bannerSubLine = useMemo(() => {
-    const dateRange = formatWeddingDateRange(wedding?.startDate, wedding?.endDate, venueTz);
-    return [wedding?.venueCity, dateRange].filter(Boolean).join(' · ');
-  }, [wedding?.venueCity, wedding?.startDate, wedding?.endDate, venueTz]);
 
   const disruptions = useMemo(() => getLiveDisruptions(ceremonies), [ceremonies]);
   const priorityCeremony = useMemo(
@@ -132,23 +136,19 @@ export const HostDashboardTab = React.memo(function HostDashboardTab({
       ? Math.round((metrics.confirmedFamiliesCount / metrics.totalFamiliesCount) * 100)
       : 0;
 
+  const anyKpiVisible =
+    permissions.showDashboardRsvpKpis ||
+    permissions.showDashboardRoomsKpi ||
+    permissions.showDashboardArrivalsKpi;
+  const anyReadinessVisible =
+    permissions.showDashboardArrivalsKpi ||
+    permissions.showDashboardRsvpKpis ||
+    permissions.showDashboardRoomsKpi;
+
   return (
     <div className="space-y-4">
-      {/* Compact 2-Line Wedding Banner Pill */}
-      <section className="weds-host-card rounded-2xl px-4 py-3.5">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h1 className="host-fs-title font-semibold text-[#1C1917] tracking-tight min-w-0 truncate">
-            {coupleWedsLine}
-          </h1>
-          <HostStatusPill label={stageLabel} tone={stageTone} />
-        </div>
-        {bannerSubLine && (
-          <p className="host-fs-meta text-[#57534E] mt-1 truncate">{bannerSubLine}</p>
-        )}
-      </section>
-
-      {/* Conditional Live Disruption Alert (Hidden when 0 disruptions) */}
-      {disruptions.length > 0 && (
+      {/* Conditional Live Disruption Alert (Hidden when 0 disruptions or LiveCeremony hidden) */}
+      {permissions.showDashboardLiveCeremony && disruptions.length > 0 && (
         <section className="rounded-2xl border border-[#BE123C]/25 bg-[#FFF5F6] px-4 py-3.5 space-y-2">
           <div className="flex items-center gap-2 text-[#BE123C]">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -170,8 +170,13 @@ export const HostDashboardTab = React.memo(function HostDashboardTab({
                 <button
                   key={String(c._id)}
                   type="button"
-                  onClick={() => onOpenEvents(String(c._id))}
-                  className="w-full text-left rounded-xl bg-white border border-[#BE123C]/20 px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-[#FFF9FA] transition-colors cursor-pointer"
+                  disabled={!permissions.showEventsTab}
+                  onClick={() => {
+                    if (permissions.showEventsTab) onOpenEvents(String(c._id));
+                  }}
+                  className={`w-full text-left rounded-xl bg-white border border-[#BE123C]/20 px-3 py-2.5 flex items-center justify-between gap-2 transition-colors ${
+                    permissions.showEventsTab ? 'hover:bg-[#FFF9FA] cursor-pointer' : 'cursor-default'
+                  }`}
                 >
                   <div className="min-w-0 space-y-0.5">
                     <p className="host-fs-meta font-semibold text-[#1C1917] truncate">
@@ -204,244 +209,306 @@ export const HostDashboardTab = React.memo(function HostDashboardTab({
       )}
 
       {/* Priority 1: Dynamic Current / Next Event Card (Single Event Only) */}
-      {priorityCeremony ? (
-        (() => {
-          const pill = getCeremonyStatusPill(priorityCeremony, nowMs, venueTz);
-          const { delayMinutes } = getCeremonyEffectiveBounds(priorityCeremony);
-          const origTime = formatCeremonyTimeRange(
-            priorityCeremony.startTime,
-            priorityCeremony.endTime,
-            0,
-            venueTz
-          );
-          const activeTime = formatCeremonyTimeRange(
-            priorityCeremony.startTime,
-            priorityCeremony.endTime,
-            delayMinutes,
-            venueTz
-          );
-          const activeVenue =
-            priorityCeremony.usingBackupVenue && priorityCeremony.backupVenueName
-              ? priorityCeremony.backupVenueName
-              : priorityCeremony.venueName;
-          const dressCode = String(priorityCeremony.dressCode || '').trim();
+      {permissions.showDashboardLiveCeremony && (
+        priorityCeremony ? (
+          (() => {
+            const pill = getCeremonyStatusPill(priorityCeremony, nowMs, venueTz);
+            const { delayMinutes } = getCeremonyEffectiveBounds(priorityCeremony);
+            const origTime = formatCeremonyTimeRange(
+              priorityCeremony.startTime,
+              priorityCeremony.endTime,
+              0,
+              venueTz
+            );
+            const activeTime = formatCeremonyTimeRange(
+              priorityCeremony.startTime,
+              priorityCeremony.endTime,
+              delayMinutes,
+              venueTz
+            );
+            const activeVenue =
+              priorityCeremony.usingBackupVenue && priorityCeremony.backupVenueName
+                ? priorityCeremony.backupVenueName
+                : priorityCeremony.venueName;
+            const dressCode = String(priorityCeremony.dressCode || '').trim();
 
-          return (
-            <button
-              type="button"
-              onClick={() => onOpenEvents(String(priorityCeremony._id))}
-              className="w-full text-left weds-host-card rounded-2xl p-4 space-y-2.5 hover:border-[#DECBB3] transition-colors cursor-pointer"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <HostStatusPill label={pill.label} tone={pill.tone} />
-                    {priorityCeremony.usingBackupVenue && (
-                      <HostStatusPill label="Venue Updated" tone="alert" />
-                    )}
+            return (
+              <button
+                type="button"
+                disabled={!permissions.showEventsTab}
+                onClick={() => {
+                  if (permissions.showEventsTab) onOpenEvents(String(priorityCeremony._id));
+                }}
+                className={`w-full text-left weds-host-card rounded-2xl p-4 space-y-2.5 transition-colors ${
+                  permissions.showEventsTab ? 'hover:border-[#DECBB3] cursor-pointer' : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <HostStatusPill label={pill.label} tone={pill.tone} />
+                      {priorityCeremony.usingBackupVenue && (
+                        <HostStatusPill label="Venue Updated" tone="alert" />
+                      )}
+                    </div>
+                    <h2 className="host-fs-page font-semibold text-[#1C1917] pt-1 break-words">
+                      {priorityCeremony.title}
+                    </h2>
                   </div>
-                  <h2 className="host-fs-page font-semibold text-[#1C1917] pt-1 break-words">
-                    {priorityCeremony.title}
-                  </h2>
+                  {permissions.showEventsTab && (
+                    <ChevronRight className="w-5 h-5 text-[#78716C] shrink-0 mt-1" />
+                  )}
                 </div>
-                <ChevronRight className="w-5 h-5 text-[#78716C] shrink-0 mt-1" />
-              </div>
 
-              <div className="space-y-1.5 host-fs-meta text-[#57534E]">
-                <p className="flex items-center gap-2 min-w-0">
-                  <Clock className="w-4 h-4 text-[#8C5A2B] shrink-0" />
-                  <span className="min-w-0 break-words host-tabular">
-                    {activeTime.dayLabel} ·{' '}
-                    {delayMinutes > 0 && (
-                      <span className="line-through text-[#78716C] mr-1.5">
-                        {origTime.rangeLabel}
+                <div className="space-y-1.5 host-fs-meta text-[#57534E]">
+                  <p className="flex items-center gap-2 min-w-0">
+                    <Clock className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+                    <span className="min-w-0 break-words host-tabular">
+                      {activeTime.dayLabel} ·{' '}
+                      {delayMinutes > 0 && (
+                        <span className="line-through text-[#78716C] mr-1.5">
+                          {origTime.rangeLabel}
+                        </span>
+                      )}
+                      <span className="font-medium text-[#1C1917]">{activeTime.rangeLabel}</span>
+                    </span>
+                  </p>
+
+                  {activeVenue && (
+                    <p className="flex items-center gap-2 min-w-0">
+                      <MapPin className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+                      <span className="min-w-0 truncate text-[#1C1917]">{activeVenue}</span>
+                    </p>
+                  )}
+
+                  {permissions.showEventsDressCodeWayfinding && dressCode && (
+                    <p className="flex items-center gap-2 min-w-0">
+                      <Sparkles className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+                      <span className="min-w-0 truncate">Attire: {dressCode}</span>
+                    </p>
+                  )}
+                </div>
+
+                {permissions.showEventsHeadcount && priorityCeremonyStats && (
+                  <div className="pt-2 border-t border-[#EFECE5] flex items-center justify-between gap-2">
+                    <span className="host-fs-meta font-semibold text-[#1C1917] host-tabular">
+                      {priorityCeremonyStats.confirmedGuests} Confirmed ·{' '}
+                      <span className="text-[#78716C] font-medium">
+                        {priorityCeremonyStats.pendingGuests} Pending
+                      </span>
+                    </span>
+                    {permissions.showEventsTab && (
+                      <span className="host-fs-meta font-semibold text-[#8C5A2B] shrink-0">
+                        View Schedule
                       </span>
                     )}
-                    <span className="font-medium text-[#1C1917]">{activeTime.rangeLabel}</span>
+                  </div>
+                )}
+              </button>
+            );
+          })()
+        ) : (
+          <section className="weds-host-card rounded-2xl p-4 text-center">
+            <p className="host-fs-body text-[#57534E]">
+              Ceremony schedule will appear once added by your Wedding Planner.
+            </p>
+          </section>
+        )
+      )}
+
+      {/* Priority 2: Clickable Live Bento KPI Cards (Permission-Gated) */}
+      {anyKpiVisible && (
+        <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {permissions.showDashboardRsvpKpis && (
+            <>
+              <button
+                type="button"
+                disabled={!permissions.showGuestsTab}
+                onClick={() => {
+                  if (permissions.showGuestsTab) onOpenGuests('confirmed');
+                }}
+                className={`weds-host-card rounded-2xl p-3.5 text-left flex flex-col justify-between gap-2 transition-colors min-w-0 ${
+                  permissions.showGuestsTab ? 'hover:border-[#DECBB3] cursor-pointer' : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="host-fs-meta font-semibold text-[#57534E] truncate">
+                    {t('host_kpi_rsvps')}
+                  </span>
+                  <CheckCircle2 className="w-4 h-4 text-[#047857] shrink-0" />
+                </div>
+                <div>
+                  <p className="host-fs-kpi font-semibold text-[#1C1917]">
+                    {metrics.attendingGuestsCount}
+                  </p>
+                  <p className="host-fs-meta text-[#57534E] host-tabular mt-0.5 truncate">
+                    {metrics.confirmedFamiliesCount} / {metrics.totalFamiliesCount} families ({rsvpReadPct}%)
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={!permissions.showGuestsTab}
+                onClick={() => {
+                  if (permissions.showGuestsTab) onOpenGuests('pending');
+                }}
+                className={`weds-host-card rounded-2xl p-3.5 text-left flex flex-col justify-between gap-2 transition-colors min-w-0 ${
+                  permissions.showGuestsTab ? 'hover:border-[#DECBB3] cursor-pointer' : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="host-fs-meta font-semibold text-[#57534E] truncate">
+                    {t('host_kpi_pending_replies')}
+                  </span>
+                  <Users className="w-4 h-4 text-[#B45309] shrink-0" />
+                </div>
+                <div>
+                  <p className="host-fs-kpi font-semibold text-[#1C1917]">
+                    {metrics.pendingFamiliesCount}
+                  </p>
+                  <p className="host-fs-meta text-[#57534E] host-tabular mt-0.5 truncate">
+                    {metrics.maybeFamiliesCount > 0 || metrics.declinedFamiliesCount > 0
+                      ? [
+                          metrics.maybeFamiliesCount > 0 ? `${metrics.maybeFamiliesCount} maybe` : '',
+                          metrics.declinedFamiliesCount > 0
+                            ? `${metrics.declinedFamiliesCount} declined`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : metrics.pendingFamiliesCount > 0
+                      ? 'Families to respond'
+                      : 'All replies received'}
+                  </p>
+                </div>
+              </button>
+            </>
+          )}
+
+          {permissions.showDashboardRoomsKpi && (
+            <button
+              type="button"
+              disabled={!permissions.showSojournRooms}
+              onClick={() => {
+                if (permissions.showSojournRooms) onOpenStayTravel('rooms');
+              }}
+              className={`weds-host-card rounded-2xl p-3.5 text-left flex flex-col justify-between gap-2 transition-colors min-w-0 ${
+                permissions.showSojournRooms ? 'hover:border-[#DECBB3] cursor-pointer' : 'cursor-default'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="host-fs-meta font-semibold text-[#57534E] truncate">
+                  {t('host_kpi_rooms_allotted')}
+                </span>
+                <BedDouble className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+              </div>
+              <div>
+                <p className="host-fs-kpi font-semibold text-[#1C1917]">
+                  {metrics.allottedFamiliesCount}{' '}
+                  <span className="host-fs-body font-medium text-[#78716C]">
+                    / {metrics.stayNeededFamiliesCount}
                   </span>
                 </p>
-
-                {activeVenue && (
-                  <p className="flex items-center gap-2 min-w-0">
-                    <MapPin className="w-4 h-4 text-[#8C5A2B] shrink-0" />
-                    <span className="min-w-0 truncate text-[#1C1917]">{activeVenue}</span>
-                  </p>
-                )}
-
-                {dressCode && (
-                  <p className="flex items-center gap-2 min-w-0">
-                    <Sparkles className="w-4 h-4 text-[#8C5A2B] shrink-0" />
-                    <span className="min-w-0 truncate">Attire: {dressCode}</span>
-                  </p>
-                )}
+                <p className="host-fs-meta text-[#57534E] mt-0.5 truncate">
+                  {metrics.stayNeededFamiliesCount > 0
+                    ? 'Outstation stay families'
+                    : 'No stay needed yet'}
+                </p>
               </div>
-
-              {priorityCeremonyStats && (
-                <div className="pt-2 border-t border-[#EFECE5] flex items-center justify-between gap-2">
-                  <span className="host-fs-meta font-semibold text-[#1C1917] host-tabular">
-                    {priorityCeremonyStats.confirmedGuests} Confirmed ·{' '}
-                    <span className="text-[#78716C] font-medium">
-                      {priorityCeremonyStats.pendingGuests} Pending
-                    </span>
-                  </span>
-                  <span className="host-fs-meta font-semibold text-[#8C5A2B] shrink-0">
-                    View Schedule
-                  </span>
-                </div>
-              )}
             </button>
-          );
-        })()
-      ) : (
-        <section className="weds-host-card rounded-2xl p-4 text-center">
-          <p className="host-fs-body text-[#57534E]">
-            Ceremony schedule will appear once added by your Wedding Planner.
-          </p>
+          )}
+
+          {permissions.showDashboardArrivalsKpi && (
+            <button
+              type="button"
+              disabled={!permissions.showSojournArrivals}
+              onClick={() => {
+                if (permissions.showSojournArrivals) onOpenStayTravel('arrivals');
+              }}
+              className={`weds-host-card rounded-2xl p-3.5 text-left flex flex-col justify-between gap-2 transition-colors min-w-0 ${
+                permissions.showSojournArrivals ? 'hover:border-[#DECBB3] cursor-pointer' : 'cursor-default'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="host-fs-meta font-semibold text-[#57534E] truncate">
+                  {t('host_kpi_guest_arrivals')}
+                </span>
+                <PlaneLanding className="w-4 h-4 text-[#047857] shrink-0" />
+              </div>
+              <div>
+                <p className="host-fs-kpi font-semibold text-[#1C1917]">
+                  {metrics.arrivedFamiliesCount}{' '}
+                  <span className="host-fs-body font-medium text-[#78716C]">
+                    / {metrics.arrivalTrackedFamiliesCount}
+                  </span>
+                </p>
+                <p className="host-fs-meta text-[#57534E] host-tabular mt-0.5 truncate">
+                  {metrics.arrivalTrackedFamiliesCount === 0
+                    ? 'No outstation arrivals'
+                    : metrics.pendingArrivalFamiliesCount > 0
+                    ? `${metrics.pendingArrivalFamiliesCount} pending arrival`
+                    : 'All tracked arrived'}
+                </p>
+              </div>
+            </button>
+          )}
         </section>
       )}
 
-      {/* Priority 2: 4 Clickable Live Bento KPI Cards (2x2 mobile, 4x1 tablet) */}
-      <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      {/* Support Guest Issues Summary Strip (when permitted & present) */}
+      {permissions.showSupportTab && permissions.showSupportGuestIssues && issuesSummary && (
         <button
           type="button"
-          onClick={() => onOpenGuests('confirmed')}
-          className="weds-host-card rounded-2xl p-3.5 text-left flex flex-col justify-between gap-2 hover:border-[#DECBB3] transition-colors cursor-pointer min-w-0"
+          onClick={onOpenSupport}
+          className="w-full text-left weds-host-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 hover:border-[#DECBB3] transition-colors cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="host-fs-meta font-semibold text-[#57534E] truncate">RSVPs</span>
-            <CheckCircle2 className="w-4 h-4 text-[#047857] shrink-0" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Headphones className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+            <div className="min-w-0">
+              <p className="host-fs-body font-semibold text-[#1C1917] truncate">
+                {t('host_section_guest_issues')}
+              </p>
+              <p className="host-fs-meta text-[#57534E] host-tabular truncate">
+                {issuesSummary.openCount + issuesSummary.inProgressCount} active ·{' '}
+                {issuesSummary.resolvedCount} resolved
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="host-fs-kpi font-semibold text-[#1C1917]">
-              {metrics.attendingGuestsCount}
-            </p>
-            <p className="host-fs-meta text-[#57534E] host-tabular mt-0.5 truncate">
-              {metrics.confirmedFamiliesCount} / {metrics.totalFamiliesCount} families ({rsvpReadPct}%)
-            </p>
+          <div className="flex items-center gap-2 shrink-0">
+            {issuesSummary.urgentOpenCount > 0 && (
+              <HostStatusPill label={`${issuesSummary.urgentOpenCount} Urgent`} tone="alert" />
+            )}
+            <ChevronRight className="w-4 h-4 text-[#78716C]" />
           </div>
         </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenGuests('pending')}
-          className="weds-host-card rounded-2xl p-3.5 text-left flex flex-col justify-between gap-2 hover:border-[#DECBB3] transition-colors cursor-pointer min-w-0"
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="host-fs-meta font-semibold text-[#57534E] truncate">
-              Pending Replies
-            </span>
-            <Users className="w-4 h-4 text-[#B45309] shrink-0" />
-          </div>
-          <div>
-            <p className="host-fs-kpi font-semibold text-[#1C1917]">
-              {metrics.pendingFamiliesCount}
-            </p>
-            <p className="host-fs-meta text-[#57534E] host-tabular mt-0.5 truncate">
-              {metrics.maybeFamiliesCount > 0 || metrics.declinedFamiliesCount > 0
-                ? [
-                    metrics.maybeFamiliesCount > 0 ? `${metrics.maybeFamiliesCount} maybe` : '',
-                    metrics.declinedFamiliesCount > 0
-                      ? `${metrics.declinedFamiliesCount} declined`
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                : metrics.pendingFamiliesCount > 0
-                ? 'Families to respond'
-                : 'All replies received'}
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenStayTravel('rooms')}
-          className="weds-host-card rounded-2xl p-3.5 text-left flex flex-col justify-between gap-2 hover:border-[#DECBB3] transition-colors cursor-pointer min-w-0"
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="host-fs-meta font-semibold text-[#57534E] truncate">
-              Rooms Allotted
-            </span>
-            <BedDouble className="w-4 h-4 text-[#8C5A2B] shrink-0" />
-          </div>
-          <div>
-            <p className="host-fs-kpi font-semibold text-[#1C1917]">
-              {metrics.allottedFamiliesCount}{' '}
-              <span className="host-fs-body font-medium text-[#78716C]">
-                / {metrics.stayNeededFamiliesCount}
-              </span>
-            </p>
-            <p className="host-fs-meta text-[#57534E] mt-0.5 truncate">
-              {metrics.stayNeededFamiliesCount > 0
-                ? 'Outstation stay families'
-                : 'No stay needed yet'}
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenStayTravel('arrivals')}
-          className="weds-host-card rounded-2xl p-3.5 text-left flex flex-col justify-between gap-2 hover:border-[#DECBB3] transition-colors cursor-pointer min-w-0"
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="host-fs-meta font-semibold text-[#57534E] truncate">
-              Guest Arrivals
-            </span>
-            <PlaneLanding className="w-4 h-4 text-[#047857] shrink-0" />
-          </div>
-          <div>
-            <p className="host-fs-kpi font-semibold text-[#1C1917]">
-              {metrics.arrivedFamiliesCount}{' '}
-              <span className="host-fs-body font-medium text-[#78716C]">
-                / {metrics.arrivalTrackedFamiliesCount}
-              </span>
-            </p>
-            <p className="host-fs-meta text-[#57534E] host-tabular mt-0.5 truncate">
-              {metrics.arrivalTrackedFamiliesCount === 0
-                ? 'No outstation arrivals'
-                : metrics.pendingArrivalFamiliesCount > 0
-                ? `${metrics.pendingArrivalFamiliesCount} pending arrival`
-                : 'All tracked arrived'}
-            </p>
-          </div>
-        </button>
-      </section>
+      )}
 
       {/* Priority 3: Recent Updates (Live Event Feed) */}
-      <section className="weds-host-card rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="host-fs-title font-semibold text-[#1C1917]">Recent Updates</h2>
-          {liveFeed.length > 5 && (
-            <button
-              type="button"
-              onClick={() => setShowAllUpdates((prev) => !prev)}
-              className="min-h-[36px] px-2.5 rounded-lg host-fs-meta font-semibold text-[#8C5A2B] hover:bg-[#F5EFE6] cursor-pointer"
-            >
-              {showAllUpdates ? 'Show Less' : `View All (${liveFeed.length})`}
-            </button>
-          )}
-        </div>
+      {permissions.showDashboardRecentUpdates && (
+        <section className="weds-host-card rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="host-fs-title font-semibold text-[#1C1917]">
+              {t('host_section_recent_updates')}
+            </h2>
+            {liveFeed.length > 5 && (
+              <button
+                type="button"
+                onClick={() => setShowAllUpdates((prev) => !prev)}
+                className="min-h-[44px] px-3 rounded-lg host-fs-meta font-semibold text-[#8C5A2B] hover:bg-[#F5EFE6] cursor-pointer"
+              >
+                {showAllUpdates ? 'Show Less' : `View All (${liveFeed.length})`}
+              </button>
+            )}
+          </div>
 
-        {visibleFeed.length === 0 ? (
-          <p className="host-fs-body text-[#78716C] py-2">
-            No recent updates yet. Planner announcements and schedule changes will appear here live.
-          </p>
-        ) : (
-          <div className="divide-y divide-[#EFECE5]">
-            {visibleFeed.map((item, idx) => {
-              const roleRaw = String(item?.actorRole || 'planner').toLowerCase();
-              const roleLabel =
-                roleRaw === 'planner'
-                  ? 'Planner'
-                  : roleRaw === 'crew'
-                  ? 'Ground Crew'
-                  : roleRaw === 'guest'
-                  ? 'Guest'
-                  : roleRaw === 'host'
-                  ? 'Host'
-                  : 'System';
-              return (
+          {visibleFeed.length === 0 ? (
+            <p className="host-fs-body text-[#78716C] py-2">
+              No recent updates yet. Planner announcements and schedule changes will appear here live.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#EFECE5]">
+              {visibleFeed.map((item, idx) => (
                 <div
                   key={String(item?._id || `${item?.createdAt || idx}-${idx}`)}
                   className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
@@ -451,84 +518,137 @@ export const HostDashboardTab = React.memo(function HostDashboardTab({
                       {item?.summary || 'Wedding update'}
                     </p>
                     <p className="host-fs-meta text-[#78716C]">
-                      {item?.actorName ? `${item.actorName} (${roleLabel})` : roleLabel}
+                      {formatHostFeedActor(item?.actorName, item?.actorRole)}
                     </p>
                   </div>
                   <span className="host-fs-meta text-[#78716C] host-tabular shrink-0">
                     {formatShortVenueTime(item?.createdAt, venueTz)}
                   </span>
                 </div>
-              );
-            })}
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Priority 4 (Bottom): Pre-Wedding Readiness Summary (Permission-Gated) */}
+      {anyReadinessVisible && (
+        <section className="weds-host-card rounded-2xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#EFECE5]">
+            <h2 className="host-fs-title font-semibold text-[#1C1917]">
+              {t('host_section_readiness')}
+            </h2>
           </div>
-        )}
-      </section>
 
-      {/* Priority 4 (Bottom): Pre-Wedding Readiness Summary (1 Compact 3-Row Card) */}
-      <section className="weds-host-card rounded-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#EFECE5]">
-          <h2 className="host-fs-title font-semibold text-[#1C1917]">Pre-Wedding Readiness</h2>
-        </div>
+          <div className="divide-y divide-[#EFECE5]">
+            {permissions.showDashboardArrivalsKpi && (
+              <button
+                type="button"
+                disabled={!permissions.showSojournArrivals}
+                onClick={() => {
+                  if (permissions.showSojournArrivals) onOpenStayTravel('arrivals');
+                }}
+                className={`w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors ${
+                  permissions.showSojournArrivals ? 'hover:bg-[#FAF8F4] cursor-pointer' : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <PlaneLanding className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+                  <span className="host-fs-body font-medium text-[#1C1917] truncate">
+                    Travel Details Received
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="host-fs-meta font-semibold text-[#1C1917] host-tabular">
+                    {metrics.travelDetailsReceivedCount} / {metrics.arrivalTrackedFamiliesCount}
+                  </span>
+                  {permissions.showSojournArrivals && (
+                    <ChevronRight className="w-4 h-4 text-[#78716C]" />
+                  )}
+                </div>
+              </button>
+            )}
 
-        <div className="divide-y divide-[#EFECE5]">
-          <button
-            type="button"
-            onClick={() => onOpenStayTravel('arrivals')}
-            className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#FAF8F4] transition-colors cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <PlaneLanding className="w-4 h-4 text-[#8C5A2B] shrink-0" />
-              <span className="host-fs-body font-medium text-[#1C1917] truncate">
-                Travel Details Received
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="host-fs-meta font-semibold text-[#1C1917] host-tabular">
-                {metrics.travelDetailsReceivedCount} / {metrics.arrivalTrackedFamiliesCount}
-              </span>
-              <ChevronRight className="w-4 h-4 text-[#78716C]" />
-            </div>
-          </button>
+            {permissions.showDashboardRsvpKpis && (
+              <button
+                type="button"
+                disabled={!permissions.showGuestsTab}
+                onClick={() => {
+                  if (permissions.showGuestsTab) onOpenGuests('all');
+                }}
+                className={`w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors ${
+                  permissions.showGuestsTab ? 'hover:bg-[#FAF8F4] cursor-pointer' : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <FileCheck2 className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+                  <span className="host-fs-body font-medium text-[#1C1917] truncate">
+                    Guest IDs Collected
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="host-fs-meta font-semibold text-[#1C1917] host-tabular">
+                    {metrics.guestIdsCollectedCount} / {metrics.nonDeclinedMembersCount}
+                  </span>
+                  {permissions.showGuestsTab && (
+                    <ChevronRight className="w-4 h-4 text-[#78716C]" />
+                  )}
+                </div>
+              </button>
+            )}
 
-          <button
-            type="button"
-            onClick={() => onOpenGuests('all')}
-            className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#FAF8F4] transition-colors cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <FileCheck2 className="w-4 h-4 text-[#8C5A2B] shrink-0" />
-              <span className="host-fs-body font-medium text-[#1C1917] truncate">
-                Guest IDs Collected
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="host-fs-meta font-semibold text-[#1C1917] host-tabular">
-                {metrics.guestIdsCollectedCount} / {metrics.nonDeclinedMembersCount}
-              </span>
-              <ChevronRight className="w-4 h-4 text-[#78716C]" />
-            </div>
-          </button>
+            {permissions.showDashboardRoomsKpi && (
+              <button
+                type="button"
+                disabled={!permissions.showSojournRooms}
+                onClick={() => {
+                  if (permissions.showSojournRooms) onOpenStayTravel('rooms');
+                }}
+                className={`w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors ${
+                  permissions.showSojournRooms ? 'hover:bg-[#FAF8F4] cursor-pointer' : 'cursor-default'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <BedDouble className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+                  <span className="host-fs-body font-medium text-[#1C1917] truncate">
+                    Hotel Check-Ins Done
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="host-fs-meta font-semibold text-[#1C1917] host-tabular">
+                    {metrics.checkedInRoomsCount} / {metrics.totalAssignedRoomsCount}
+                  </span>
+                  {permissions.showSojournRooms && (
+                    <ChevronRight className="w-4 h-4 text-[#78716C]" />
+                  )}
+                </div>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
-          <button
-            type="button"
-            onClick={() => onOpenStayTravel('rooms')}
-            className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#FAF8F4] transition-colors cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <BedDouble className="w-4 h-4 text-[#8C5A2B] shrink-0" />
-              <span className="host-fs-body font-medium text-[#1C1917] truncate">
-                Hotel Check-Ins Done
-              </span>
+      {/* Our Story & Family Tree Entry (when enabled or editable) */}
+      {canShowStory && onOpenStory && (
+        <button
+          type="button"
+          onClick={onOpenStory}
+          className="w-full min-h-[52px] text-left weds-host-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 hover:border-[#DECBB3] transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <HeartHandshake className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+            <div className="min-w-0">
+              <p className="host-fs-body font-semibold text-[#1C1917] truncate">
+                {t('label_our_story_family')}
+              </p>
+              <p className="host-fs-meta text-[#57534E] truncate">
+                {wedding?.coupleStory?.headline || t('msg_story_teaser_fallback')}
+              </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="host-fs-meta font-semibold text-[#1C1917] host-tabular">
-                {metrics.checkedInRoomsCount} / {metrics.totalAssignedRoomsCount}
-              </span>
-              <ChevronRight className="w-4 h-4 text-[#78716C]" />
-            </div>
-          </button>
-        </div>
-      </section>
+          </div>
+          <ChevronRight className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+        </button>
+      )}
     </div>
   );
 });
@@ -542,6 +662,8 @@ interface HostGuestsTabProps {
   roomsByHouseholdId: Map<string, any[]>;
   arrivalByHouseholdId: Map<string, HouseholdArrivalRecord>;
   metrics: HostMetrics;
+  permissions: HostPermissionsView;
+  hidePendingGuestNames?: boolean;
   venueTz: string;
   search: string;
   onSearchChange: (next: string) => void;
@@ -557,6 +679,8 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
   roomsByHouseholdId,
   arrivalByHouseholdId,
   metrics,
+  permissions,
+  hidePendingGuestNames = false,
   venueTz,
   search,
   onSearchChange,
@@ -565,6 +689,7 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
   eventFilter,
   onEventFilterChange,
 }: HostGuestsTabProps) {
+  const { t } = useWeddingLocale();
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const selectedCeremony = useMemo(
@@ -598,16 +723,18 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
       { value: 'all_invited', label: 'Invited to All Events' },
     ];
     ceremonies.forEach((c, idx) => {
-      const stats = getCeremonyGuestStats(c, households);
+      const stats = permissions.showEventsHeadcount ? getCeremonyGuestStats(c, households) : null;
       opts.push({
         value: String(c._id),
         label: c.title,
-        meta: `${stats.confirmedGuests} confirmed · ${stats.pendingGuests} pending`,
+        ...(stats
+          ? { meta: `${stats.confirmedGuests} confirmed · ${stats.pendingGuests} pending` }
+          : {}),
         dividerAbove: idx === 0,
       });
     });
     return opts;
-  }, [ceremonies, households]);
+  }, [ceremonies, households, permissions.showEventsHeadcount]);
 
   const filteredHouseholds = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -621,24 +748,39 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
         if (!isHouseholdInvitedToCeremony(hh, selectedCeremony)) return false;
       }
       if (!q) return true;
+      const isMaskedPending = Boolean(
+        hidePendingGuestNames && String(hh?.rsvpStatus || 'pending').toLowerCase() === 'pending'
+      );
       if (String(hh.householdName || '').toLowerCase().includes(q)) return true;
-      if (String(hh.primaryPhoneE164 || '').toLowerCase().includes(q)) return true;
+      if (!isMaskedPending && String(hh.primaryPhoneE164 || '').toLowerCase().includes(q)) {
+        return true;
+      }
       if (String(hh.city || '').toLowerCase().includes(q)) return true;
       if (
+        permissions.showGuestTierAndTags &&
         Array.isArray(hh.customTags) &&
         hh.customTags.some((tag: string) => String(tag).toLowerCase().includes(q))
       ) {
         return true;
       }
       for (const m of hh.members || []) {
-        if (String(m?.fullName || '').toLowerCase().includes(q)) return true;
+        if (!isMaskedPending && String(m?.fullName || '').toLowerCase().includes(q)) return true;
         for (const leg of m?.travelLegs || []) {
           if (String(leg?.originCity || '').toLowerCase().includes(q)) return true;
         }
       }
       return false;
     });
-  }, [households, statusFilter, eventFilter, selectedCeremony, ceremonies, search]);
+  }, [
+    households,
+    statusFilter,
+    eventFilter,
+    selectedCeremony,
+    ceremonies,
+    search,
+    hidePendingGuestNames,
+    permissions.showGuestTierAndTags,
+  ]);
 
   const statusSelectedLabel =
     statusFilter === 'all'
@@ -662,7 +804,7 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="host-fs-page font-semibold text-[#1C1917]">Guests</h1>
+        <h1 className="host-fs-page font-semibold text-[#1C1917]">{t('host_nav_guests')}</h1>
         <p className="host-fs-meta text-[#57534E] mt-0.5 host-tabular">
           {metrics.totalFamiliesCount} families · {metrics.attendingGuestsCount} attending guests
         </p>
@@ -709,7 +851,7 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
               onStatusFilterChange('all');
               onEventFilterChange('all');
             }}
-            className="min-h-[36px] px-2.5 rounded-lg host-fs-meta font-semibold text-[#8C5A2B] hover:bg-[#F5EFE6] cursor-pointer"
+            className="min-h-[44px] px-3 rounded-lg host-fs-meta font-semibold text-[#8C5A2B] hover:bg-[#F5EFE6] cursor-pointer"
           >
             Reset
           </button>
@@ -732,18 +874,28 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
             const members: any[] = Array.isArray(hh.members) ? hh.members : [];
             const guestCount = members.length || 1;
             const statusPill = getHouseholdStatusPill(hh);
-            const isVip = hh.vipTier === 'vip' || hh.vipTier === 'vvip';
+            const isMaskedPending = Boolean(
+              hidePendingGuestNames && String(hh?.rsvpStatus || 'pending').toLowerCase() === 'pending'
+            );
+            const isVip =
+              permissions.showGuestTierAndTags && (hh.vipTier === 'vip' || hh.vipTier === 'vvip');
+            const customTags: string[] =
+              permissions.showGuestTierAndTags && Array.isArray(hh.customTags)
+                ? hh.customTags.map((x: any) => String(x || '').trim()).filter(Boolean)
+                : [];
             const assignedRooms = roomsByHouseholdId.get(hhId) || [];
             const arrivalRec = arrivalByHouseholdId.get(hhId);
             const invitedCeremonies = ceremonies.filter((c) => isHouseholdInvitedToCeremony(hh, c));
-            const logisticsLine = buildHostLogisticsSnapshot(
-              hh,
-              assignedRooms,
-              arrivalRec,
-              venueTz
-            );
-            const specialCareLines = buildHostSpecialCareLines(hh, assignedRooms);
-            const hasPhone = cleanDigits(hh.primaryPhoneE164).length > 0;
+            const logisticsLine = permissions.showGuestArrivalRoomBadges
+              ? buildHostLogisticsSnapshot(hh, assignedRooms, arrivalRec, venueTz)
+              : '';
+            const specialCareLines = permissions.showGuestArrivalRoomBadges
+              ? buildHostSpecialCareLines(hh, assignedRooms)
+              : [];
+            const hasPhone =
+              permissions.allowHostCallPrimaryContact &&
+              !isMaskedPending &&
+              cleanDigits(hh.primaryPhoneE164).length > 0;
 
             return (
               <HostAccordionCard
@@ -754,7 +906,7 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <p className="host-fs-title font-semibold text-[#1C1917] truncate min-w-0">
-                        {hh.householdName}
+                        {isMaskedPending ? 'Invited Family' : hh.householdName}
                       </p>
                       <HostStatusPill label={statusPill.label} tone={statusPill.tone} />
                     </div>
@@ -776,6 +928,9 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
                           tone="bronze"
                         />
                       )}
+                      {customTags.slice(0, 2).map((tag) => (
+                        <HostStatusPill key={`${hhId}-tag-${tag}`} label={tag} tone="neutral" />
+                      ))}
                     </div>
                   </div>
                 }
@@ -816,9 +971,10 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
                           ? { label: 'Declined', tone: 'alert' }
                           : { label: 'Pending', tone: 'neutral' };
 
-                      const dietaryTags = Array.isArray(m?.dietaryTags)
-                        ? m.dietaryTags.filter((t: any) => String(t || '').trim())
-                        : [];
+                      const dietaryTags =
+                        permissions.showGuestDietary && Array.isArray(m?.dietaryTags)
+                          ? m.dietaryTags.filter((tagVal: any) => String(tagVal || '').trim())
+                          : [];
 
                       return (
                         <div
@@ -827,7 +983,7 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
                         >
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <p className="host-fs-body font-medium text-[#1C1917] break-words">
-                              {m?.fullName || 'Guest'}
+                              {isMaskedPending ? `Invited Guest ${idx + 1}` : m?.fullName || 'Guest'}
                             </p>
                             {dietaryTags.length > 0 && (
                               <p className="host-fs-meta text-[#78716C] break-words">
@@ -894,9 +1050,11 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
                 )}
 
                 {/* 1-Line Read-Only Logistics Snapshot */}
-                <p className="host-fs-meta text-[#57534E] rounded-xl bg-[#F4F1EA] border border-[#ECE7DD] px-3 py-2 break-words">
-                  {logisticsLine}
-                </p>
+                {logisticsLine && (
+                  <p className="host-fs-meta text-[#57534E] rounded-xl bg-[#F4F1EA] border border-[#ECE7DD] px-3 py-2 break-words">
+                    {logisticsLine}
+                  </p>
+                )}
 
                 {/* Special Notes / Care (Only if populated in DB) */}
                 {specialCareLines.length > 0 && (
@@ -946,9 +1104,22 @@ function getSupportRoleTag(category: string): string {
 
 export const HostSupportTab = React.memo(function HostSupportTab({
   wedding,
+  permissions,
+  issuesSummary,
+  onOpenLogIssue,
 }: {
   wedding: any;
+  permissions: HostPermissionsView;
+  issuesSummary?: {
+    openCount: number;
+    inProgressCount: number;
+    urgentOpenCount: number;
+    resolvedCount: number;
+    items?: any[];
+  } | null;
+  onOpenLogIssue?: () => void;
 }) {
+  const { t } = useWeddingLocale();
   const entries = useMemo(() => {
     const coupleTitle = [wedding?.coupleNames?.partner1, wedding?.coupleNames?.partner2]
       .filter(Boolean)
@@ -956,13 +1127,28 @@ export const HostSupportTab = React.memo(function HostSupportTab({
     return buildHospitalityEntries(wedding, coupleTitle ? `${coupleTitle} (Host)` : 'Host');
   }, [wedding]);
 
+  const issueItems = Array.isArray(issuesSummary?.items) ? issuesSummary!.items : [];
+
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="host-fs-page font-semibold text-[#1C1917]">Support</h1>
-        <p className="host-fs-meta text-[#57534E] mt-0.5">
-          Direct contacts for your planning & hospitality desks
-        </p>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="host-fs-page font-semibold text-[#1C1917]">{t('host_nav_support')}</h1>
+          <p className="host-fs-meta text-[#57534E] mt-0.5">
+            Direct contacts for your planning & hospitality desks
+          </p>
+        </div>
+
+        {permissions.allowHostLogIssue && onOpenLogIssue && (
+          <button
+            type="button"
+            onClick={onOpenLogIssue}
+            className="min-h-[44px] px-4 rounded-full bg-[#8C5A2B] text-white host-fs-meta font-semibold inline-flex items-center gap-2 hover:bg-[#7A4D23] transition-colors cursor-pointer shrink-0"
+          >
+            <MessageSquarePlus className="w-4 h-4 shrink-0" />
+            <span>{t('host_cta_log_concern')}</span>
+          </button>
+        )}
       </div>
 
       {entries.length === 0 ? (
@@ -1020,6 +1206,77 @@ export const HostSupportTab = React.memo(function HostSupportTab({
           })}
         </div>
       )}
+
+      {/* Live Support Guest Issues Feed (Permission-Gated) */}
+      {permissions.showSupportGuestIssues && (
+        <section className="weds-host-card rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="host-fs-title font-semibold text-[#1C1917]">
+              {t('host_section_guest_issues')}
+            </h2>
+            {issuesSummary && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {issuesSummary.urgentOpenCount > 0 && (
+                  <HostStatusPill
+                    label={`${issuesSummary.urgentOpenCount} Urgent`}
+                    tone="alert"
+                  />
+                )}
+                <HostStatusPill
+                  label={`${issuesSummary.openCount + issuesSummary.inProgressCount} Open`}
+                  tone={issuesSummary.openCount + issuesSummary.inProgressCount > 0 ? 'waiting' : 'neutral'}
+                />
+                <HostStatusPill
+                  label={`${issuesSummary.resolvedCount} Resolved`}
+                  tone="positive"
+                />
+              </div>
+            )}
+          </div>
+
+          {issueItems.length === 0 ? (
+            <p className="host-fs-body text-[#78716C] py-1">
+              No active guest or hospitality issues logged yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#EFECE5]">
+              {issueItems.slice(0, 25).map((issue: any) => {
+                const statusPill = formatIssueStatusPill(issue.status, issue.priority);
+                return (
+                  <div
+                    key={String(issue._id)}
+                    className="py-2.5 first:pt-0 last:pb-0 space-y-1"
+                  >
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
+                      <p className="host-fs-body font-medium text-[#1C1917] break-words min-w-0 flex-1">
+                        {issue.title}
+                      </p>
+                      <HostStatusPill label={statusPill.label} tone={statusPill.tone} />
+                    </div>
+                    <p className="host-fs-meta text-[#78716C] flex items-center flex-wrap gap-x-2">
+                      <span>{formatIssueCategoryLabel(issue.category)}</span>
+                      {issue.loggedByName && (
+                        <span>· {issue.loggedByName}</span>
+                      )}
+                      {issue.createdAt && (
+                        <span className="host-tabular">· {formatShortVenueTime(issue.createdAt, wedding?.venueTimezone || 'Asia/Kolkata')}</span>
+                      )}
+                    </p>
+                    {issue.notes && (
+                      <p className="host-fs-meta text-[#57534E] break-words">{issue.notes}</p>
+                    )}
+                    {issue.resolvedNote && (
+                      <p className="host-fs-meta text-[#047857] font-medium break-words">
+                        Resolution: {issue.resolvedNote}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 });
@@ -1034,6 +1291,8 @@ interface HostStayTravelTabProps {
   hasAnyDepartureLegs: boolean;
   stayRecords: HouseholdStayRecord[];
   uniqueHotels: string[];
+  permissions: HostPermissionsView;
+  hidePendingGuestNames?: boolean;
   venueTz: string;
 }
 
@@ -1044,8 +1303,18 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
   hasAnyDepartureLegs,
   stayRecords,
   uniqueHotels,
+  permissions,
+  hidePendingGuestNames = false,
   venueTz,
 }: HostStayTravelTabProps) {
+  const { t } = useWeddingLocale();
+  const effectiveSubTab: 'arrivals' | 'rooms' =
+    permissions.showSojournArrivals && permissions.showSojournRooms
+      ? subTab
+      : permissions.showSojournArrivals
+      ? 'arrivals'
+      : 'rooms';
+  const showSubTabToggle = permissions.showSojournArrivals && permissions.showSojournRooms;
   const [expandedArrivalId, setExpandedArrivalId] = useState<string | null>(null);
   const [arrivalSearch, setArrivalSearch] = useState('');
   const [arrivalDirection, setArrivalDirection] = useState<'arrival' | 'departure'>('arrival');
@@ -1166,22 +1435,24 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="host-fs-page font-semibold text-[#1C1917]">Stay & Travel</h1>
+        <h1 className="host-fs-page font-semibold text-[#1C1917]">{t('host_nav_stay_travel')}</h1>
         <p className="host-fs-meta text-[#57534E] mt-0.5">
           Outstation arrivals, driver pickups, and hotel room allotments
         </p>
       </div>
 
-      <HostSegmentedControl
-        value={subTab}
-        onChange={onSubTabChange}
-        options={[
-          { value: 'arrivals', label: `Arrivals & Pickups (${arrivalRecords.length})` },
-          { value: 'rooms', label: `Rooms & Stays (${stayRecords.length})` },
-        ]}
-      />
+      {showSubTabToggle && (
+        <HostSegmentedControl
+          value={effectiveSubTab}
+          onChange={onSubTabChange}
+          options={[
+            { value: 'arrivals', label: `Arrivals & Pickups (${arrivalRecords.length})` },
+            { value: 'rooms', label: `Rooms & Stays (${stayRecords.length})` },
+          ]}
+        />
+      )}
 
-      {subTab === 'arrivals' ? (
+      {effectiveSubTab === 'arrivals' ? (
         <div className="space-y-3">
           {/* Option A Toolbar */}
           <div className="weds-host-card rounded-2xl p-2.5 space-y-2 md:space-y-0 md:flex md:items-center md:gap-2">
@@ -1233,7 +1504,7 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
                   setArrivalDirection('arrival');
                   setArrivalFilter('all');
                 }}
-                className="min-h-[36px] px-2.5 rounded-lg host-fs-meta font-semibold text-[#8C5A2B] hover:bg-[#F5EFE6] cursor-pointer"
+                className="min-h-[44px] px-3 rounded-lg host-fs-meta font-semibold text-[#8C5A2B] hover:bg-[#F5EFE6] cursor-pointer"
               >
                 Reset
               </button>
@@ -1324,6 +1595,10 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
                           const hasDriverPhone =
                             hasDriver && cleanDigits(batch.driverPhoneE164).length > 0;
 
+                          const isMaskedPending = Boolean(
+                            hidePendingGuestNames &&
+                              String(rec.household?.rsvpStatus || 'pending').toLowerCase() === 'pending'
+                          );
                           return (
                             <div
                               key={leg.id}
@@ -1331,7 +1606,7 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
                             >
                               <div className="flex items-center justify-between gap-2 flex-wrap">
                                 <p className="host-fs-body font-semibold text-[#1C1917]">
-                                  {leg.memberName}
+                                  {isMaskedPending ? 'Invited Guest' : leg.memberName}
                                 </p>
                                 <span className="host-fs-meta font-medium text-[#8C5A2B]">
                                   {formatTravelModeLabel(leg.mode)}
@@ -1353,10 +1628,10 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
                                       .filter(Boolean)
                                       .join(' · ')}
                                   </span>
-                                  {hasDriverPhone && (
+                                  {permissions.showSojournDriverCall && hasDriverPhone && (
                                     <a
                                       href={`tel:${batch.driverPhoneE164}`}
-                                      className="inline-flex min-h-[36px] px-2.5 rounded-lg bg-[#F5EFE6] border border-[#DECBB3] text-[#8C5A2B] host-fs-meta font-semibold items-center gap-1.5"
+                                      className="inline-flex min-h-[44px] px-3 rounded-lg bg-[#F5EFE6] border border-[#DECBB3] text-[#8C5A2B] host-fs-meta font-semibold items-center gap-1.5"
                                     >
                                       <Phone className="w-3.5 h-3.5 shrink-0" />
                                       <span>Call Driver</span>
@@ -1447,7 +1722,7 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
                   setRoomFilter('all');
                   setHotelFilter('all');
                 }}
-                className="min-h-[36px] px-2.5 rounded-lg host-fs-meta font-semibold text-[#8C5A2B] hover:bg-[#F5EFE6] cursor-pointer"
+                className="min-h-[44px] px-3 rounded-lg host-fs-meta font-semibold text-[#8C5A2B] hover:bg-[#F5EFE6] cursor-pointer"
               >
                 Reset
               </button>
@@ -1529,19 +1804,44 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  {checkedIn && (
+                                  {permissions.showSojournCheckInKey && checkedIn && (
                                     <HostStatusPill label="Checked In" tone="positive-rich" />
                                   )}
-                                  <HostStatusPill
-                                    label={
-                                      isShared
-                                        ? 'Shared with Guest'
-                                        : 'Allotted · Hidden Until Reveal'
-                                    }
-                                    tone={isShared ? 'positive' : 'neutral'}
-                                  />
+                                  {permissions.showSojournCheckInKey && (
+                                    <HostStatusPill
+                                      label={
+                                        isShared
+                                          ? 'Shared with Guest'
+                                          : 'Allotted · Hidden Until Reveal'
+                                      }
+                                      tone={isShared ? 'positive' : 'neutral'}
+                                    />
+                                  )}
+                                  {permissions.showSojournHamper &&
+                                    (() => {
+                                      const hPill = formatHostHamperLabel(
+                                        room.hamperStatus || rec.household?.hamperStatus,
+                                        room.hamperPlaced
+                                      );
+                                      if (!hPill) return null;
+                                      return (
+                                        <span className="inline-flex items-center gap-1">
+                                          <HostStatusPill
+                                            label={`${t(hPill.key as any)}${room.hamperTier ? ` · ${room.hamperTier}` : ''}`}
+                                            tone={hPill.tone}
+                                          />
+                                        </span>
+                                      );
+                                    })()}
                                 </div>
                               </div>
+
+                              {permissions.showSojournHamper && room.hamperNotes && (
+                                <p className="host-fs-meta text-[#57534E] flex items-center gap-1.5">
+                                  <Gift className="w-3.5 h-3.5 text-[#8C5A2B] shrink-0" />
+                                  <span>{room.hamperNotes}</span>
+                                </p>
+                              )}
 
                               {flags.length > 0 && (
                                 <p className="host-fs-meta text-[#8C5A2B] font-medium">
@@ -1570,6 +1870,8 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
 interface HostEventsTabProps {
   ceremonies: any[];
   households: any[];
+  permissions: HostPermissionsView;
+  venueMapFallback?: string;
   venueTz: string;
   nowMs: number;
   highlightedCeremonyId: string | null;
@@ -1579,11 +1881,14 @@ interface HostEventsTabProps {
 export const HostEventsTab = React.memo(function HostEventsTab({
   ceremonies,
   households,
+  permissions,
+  venueMapFallback,
   venueTz,
   nowMs,
   highlightedCeremonyId,
   onOpenCeremonyGuests,
 }: HostEventsTabProps) {
+  const { t } = useWeddingLocale();
   const [expandedDetailsIds, setExpandedDetailsIds] = useState<Record<string, boolean>>({});
   const dayGroups = useMemo(() => groupCeremoniesByDay(ceremonies, venueTz), [ceremonies, venueTz]);
 
@@ -1594,7 +1899,7 @@ export const HostEventsTab = React.memo(function HostEventsTab({
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="host-fs-page font-semibold text-[#1C1917]">Events</h1>
+        <h1 className="host-fs-page font-semibold text-[#1C1917]">{t('host_nav_events')}</h1>
         <p className="host-fs-meta text-[#57534E] mt-0.5">
           Full ceremony schedule, venues, and themes
         </p>
@@ -1630,6 +1935,13 @@ export const HostEventsTab = React.memo(function HostEventsTab({
                   );
                   const activeVenue =
                     c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName;
+                  const rawMapUrl = String(
+                    (c.usingBackupVenue ? c.backupVenueMapUrl : '') ||
+                      c.venueMapUrl ||
+                      venueMapFallback ||
+                      ''
+                  ).trim();
+                  const safeMapUrl = /^https?:\/\//i.test(rawMapUrl) ? rawMapUrl : '';
                   const dressCode = String(c.dressCode || '').trim();
                   const swatches = Array.isArray(c.dressColorSwatches)
                     ? c.dressColorSwatches.filter((s: any) => s && s.hex)
@@ -1640,8 +1952,10 @@ export const HostEventsTab = React.memo(function HostEventsTab({
                     String(c.poeticSubtitle || '').trim() ||
                       String(c.programNotes || '').trim() ||
                       String(c.mealTimings || '').trim() ||
-                      String(c.wayfindingNote || '').trim() ||
-                      String(c.fullAddress || '').trim() ||
+                      (permissions.showEventsDressCodeWayfinding &&
+                        (String(c.wayfindingNote || '').trim() ||
+                          String(c.fullAddress || '').trim() ||
+                          safeMapUrl)) ||
                       (Array.isArray(c.subRituals) && c.subRituals.length > 0)
                   );
                   const detailsOpen = Boolean(expandedDetailsIds[cid]);
@@ -1691,52 +2005,62 @@ export const HostEventsTab = React.memo(function HostEventsTab({
                             </div>
                           )}
 
-                          {(dressCode || swatches.length > 0) && (
-                            <div className="flex items-center gap-2 flex-wrap min-w-0">
-                              <Sparkles className="w-4 h-4 text-[#8C5A2B] shrink-0" />
-                              {dressCode && <span className="break-words">{dressCode}</span>}
-                              {swatches.length > 0 && (
-                                <span className="inline-flex items-center gap-1 shrink-0">
-                                  {swatches.slice(0, 5).map((sw: any, i: number) => (
-                                    <span
-                                      key={`${cid}-sw-${i}`}
-                                      title={sw.label || sw.hex}
-                                      className="w-3.5 h-3.5 rounded-full border border-black/15"
-                                      style={{ backgroundColor: String(sw.hex) }}
-                                    />
-                                  ))}
-                                </span>
-                              )}
-                            </div>
-                          )}
+                          {permissions.showEventsDressCodeWayfinding &&
+                            (dressCode || swatches.length > 0) && (
+                              <div className="flex items-center gap-2 flex-wrap min-w-0">
+                                <Sparkles className="w-4 h-4 text-[#8C5A2B] shrink-0" />
+                                {dressCode && <span className="break-words">{dressCode}</span>}
+                                {swatches.length > 0 && (
+                                  <span className="inline-flex items-center gap-1 shrink-0">
+                                    {swatches.slice(0, 5).map((sw: any, i: number) => (
+                                      <span
+                                        key={`${cid}-sw-${i}`}
+                                        title={sw.label || sw.hex}
+                                        className="w-3.5 h-3.5 rounded-full border border-black/15"
+                                        style={{ backgroundColor: String(sw.hex) }}
+                                      />
+                                    ))}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                         </div>
                       </div>
 
                       <div className="space-y-2.5 pt-1">
                         {/* Clickable Attendance Summary + Thin 3px Readiness Bar */}
-                        <button
-                          type="button"
-                          onClick={() => onOpenCeremonyGuests(cid)}
-                          className="w-full text-left rounded-xl bg-[#F4F1EA] border border-[#ECE7DD] p-2.5 space-y-1.5 hover:border-[#DECBB3] transition-colors cursor-pointer"
-                        >
-                          <div className="flex items-center justify-between gap-2 host-fs-meta host-tabular">
-                            <span className="font-semibold text-[#1C1917]">
-                              {stats.confirmedGuests} Going ·{' '}
-                              <span className="font-medium text-[#57534E]">
-                                {stats.pendingGuests} Pending
+                        {permissions.showEventsHeadcount && (
+                          <button
+                            type="button"
+                            disabled={!permissions.showGuestsTab}
+                            onClick={() => {
+                              if (permissions.showGuestsTab) onOpenCeremonyGuests(cid);
+                            }}
+                            className={`w-full text-left rounded-xl bg-[#F4F1EA] border border-[#ECE7DD] p-2.5 space-y-1.5 transition-colors ${
+                              permissions.showGuestsTab
+                                ? 'hover:border-[#DECBB3] cursor-pointer'
+                                : 'cursor-default'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 host-fs-meta host-tabular">
+                              <span className="font-semibold text-[#1C1917]">
+                                {stats.confirmedGuests} Going ·{' '}
+                                <span className="font-medium text-[#57534E]">
+                                  {stats.pendingGuests} Pending
+                                </span>
                               </span>
-                            </span>
-                            <span className="text-[#8C5A2B] font-semibold">
-                              {stats.readinessPct}%
-                            </span>
-                          </div>
-                          <div className="w-full h-[3px] rounded-full bg-[#E7E2D8] overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-[#047857]"
-                              style={{ width: `${Math.min(100, Math.max(0, stats.readinessPct))}%` }}
-                            />
-                          </div>
-                        </button>
+                              <span className="text-[#8C5A2B] font-semibold">
+                                {stats.readinessPct}%
+                              </span>
+                            </div>
+                            <div className="w-full h-[3px] rounded-full bg-[#E7E2D8] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#047857]"
+                                style={{ width: `${Math.min(100, Math.max(0, stats.readinessPct))}%` }}
+                              />
+                            </div>
+                          </button>
+                        )}
 
                         {/* Collapsible Planned Details (ONLY when populated in DB) */}
                         {hasPlannedDetails && (
@@ -1745,7 +2069,7 @@ export const HostEventsTab = React.memo(function HostEventsTab({
                               type="button"
                               onClick={() => toggleDetails(cid)}
                               aria-expanded={detailsOpen}
-                              className="w-full min-h-[36px] flex items-center justify-between gap-2 host-fs-meta font-semibold text-[#8C5A2B] cursor-pointer"
+                              className="w-full min-h-[44px] flex items-center justify-between gap-2 host-fs-meta font-semibold text-[#8C5A2B] cursor-pointer"
                             >
                               <span>Planned Details</span>
                               <ChevronDown
@@ -1766,17 +2090,30 @@ export const HostEventsTab = React.memo(function HostEventsTab({
                                     {c.mealTimings}
                                   </p>
                                 )}
-                                {c.wayfindingNote && (
+                                {permissions.showEventsDressCodeWayfinding && c.wayfindingNote && (
                                   <p>
                                     <span className="font-semibold text-[#1C1917]">Directions: </span>
                                     {c.wayfindingNote}
                                   </p>
                                 )}
-                                {c.fullAddress && (
+                                {permissions.showEventsDressCodeWayfinding && c.fullAddress && (
                                   <p>
                                     <span className="font-semibold text-[#1C1917]">Address: </span>
                                     {c.fullAddress}
                                   </p>
+                                )}
+                                {permissions.showEventsDressCodeWayfinding && safeMapUrl && (
+                                  <div className="pt-1">
+                                    <a
+                                      href={safeMapUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex min-h-[44px] px-3.5 rounded-xl bg-[#F5EFE6] border border-[#DECBB3] text-[#8C5A2B] host-fs-meta font-semibold items-center gap-1.5 hover:bg-[#EFE4D3] transition-colors"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{t('host_open_maps')}</span>
+                                    </a>
+                                  </div>
                                 )}
                                 {Array.isArray(c.subRituals) && c.subRituals.length > 0 && (
                                   <div className="pt-1 space-y-1">

@@ -56,15 +56,27 @@ export async function generateMetadata({
     };
   }
 
+  const coupleTitle = `${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`;
   return {
-    title: `${cover.coupleNames.partner1} & ${cover.coupleNames.partner2} — Wedding Invitation`,
+    title: `${coupleTitle} — Wedding Invitation`,
     description: `${cover.title} · ${cover.venueCity}`,
     manifest: manifestHref,
+    referrer: 'no-referrer',
     robots: { index: false, follow: false, nocache: true },
+    openGraph: {
+      title: `${coupleTitle} — Wedding Celebration`,
+      description: `Warmly celebrating in ${cover.venueCity}`,
+      type: 'website',
+    },
+    twitter: {
+      card: 'summary',
+      title: `${coupleTitle} — Wedding Celebration`,
+      description: `Warmly celebrating in ${cover.venueCity}`,
+    },
     appleWebApp: {
       capable: true,
       statusBarStyle: 'default',
-      title: `${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`,
+      title: coupleTitle,
     },
   };
 }

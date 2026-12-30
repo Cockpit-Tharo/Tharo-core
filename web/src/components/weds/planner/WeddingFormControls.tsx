@@ -4,10 +4,10 @@ import React, { useState } from 'react';
 import { Check, Palette, Plus, X } from 'lucide-react';
 
 export const WEDDING_SLATE_INPUT_CLASS =
-  'w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/[0.12] px-3 text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition';
+  'w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] px-3 text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition';
 
 export const WEDDING_SLATE_TEXTAREA_CLASS =
-  'w-full rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/[0.12] p-2.5 text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition';
+  'w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] p-2.5 text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition';
 
 export function pluralize(count: number, singular: string, plural?: string): string {
   return count === 1 ? singular : plural || `${singular}s`;
@@ -212,7 +212,7 @@ export function WeddingDressSwatchesEditor({
         {swatches.map((swatch, idx) => (
           <span
             key={`${swatch.label}-${swatch.hex}-${idx}`}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/90 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/12 text-slate-800 dark:text-zinc-100"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/12 text-slate-800 dark:text-zinc-100"
           >
             <span
               className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
@@ -247,7 +247,7 @@ export function WeddingDressSwatchesEditor({
               type="button"
               disabled={added || swatches.length >= 6}
               onClick={() => addSwatch(preset)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-medium bg-white/70 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer transition"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-medium bg-white dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#23252b] disabled:opacity-40 cursor-pointer transition"
             >
               <span
                 className="w-2.5 h-2.5 rounded-full border border-black/15"
@@ -269,7 +269,7 @@ export function WeddingDressSwatchesEditor({
               onClick={() => setPickerOpen((prev) => !prev)}
               aria-label="Pick custom dress code color"
               aria-expanded={pickerOpen}
-              className="tahoe-touch-target relative h-9 px-2.5 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/82 dark:bg-white/[0.06] inline-flex items-center gap-1.5 cursor-pointer shrink-0 hover:border-slate-400 dark:hover:border-slate-500 transition"
+              className="tahoe-touch-target relative h-9 px-2.5 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] inline-flex items-center gap-1.5 cursor-pointer shrink-0 hover:border-slate-400 dark:hover:border-slate-500 transition"
             >
               <span
                 className="w-4 h-4 rounded-md border border-black/15 dark:border-white/25 shrink-0"
