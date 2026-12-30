@@ -2226,3 +2226,27 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
   - `en.json` ↔ `hi.json`: **668 / 668 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 062 — 2026-12-31 — Households Toolbar De-Clutter, Caterer XLSX Move to Ceremonies & `Side` Cleanup
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside Wedding writable scope (`web/src/weds/lib/apiClient.ts`, `web/src/weds/locales/en.json`, `web/src/weds/locales/hi.json`, `PlannerHouseholdsTab.tsx`, `WeddingCeremoniesView.tsx`, `WEDDING_CHANGELOG.md`). **0 edits** to `web/src/app/weds/caterer/**`, `WeddingHostPortalTab.tsx`, `WeddingTeamHostsPanel.tsx`, `kernel-os/**`, Zone 1A, frozen Zone 1B (`web_theme`), or `.agents/rules/**`.
+- **Changes Delivered:**
+  1. **Authenticated Export Helper (`web/src/weds/lib/apiClient.ts`):**
+     - Added `weddingApiDownload(path, fallbackFileName)` using `credentials: 'include'`, `Content-Disposition` filename resolution, and error-body parsing without opening blank tabs on failure.
+  2. **`Households & CSV` Toolbar Consolidation & `Side` Rename (`PlannerHouseholdsTab.tsx`):**
+     - Replaced the 7-icon overflow menu with **`[ CSV & Export ▾ ]`** (`WeddingAnchoredPopover` grouped into `Import`: `Bulk Import CSV / Excel` & `Download Starter Template (.xlsx)`, and `Export`: `Full Household Export (.xlsx)`) and a unified brand-emerald **`[ + Add Household | ▾ ]`** split button (primary `+ Add Household`, chevron menu containing `Register Walk-In / Family +1`), both guarded with `isReadOnly`/`data-wedding-mutating="true"`, per-action `downloadingKey` lock + `downloadingLockRef`, and inline loading spinners.
+     - Removed the redundant `Invite Family Host` (`👤+`) toolbar action and its unused local state/drawer/handler (`invite_host`, keeping `Setup → Host Portal` untouched).
+     - Renamed `Side / Tier` column header → **`Side`** (and cleaned stray geography/invite tier wording in the Add Household modal copy).
+  3. **Caterer XLSX Export Moved Into Ceremonies Option 1B Popover (`WeddingCeremoniesView.tsx`):**
+     - Added **`Download Caterer Sheet (.xlsx)`** (*"Meal & dietary counts · Zero private IDs"*) to the `Caterer Kitchen Link` popover in both `Link On` and `Link Off` states (with spinner, in-flight lock, and zero status dots).
+  4. **Locale Parity (`en.json`, `hi.json`):**
+     - Added 22 matched English & Hindi keys (`690 / 690` total keys, `0` missing).
+- **Verification Results (Observed 2026-12-31):**
+  - Backend check (`plannerRoutes.ts:6209-6225`, `householdImportExportService.ts:2063-2105` read-only): verified `GET /exports/caterer?format=xlsx` enforces tenant scope and outputs aggregated dietary/beverage counts only with zero private guest ID/phone columns.
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
+  - `en.json` ↔ `hi.json`: **690 / 690 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.

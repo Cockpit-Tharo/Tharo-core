@@ -129,3 +129,68 @@ export async function weddingApiFetch<T = any>(
 
   throw new WeddingApiError('Request failed after retries.', 500);
 }
+
+/**
+ * Authenticated binary file download helper for Wedding OS exports (.xlsx / .csv).
+ * Uses `credentials: 'include'` (`wed_planner_sid` HttpOnly cookie), extracts filename
+ * from Content-Disposition when present, and avoids opening blank error browser tabs.
+ */
+export async function weddingApiDownload(
+  path: string,
+  fallbackFileName: string
+): Promise<{ fileName: string }> {
+  const normalizedPath = path.startsWith('/api/wedding')
+    ? path
+    : `/api/wedding${path.startsWith('/') ? path : `/${path}`}`;
+
+  const res = await fetch(normalizedPath, {
+    method: 'GET',
+    credentials: 'include',
+  });
+
+  if (!res.ok) {
+    let errorMessage = `Download failed (${res.status})`;
+    try {
+      const json = await res.json();
+      if (json?.error && typeof json.error === 'string') {
+        errorMessage = json.error;
+      }
+    } catch {
+      // Non-JSON error body
+    }
+    throw new WeddingApiError(errorMessage, res.status);
+  }
+
+  const disposition = res.headers.get('content-disposition') || '';
+  const utf8Match = /filename\*=UTF-8''([^;\n]+)/i.exec(disposition);
+  const plainMatch = /filename="?([^";\n]+)"?/i.exec(disposition);
+  let resolvedName = fallbackFileName;
+  if (utf8Match?.[1]) {
+    try {
+      resolvedName = decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      resolvedName = fallbackFileName;
+    }
+  } else if (plainMatch?.[1]) {
+    resolvedName = plainMatch[1].trim();
+  }
+
+  const blob = await res.blob();
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const objectUrl = window.URL.createObjectURL(blob);
+    try {
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = resolvedName;
+      anchor.rel = 'noopener noreferrer';
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } finally {
+      window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+    }
+  }
+
+  return { fileName: resolvedName };
+}

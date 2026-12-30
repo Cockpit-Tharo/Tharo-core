@@ -21,14 +21,17 @@ import {
   Pencil,
   BellOff,
   FileText,
+  FileSpreadsheet,
   Tag,
   Trash2,
   Plus,
   Sparkles,
   RotateCcw,
   AlertCircle,
+  ChevronDown,
+  Loader2,
 } from 'lucide-react';
-import { WEDDING_API_BASE, weddingApiFetch } from '@/weds/lib/apiClient';
+import { WEDDING_API_BASE, weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
 import {
   getHouseholdRsvpSummary,
   normalizeRsvpStatus,
@@ -36,6 +39,8 @@ import {
 import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
+import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   paginateSalonItems,
@@ -51,7 +56,6 @@ import {
   SalonToolbarBar,
   SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
-  SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
   useSalonFilterController,
@@ -141,7 +145,7 @@ interface PlannerHouseholdsTabProps {
   openIssuesCount?: number;
 }
 
-type DrawerPanel = 'inspector' | 'importer' | 'invite_host' | 'add_household' | 'walk_in' | 'host_requests' | 'ocr_review' | null;
+type DrawerPanel = 'inspector' | 'importer' | 'add_household' | 'walk_in' | 'host_requests' | 'ocr_review' | null;
 
 export function PlannerHouseholdsTab({
   wedding,
@@ -156,7 +160,14 @@ export function PlannerHouseholdsTab({
   onOpenIssues,
   openIssuesCount = 0,
 }: PlannerHouseholdsTabProps & { isRefreshing?: boolean }) {
+  const { t } = useWeddingLocale();
   const [localRefreshing, setLocalRefreshing] = useState(false);
+  const [csvMenuAnchorEl, setCsvMenuAnchorEl] = useState<HTMLElement | null>(null);
+  const [addMenuAnchorEl, setAddMenuAnchorEl] = useState<HTMLElement | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<'sample' | 'rsvp_answers' | null>(null);
+  const downloadingLockRef = useRef<string | null>(null);
+  const csvMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const addMenuChevronRef = useRef<HTMLButtonElement | null>(null);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [rsvpFilter, setRsvpFilter] = useState<string>('all');
@@ -236,12 +247,6 @@ export function PlannerHouseholdsTab({
   // CSV / XLSX Staging Import state
   const [stagedImport, setStagedImport] = useState<any | null>(null);
   const [importing, setImporting] = useState(false);
-
-  // Invite Host inline form
-  const [hostName, setHostName] = useState('');
-  const [hostPhone, setHostPhone] = useState('');
-  const [hostEmail, setHostEmail] = useState('');
-  const [hostSide, setHostSide] = useState<'bride' | 'groom' | 'both'>('both');
 
   // Manual Add Household inline form (WeddingPagedForm)
   const [newHhIsIndividual, setNewHhIsIndividual] = useState(false);
@@ -473,7 +478,43 @@ export function PlannerHouseholdsTab({
     setActiveDrawer(null);
     setInspectorEditMode(false);
     setTicketMemberIds([]);
+    setCsvMenuAnchorEl(null);
+    setAddMenuAnchorEl(null);
   }, [wedding?._id]);
+
+  const handleDownloadHouseholdSheet = async (kind: 'sample' | 'rsvp_answers') => {
+    if (!wedding?._id || downloadingLockRef.current) return;
+    downloadingLockRef.current = kind;
+    setDownloadingKey(kind);
+    setStatusMsg(null);
+    const slugSafe =
+      String(wedding?.subdomainSlug || wedding?.title || 'wedding')
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/^-|-$/g, '') || 'wedding';
+    const path =
+      kind === 'sample'
+        ? `/planner/weddings/${encodeURIComponent(wedding._id)}/households/import/sample?format=xlsx`
+        : `/planner/weddings/${encodeURIComponent(wedding._id)}/exports/rsvp_answers?format=xlsx`;
+    const fallbackFileName =
+      kind === 'sample'
+        ? `${slugSafe}-starter-guest-sheet.xlsx`
+        : `${slugSafe}-households-export.xlsx`;
+    try {
+      await weddingApiDownload(path, fallbackFileName);
+      setStatusMsg(
+        kind === 'sample'
+          ? t('msg_starter_template_downloaded')
+          : t('msg_household_export_downloaded')
+      );
+      setCsvMenuAnchorEl(null);
+    } catch (err: any) {
+      setStatusMsg(err?.message || t('msg_sheet_download_failed'));
+    } finally {
+      downloadingLockRef.current = null;
+      setDownloadingKey(null);
+    }
+  };
 
   const metrics = useMemo(() => {
     let confirmed = 0;
@@ -614,32 +655,6 @@ export function PlannerHouseholdsTab({
       setStatusMsg(err?.message || 'Commit failed');
     } finally {
       setImporting(false);
-    }
-  };
-
-  const handleInviteHost = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setActionBusy(true);
-    try {
-      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/hosts/invite`, {
-        method: 'POST',
-        body: JSON.stringify({
-          name: hostName.trim() || 'Family Host',
-          phone: hostPhone.trim() || undefined,
-          email: hostEmail.trim() || undefined,
-          hostSide,
-        }),
-      });
-      setStatusMsg(`Invited Host "${hostName || 'Family Host'}" — OTP login enabled on the wedding link`);
-      setHostName('');
-      setHostPhone('');
-      setHostEmail('');
-      setHostSide('both');
-      setActiveDrawer(null);
-    } catch (err: any) {
-      setStatusMsg(err?.message || 'Could not invite host');
-    } finally {
-      setActionBusy(false);
     }
   };
 
@@ -1059,7 +1074,6 @@ export function PlannerHouseholdsTab({
 
   const inspectorOpen =
     activeDrawer === 'importer' ||
-    activeDrawer === 'invite_host' ||
     activeDrawer === 'add_household' ||
     activeDrawer === 'walk_in' ||
     activeDrawer === 'host_requests' ||
@@ -1343,11 +1357,11 @@ export function PlannerHouseholdsTab({
       content: (
         <div className="space-y-1">
           <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-            Guest Geography Tier (Controls Travel &amp; Stay Prompts)
+            Guest Geography (Controls Travel &amp; Stay Prompts)
           </span>
           <SalonSegmentedControl
             layoutId="new-hh-origin"
-            ariaLabel="Guest geography tier"
+            ariaLabel="Guest geography"
             value={newHhOrigin}
             onChange={(v) => setNewHhOrigin(v as GuestOriginKey)}
             options={[
@@ -2007,84 +2021,47 @@ export function PlannerHouseholdsTab({
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
-              <SalonToolbarOverflowMenu
-                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                items={[
-                  ...(!isReadOnly
-                    ? [
-                        {
-                          id: 'walk-in-guest',
-                          label: 'Add Walk-In / +1',
-                          title: 'Register a Walk-In Guest or Family +1',
-                          icon: <Plus className="w-3.5 h-3.5 shrink-0" />,
-                          isActive: activeDrawer === 'walk_in',
-                          onClick: () => {
-                            setWalkInMode('new_walk_in');
-                            setWalkInTargetHhId('');
-                            setWalkInCeremonyIds(ceremonies.map((c) => String(c._id)));
-                            setActiveDrawer((prev) => (prev === 'walk_in' ? null : 'walk_in'));
-                          },
-                        },
-                        {
-                          id: 'sample-sheet',
-                          label: 'Download Sample Sheet',
-                          title: 'Download Starter Guest Sheet (.xlsx)',
-                          icon: <FileText className="w-3.5 h-3.5 shrink-0" />,
-                          onClick: () => {
-                            window.open(
-                              `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
-                                wedding._id
-                              )}/households/import/sample?format=xlsx`,
-                              '_blank'
-                            );
-                          },
-                        },
-                        {
-                          id: 'import-csv',
-                          label: 'Import CSV/XLSX',
-                          title: 'Bulk Import Households from CSV or Excel',
-                          icon: <Upload className="w-3.5 h-3.5 shrink-0" />,
-                          isActive: activeDrawer === 'importer',
-                          onClick: () =>
-                            setActiveDrawer((prev) => (prev === 'importer' ? null : 'importer')),
-                        },
-                        {
-                          id: 'invite-host',
-                          label: 'Invite Host',
-                          title: 'Invite Family Host to Portal',
-                          icon: <UserPlus className="w-3.5 h-3.5 shrink-0" />,
-                          isActive: activeDrawer === 'invite_host',
-                          onClick: () =>
-                            setActiveDrawer((prev) => (prev === 'invite_host' ? null : 'invite_host')),
-                        },
-                      ]
-                    : []),
-                  {
-                    id: 'export-caterer',
-                    label: 'Export Caterer XLSX',
-                    title: 'Download Caterer XLSX (Zero Private ID)',
-                    icon: <Download className="w-3.5 h-3.5 shrink-0" />,
-                    onClick: () => {
-                      window.open(
-                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/caterer?format=xlsx`,
-                        '_blank'
-                      );
-                    },
-                  },
-                  {
-                    id: 'export-rsvp-answers',
-                    label: 'Export RSVP & Answers XLSX',
-                    title: 'Download Full Household RSVP, Dietary, Travel & Custom Question Answers',
-                    icon: <Download className="w-3.5 h-3.5 shrink-0" />,
-                    onClick: () => {
-                      window.open(
-                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/rsvp_answers?format=xlsx`,
-                        '_blank'
-                      );
-                    },
-                  },
-                ]}
-              />
+              <button
+                ref={csvMenuBtnRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={Boolean(csvMenuAnchorEl)}
+                aria-controls={csvMenuAnchorEl ? 'households-csv-export-menu' : undefined}
+                aria-label={t('cta_csv_export')}
+                data-tahoe-tooltip={t('cta_csv_export')}
+                data-testid="households-csv-export-btn"
+                onClick={() => {
+                  const trigger = csvMenuBtnRef.current;
+                  if (!trigger) return;
+                  setAddMenuAnchorEl(null);
+                  setCsvMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+                }}
+                className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                  csvMenuAnchorEl
+                    ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white'
+                    : 'text-slate-800 dark:text-zinc-100'
+                }`}
+              >
+                {downloadingKey !== null ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
+                ) : (
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                )}
+                <span
+                  className={
+                    filterController.isToolbarCompact || filterController.isRightDocked
+                      ? 'hidden'
+                      : 'hidden sm:inline whitespace-nowrap'
+                  }
+                >
+                  {t('cta_csv_export')}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 shrink-0 ${
+                    csvMenuAnchorEl ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
               <SalonToolbarIconButton
                 icon={
                   <RefreshCw
@@ -2119,13 +2096,64 @@ export function PlannerHouseholdsTab({
                 items={[]}
               />
               {!isReadOnly && activeDrawer !== 'add_household' && (
-                <SalonToolbarPrimaryButton
-                  label="Add Household"
-                  mobileLabel="Add"
-                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
-                  icon={<UserPlus className="w-3.5 h-3.5" />}
-                  onClick={() => setActiveDrawer('add_household')}
-                />
+                <div
+                  data-testid="households-add-split-btn"
+                  className="inline-flex items-stretch h-8 rounded-xl bg-teal-700 dark:bg-teal-600 text-white shadow-2xs shrink-0"
+                >
+                  <button
+                    type="button"
+                    data-wedding-mutating="true"
+                    data-tahoe-tooltip={t('cta_add_household')}
+                    data-testid="households-add-primary-btn"
+                    onClick={() => {
+                      setAddMenuAnchorEl(null);
+                      setCsvMenuAnchorEl(null);
+                      setActiveDrawer('add_household');
+                    }}
+                    className={`tahoe-touch-target relative focus:z-10 h-8 ${
+                      filterController.isToolbarCompact || filterController.isRightDocked
+                        ? 'px-2.5'
+                        : 'px-3'
+                    } rounded-l-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-teal-800 dark:hover:bg-teal-700 transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60`}
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    {!(filterController.isToolbarCompact || filterController.isRightDocked) && (
+                      <>
+                        <span className="hidden sm:inline">{t('cta_add_household')}</span>
+                        <span className="sm:hidden">{t('cta_add_short')}</span>
+                      </>
+                    )}
+                  </button>
+                  <div aria-hidden="true" className="w-px self-stretch bg-white/25 shrink-0" />
+                  <button
+                    ref={addMenuChevronRef}
+                    type="button"
+                    data-wedding-mutating="true"
+                    aria-haspopup="menu"
+                    aria-expanded={Boolean(addMenuAnchorEl)}
+                    aria-controls={addMenuAnchorEl ? 'households-add-options-menu' : undefined}
+                    aria-label={t('tooltip_add_household_options')}
+                    data-tahoe-tooltip={t('tooltip_add_household_options')}
+                    data-testid="households-add-chevron-btn"
+                    onClick={() => {
+                      const trigger = addMenuChevronRef.current;
+                      if (!trigger) return;
+                      setCsvMenuAnchorEl(null);
+                      setAddMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+                    }}
+                    className={`tahoe-touch-target relative focus:z-10 h-8 w-8 [@media(pointer:coarse)]:min-w-[44px] rounded-r-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
+                      addMenuAnchorEl
+                        ? 'bg-teal-800 dark:bg-teal-700'
+                        : 'hover:bg-teal-800 dark:hover:bg-teal-700'
+                    }`}
+                  >
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        addMenuAnchorEl ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                </div>
               )}
             </div>
           </SalonToolbarBar>
@@ -2207,7 +2235,7 @@ export function PlannerHouseholdsTab({
                               />
                             </th>
                             <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Side / Tier
+                              {t('col_household_side')}
                             </th>
                             <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
@@ -2787,7 +2815,7 @@ export function PlannerHouseholdsTab({
                     Add Invited Household
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Set geography tier, Invite Tier &amp; seat cap across zero-scroll steps
+                    Set guest origin, ceremony access &amp; seat cap across zero-scroll steps
                   </p>
                 </div>
                 <button
@@ -2811,107 +2839,6 @@ export function PlannerHouseholdsTab({
                 submittingLabel="Saving"
                 isSubmitting={actionBusy}
                 submitDisabled={!newHhName.trim() || !newHhPhone.trim()}
-                bodyClassName="px-4 py-2"
-                footerClassName="!bg-transparent !border-t-0 px-4 py-3"
-              />
-            </div>
-          )}
-
-          {activeDrawer === 'invite_host' && (
-            <div className="flex flex-col flex-1 min-h-0">
-              <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Invite Family Host
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Grant OTP access to the Host Lounge for Bride or Groom parents
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close drawer"
-                  onClick={closeDrawer}
-                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
-                </button>
-              </div>
-              <WeddingPagedForm
-                resetKey={`invite-host-${activeDrawer}`}
-                blocks={[
-                  {
-                    id: 'invite-host-name',
-                    content: (
-                      <label className="block space-y-1">
-                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Host Name</span>
-                        <input
-                          type="text"
-                          required
-                          value={hostName}
-                          onChange={(e) => setHostName(e.target.value)}
-                          placeholder="e.g. Sharma Parents"
-                          className={WEDDING_SLATE_INPUT_CLASS}
-                        />
-                      </label>
-                    ),
-                  },
-                  {
-                    id: 'invite-host-phone',
-                    content: (
-                      <label className="block space-y-1">
-                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Phone (+91)</span>
-                        <input
-                          type="tel"
-                          value={hostPhone}
-                          onChange={(e) => setHostPhone(e.target.value)}
-                          placeholder="+919820000001"
-                          className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                        />
-                      </label>
-                    ),
-                  },
-                  {
-                    id: 'invite-host-side',
-                    content: (
-                      <label className="block space-y-1">
-                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Family Side</span>
-                        <SalonSelect
-                          aria-label="Host Family Side"
-                          value={hostSide}
-                          onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
-                          className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-                        >
-                          <option value="both">Both Families</option>
-                          <option value="bride">Bride Side</option>
-                          <option value="groom">Groom Side</option>
-                        </SalonSelect>
-                      </label>
-                    ),
-                  },
-                  {
-                    id: 'invite-host-email',
-                    content: (
-                      <label className="block space-y-1">
-                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Email (Optional)</span>
-                        <input
-                          type="email"
-                          value={hostEmail}
-                          onChange={(e) => setHostEmail(e.target.value)}
-                          placeholder="parents@family.com"
-                          className={WEDDING_SLATE_INPUT_CLASS}
-                        />
-                      </label>
-                    ),
-                  },
-                ]}
-                onSubmit={handleInviteHost}
-                onCancel={closeDrawer}
-                cancelLabel="Cancel"
-                submitLabel="Send Host Access"
-                submittingLabel="Sending"
-                isSubmitting={actionBusy}
-                submitDisabled={!hostName.trim() || (!hostPhone.trim() && !hostEmail.trim())}
                 bodyClassName="px-4 py-2"
                 footerClassName="!bg-transparent !border-t-0 px-4 py-3"
               />
@@ -2949,17 +2876,15 @@ export function PlannerHouseholdsTab({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      window.open(
-                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
-                          wedding._id
-                        )}/households/import/sample?format=xlsx`,
-                        '_blank'
-                      )
-                    }
-                    className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    disabled={downloadingKey !== null}
+                    onClick={() => void handleDownloadHouseholdSheet('sample')}
+                    className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    {downloadingKey === 'sample' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
                     <span>Sample (.xlsx)</span>
                   </button>
                   <button
@@ -4735,6 +4660,148 @@ export function PlannerHouseholdsTab({
         onConfirm={handleConfirmUnlinkMember}
         onCancel={() => setUnlinkConfirmTarget(null)}
       />
+
+      <WeddingAnchoredPopover
+        open={Boolean(csvMenuAnchorEl)}
+        anchorEl={csvMenuAnchorEl}
+        onClose={() => setCsvMenuAnchorEl(null)}
+        preferredPlacement="bottom-end"
+        mobileMode="popover"
+        showArrow
+        width={300}
+        maxHeight={380}
+        zIndex={270}
+        role="menu"
+        ariaLabel={t('cta_csv_export')}
+      >
+        <div id="households-csv-export-menu" className="p-2.5 space-y-1.5">
+          <div className="px-2 pt-0.5 pb-1">
+            <span className="text-[10.5px] font-semibold tracking-wide uppercase text-slate-500 dark:text-zinc-400">
+              {t('section_import')}
+            </span>
+          </div>
+          {!isReadOnly && (
+            <button
+              type="button"
+              role="menuitem"
+              data-wedding-mutating="true"
+              data-testid="households-menu-bulk-import-btn"
+              onClick={() => {
+                setCsvMenuAnchorEl(null);
+                setActiveDrawer((prev) => (prev === 'importer' ? null : 'importer'));
+              }}
+              className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors"
+            >
+              <Upload className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                  {t('cta_bulk_import_sheet')}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                  {t('sub_bulk_import_sheet')}
+                </div>
+              </div>
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={downloadingKey !== null}
+            data-testid="households-menu-starter-template-btn"
+            onClick={() => void handleDownloadHouseholdSheet('sample')}
+            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors disabled:opacity-55"
+          >
+            {downloadingKey === 'sample' ? (
+              <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+            )}
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                {t('cta_starter_template_xlsx')}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                {downloadingKey === 'sample'
+                  ? t('msg_downloading_sheet')
+                  : t('sub_starter_template_xlsx')}
+              </div>
+            </div>
+          </button>
+
+          <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/10 space-y-1">
+            <div className="px-2 pb-0.5">
+              <span className="text-[10.5px] font-semibold tracking-wide uppercase text-slate-500 dark:text-zinc-400">
+                {t('section_export')}
+              </span>
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={downloadingKey !== null}
+              data-testid="households-menu-full-export-btn"
+              onClick={() => void handleDownloadHouseholdSheet('rsvp_answers')}
+              className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors disabled:opacity-55"
+            >
+              {downloadingKey === 'rsvp_answers' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+              ) : (
+                <Download className="w-4 h-4 text-slate-700 dark:text-zinc-200 shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                  {t('cta_full_household_export_xlsx')}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                  {downloadingKey === 'rsvp_answers'
+                    ? t('msg_downloading_sheet')
+                    : t('sub_full_household_export_xlsx')}
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+      </WeddingAnchoredPopover>
+
+      <WeddingAnchoredPopover
+        open={Boolean(addMenuAnchorEl) && !isReadOnly}
+        anchorEl={addMenuAnchorEl}
+        onClose={() => setAddMenuAnchorEl(null)}
+        preferredPlacement="bottom-end"
+        mobileMode="popover"
+        showArrow
+        width={272}
+        maxHeight={240}
+        zIndex={270}
+        role="menu"
+        ariaLabel={t('tooltip_add_household_options')}
+      >
+        <div id="households-add-options-menu" className="p-2">
+          <button
+            type="button"
+            role="menuitem"
+            data-wedding-mutating="true"
+            data-testid="households-menu-walk-in-btn"
+            onClick={() => {
+              setAddMenuAnchorEl(null);
+              setWalkInMode('new_walk_in');
+              setWalkInTargetHhId('');
+              setWalkInCeremonyIds(ceremonies.map((c) => String(c._id)));
+              setActiveDrawer((prev) => (prev === 'walk_in' ? null : 'walk_in'));
+            }}
+            className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors"
+          >
+            <UserPlus className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                {t('cta_register_walk_in')}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                {t('sub_register_walk_in')}
+              </div>
+            </div>
+          </button>
+        </div>
+      </WeddingAnchoredPopover>
 
       <TahoeConfirmPopover
         open={Boolean(resetRsvpTarget)}
