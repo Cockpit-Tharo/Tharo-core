@@ -646,5 +646,10 @@
   "countdown_live_today": "Live today",
   "countdown_day_of": "Day {day} of {total}",
   "countdown_completed": "Completed",
-  "label_whatsapp_split_drawer": "WhatsApp Chats"
+  "label_whatsapp_split_drawer": "WhatsApp Chats",
+  "flip_clock_days_short": "D",
+  "flip_clock_hours_short": "H",
+  "flip_clock_mins_short": "M",
+  "flip_clock_secs_short": "S",
+  "flip_clock_aria_prefix": "Wedding countdown clock"
 }

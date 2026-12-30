@@ -646,5 +646,10 @@
   "countdown_live_today": "आज लाइव",
   "countdown_day_of": "दिन {day} / {total}",
   "countdown_completed": "संपन्न",
-  "label_whatsapp_split_drawer": "व्हाट्सएप चैट"
+  "label_whatsapp_split_drawer": "व्हाट्सएप चैट",
+  "flip_clock_days_short": "दि",
+  "flip_clock_hours_short": "घं",
+  "flip_clock_mins_short": "मि",
+  "flip_clock_secs_short": "से",
+  "flip_clock_aria_prefix": "विवाह काउंटडाउन घड़ी"
 }

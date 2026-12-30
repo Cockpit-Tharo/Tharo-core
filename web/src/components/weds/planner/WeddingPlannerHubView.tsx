@@ -34,65 +34,13 @@ import { WeddingReadOnlyGuard, pluralize } from './WeddingFormControls';
 import { WeddingHostPortalTab } from './WeddingHostPortalTab';
 import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
 import { WeddingContactsView } from './WeddingContactsView';
+import { WeddingFlipClock } from './WeddingFlipClock';
 import {
   doesHouseholdNeedRoom,
   isPickupBatchCompleted,
   normalizeCeremonyState,
   normalizeRsvpStatus,
 } from '../shared/weddingStatusCanonical';
-
-function computeWeddingCountdownLabel(
-  wedding: any,
-  nowMs: number
-): { label: string; tone: 'upcoming' | 'live' | 'completed' } | null {
-  if (!wedding) return null;
-  const rawStatus = String(wedding.lifecycleStatus || wedding.status || '').toLowerCase();
-  if (rawStatus === 'completed' || rawStatus === 'archived') {
-    return { label: 'Completed', tone: 'completed' };
-  }
-  if (!wedding.startDate) return null;
-  const tz = String(wedding.venueTimezone || 'Asia/Kolkata');
-  const toLocalDayNum = (val: string | number | Date): number | null => {
-    const d = val instanceof Date ? val : new Date(val);
-    if (Number.isNaN(d.getTime())) return null;
-    try {
-      const ymd = new Intl.DateTimeFormat('en-CA', {
-        timeZone: tz,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(d);
-      const [y, m, day] = ymd.split('-').map(Number);
-      if (!y || !m || !day) return null;
-      return Math.floor(Date.UTC(y, m - 1, day) / 86_400_000);
-    } catch {
-      return Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 86_400_000);
-    }
-  };
-
-  const todayDay = toLocalDayNum(nowMs);
-  const startDay = toLocalDayNum(wedding.startDate);
-  if (todayDay === null || startDay === null) return null;
-  const endDay = wedding.endDate ? toLocalDayNum(wedding.endDate) ?? startDay : startDay;
-  const safeEndDay = Math.max(startDay, endDay);
-
-  if (todayDay < startDay) {
-    const diff = startDay - todayDay;
-    return {
-      label: diff === 1 ? '1 day to go' : `${diff} days to go`,
-      tone: 'upcoming',
-    };
-  }
-  if (todayDay <= safeEndDay) {
-    const totalDays = safeEndDay - startDay + 1;
-    if (totalDays <= 1) return { label: 'Live today', tone: 'live' };
-    return {
-      label: `Day ${todayDay - startDay + 1} of ${totalDays}`,
-      tone: 'live',
-    };
-  }
-  return { label: 'Completed', tone: 'completed' };
-}
 
 export type WeddingPlannerSubTab =
   | 'dashboard'
@@ -219,19 +167,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const dashboardHeaderRef = useRef<HTMLElement>(null);
   const [dashboardHeaderHeight, setDashboardHeaderHeight] = useState(78);
 
-  useEffect(() => {
-    const el = dashboardHeaderRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const updateHeight = () => {
-      const h = Math.round(el.getBoundingClientRect().height);
-      if (h > 0) setDashboardHeaderHeight(h);
-    };
-    updateHeight();
-    const ro = new ResizeObserver(updateHeight);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [currentSubTab]);
-
   const showKpiWidgets = useSyncExternalStore(
     subscribeWidgetsStorage,
     () => {
@@ -271,6 +206,19 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const [themes, setThemes] = useState<any[]>([]);
   const [tonePacks, setTonePacks] = useState<any[]>([]);
   const [activeWeddingId, setActiveWeddingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const el = dashboardHeaderRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateHeight = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0) setDashboardHeaderHeight(h);
+    };
+    updateHeight();
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [currentSubTab, activeWeddingId]);
 
   // View-only Edit Access Request UI state
   const [editReqModalOpen, setEditReqModalOpen] = useState(false);
@@ -914,14 +862,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   };
 
-  // Reactive client clock for Dashboard countdown pill (avoids SSR/hydration mismatch)
-  const [countdownClockMs, setCountdownClockMs] = useState<number | null>(null);
-  useEffect(() => {
-    setCountdownClockMs(Date.now());
-    const timer = window.setInterval(() => setCountdownClockMs(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   // Greeting message matching Salon OS calm typography
   const greetingText = useMemo(() => {
     const hour = new Date().getHours();
@@ -1490,7 +1430,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     <div
       data-tahoe-tooltip-scope="true"
       data-wedding-surface="true"
-      className="relative flex-1 flex flex-col h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
+      className="@container/wedhub relative flex-1 flex flex-col h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
     >
       <TahoeDelegatedTooltips />
       <MotionConfig reducedMotion="user">
@@ -1499,7 +1439,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           ref={dashboardHeaderRef}
           className={
             currentSubTab === 'dashboard'
-              ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 salon-tahoe-header flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+              ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 salon-tahoe-header flex flex-col @[700px]/wedhub:flex-row @[700px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
               : 'px-3 sm:px-5 lg:px-6 pt-2.5 sm:pt-3 pb-1.5 sm:pb-2 bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0 shrink-0'
           }
         >
@@ -1626,32 +1566,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
           </div>
 
-          {currentSubTab === 'dashboard' && (() => {
-            const countdown =
-              countdownClockMs !== null
-                ? computeWeddingCountdownLabel(activeWedding, countdownClockMs)
-                : null;
-            if (!countdown) return null;
-            const toneClass =
-              countdown.tone === 'live'
-                ? 'bg-emerald-500/14 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
-                : countdown.tone === 'completed'
-                ? 'bg-slate-900/[0.05] dark:bg-white/[0.07] border-slate-200/80 dark:border-white/[0.10] text-slate-600 dark:text-zinc-300'
-                : 'bg-teal-500/10 border-teal-500/25 text-teal-800 dark:text-teal-300';
-            return (
-              <div className="flex items-center shrink-0">
-                <span
-                  data-testid="dashboard-wedding-countdown"
-                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-semibold tabular-nums whitespace-nowrap ${toneClass}`}
-                >
-                  {countdown.tone === 'live' && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
-                  )}
-                  <span>{countdown.label}</span>
-                </span>
-              </div>
-            );
-          })()}
+          {currentSubTab === 'dashboard' && activeWedding && (
+            <div className="flex items-center shrink-0 self-start @[700px]/wedhub:self-auto max-w-full">
+              <WeddingFlipClock wedding={activeWedding} isDarkMode={isDarkMode} />
+            </div>
+          )}
 
           {currentSubTab !== 'dashboard' && (() => {
             const tabHasKpiWidgets = [

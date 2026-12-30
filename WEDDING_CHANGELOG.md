@@ -2127,3 +2127,30 @@
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=15 files`)**.
   - Live `auto-cluster` code refs: **0**. KPI-free & frozen files modified: **0**.
   - `git diff --check`: **PASS (`EXIT=0`)**. `en.json` ↔ `hi.json`: **647 / 647 (`0` missing)**.
+
+---
+
+## Entry 058 — 2026-12-30 — Apple-Style Inverted Split-Flap Clock in Dashboard Header
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside Wedding writable scope (`web/src/components/weds/planner/WeddingFlipClock.module.css`, `web/src/components/weds/planner/WeddingFlipClock.tsx`, `web/src/components/weds/planner/WeddingPlannerHubView.tsx`, `web/src/weds/locales/en.json`, `web/src/weds/locales/hi.json`, `WEDDING_CHANGELOG.md`). **0 edits** to `kernel-os/**`, Zone 1A (`globals.css`, `tharo-platform.css`, `salon`, `salon_shell`), Zone 1B (`web_theme`), or `.agents/rules/**`.
+- **Changes Delivered:**
+  1. **3D Split-Flap Component & Scoped CSS (`WeddingFlipClock.tsx`, `WeddingFlipClock.module.css`):**
+     - Built a compact hardware-accelerated 4-layer CSS split-flap clock (`560ms` top fold `0→-90deg` + bottom unfold `90→0deg` with `perspective(320px)`, `backface-visibility: hidden`, 1% edge-on opacity gate at `±90deg`, exact `50%`/`200%` digit split alignment, subtle overhead/seam shading, micro-unit tags `D`/`H`/`M`/`S`, and `@media (prefers-reduced-motion: reduce)` `120ms` opacity fallback).
+     - **Inverted Polarity:** Renders matte dark bezel (`#242427→#131316`, `#f5f5f7` numerals, `#09090b` seam) in Light Mode, and brushed porcelain bezel (`#ffffff→#ececf0`, `#111113` numerals, `#d0d0d6` seam) in Dark Mode.
+     - **Timezone & Countdown Modes (`countdown` default + `live` prop):** Reads `activeWedding.startDate`, `endDate`, `venueTimezone` (default `'Asia/Kolkata'`), and `status`/`lifecycleStatus`. Displays `DD|HH|MM` (`>= 24h`, compact `19px`/`17px` sizing for `>= 100` days), ticking `HH|MM|SS` (`< 24h`), live green dot + `Live · Day X of Y` during active weddings, static `00|00|00` + `Completed · <Date>` for completed/past weddings, and `NaN`-safe fallback to live zoned `HH|MM|SS` if dates are missing/invalid.
+     - **Performance & Accessibility:** Pauses `1000ms` ticker while `document.hidden`, resyncs cleanly via `resyncSeq` on `visibilitychange` with zero burst flips, uses `role="timer"` + `aria-live="off"`, and keys `FlipDigitCard` cleanly by `${resetKey}` to eliminate initial/switch-wedding flicker.
+  2. **Dashboard Header Wiring (`WeddingPlannerHubView.tsx`):** Replaced Run 1's plain text countdown pill (`computeWeddingCountdownLabel` / `countdownClockMs`) with `<WeddingFlipClock wedding={activeWedding} isDarkMode={isDarkMode} />` inside an `@container/wedhub` header (`flex-col @[700px]/wedhub:flex-row`) so opening Pipo AI or WhatsApp Split Drawer at `1024px` wraps smoothly without crushing the greeting. Mounted strictly when `activeWedding` exists.
+  3. **Locales (`en.json`, `hi.json`):** Added 5 symmetric keys (`flip_clock_days_short`, `flip_clock_hours_short`, `flip_clock_mins_short`, `flip_clock_secs_short`, `flip_clock_aria_prefix`).
+- **Self-Audit Fixes Caught & Resolved:**
+  - Removed side-effecting `setTimeout` inside React 19 `setState` updater in `FlipDigitCard`, using explicit refs (`prevValueRef`, `flipSeqRef`) so StrictMode double-invocations never leak timers.
+  - Added 1% keyframe opacity gates at `±90deg` to prevent 1px Chromium/WebKit edge-on flap slivers.
+  - Scoped ticker `useEffect` dependencies to `[hasWedding, weddingKey]` instead of raw `wedding` object reference so background polls don't restart the clock interval.
+  - Added synchronous `key={`${resetKey}-idx`}` remount on `FlipDigitCard` so switching weddings never flashes 1 frame of old digits.
+  - Moved `dashboardHeaderRef` `ResizeObserver` `useEffect` below `activeWeddingId` declaration to resolve TDZ/TS2448/TS2454.
+- **Verification Results (Observed 2026-12-30):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=5 files`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**. `en.json` ↔ `hi.json`: **652 / 652 (`0` missing)**.
+  - Frozen zone check: **0** edits to `kernel-os/**`, Zone 1A, Zone 1B, or `.agents/rules/**`.
