@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Ban,
   Check,
@@ -86,13 +87,16 @@ import {
   getCeremonyStatusLabel,
   getCeremonyStatusTone,
   getWeddingStatusClass,
+  WEDDING_STATUS_TONE_CLASSES,
 } from './WeddingStatusTheme';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 
 interface WeddingCeremoniesViewProps {
   wedding: any;
   ceremonies: any[];
   households?: any[];
   catering: any;
+  headerWidgetSlot?: HTMLDivElement | null;
   isReadOnly?: boolean;
   isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
@@ -227,10 +231,12 @@ export function WeddingCeremoniesView({
   ceremonies,
   households = [],
   catering,
+  headerWidgetSlot,
   isReadOnly = false,
   isRefreshing = false,
   onRefresh,
 }: WeddingCeremoniesViewProps) {
+  const { t } = useWeddingLocale();
   const [localRefreshing, setLocalRefreshing] = useState(false);
   const venueTimezone = String(wedding?.venueTimezone || 'Asia/Kolkata');
   const [search, setSearch] = useState('');
@@ -268,6 +274,7 @@ export function WeddingCeremoniesView({
     customNote?: string;
   } | null>(null);
   const [catererBusy, setCatererBusy] = useState(false);
+  const [catererCopied, setCatererCopied] = useState(false);
   const [catererLinkState, setCatererLinkState] = useState<{
     enabled: boolean;
     token: string;
@@ -278,6 +285,8 @@ export function WeddingCeremoniesView({
     action: 'rotate' | 'disable';
     anchorEl: HTMLElement;
   } | null>(null);
+  const catererChevronRef = useRef<HTMLButtonElement | null>(null);
+  const catererCopyTimerRef = useRef<number | null>(null);
   const [householdPickerQuery, setHouseholdPickerQuery] = useState('');
 
   const [drawerMode, setDrawerMode] = useState<'view' | 'create' | 'edit' | null>(null);
@@ -357,11 +366,25 @@ export function WeddingCeremoniesView({
     setEditingId(null);
     setCatererMenuAnchorEl(null);
     setCatererConfirmTarget(null);
+    setCatererCopied(false);
+    if (catererCopyTimerRef.current) {
+      window.clearTimeout(catererCopyTimerRef.current);
+      catererCopyTimerRef.current = null;
+    }
     setDeleteTarget(null);
     setLiveConfirmTarget(null);
     setDelayPanelOpen(false);
     setNotice(null);
   }, [wedding?._id]);
+
+  useEffect(() => {
+    return () => {
+      if (catererCopyTimerRef.current) {
+        window.clearTimeout(catererCopyTimerRef.current);
+        catererCopyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const fullCatererUrl = useMemo(() => {
     if (!catererLinkState?.enabled || !catererLinkState?.sharePath) return '';
@@ -558,6 +581,17 @@ export function WeddingCeremoniesView({
     [isReadOnly, onRefresh, wedding?._id]
   );
 
+  const markCatererCopied = useCallback(() => {
+    setCatererCopied(true);
+    if (catererCopyTimerRef.current) {
+      window.clearTimeout(catererCopyTimerRef.current);
+    }
+    catererCopyTimerRef.current = window.setTimeout(() => {
+      setCatererCopied(false);
+      catererCopyTimerRef.current = null;
+    }, 1800);
+  }, []);
+
   const mutateCatererLink = useCallback(
     async (opts: { enabled?: boolean; rotateToken?: boolean; copyAfter?: boolean }) => {
       if (!wedding?._id || isReadOnly) return;
@@ -575,12 +609,18 @@ export function WeddingCeremoniesView({
             ...(opts.rotateToken ? { rotateToken: true } : {}),
           }),
         });
-        if (res?.token && res?.sharePath) {
-          setCatererLinkState({
-            enabled: Boolean(res.enabled),
-            token: String(res.token),
-            sharePath: String(res.sharePath),
-          });
+        if (typeof res?.enabled === 'boolean' || (res?.token && res?.sharePath)) {
+          setCatererLinkState((prev) =>
+            res?.token && res?.sharePath
+              ? {
+                  enabled: Boolean(res.enabled),
+                  token: String(res.token),
+                  sharePath: String(res.sharePath),
+                }
+              : prev
+              ? { ...prev, enabled: Boolean(res?.enabled) }
+              : null
+          );
         }
         const fullUrl = res?.sharePath
           ? `${window.location.origin}${res.sharePath}`
@@ -588,6 +628,7 @@ export function WeddingCeremoniesView({
         if (opts.copyAfter && fullUrl) {
           if (navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(fullUrl).catch(() => {});
+            markCatererCopied();
             setNotice(
               opts.rotateToken
                 ? 'Caterer link rotated and copied to clipboard'
@@ -611,18 +652,21 @@ export function WeddingCeremoniesView({
         setCatererBusy(false);
       }
     },
-    [isReadOnly, onRefresh, wedding?._id]
+    [isReadOnly, markCatererCopied, onRefresh, wedding?._id]
   );
 
   const copyActiveCatererLink = useCallback(async () => {
     if (!fullCatererUrl) {
-      await mutateCatererLink({ enabled: true, copyAfter: true });
+      if (!isReadOnly) {
+        await mutateCatererLink({ enabled: true, copyAfter: true });
+      }
       return;
     }
     setNotice(null);
     if (navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(fullCatererUrl);
+        markCatererCopied();
         setNotice('Caterer live meal-count link copied to clipboard');
       } catch {
         setNotice(`Caterer link ready: ${fullCatererUrl}`);
@@ -630,7 +674,7 @@ export function WeddingCeremoniesView({
     } else {
       setNotice(`Caterer link ready: ${fullCatererUrl}`);
     }
-  }, [fullCatererUrl, mutateCatererLink]);
+  }, [fullCatererUrl, isReadOnly, markCatererCopied, mutateCatererLink]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
@@ -1850,8 +1894,95 @@ export function WeddingCeremoniesView({
     householdPickerQuery,
   ]);
 
+  const isCatererHeaderPopoverOpen = Boolean(
+    catererMenuAnchorEl && catererChevronRef.current && catererMenuAnchorEl === catererChevronRef.current
+  );
+
+  const catererStatusBadgeClass = `inline-flex items-center justify-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold border whitespace-nowrap shrink-0 leading-tight ${
+    WEDDING_STATUS_TONE_CLASSES[fullCatererUrl ? 'emerald' : 'neutral']
+  }`;
+
+  const catererHeaderSplitPill = (
+    <div
+      data-testid="ceremonies-caterer-split-pill"
+      className="inline-flex items-stretch max-w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/[0.11] shadow-[0_1px_3px_rgba(15,23,42,0.05)] dark:shadow-none"
+    >
+      {fullCatererUrl ? (
+        <a
+          href={fullCatererUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => setCatererMenuAnchorEl(null)}
+          data-testid="ceremonies-caterer-open-btn"
+          data-tahoe-tooltip={t('cta_open_caterer_sheet')}
+          className="tahoe-touch-target relative focus:z-10 h-9 px-3 rounded-l-xl inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-zinc-100 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] active:bg-slate-900/[0.07] dark:active:bg-white/[0.10] transition-colors whitespace-nowrap min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+        >
+          <UtensilsCrossed className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+          <span className="truncate">{t('cta_open_caterer_sheet')}</span>
+          <ExternalLink className="w-3 h-3 text-slate-400 dark:text-zinc-400 shrink-0" />
+        </a>
+      ) : (
+        <button
+          type="button"
+          data-tahoe-popover-child={isCatererHeaderPopoverOpen ? 'true' : undefined}
+          onClick={() => {
+            const trigger = catererChevronRef.current;
+            if (!trigger) return;
+            setCatererMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+          }}
+          data-testid="ceremonies-caterer-open-btn"
+          data-tahoe-tooltip={t('msg_caterer_link_disabled_hint')}
+          className="tahoe-touch-target relative focus:z-10 h-9 px-3 rounded-l-xl inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 dark:text-zinc-500 hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] transition-colors whitespace-nowrap min-w-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+        >
+          <UtensilsCrossed className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+          <span className="truncate">{t('cta_open_caterer_sheet')}</span>
+          <ExternalLink className="w-3 h-3 opacity-50 shrink-0" />
+        </button>
+      )}
+      <div
+        aria-hidden="true"
+        className="w-px self-stretch bg-slate-200/85 dark:bg-white/[0.10] shrink-0"
+      />
+      <button
+        ref={catererChevronRef}
+        type="button"
+        disabled={catererBusy}
+        aria-haspopup="menu"
+        aria-expanded={isCatererHeaderPopoverOpen}
+        aria-controls={isCatererHeaderPopoverOpen ? 'ceremonies-caterer-popover-menu' : undefined}
+        aria-label={t('tooltip_caterer_link_actions')}
+        data-tahoe-tooltip={t('tooltip_caterer_link_actions')}
+        data-testid="ceremonies-caterer-chevron-btn"
+        onClick={() => {
+          const trigger = catererChevronRef.current;
+          if (!trigger) return;
+          setCatererMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+        }}
+        className={`tahoe-touch-target relative focus:z-10 h-9 w-9 [@media(pointer:coarse)]:min-w-[44px] rounded-r-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
+          isCatererHeaderPopoverOpen
+            ? 'bg-slate-900/[0.07] dark:bg-white/[0.12] text-slate-950 dark:text-white'
+            : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white'
+        }`}
+      >
+        <ChevronDown
+          className={`w-3.5 h-3.5 transition-transform duration-150 ${
+            isCatererHeaderPopoverOpen ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+    </div>
+  );
+
+  const headerSplitPillPortal =
+    headerWidgetSlot === undefined ? (
+      <div className="flex justify-end pb-1 shrink-0">{catererHeaderSplitPill}</div>
+    ) : headerWidgetSlot ? (
+      createPortal(catererHeaderSplitPill, headerWidgetSlot)
+    ) : null;
+
   return (
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+      {headerSplitPillPortal}
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
@@ -2065,71 +2196,6 @@ export function WeddingCeremoniesView({
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
-              {fullCatererUrl ? (
-                <div className="inline-flex items-center gap-1 shrink-0">
-                  {!filterController.isToolbarCompact && !filterController.isRightDocked && (
-                    <>
-                      <a
-                        href={fullCatererUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-tahoe-tooltip="Open Live Caterer Kitchen Sheet"
-                        className="tahoe-touch-target relative hidden md:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-teal-800 dark:text-teal-300 items-center gap-1.5 shrink-0"
-                      >
-                        <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
-                        <span>Open Caterer Sheet</span>
-                        <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => void copyActiveCatererLink()}
-                        data-tahoe-tooltip="Copy Caterer Link"
-                        className="tahoe-touch-target relative hidden xl:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 items-center gap-1.5 cursor-pointer shrink-0"
-                      >
-                        <Copy className="w-3.5 h-3.5 shrink-0" />
-                        <span>Copy Link</span>
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    disabled={catererBusy}
-                    aria-label="Caterer sheet actions"
-                    data-tahoe-tooltip="Caterer Sheet & Link Actions"
-                    onClick={(e) => {
-                      const target = e.currentTarget;
-                      setCatererMenuAnchorEl((prev) => (prev === target ? null : target));
-                    }}
-                    className={`tahoe-touch-target relative h-8 ${
-                      filterController.isToolbarCompact || filterController.isRightDocked
-                        ? 'px-2.5'
-                        : 'w-8 px-0'
-                    } rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50`}
-                  >
-                    {(filterController.isToolbarCompact || filterController.isRightDocked) ? (
-                      <>
-                        <UtensilsCrossed className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
-                        <span className="hidden sm:inline">Caterer</span>
-                      </>
-                    ) : (
-                      <MoreHorizontal className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                </div>
-              ) : (
-                !isReadOnly && (
-                  <button
-                    type="button"
-                    disabled={catererBusy}
-                    onClick={() => void mutateCatererLink({ enabled: true, copyAfter: true })}
-                    data-tahoe-tooltip="Enable & Copy Live Caterer Link"
-                    className="tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
-                  >
-                    <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden sm:inline">Enable Caterer Link</span>
-                  </button>
-                )
-              )}
               <SalonToolbarIconButton
                 icon={
                   <RefreshCw
@@ -2615,10 +2681,8 @@ export function WeddingCeremoniesView({
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                         Live Caterer Kitchen Sheet
                       </span>
-                      <span
-                        className={getWeddingStatusClass(fullCatererUrl ? 'emerald' : 'neutral')}
-                      >
-                        {fullCatererUrl ? 'Link On' : 'Link Off'}
+                      <span className={catererStatusBadgeClass}>
+                        {fullCatererUrl ? t('label_caterer_link_on') : t('label_caterer_link_off')}
                       </span>
                     </div>
                     {fullCatererUrl ? (
@@ -3070,87 +3134,129 @@ export function WeddingCeremoniesView({
           )}
         </WeddingSplitInspector>
         <WeddingAnchoredPopover
-          open={Boolean(catererMenuAnchorEl) && Boolean(fullCatererUrl)}
+          open={Boolean(catererMenuAnchorEl)}
           anchorEl={catererMenuAnchorEl}
           onClose={() => setCatererMenuAnchorEl(null)}
           preferredPlacement="bottom-end"
-          width={276}
+          mobileMode="popover"
+          showArrow
+          width={280}
           maxHeight={380}
           zIndex={270}
-          ariaLabel="Caterer kitchen link actions"
+          role="menu"
+          ariaLabel={t('title_caterer_kitchen_link')}
         >
-          <div className="p-2.5 space-y-1.5">
-            <div className="px-2 py-1 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/10 pb-2">
-              <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                Caterer Kitchen Link
+          <div id="ceremonies-caterer-popover-menu" className="p-2.5 space-y-1.5">
+            <div className="px-2 pt-1 pb-2 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/10">
+              <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                {t('title_caterer_kitchen_link')}
               </span>
-              <span className={getWeddingStatusClass('emerald')}>Live</span>
+              <span
+                data-testid="ceremonies-caterer-status-badge"
+                className={catererStatusBadgeClass}
+              >
+                {fullCatererUrl ? t('label_caterer_link_on') : t('label_caterer_link_off')}
+              </span>
             </div>
-            <a
-              href={fullCatererUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setCatererMenuAnchorEl(null)}
-              className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-between gap-2"
-            >
-              <span className="inline-flex items-center gap-2">
-                <UtensilsCrossed className="w-3.5 h-3.5" />
-                <span>Open Caterer Sheet</span>
-              </span>
-              <ExternalLink className="w-3.5 h-3.5 opacity-70" />
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                setCatererMenuAnchorEl(null);
-                void copyActiveCatererLink();
-              }}
-              className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center gap-2 cursor-pointer"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copy Link</span>
-            </button>
-            <a
-              href={catererWhatsAppHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setCatererMenuAnchorEl(null)}
-              className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-between gap-2"
-            >
-              <span className="inline-flex items-center gap-2">
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span>Share on WhatsApp</span>
-              </span>
-              <ExternalLink className="w-3 h-3 opacity-60" />
-            </a>
-            {!isReadOnly && (
-              <div className="pt-1 border-t border-slate-200/70 dark:border-white/10 space-y-1">
+            {fullCatererUrl ? (
+              <>
                 <button
                   type="button"
-                  disabled={catererBusy}
-                  onClick={() => {
-                    const anchor = catererMenuAnchorEl || document.body;
-                    setCatererMenuAnchorEl(null);
-                    setCatererConfirmTarget({ action: 'rotate', anchorEl: anchor });
-                  }}
-                  className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-500/10 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  role="menuitem"
+                  onClick={() => void copyActiveCatererLink()}
+                  data-testid="ceremonies-caterer-copy-btn"
+                  className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-between gap-2 cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Rotate Link</span>
+                  <span className="inline-flex items-center gap-2">
+                    {catererCopied ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span className={catererCopied ? 'text-emerald-700 dark:text-emerald-300' : ''}>
+                      {catererCopied ? t('label_link_copied') : t('cta_copy_link')}
+                    </span>
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  disabled={catererBusy}
-                  onClick={() => {
-                    const anchor = catererMenuAnchorEl || document.body;
-                    setCatererMenuAnchorEl(null);
-                    setCatererConfirmTarget({ action: 'disable', anchorEl: anchor });
-                  }}
-                  className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                <a
+                  href={catererWhatsAppHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  role="menuitem"
+                  onClick={() => setCatererMenuAnchorEl(null)}
+                  data-testid="ceremonies-caterer-whatsapp-link"
+                  className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-between gap-2"
                 >
-                  <Ban className="w-3.5 h-3.5" />
-                  <span>Disable Link</span>
-                </button>
+                  <span className="inline-flex items-center gap-2">
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>{t('cta_share_on_whatsapp')}</span>
+                  </span>
+                  <ExternalLink className="w-3 h-3 opacity-60" />
+                </a>
+                {!isReadOnly ? (
+                  <div className="pt-1 border-t border-slate-200/70 dark:border-white/10 space-y-1">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={catererBusy}
+                      data-wedding-mutating="true"
+                      data-testid="ceremonies-caterer-rotate-btn"
+                      onClick={() => {
+                        const anchor =
+                          catererMenuAnchorEl || catererChevronRef.current || document.body;
+                        setCatererMenuAnchorEl(null);
+                        setCatererConfirmTarget({ action: 'rotate', anchorEl: anchor });
+                      }}
+                      className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-500/10 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>{t('cta_rotate_link')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={catererBusy}
+                      data-wedding-mutating="true"
+                      data-testid="ceremonies-caterer-disable-btn"
+                      onClick={() => {
+                        const anchor =
+                          catererMenuAnchorEl || catererChevronRef.current || document.body;
+                        setCatererMenuAnchorEl(null);
+                        setCatererConfirmTarget({ action: 'disable', anchorEl: anchor });
+                      }}
+                      className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>{t('cta_disable_link')}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <p className="px-2 pt-1.5 border-t border-slate-200/70 dark:border-white/10 text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400">
+                    {t('msg_caterer_readonly_hint')}
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="space-y-2 pt-0.5">
+                <p className="px-2 text-[11.5px] leading-relaxed text-slate-500 dark:text-zinc-400">
+                  {isReadOnly
+                    ? t('msg_caterer_readonly_hint')
+                    : t('msg_caterer_link_disabled_hint')}
+                </p>
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={catererBusy}
+                    data-wedding-mutating="true"
+                    data-testid="ceremonies-caterer-enable-btn"
+                    onClick={() => void mutateCatererLink({ enabled: true })}
+                    className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <UtensilsCrossed className="w-3.5 h-3.5" />
+                    <span>{t('cta_enable_link')}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -3158,17 +3264,22 @@ export function WeddingCeremoniesView({
         <TahoeConfirmPopover
           open={Boolean(catererConfirmTarget)}
           anchorEl={catererConfirmTarget?.anchorEl}
+          preferredPlacement="bottom-end"
           title={
             catererConfirmTarget?.action === 'rotate'
-              ? 'Rotate Caterer Link?'
-              : 'Disable Caterer Link?'
+              ? t('title_rotate_caterer_link')
+              : t('title_disable_caterer_link')
           }
           description={
             catererConfirmTarget?.action === 'rotate'
-              ? 'The current caterer link will stop working immediately and any open kitchen screen will expire until you share the new link.'
-              : 'Any caterer or kitchen team currently using this link will lose access immediately on the next refresh.'
+              ? t('desc_rotate_caterer_link')
+              : t('desc_disable_caterer_link')
           }
-          confirmLabel={catererConfirmTarget?.action === 'rotate' ? 'Rotate Link' : 'Disable Link'}
+          confirmLabel={
+            catererConfirmTarget?.action === 'rotate'
+              ? t('cta_rotate_link')
+              : t('cta_disable_link')
+          }
           tone="danger"
           isBusy={catererBusy}
           onConfirm={() => {

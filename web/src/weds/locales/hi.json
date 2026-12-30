@@ -651,5 +651,21 @@
   "flip_clock_hours_short": "घं",
   "flip_clock_mins_short": "मि",
   "flip_clock_secs_short": "से",
-  "flip_clock_aria_prefix": "विवाह काउंटडाउन घड़ी"
+  "flip_clock_aria_prefix": "विवाह काउंटडाउन घड़ी",
+  "cta_open_caterer_sheet": "केटरर शीट खोलें",
+  "title_caterer_kitchen_link": "केटरर किचन लिंक",
+  "label_caterer_link_on": "लिंक चालू",
+  "label_caterer_link_off": "लिंक बंद",
+  "label_link_copied": "कॉपी हो गया",
+  "cta_share_on_whatsapp": "WhatsApp पर साझा करें",
+  "cta_rotate_link": "लिंक बदलें",
+  "cta_disable_link": "लिंक बंद करें",
+  "cta_enable_link": "लिंक चालू करें",
+  "tooltip_caterer_link_actions": "केटरर लिंक विकल्प",
+  "msg_caterer_link_disabled_hint": "किचन लिंक बंद है। बिना निजी संपर्क के लाइव भोजन संख्या साझा करने के लिए इसे चालू करें।",
+  "msg_caterer_readonly_hint": "केवल देखने की अनुमति — लिंक बदलने के लिए लीड प्लानर से अनुरोध करें।",
+  "title_rotate_caterer_link": "केटरर लिंक बदलें?",
+  "desc_rotate_caterer_link": "मौजूदा केटरर लिंक तुरंत बंद हो जाएगा और जब तक आप नया लिंक साझा नहीं करेंगे, खुला किचन पेज काम नहीं करेगा।",
+  "title_disable_caterer_link": "केटरर लिंक बंद करें?",
+  "desc_disable_caterer_link": "इस लिंक का उपयोग कर रही कोई भी केटरर या किचन टीम अगले रिफ्रेश पर तुरंत पहुँच खो देगी।"
 }

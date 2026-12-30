@@ -1563,7 +1563,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           )}
 
           {currentSubTab !== 'dashboard' &&
-            ['contacts', 'households', 'rooms', 'pickups'].includes(currentSubTab) && (
+            ['contacts', 'households', 'rooms', 'pickups', 'ceremonies'].includes(currentSubTab) && (
               <div
                 ref={setSubHeaderWidgetSlot}
                 data-testid="subheader-summary-widget-slot"
@@ -1897,6 +1897,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   ceremonies={ceremonies}
                   households={households}
                   catering={catering}
+                  headerWidgetSlot={subHeaderWidgetSlot}
                   isReadOnly={currentWeddingAccess === 'view'}
                   isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}

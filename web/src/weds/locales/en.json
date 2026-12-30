@@ -651,5 +651,21 @@
   "flip_clock_hours_short": "H",
   "flip_clock_mins_short": "M",
   "flip_clock_secs_short": "S",
-  "flip_clock_aria_prefix": "Wedding countdown clock"
+  "flip_clock_aria_prefix": "Wedding countdown clock",
+  "cta_open_caterer_sheet": "Open Caterer Sheet",
+  "title_caterer_kitchen_link": "Caterer Kitchen Link",
+  "label_caterer_link_on": "Link On",
+  "label_caterer_link_off": "Link Off",
+  "label_link_copied": "Copied",
+  "cta_share_on_whatsapp": "Share on WhatsApp",
+  "cta_rotate_link": "Rotate Link",
+  "cta_disable_link": "Disable Link",
+  "cta_enable_link": "Enable Link",
+  "tooltip_caterer_link_actions": "Caterer link options",
+  "msg_caterer_link_disabled_hint": "Kitchen link is off. Enable to share live meal counts without guest phone numbers.",
+  "msg_caterer_readonly_hint": "View-only access — ask a Lead Planner to update or rotate this link.",
+  "title_rotate_caterer_link": "Rotate Caterer Link?",
+  "desc_rotate_caterer_link": "The current caterer link will stop working immediately and any open kitchen screen will expire until you share the new link.",
+  "title_disable_caterer_link": "Disable Caterer Link?",
+  "desc_disable_caterer_link": "Any caterer or kitchen team currently using this link will lose access immediately on the next refresh."
 }

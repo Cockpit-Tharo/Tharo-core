@@ -2182,3 +2182,25 @@
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=8 files`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
   - Zero abbreviated labels, zero `<SalonKpiStrip` in upgraded views, zero edits to frozen/KPI-free files.
+
+---
+
+## Entry 060 — 2026-12-31 — Ceremonies Header Option 1B Caterer Link Split Pill & Plain Bento Status Badge
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside Wedding writable scope (`WeddingCeremoniesView.tsx`, `WeddingPlannerHubView.tsx`, `web/src/weds/locales/en.json`, `web/src/weds/locales/hi.json`, `WEDDING_CHANGELOG.md`). **0 edits** to `web/src/app/weds/caterer/**`, `kernel-os/**`, Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`), Zone 1B (`web_theme`), or `.agents/rules/**`.
+- **Changes Delivered:**
+  1. **Option 1B Split Pill in Ceremonies Top-Right Header (`WeddingPlannerHubView.tsx`, `WeddingCeremoniesView.tsx`):**
+     - Added `'ceremonies'` to `subHeaderWidgetSlot` so the split pill renders flush top-right opposite `Ceremonies & Timetable` (`@[780px]/wedhub`) and wraps cleanly beneath the title on compact viewports without horizontal clipping.
+     - Built the unified `rounded-xl` bento split pill (`bg-white dark:bg-[#17181b]`, 1px vertical hairline divider, `focus:z-10` focus rings, `.tahoe-touch-target` + `44px` coarse-pointer chevron hit target): left primary action opens the live Caterer Sheet in 1 click when enabled (`<a>`) or opens the popover to re-enable when disabled (`<button>`, preventing dead URL opens); right chevron trigger toggles `WeddingAnchoredPopover`.
+  2. **Table Toolbar Cleanup (`WeddingCeremoniesView.tsx`):**
+     - Removed all 3 Caterer buttons (`Open Caterer Sheet`, `Copy Link`, `Caterer` / `Enable Caterer Link` menu trigger) from the table toolbar, keeping the toolbar focused strictly on `[Filters] [Search] [Pagination] [↻] [List | Grid | Atlas] [+ Add Ceremony]`.
+  3. **Popover Menu, Plain Bento Status Badge & Locale Parity (`WeddingCeremoniesView.tsx`, `en.json`, `hi.json`):**
+     - Replaced `Live` pill inside `Caterer Kitchen Link` popover with a dotless, plain curved-cornered rectangular status badge (`rounded-md`, **`Link On`** / **`Link Off`** via `WEDDING_STATUS_TONE_CLASSES`) — zero status dots and zero collision with `Live` ceremony rows.
+     - Removed duplicate `Open Caterer Sheet` row from the popover; retained inline-feedback `Copy Link` (`Copied` state with timer cleanup), `Share on WhatsApp`, `Rotate Link`, and `Disable Link` / `Enable Link` with `TahoeConfirmPopover`, `WeddingReadOnlyGuard` (`data-wedding-mutating="true"`), and full `en.json` ↔ `hi.json` parity (`668` / `668` keys).
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
+  - `en.json` ↔ `hi.json`: **668 / 668 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.
+  - Backend check (`plannerRoutes.ts` read-only): confirmed `POST /weddings/:weddingId/caterer-link` enforces `access === 'edit'`, updates `catererLinkEnabled` & `catererLinkToken`, clears `wed:slug:*` cache, and returns fresh `sharePath`.
