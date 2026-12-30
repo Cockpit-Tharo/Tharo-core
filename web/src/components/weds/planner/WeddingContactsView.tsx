@@ -10,6 +10,7 @@ import {
   PanelLeftClose,
   Pencil,
   Plus,
+  RefreshCw,
   Send,
   Sparkles,
   Trash2,
@@ -31,6 +32,7 @@ import {
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -69,6 +71,8 @@ interface WeddingContactsViewProps {
   activeWedding: any | null;
   showKpiWidgets: boolean;
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
+  onRefresh?: () => Promise<void> | void;
   onPromotedToWedding?: () => Promise<void> | void;
   onNavigateHouseholds?: () => void;
 }
@@ -86,6 +90,8 @@ export function WeddingContactsView({
   activeWedding,
   showKpiWidgets,
   isReadOnly = false,
+  isRefreshing = false,
+  onRefresh,
   onPromotedToWedding,
   onNavigateHouseholds,
 }: WeddingContactsViewProps) {
@@ -1385,7 +1391,7 @@ export function WeddingContactsView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -1394,6 +1400,13 @@ export function WeddingContactsView({
                   activeCount={activeFilterCount}
                 />
               )}
+              <SalonToolbarSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search contacts, phone, or tag"
+                compact={filterController.isSearchCompact}
+                className="flex-1 min-w-0 max-w-[320px]"
+              />
               {!isReadOnly && filteredReadyCount > 0 && (
                 <button
                   type="button"
@@ -1404,13 +1417,7 @@ export function WeddingContactsView({
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
-              <SalonToolbarSearch
-                value={search}
-                onChange={setSearch}
-                placeholder="Search contacts, phone, or tag"
-                compact={filterController.isSearchCompact}
-              />
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={contacts.length}
                 currentPage={safePage}
@@ -1420,16 +1427,6 @@ export function WeddingContactsView({
               />
               <SalonToolbarOverflowMenu
                 compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                viewToggle={{
-                  layoutId: 'wedding-contacts-view',
-                  ariaLabel: 'Contacts layout',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ]),
-                }}
                 items={
                   !isReadOnly
                     ? [
@@ -1453,6 +1450,37 @@ export function WeddingContactsView({
                       ]
                     : []
                 }
+              />
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      loading || isRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh contacts"
+                title="Refresh contacts"
+                onClick={async () => {
+                  await Promise.all([
+                    loadContacts(),
+                    Promise.resolve(onRefresh ? onRefresh() : undefined),
+                  ]);
+                }}
+              />
+              <SalonToolbarOverflowMenu
+                compact={false}
+                viewToggle={{
+                  layoutId: 'wedding-contacts-view',
+                  ariaLabel: 'Contacts layout',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ]),
+                }}
+                items={[]}
               />
               {!isReadOnly && (selectedIds.length > 0 && activeWedding ? (
                 <SalonToolbarPrimaryButton

@@ -14,6 +14,7 @@ import {
   Pencil,
   PlayCircle,
   Plus,
+  RefreshCw,
   RotateCcw,
   Trash2,
   Users,
@@ -35,6 +36,7 @@ import {
   SalonListPagination,
   SalonSortableHeader,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -87,6 +89,7 @@ interface WeddingCeremoniesViewProps {
   catering: any;
   showKpiWidgets: boolean;
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
 }
 
@@ -120,8 +123,10 @@ export function WeddingCeremoniesView({
   catering,
   showKpiWidgets,
   isReadOnly = false,
+  isRefreshing = false,
   onRefresh,
 }: WeddingCeremoniesViewProps) {
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const venueTimezone = String(wedding?.venueTimezone || 'Asia/Kolkata');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -1818,7 +1823,7 @@ export function WeddingCeremoniesView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={860}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -1827,8 +1832,15 @@ export function WeddingCeremoniesView({
                   activeCount={activeFiltersCount}
                 />
               )}
+              <SalonToolbarSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search ceremony, venue, dress code"
+                compact={filterController.isSearchCompact}
+                className="flex-1 min-w-0 max-w-[320px]"
+              />
               {privacyFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold">
+                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold shrink-0">
                   <span>{privacyFilter === 'public' ? 'All Guests' : 'Selected Families'}</span>
                   <button
                     type="button"
@@ -1841,13 +1853,7 @@ export function WeddingCeremoniesView({
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
-              <SalonToolbarSearch
-                value={search}
-                onChange={setSearch}
-                placeholder="Search ceremony, venue, dress code"
-                compact={filterController.isSearchCompact}
-              />
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filtered.length}
                 currentPage={safePage}
@@ -1857,16 +1863,6 @@ export function WeddingCeremoniesView({
               />
               <SalonToolbarOverflowMenu
                 compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                viewToggle={{
-                  layoutId: 'wedding-ceremonies-view',
-                  ariaLabel: 'Ceremonies layout',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ]),
-                }}
                 items={[
                   {
                     id: 'copy-caterer-link',
@@ -1878,6 +1874,39 @@ export function WeddingCeremoniesView({
                     },
                   },
                 ]}
+              />
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      isRefreshing || localRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh ceremonies"
+                title="Refresh ceremonies"
+                onClick={async () => {
+                  setLocalRefreshing(true);
+                  try {
+                    await Promise.resolve(onRefresh());
+                  } finally {
+                    setLocalRefreshing(false);
+                  }
+                }}
+              />
+              <SalonToolbarOverflowMenu
+                compact={false}
+                viewToggle={{
+                  layoutId: 'wedding-ceremonies-view',
+                  ariaLabel: 'Ceremonies layout',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ]),
+                }}
+                items={[]}
               />
               {!isReadOnly && drawerMode !== 'create' && (
                 <SalonToolbarPrimaryButton

@@ -13,6 +13,7 @@ import {
   PanelLeftClose,
   Pencil,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
   X,
@@ -45,6 +46,7 @@ import {
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -190,6 +192,7 @@ interface WeddingPortfolioViewProps {
   onSelectWedding: (weddingId: string) => void;
   onWeddingCreated?: (wedding: any) => void;
   onRefresh: () => Promise<void> | void;
+  isRefreshing?: boolean;
   onNavigateSubTab: (subTab: string) => void;
 }
 
@@ -217,6 +220,7 @@ export function WeddingPortfolioView({
   onSelectWedding,
   onWeddingCreated,
   onRefresh,
+  isRefreshing = false,
 }: WeddingPortfolioViewProps) {
   const isAgencySuperAdmin = Boolean(
     currentUser && (currentUser.agencyRole || '') === 'super_admin'
@@ -239,6 +243,7 @@ export function WeddingPortfolioView({
   const [showAdvancedSlug, setShowAdvancedSlug] = useState(false);
   const [showRoleSelector, setShowRoleSelector] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
     wedding: any;
@@ -2056,7 +2061,7 @@ export function WeddingPortfolioView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={840}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterCtrl.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterCtrl.mode !== 'docked' && filterCtrl.isOverlayOpen}
@@ -2065,14 +2070,15 @@ export function WeddingPortfolioView({
                   activeCount={activeFilterCount}
                 />
               )}
-            </div>
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
                 compact={filterCtrl.isSearchCompact}
                 placeholder="Search couple, hashtag, city, slug"
+                className="flex-1 min-w-0 max-w-[320px]"
               />
+            </div>
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
               <div className={viewMode === 'grid' ? 'hidden md:flex items-center' : 'flex items-center'}>
                 <SalonListPagination
                   totalItems={filtered.length}
@@ -2084,8 +2090,27 @@ export function WeddingPortfolioView({
                   atlasClusterCount={new Set(atlasWeddingItems.map((i) => i.domainGroup)).size}
                 />
               </div>
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      isRefreshing || localRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh weddings"
+                title="Refresh weddings"
+                onClick={async () => {
+                  setLocalRefreshing(true);
+                  try {
+                    await Promise.resolve(onRefresh());
+                  } finally {
+                    setLocalRefreshing(false);
+                  }
+                }}
+              />
               <SalonToolbarOverflowMenu
-                compact={filterCtrl.isToolbarCompact || filterCtrl.isRightDocked ? true : undefined}
+                compact={false}
                 viewToggle={{
                   layoutId: 'wedding-portfolio-view',
                   ariaLabel: 'Weddings layout',

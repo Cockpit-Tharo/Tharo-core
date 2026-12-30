@@ -16,6 +16,7 @@ import {
   MapPin,
   MousePointerClick,
   Palette,
+  RefreshCw,
   Save,
   Send,
   ShieldCheck,
@@ -86,6 +87,8 @@ interface PlannerThemeDesignTabProps {
   themes?: any[];
   tonePacks: any[];
   showKpiWidgets?: boolean;
+  isRefreshing?: boolean;
+  onRefresh?: () => Promise<void> | void;
   onPublished: () => Promise<void> | void;
 }
 
@@ -199,8 +202,11 @@ export function PlannerThemeDesignTab({
   themes = [],
   tonePacks,
   showKpiWidgets = true,
+  isRefreshing = false,
+  onRefresh,
   onPublished,
 }: PlannerThemeDesignTabProps) {
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const [inviteHeroMode, setInviteHeroMode] = useState<'video' | 'image_carousel' | 'web_theme'>(() => {
     if (wedding.inviteHeroMode === 'video' || wedding.inviteHeroMode === 'image_carousel' || wedding.inviteHeroMode === 'web_theme') {
       return wedding.inviteHeroMode;
@@ -855,6 +861,24 @@ export function PlannerThemeDesignTab({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={async () => {
+                setLocalRefreshing(true);
+                try {
+                  await Promise.resolve(onRefresh());
+                } finally {
+                  setLocalRefreshing(false);
+                }
+              }}
+              aria-label="Refresh theme studio"
+              data-tahoe-tooltip="Refresh"
+              className="tahoe-touch-target relative h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || localRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
           {wedding?.subdomainSlug && (
             <>
               <button

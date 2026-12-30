@@ -15,6 +15,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
@@ -188,6 +189,7 @@ export interface WeddingHostPortalTabProps {
   wedding: any;
   host: string;
   isSetupReadOnly: boolean;
+  isRefreshing?: boolean;
   onRequestLeadControl?: () => Promise<void> | void;
   onRefresh: () => Promise<void> | void;
 }
@@ -196,9 +198,11 @@ export function WeddingHostPortalTab({
   wedding,
   host,
   isSetupReadOnly,
+  isRefreshing = false,
   onRequestLeadControl,
   onRefresh,
 }: WeddingHostPortalTabProps) {
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const weddingId = String(wedding?._id || '');
   const hostPortalUrl = wedding?.subdomainSlug
     ? buildWeddingAbsoluteUrl(String(wedding.subdomainSlug), 'host')
@@ -588,6 +592,22 @@ export function WeddingHostPortalTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={async () => {
+              setLocalRefreshing(true);
+              try {
+                await Promise.all([loadHosts(), Promise.resolve(onRefresh())]);
+              } finally {
+                setLocalRefreshing(false);
+              }
+            }}
+            aria-label="Refresh host portal data"
+            data-tahoe-tooltip="Refresh"
+            className="tahoe-touch-target h-9 w-9 rounded-xl salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || localRefreshing || loading ? 'animate-spin' : ''}`} />
+          </button>
           <button
             type="button"
             disabled={!hostPortalUrl}

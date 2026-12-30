@@ -18,6 +18,7 @@ import {
   PanelLeftClose,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
   Unlock,
   Upload,
@@ -40,6 +41,7 @@ import {
   SalonListPagination,
   SalonSortableHeader,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -84,6 +86,7 @@ export interface WeddingRoomsViewProps {
   households: any[];
   showKpiWidgets?: boolean;
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
   onOpenIssues?: (roomId?: string) => void;
   openIssuesCount?: number;
@@ -155,11 +158,13 @@ export function WeddingRoomsView({
   households,
   showKpiWidgets = true,
   isReadOnly = false,
+  isRefreshing = false,
   onRefresh,
   onOpenIssues,
   openIssuesCount = 0,
 }: WeddingRoomsViewProps) {
   const [busy, setBusy] = useState(false);
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -1632,7 +1637,7 @@ export function WeddingRoomsView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -1641,11 +1646,18 @@ export function WeddingRoomsView({
                   activeCount={activeFiltersCount + (sortBy !== 'room' ? 1 : 0)}
                 />
               )}
+              <SalonToolbarSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search room, hotel, family"
+                compact={filterController.isSearchCompact}
+                className="flex-1 min-w-0 max-w-[300px]"
+              />
               {onOpenIssues && (
                 <button
                   type="button"
                   onClick={() => onOpenIssues()}
-                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums ${
+                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums shrink-0 ${
                     openIssuesCount > 0
                       ? 'bg-amber-500/15 border-amber-500/35 text-amber-900 dark:text-amber-200'
                       : 'border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200'
@@ -1656,7 +1668,7 @@ export function WeddingRoomsView({
                 </button>
               )}
               {statusFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize">
+                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize shrink-0">
                   <span>{statusFilter === 'draft' ? 'Hidden' : statusFilter === 'published' ? 'Visible' : statusFilter === 'allocated' ? 'Allocated' : statusFilter.replace(/_/g, ' ')}</span>
                   <button
                     type="button"
@@ -1670,13 +1682,7 @@ export function WeddingRoomsView({
               )}
             </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
-              <SalonToolbarSearch
-                value={search}
-                onChange={setSearch}
-                placeholder="Search room, hotel, family"
-                compact={filterController.isSearchCompact}
-              />
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filteredRooms.length}
                 currentPage={safePage}
@@ -1687,16 +1693,6 @@ export function WeddingRoomsView({
               <SalonToolbarOverflowMenu
                 compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 label="Room actions"
-                viewToggle={{
-                  value: viewMode,
-                  layoutId: 'wedding-rooms-view',
-                  ariaLabel: 'Switch rooms layout',
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
-                  ]),
-                }}
                 items={[
                   ...(!isReadOnly && rooms.length > 0
                     ? [
@@ -1784,6 +1780,40 @@ export function WeddingRoomsView({
                     onClick: handleDownloadSampleSheet,
                   },
                 ]}
+              />
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      isRefreshing || localRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh rooms"
+                title="Refresh rooms"
+                onClick={async () => {
+                  setLocalRefreshing(true);
+                  try {
+                    await Promise.resolve(onRefresh());
+                  } finally {
+                    setLocalRefreshing(false);
+                  }
+                }}
+              />
+              <SalonToolbarOverflowMenu
+                compact={false}
+                label="Rooms layout"
+                viewToggle={{
+                  value: viewMode,
+                  layoutId: 'wedding-rooms-view',
+                  ariaLabel: 'Switch rooms layout',
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
+                  ]),
+                }}
+                items={[]}
               />
               {!isReadOnly && drawerMode !== 'add_range' && (
                 <SalonToolbarPrimaryButton
