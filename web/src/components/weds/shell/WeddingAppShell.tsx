@@ -1426,6 +1426,7 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
           isDarkMode={isDarkMode}
           activeTab={activeTab}
           isMobileChat={isMobileChatThreadOpen}
+          isRightDrawerOccupied={isPipoOpen || isEffectiveWhatsAppDrawerOpen || isIssuesOpen}
           suggestions={suggestionsEngine.popupQueue}
           pageGuide={suggestionsEngine.currentPageGuide}
           frictionSignal={frictionSignal}

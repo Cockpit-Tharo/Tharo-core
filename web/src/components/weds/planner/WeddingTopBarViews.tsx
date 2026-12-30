@@ -1,6 +1,7 @@
 'use client';
 
 import './WeddingPlannerDarkSurfaces.css';
+import suggestionGlassStyles from '../shell/WeddingNextStepPopup.module.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -3352,8 +3353,10 @@ export function WeddingSuggestionsView({
                 </p>
               </div>
             </div>
-            <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/75 dark:border-amber-500/20 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 md:max-w-[300px] shrink-0">
-              <span className="font-semibold">Tip: </span>
+            <div
+              className={`${suggestionGlassStyles.surfaceTip} rounded-xl px-3.5 py-2.5 text-xs text-slate-700 dark:text-zinc-200 md:max-w-[300px] shrink-0 leading-relaxed`}
+            >
+              <span className="font-semibold text-slate-900 dark:text-white">Tip: </span>
               {resolvedPageGuide.whenStuckHint}
             </div>
           </div>

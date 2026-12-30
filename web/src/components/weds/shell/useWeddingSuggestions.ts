@@ -595,7 +595,7 @@ export function useWeddingSuggestions({
         statusText:
           (wm?.draftRooms ?? 0) > 0
             ? `${wm?.draftRooms} hidden from guests`
-            : 'All visible to guests',
+            : 'All shared with guests',
         isReady: (wm?.draftRooms ?? 0) === 0,
         targetTab: 'wedding_os',
         weddingSubTab: 'rooms',
@@ -643,8 +643,8 @@ export function useWeddingSuggestions({
         phase: 'before',
         contextLabel: 'Hidden from Guests',
         category: 'Contacts',
-        title: `Show Assigned Rooms to Guests (${wm.draftRooms} Draft Suite${wm.draftRooms === 1 ? '' : 's'})`,
-        description: 'Rooms assigned in draft stay hidden from guest portals until you publish them to checked-in/arriving families.',
+        title: `Share Assigned Rooms with Guests (${wm.draftRooms} Hidden Suite${wm.draftRooms === 1 ? '' : 's'})`,
+        description: 'Rooms marked Assigned (Hidden) stay private on guest portals until you set them to Shared for arriving families.',
         actionLabel: 'Open Rooms Studio',
         targetTab: 'wedding_os',
         weddingSubTab: 'rooms',
@@ -810,7 +810,7 @@ export function useWeddingSuggestions({
           {
             id: 'wed_pb_3',
             stage: 'During',
-            title: 'Import families & assign Invite Tiers',
+            title: 'Import families & configure ceremony access',
             detail: `${wm?.householdsCount ?? 0} households staged in ${wm?.weddingTitle || 'Studio'}.`,
             actionLabel: 'Open Households',
             targetTab: 'wedding_os',
@@ -845,8 +845,8 @@ export function useWeddingSuggestions({
           {
             id: 'wed_rc_3',
             stage: 'After',
-            title: 'Make assigned rooms visible to guests',
-            detail: `${wm?.publishedRooms ?? 0} visible to guests · ${wm?.draftRooms ?? 0} hidden in draft.`,
+            title: 'Share assigned rooms with guests',
+            detail: `${wm?.publishedRooms ?? 0} shared with guests · ${wm?.draftRooms ?? 0} assigned (hidden).`,
             actionLabel: 'Open Rooms',
             targetTab: 'wedding_os',
             weddingSubTab: 'rooms',

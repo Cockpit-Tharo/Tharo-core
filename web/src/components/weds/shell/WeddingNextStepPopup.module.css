@@ -1,0 +1,266 @@
+/* Scoped Wedding OS Apple Liquid Glass styles matching Dashboard sticky header (.salon-tahoe-header) */
+
+.popupWrapper {
+  position: relative;
+}
+
+/* Invisible diagonal corner bridge preventing hover loss while moving onto corner dismiss button */
+.popupWrapper::before {
+  content: '';
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  z-index: 0;
+  pointer-events: auto;
+}
+
+/*
+ * Exact Dashboard Header Apple Liquid Glass Material:
+ * - Light: rgba(242, 246, 251, 0.70) + vertical white specular gloss + blur(34px) saturate(168%) brightness(1.04)
+ * - Dark: Neutral Obsidian rgba(20, 21, 26, 0.74) (#14151a) + dark sheen + crisp white specular rim
+ * Note: -webkit-backdrop-filter precedes backdrop-filter for LightningCSS Chromium preservation.
+ */
+.surfaceGlass {
+  background-color: rgba(242, 246, 251, 0.70);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.03) 48%,
+    rgba(226, 234, 244, 0.10) 100%
+  );
+  -webkit-backdrop-filter: blur(34px) saturate(168%) brightness(1.04);
+  backdrop-filter: blur(34px) saturate(168%) brightness(1.04);
+  transform: translateZ(0);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -1px 0 rgba(180, 195, 210, 0.16),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    0 14px 34px rgba(40, 55, 75, 0.12);
+}
+
+:global(.dark) .surfaceGlass {
+  background-color: rgba(20, 21, 26, 0.74);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(255, 255, 255, 0.015) 48%,
+    rgba(8, 10, 16, 0.14) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.34),
+    0 0 0 1px rgba(0, 0, 0, 0.24),
+    0 16px 40px rgba(0, 0, 0, 0.48);
+}
+
+/* Nested Page Guide Tip Box on Suggestions Hub (neutral frosted surface without nested blur inside cards) */
+.surfaceTip {
+  background-color: rgba(242, 246, 251, 0.78);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  -webkit-backdrop-filter: blur(28px) saturate(168%) brightness(1.03);
+  backdrop-filter: blur(28px) saturate(168%) brightness(1.03);
+  border: 1px solid rgba(255, 255, 255, 0.80);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.90),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    0 4px 14px rgba(40, 55, 75, 0.06);
+}
+
+:global(.dark) .surfaceTip {
+  background-color: rgba(20, 21, 26, 0.76);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.015) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 6px 18px rgba(0, 0, 0, 0.34);
+}
+
+/* Floating Specular Frosted Close Pill (Sibling above .surfaceGlass) */
+.pillGlass {
+  background-color: rgba(242, 246, 251, 0.88);
+  -webkit-backdrop-filter: blur(20px) saturate(168%) brightness(1.03);
+  backdrop-filter: blur(20px) saturate(168%) brightness(1.03);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
+.pillGlass:hover {
+  background-color: rgba(255, 255, 255, 0.96);
+  border-color: rgba(255, 255, 255, 0.98);
+}
+
+:global(.dark) .pillGlass {
+  background-color: rgba(26, 27, 34, 0.88);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 14px rgba(0, 0, 0, 0.44);
+}
+
+:global(.dark) .pillGlass:hover {
+  background-color: rgba(38, 40, 49, 0.94);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+/* Inner step cards inside floating guide (no nested backdrop-filter so glass scroll stays 60fps) */
+.stepCard {
+  background-color: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+:global(.dark) .stepCard {
+  background-color: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Secondary frosted control pills inside card */
+.subtleAction {
+  background-color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.subtleAction:hover {
+  background-color: rgba(255, 255, 255, 0.95);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+:global(.dark) .subtleAction {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:global(.dark) .subtleAction:hover {
+  background-color: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+/* Stationary Corner Dismiss Button (zero scale/translation jump on hover) */
+.cornerDismiss {
+  opacity: 0.94;
+  transform: none;
+  transition:
+    opacity 120ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.cornerDismiss:hover,
+.cornerDismiss:focus-visible {
+  opacity: 1;
+}
+
+/* Expanded invisible hit region: 44px on coarse touch, 32px on fine pointer desktop */
+.cornerDismiss::after {
+  content: '';
+  position: absolute;
+  inset: -11px;
+  border-radius: 9999px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cornerDismiss::after {
+    inset: -5px;
+  }
+}
+
+/* Fallback 1: Browsers without backdrop-filter support */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .surfaceGlass,
+  .surfaceTip {
+    background-image: none;
+    background-color: rgba(244, 247, 252, 0.97);
+  }
+
+  :global(.dark) .surfaceGlass,
+  :global(.dark) .surfaceTip {
+    background-image: none;
+    background-color: rgba(20, 21, 26, 0.97);
+  }
+
+  .pillGlass {
+    background-color: rgba(248, 250, 252, 0.98);
+  }
+
+  :global(.dark) .pillGlass {
+    background-color: rgba(28, 30, 38, 0.98);
+  }
+}
+
+/* Fallback 2: Accessibility Reduce Transparency & Increase Contrast */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .surfaceGlass,
+  .surfaceTip,
+  .pillGlass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-image: none;
+  }
+
+  .surfaceGlass,
+  .surfaceTip {
+    background-color: #ffffff;
+    border-color: rgba(15, 23, 42, 0.22);
+    box-shadow:
+      inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+      0 10px 24px rgba(15, 23, 42, 0.14);
+  }
+
+  :global(.dark) .surfaceGlass,
+  :global(.dark) .surfaceTip {
+    background-color: #14151a;
+    border-color: rgba(255, 255, 255, 0.26);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+      0 10px 24px rgba(0, 0, 0, 0.50);
+  }
+
+  .pillGlass {
+    background-color: #ffffff;
+    border-color: rgba(15, 23, 42, 0.24);
+  }
+
+  :global(.dark) .pillGlass {
+    background-color: #1c1d24;
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+
+  .stepCard {
+    background-color: rgba(248, 250, 252, 0.96);
+    border-color: rgba(15, 23, 42, 0.16);
+  }
+
+  :global(.dark) .stepCard {
+    background-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+}
+
+/* Fallback 3: Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  .cornerDismiss,
+  .subtleAction {
+    transition-duration: 0.01ms !important;
+  }
+}

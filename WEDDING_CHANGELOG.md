@@ -2204,3 +2204,25 @@
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
   - `en.json` ↔ `hi.json`: **668 / 668 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.
   - Backend check (`plannerRoutes.ts` read-only): confirmed `POST /weddings/:weddingId/caterer-link` enforces `access === 'edit'`, updates `catererLinkEnabled` & `catererLinkToken`, clears `wed:slug:*` cache, and returns fresh `sharePath`.
+
+---
+
+## Entry 061 — 2026-12-31 — Apple Liquid Glass Surface Across Wedding Suggestions & Page Guide Cards
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside Wedding writable scope (`WeddingNextStepPopup.module.css`, `WeddingNextStepPopup.tsx`, `WeddingTopBarViews.tsx`, `WeddingAppShell.tsx`, `weddingPageGuidance.ts`, `useWeddingSuggestions.ts`, `useWeddingFrictionDetector.ts`, `WEDDING_CHANGELOG.md`). **0 edits** to `NextStepPopup.module.css`, `NextStepPopup.tsx`, `globals.css`, `tharo-platform.css`, `kernel-os/**`, Zone 1A, frozen Zone 1B (`web_theme`), or `.agents/rules/**`.
+- **Changes Delivered:**
+  1. **Exact Dashboard Sticky Header Frosted Liquid Glass (`WeddingNextStepPopup.module.css`, `WeddingNextStepPopup.tsx`):**
+     - Replaced the warm champagne/lemon `.surfaceGlass`, `.pillGlass`, and `.subtleAction` import (`NextStepPopup.module.css`) with isolated `WeddingNextStepPopup.module.css` replicating `.salon-tahoe-header`: `rgba(242, 246, 251, 0.70)` + vertical white gloss gradient in Light Mode (`blur(34px) saturate(168%) brightness(1.04)`), Neutral Obsidian `rgba(20, 21, 26, 0.74)` in Dark Mode, specular top/bottom inset highlights, and subtle perimeter outline (`0 0 0 1px rgba(15, 23, 42, 0.06)`).
+     - Converted inner step cards to `.stepCard` (translucent frosted white/obsidian without nested `backdrop-filter` for 60fps scroll), fixed the missing Dark Mode hover variant on step action pills (`Open Broadcast`, etc.), synced `.dark` root via `isDarkMode`, and strengthened text contrast (`text-slate-700 dark:text-zinc-300`).
+     - Added full `@supports not (backdrop-filter: blur(1px))`, `prefers-reduced-transparency: reduce` / `prefers-contrast: more`, and `prefers-reduced-motion: reduce` fallbacks.
+  2. **Suggestions Hub Tip Card & Right-Drawer / Mobile Dock Collision Fix (`WeddingTopBarViews.tsx`, `WeddingAppShell.tsx`):**
+     - Replaced the warm yellow/amber Page Guide Tip box inside `WeddingSuggestionsView` with matching `.surfaceTip` frosted Apple Liquid Glass.
+     - Wired `isRightDrawerOccupied={isPipoOpen || isEffectiveWhatsAppDrawerOpen || isIssuesOpen}` cleanly to `WeddingNextStepPopup` (clearing `lg`/`xl`/`2xl` drawers) and updated mobile bottom spacing to `bottom-[calc(5.25rem+env(safe-area-inset-bottom))]` above the `62px` bottom dock.
+  3. **Legacy Suggestion & Guidance Copy Cleanup (`weddingPageGuidance.ts`, `useWeddingSuggestions.ts`, `useWeddingFrictionDetector.ts`):**
+     - Replaced `"tier assignments"` in Households guidance with `"RSVP details"`, updated Chats RSVP copy (`Confirmed, Pending, or Declined`), updated `All Weddings` filter summary (`Live, Upcoming, or Completed`), aligned Rooms guidance (`Assigned (Hidden)` / `Shared`), and cleaned `"group/tier cover overrides"` -> `"family-group cover overrides"` and `"sender tier"` -> `"sender status"`.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
+  - `en.json` ↔ `hi.json`: **668 / 668 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.

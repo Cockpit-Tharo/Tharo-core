@@ -7,7 +7,7 @@ const WEDDING_CORE_GUIDES: Record<string, PageGuideEntry> = {
     pageLabel: 'WhatsApp Chats',
     headline: 'Reply to families inside 24h & assign shared-WABA threads',
     summary:
-      'Every inbound guest message opens a 24-hour free service window. Apply Going, Maybe, or Unable RSVPs directly, switch any thread between Pipo 24x7 and Human permanently, and resolve unknown inquiries.',
+      'Every inbound guest message opens a 24-hour free service window. Apply Confirmed, Pending, or Declined RSVPs directly, switch any thread between Pipo 24x7 and Human permanently, and resolve unknown inquiries.',
     whenStuckHint:
       'If a guest phone matches multiple active weddings on the same agency WABA, pick the right celebration in the Needs Wedding Tag banner.',
     steps: [
@@ -24,7 +24,7 @@ const WEDDING_CORE_GUIDES: Record<string, PageGuideEntry> = {
       {
         id: 'wed_guide_chats_3',
         title: 'Apply official RSVP states cleanly',
-        detail: 'Select Attending, Maybe, or Unable right from the family drawer without losing meal counts.',
+        detail: 'Select Confirmed, Pending, or Declined right from the family drawer without losing meal counts.',
       },
     ],
   },
@@ -216,7 +216,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
       {
         id: 'wed_d2',
         title: 'Verify WhatsApp sender & CoEx health',
-        detail: 'Check monthly service-reply usage and active wedding sender tier in Connectors.',
+        detail: 'Check monthly service-reply usage and active wedding sender status in Connectors.',
         targetTab: 'connectors',
         actionLabel: 'Open Connectors',
       },
@@ -234,7 +234,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
     key: 'wedding_os:weddings',
     pageLabel: 'All Weddings',
     headline: 'Create, switch, and track celebrations across their full lifecycle',
-    summary: 'Switch active wedding context, filter by Draft, Upcoming, Active, Live, or Completed, and monitor event credits.',
+    summary: 'Switch active wedding context, filter by Live, Upcoming, or Completed, and monitor event credits.',
     whenStuckHint: 'Select any celebration card or row to scope all Operations, Setup, and Broadcast tools.',
     steps: [
       {
@@ -270,7 +270,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
     headline: 'Manage guest families, OCR travel & IDs, walk-ins, and split RSVPs',
     summary:
       'Import CSV/XLSX guest rosters, review AI-extracted tickets and masked domestic ID proofs, and record on-spot walk-in additions.',
-    whenStuckHint: 'Use the Sample Sheet template to import structured family groups and tier assignments cleanly.',
+    whenStuckHint: 'Use the Sample Sheet template to import structured family groups and RSVP details cleanly.',
     steps: [
       {
         id: 'wed_h1',
@@ -289,10 +289,10 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
   rooms: {
     key: 'wedding_os:rooms',
     pageLabel: 'Rooms & Keys',
-    headline: 'Allocate suites quietly in Draft before making rooms visible to guests',
+    headline: 'Allocate suites quietly as Assigned (Hidden) before sharing with guests',
     summary:
-      'Assign outstation & priority households in draft mode, track Welcome Hampers and key handovers, and reveal room numbers only when check-in is ready.',
-    whenStuckHint: 'Draft rooms remain hidden on the Guest Portal until set to Visible to Guests.',
+      'Assign outstation & arriving households quietly, track Welcome Hampers and key handovers, and set rooms to Shared only when check-in is ready.',
+    whenStuckHint: 'Hidden rooms remain private on the Guest Portal until set to Shared.',
     steps: [
       {
         id: 'wed_r1',
@@ -331,7 +331,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
     pageLabel: 'Theme & Invite Card',
     headline: 'Curate Video, Image Deck, or Royal Web Theme invites & Couple Story',
     summary:
-      'Choose a 3-mode invite hero experience, customize group/tier cover overrides, verify contrast, and curate the Couple Story & Family Tree.',
+      'Choose a 3-mode invite hero experience, customize family-group cover overrides, verify contrast, and curate the Couple Story & Family Tree.',
     whenStuckHint: 'Once you publish an invite cover or video poster, pull it directly into WhatsApp Templates with 1 click.',
     steps: [
       {

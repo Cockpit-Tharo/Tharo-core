@@ -220,7 +220,7 @@ export function useWeddingFrictionDetector({
         pageKey,
         reason: 'empty_prerequisite',
         headline: `${wm.unassignedOutstationRooms} stay-needing families still await rooms`,
-        detail: 'Assign suites quietly in Draft, then switch rooms Visible to Guests when ready.',
+        detail: 'Assign suites quietly as Assigned (Hidden), then mark rooms Shared when ready.',
       };
     } else if (activeTab === 'wedding_os' && currentSubTab === 'pickups' && Number(wm.pendingPickupDetails || 0) > 0) {
       missingSignal = {

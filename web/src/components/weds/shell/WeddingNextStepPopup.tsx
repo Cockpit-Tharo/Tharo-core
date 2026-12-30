@@ -25,13 +25,14 @@ import {
 import type { PageGuideEntry } from '@/components/suggestions/pageGuidanceCatalog';
 import type { PageFrictionSignal } from '@/components/suggestions/usePageFrictionDetector';
 import type { SuggestionNavigationTarget } from '@/components/suggestions/NextStepPopup';
-import styles from '@/components/suggestions/NextStepPopup.module.css';
+import styles from './WeddingNextStepPopup.module.css';
 
 interface WeddingNextStepPopupProps {
   isVisible: boolean;
   isDarkMode?: boolean;
   activeTab: TabType;
   isMobileChat?: boolean;
+  isRightDrawerOccupied?: boolean;
   suggestions: SuggestionItem[];
   pageGuide?: PageGuideEntry;
   frictionSignal?: PageFrictionSignal | null;
@@ -82,8 +83,10 @@ function getAnchorVisuals(category: SuggestionCategory) {
 
 export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
   isVisible,
+  isDarkMode = false,
   activeTab,
   isMobileChat = false,
+  isRightDrawerOccupied = false,
   suggestions,
   pageGuide,
   frictionSignal,
@@ -220,6 +223,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
   );
 
   const showGuideView = isGuideMode && Boolean(pageGuide);
+  const rightSlotOccupied = isRightDrawerOccupied || splitInspectorOccupied;
   const shouldRender = isVisible && (activeItem !== null || (Boolean(frictionSignal) && Boolean(pageGuide)));
 
   return (
@@ -253,12 +257,12 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
             role="complementary"
             aria-label="Next step guide"
             data-testid="next-step-popup"
-            className={`fixed z-30 select-none transform-gpu will-change-transform transition-[right,bottom] duration-200 w-[372px] max-w-[calc(100vw-2rem)] ${
-              splitInspectorOccupied
-                ? 'bottom-24 right-4 sm:right-5 lg:bottom-5 lg:right-[436px] xl:right-[440px] block'
+            className={`${isDarkMode ? 'dark ' : ''}fixed z-30 select-none transform-gpu will-change-transform transition-[right,bottom] duration-200 w-[368px] max-w-[calc(100vw-2rem)] ${
+              rightSlotOccupied
+                ? 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 sm:right-5 lg:bottom-5 lg:right-[396px] xl:right-[420px] 2xl:right-[436px] block'
                 : isMobileChat
                 ? 'hidden xl:block xl:bottom-5 xl:right-5'
-                : 'bottom-24 right-4 sm:right-5 lg:bottom-5 lg:right-5 block'
+                : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 sm:right-5 lg:bottom-5 lg:right-5 block'
             }`}
           >
             <div className={styles.popupWrapper}>
@@ -268,7 +272,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                 title={frictionSignal ? 'Close Guide' : 'Move to Notifications'}
                 aria-label={frictionSignal ? 'Close page guide' : 'Dismiss suggestion to Notifications'}
                 data-testid="next-step-dismiss"
-                className={`${styles.cornerDismiss} ${styles.pillGlass} absolute -top-2 -left-2 z-30 w-[22px] h-[22px] rounded-full flex items-center justify-center cursor-pointer text-slate-700 hover:text-slate-900 dark:text-amber-100/90 dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884]`}
+                className={`${styles.cornerDismiss} ${styles.pillGlass} absolute -top-2 -left-2 z-30 w-[22px] h-[22px] rounded-full flex items-center justify-center cursor-pointer text-slate-700 hover:text-slate-950 dark:text-zinc-200 dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] dark:focus-visible:ring-[#00a884]`}
               >
                 <X className="w-3 h-3" strokeWidth={2.5} />
               </button>
@@ -278,7 +282,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                   <>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 space-y-0.5">
-                        <span className="text-[11px] font-semibold text-[#008069] dark:text-[#00a884]">
+                        <span className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-300">
                           Page Guide · {pageGuide.pageLabel}
                         </span>
                         <h3 className="text-[13.5px] font-semibold leading-snug text-slate-900 dark:text-zinc-50 whitespace-normal break-words">
@@ -292,14 +296,14 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                             if (frictionSignal && onDismissFriction) onDismissFriction(frictionSignal);
                             setShowGuideMode(false);
                           }}
-                          className="h-6 px-2 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] shrink-0 cursor-pointer"
+                          className="tahoe-touch-target relative h-7 sm:h-6 px-2.5 sm:px-2 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.1] shrink-0 cursor-pointer"
                         >
                           Back
                         </button>
                       )}
                     </div>
 
-                    <p className="text-[12px] leading-relaxed text-slate-600 dark:text-zinc-300">
+                    <p className="text-[12px] leading-relaxed text-slate-700 dark:text-zinc-300">
                       {frictionSignal ? frictionSignal.detail : pageGuide.whenStuckHint}
                     </p>
 
@@ -307,13 +311,13 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                       {pageGuide.steps.slice(0, 3).map((step, idx) => (
                         <div
                           key={step.id}
-                          className="rounded-xl bg-black/[0.035] dark:bg-white/[0.05] px-2.5 py-2 flex items-start justify-between gap-2"
+                          className={`${styles.stepCard} rounded-xl px-2.5 py-2 flex items-start justify-between gap-2`}
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="text-[11.5px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words tabular-nums">
                               {idx + 1}. {step.title}
                             </div>
-                            <div className="text-[11px] leading-snug text-slate-600 dark:text-zinc-400">
+                            <div className="text-[11px] leading-snug text-slate-700 dark:text-zinc-300/90">
                               {step.detail}
                             </div>
                           </div>
@@ -329,7 +333,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                                   studioCommand: step.studioCommand,
                                 })
                               }
-                              className="h-6 px-2 rounded-lg bg-white/85 dark:bg-white/10 text-[10.5px] font-semibold text-[#008069] dark:text-[#00a884] shrink-0 cursor-pointer hover:bg-white"
+                              className="tahoe-touch-target relative h-7 sm:h-6 px-2.5 sm:px-2 rounded-lg bg-white/85 hover:bg-white dark:bg-[#17181b]/90 dark:hover:bg-[#23252c] border border-slate-900/[0.08] dark:border-white/[0.12] text-[10.5px] font-semibold text-[#008069] dark:text-[#34d399] shrink-0 cursor-pointer transition-colors"
                             >
                               {step.actionLabel}
                             </button>
@@ -342,7 +346,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                       <button
                         type="button"
                         onClick={() => onNavigateTab('suggestions')}
-                        className="h-7 px-3 rounded-full bg-[#008069] hover:bg-[#00705b] dark:bg-[#00a884] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        className="tahoe-touch-target relative h-8 sm:h-7 px-3 rounded-full bg-[#008069] hover:bg-[#006e5a] dark:bg-[#00a884] dark:hover:bg-[#009675] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
                       >
                         <Compass className="w-3.5 h-3.5" />
                         <span>All Steps</span>
@@ -356,7 +360,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                               if (frictionSignal && onDismissFriction) onDismissFriction(frictionSignal);
                               setShowGuideMode(false);
                             }}
-                            className="h-7 px-2.5 rounded-full text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                            className="tahoe-touch-target relative h-8 sm:h-7 px-2.5 rounded-full text-[11px] font-medium text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] cursor-pointer"
                           >
                             Mute page
                           </button>
@@ -368,7 +372,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                               if (frictionSignal && onDismissFriction) onDismissFriction(frictionSignal);
                               setShowGuideMode(false);
                             }}
-                            className="h-7 px-2.5 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                            className={`${styles.subtleAction} tahoe-touch-target relative h-8 sm:h-7 px-2.5 rounded-full text-[11px] font-medium text-slate-800 dark:text-zinc-200 cursor-pointer`}
                           >
                             Next Step
                           </button>
@@ -396,14 +400,14 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                                   activeItem.phase === 'urgent'
                                     ? 'text-rose-600 dark:text-rose-400'
                                     : activeItem.phase === 'after'
-                                    ? 'text-[#008069] dark:text-[#00a884]'
-                                    : 'text-slate-500 dark:text-zinc-400'
+                                    ? 'text-[#008069] dark:text-[#34d399]'
+                                    : 'text-slate-600 dark:text-zinc-400'
                                 }`}
                               >
                                 {activeItem.contextLabel}
                               </span>
                               {suggestions.length > 1 && (
-                                <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 shrink-0 tabular-nums">
+                                <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300 shrink-0 tabular-nums">
                                   {safeIndex + 1} of {suggestions.length}
                                 </span>
                               )}
@@ -413,7 +417,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                               {activeItem.title}
                             </h3>
 
-                            <p className="text-[12px] leading-relaxed text-slate-600 dark:text-zinc-300 line-clamp-3">
+                            <p className="text-[12px] leading-relaxed text-slate-700 dark:text-zinc-300 line-clamp-3">
                               {activeItem.description}
                             </p>
                           </div>
@@ -425,7 +429,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                               type="button"
                               onClick={handlePrimaryAction}
                               data-testid="next-step-primary-action"
-                              className="h-7 px-3 rounded-full bg-[#008069] hover:bg-[#00705b] dark:bg-[#00a884] dark:hover:bg-[#009675] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                              className="tahoe-touch-target relative h-8 sm:h-7 px-3 rounded-full bg-[#008069] hover:bg-[#006e5a] dark:bg-[#00a884] dark:hover:bg-[#009675] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
                             >
                               <span>{activeItem.actionLabel}</span>
                               <ArrowRight className="w-3 h-3 shrink-0" />
@@ -435,7 +439,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                               type="button"
                               onClick={() => onMarkStepDone(activeItem.id)}
                               data-testid="next-step-mark-done"
-                              className={`${styles.subtleAction} h-7 px-2.5 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer`}
+                              className={`${styles.subtleAction} tahoe-touch-target relative h-8 sm:h-7 px-2.5 rounded-full text-[11px] font-medium text-slate-800 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer`}
                             >
                               <Check className="w-3 h-3 shrink-0" />
                               <span>Done</span>
@@ -445,7 +449,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSnoozeStep(activeItem.id, 2 * 60 * 60 * 1000)}
-                                className="h-7 px-2 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                className="tahoe-touch-target relative h-8 sm:h-7 px-2 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 transition-colors cursor-pointer"
                               >
                                 <Clock className="w-3 h-3 shrink-0" />
                                 <span>2h</span>
@@ -458,7 +462,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setShowGuideMode(true)}
-                                className="h-7 px-2 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 cursor-pointer"
+                                className="tahoe-touch-target relative h-8 sm:h-7 px-2 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <HelpCircle className="w-3 h-3 shrink-0" />
                                 <span>Guide</span>
@@ -475,7 +479,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                                   }))
                                 }
                                 data-testid="next-step-next-btn"
-                                className="h-7 px-2 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-0.5 cursor-pointer"
+                                className="tahoe-touch-target relative h-8 sm:h-7 px-2 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] inline-flex items-center gap-0.5 cursor-pointer"
                               >
                                 <span>Next</span>
                                 <ChevronRight className="w-3 h-3 shrink-0" />
@@ -486,7 +490,7 @@ export const WeddingNextStepPopup: React.FC<WeddingNextStepPopupProps> = ({
                               type="button"
                               onClick={() => onNavigateTab('suggestions')}
                               data-testid="next-step-all-link"
-                              className="h-7 px-2 rounded-full text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 cursor-pointer"
+                              className="tahoe-touch-target relative h-8 sm:h-7 px-2 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Compass className="w-3 h-3 shrink-0" />
                               <span>All</span>
