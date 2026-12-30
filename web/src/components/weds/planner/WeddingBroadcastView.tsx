@@ -217,7 +217,6 @@ export function WeddingBroadcastView({
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [filterSide, setFilterSide] = useState<string>('');
   const [filterRsvp, setFilterRsvp] = useState<string>('');
-  const [filterVip, setFilterVip] = useState<string>('');
   const [filterCustomTag, setFilterCustomTag] = useState<string>('');
   const [filterCeremonyId, setFilterCeremonyId] = useState<string>('');
   const [ceremonyGateMode, setCeremonyGateMode] = useState<
@@ -284,7 +283,6 @@ export function WeddingBroadcastView({
           window.sessionStorage.removeItem('tharo_wedding_broadcast_preset');
           setSelectedGroupId('');
           setFilterSide('');
-          setFilterVip('');
           setFilterCustomTag('');
           setFilterCeremonyId('');
           setRetargetHouseholdIds(null);
@@ -315,7 +313,6 @@ export function WeddingBroadcastView({
     selectedGroupId,
     filterSide,
     filterRsvp,
-    filterVip,
     filterCustomTag,
     filterCeremonyId,
     ceremonyGateMode,
@@ -534,7 +531,6 @@ export function WeddingBroadcastView({
     const adHocFilter: Record<string, any> = {};
     if (filterSide) adHocFilter.side = filterSide;
     if (filterRsvp) adHocFilter.rsvpStatus = filterRsvp;
-    if (filterVip) adHocFilter.vipTier = filterVip;
     if (filterCustomTag) adHocFilter.customTags = [filterCustomTag];
     const scheduledFor = computeScheduledIso();
     return {
@@ -579,7 +575,6 @@ export function WeddingBroadcastView({
     const base = households.filter((hh: any) => {
       if (filterSide && hh.side !== filterSide) return false;
       if (filterRsvp && hh.rsvpStatus !== filterRsvp) return false;
-      if (filterVip && hh.vipTier !== filterVip) return false;
       if (filterCustomTag && !(Array.isArray(hh.customTags) && hh.customTags.includes(filterCustomTag))) return false;
       return true;
     });
@@ -595,7 +590,7 @@ export function WeddingBroadcastView({
       }
       return sum + Math.min(8, Math.max(0, phones.size));
     }, 0);
-  }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterVip, filterCustomTag, audienceMode]);
+  }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterCustomTag, audienceMode]);
 
   const costForecast = useMemo(() => {
     const rate = getWeddingMetaCategoryRate(pricingCategory);
@@ -636,7 +631,6 @@ export function WeddingBroadcastView({
       const filterCriteria: Record<string, any> = {};
       if (filterSide) filterCriteria.side = filterSide;
       if (filterRsvp) filterCriteria.rsvpStatus = filterRsvp;
-      if (filterVip) filterCriteria.vipTier = filterVip;
       if (filterCustomTag) filterCriteria.customTags = [filterCustomTag];
       const res = await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/groups`,
@@ -1662,7 +1656,7 @@ export function WeddingBroadcastView({
                     required
                     value={newGroupName}
                     onChange={(e) => setNewGroupName(e.target.value)}
-                    placeholder="e.g. Bride Side Confirmed VIP"
+                    placeholder="e.g. Bride Side Confirmed"
                     className={`${WEDDING_SLATE_INPUT_CLASS} flex-1 min-w-[180px] !h-8`}
                   />
                   <button
@@ -1806,21 +1800,7 @@ export function WeddingBroadcastView({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
-                  <span>Tier</span>
-                  <SalonSelect
-                    value={filterVip}
-                    onChange={(e) => setFilterVip(e.target.value)}
-                    className="h-8 min-w-[100px] rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
-                  >
-                    <option value="">All</option>
-                    <option value="vvip">VVIP</option>
-                    <option value="vip">VIP</option>
-                    <option value="standard">Standard</option>
-                  </SalonSelect>
-                </div>
-
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"

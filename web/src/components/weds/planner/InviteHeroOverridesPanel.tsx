@@ -104,7 +104,7 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
         <div className="px-4 pb-4 pt-1 border-t border-slate-200/70 dark:border-white/[0.08] space-y-3">
           {overrides.length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-zinc-400 pt-2">
-              All guests currently see the default wedding invitation above. Add an override if VIPs,
+              All guests currently see the default wedding invitation above. Add an override if Close Family,
               Bride Side, or Reception-Only guests should receive a custom video or PDF deck.
             </p>
           ) : (

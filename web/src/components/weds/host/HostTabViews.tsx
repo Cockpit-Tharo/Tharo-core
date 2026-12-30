@@ -877,8 +877,6 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
             const isMaskedPending = Boolean(
               hidePendingGuestNames && String(hh?.rsvpStatus || 'pending').toLowerCase() === 'pending'
             );
-            const isVip =
-              permissions.showGuestTierAndTags && (hh.vipTier === 'vip' || hh.vipTier === 'vvip');
             const customTags: string[] =
               permissions.showGuestTierAndTags && Array.isArray(hh.customTags)
                 ? hh.customTags.map((x: any) => String(x || '').trim()).filter(Boolean)
@@ -922,12 +920,6 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
                         |
                       </span>
                       <span>{formatOriginLabel(hh.guestOrigin)}</span>
-                      {isVip && (
-                        <HostStatusPill
-                          label={hh.vipTier === 'vvip' ? 'VVIP' : 'VIP'}
-                          tone="bronze"
-                        />
-                      )}
                       {customTags.slice(0, 2).map((tag) => (
                         <HostStatusPill key={`${hhId}-tag-${tag}`} label={tag} tone="neutral" />
                       ))}

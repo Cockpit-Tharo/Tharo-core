@@ -33,8 +33,7 @@ export interface GuestImportRow {
   whatsappRecipient?: boolean;
   isIndividualGuest?: boolean;
   customTags?: string[];
-  side?: 'bride' | 'groom' | 'both' | 'vip';
-  vipTier?: 'standard' | 'vip' | 'vvip';
+  side?: 'bride' | 'groom' | 'both';
   invitedCeremonies?: string; // comma-separated titles or 'ALL'
   dietary?: string;
   ageGroup?: 'adult' | 'child' | 'elder';
@@ -110,7 +109,7 @@ export async function generateHouseholdSampleSheet(
       'bride',
       'outstation',
       'sahparivar',
-      'Chacha Side, Mumbai VIP',
+      'Chacha Side, Mumbai Relatives',
       'Pure Veg',
       'Yes',
     ],
@@ -124,7 +123,7 @@ export async function generateHouseholdSampleSheet(
       'bride',
       'outstation',
       'sahparivar',
-      'Chacha Side, Mumbai VIP',
+      'Chacha Side, Mumbai Relatives',
       'Jain',
       'Yes',
     ],
@@ -138,7 +137,7 @@ export async function generateHouseholdSampleSheet(
       'bride',
       'outstation',
       'sahparivar',
-      'Chacha Side, Mumbai VIP',
+      'Chacha Side, Mumbai Relatives',
       'Pure Veg',
       'No',
     ],
@@ -219,7 +218,7 @@ export async function syncHouseholdRecipientsToContacts(
     salutation?: string;
     primaryPhoneE164?: string;
     primaryEmail?: string;
-    side?: 'bride' | 'groom' | 'both' | 'vip';
+    side?: 'bride' | 'groom' | 'both';
     guestOrigin?: 'local' | 'outstation' | 'nri';
     customTags?: string[];
     members?: Array<{
@@ -474,17 +473,14 @@ export async function stageHouseholdSpreadsheetImport(input: {
       phoneRaw: rawPhone,
       phoneE164,
       email: r.email ? String(r.email).trim().toLowerCase() : undefined,
-      side: (['bride', 'groom', 'both', 'vip'].includes(String(r.side || '').toLowerCase())
+      side: (['bride', 'groom', 'both'].includes(String(r.side || '').toLowerCase())
         ? String(r.side).toLowerCase()
-        : 'bride') as 'bride' | 'groom' | 'both' | 'vip',
+        : 'bride') as 'bride' | 'groom' | 'both',
       guestOrigin: (['local', 'outstation', 'nri'].includes(
         String(r.guestorigin || r['guest origin'] || r.origin || '').toLowerCase()
       )
         ? String(r.guestorigin || r['guest origin'] || r.origin).toLowerCase()
         : 'outstation') as 'local' | 'outstation' | 'nri',
-      vipTier: (['standard', 'vip', 'vvip'].includes(String(r.viptier || r.vip || '').toLowerCase())
-        ? String(r.viptier || r.vip).toLowerCase()
-        : 'standard') as 'standard' | 'vip' | 'vvip',
       invitedCeremonies: String(r.invitedceremonies || r.ceremonies || 'ALL'),
       inviteTier: String(r.invitetier || r['invite tier'] || r.tier || '').trim() || undefined,
       inviteScope: (['individual', 'couple', 'sahparivar', 'named_only'].includes(
@@ -537,9 +533,8 @@ export async function commitStagedHouseholds(input: {
     whatsappRecipient?: boolean;
     phoneE164?: string | null;
     email?: string;
-    side?: 'bride' | 'groom' | 'both' | 'vip';
+    side?: 'bride' | 'groom' | 'both';
     guestOrigin?: 'local' | 'outstation' | 'nri';
-    vipTier?: 'standard' | 'vip' | 'vvip';
     invitedCeremonies?: string;
     inviteTier?: string;
     inviteTierId?: string;
@@ -718,7 +713,6 @@ export async function commitStagedHouseholds(input: {
           guestOrigin: first.guestOrigin || 'outstation',
           needsRoom: first.guestOrigin === 'local' ? 'not_needed' : 'unknown',
           needsPickup: first.guestOrigin === 'local' ? 'not_needed' : 'unknown',
-          vipTier: first.vipTier || matchedTier?.vipTier || 'standard',
           primaryPhoneE164,
           primaryEmail: first.email,
           preferredLocale: first.preferredLocale,
@@ -1625,8 +1619,6 @@ export async function computeWeddingCateringSummary(
   let pendingHouseholds = 0;
   let totalAttendingPax = 0;
   let totalMaybePax = 0;
-  let totalVipPax = 0;
-  let totalVvipPax = 0;
   let chauviharCount = 0;
   let vegCount = 0;
   let jainCount = 0;
@@ -1694,8 +1686,6 @@ export async function computeWeddingCateringSummary(
       configuredDietaryCounts: Record<string, number>;
       foodBreakdown: Array<{ key: string; label: string; count: number; isNonVeg?: boolean }>;
       drinkBreakdown: Array<{ key: string; label: string; count: number }>;
-      vipCount: number;
-      vvipCount: number;
       allergySummary: Array<{ key: string; label: string; count: number }>;
       dietarySplit: Record<string, number>;
       beverageSplit: Record<string, number>;
@@ -1750,8 +1740,6 @@ export async function computeWeddingCateringSummary(
       nonVegCount: 0,
       kidsCount: 0,
       barCount: 0,
-      vipCount: 0,
-      vvipCount: 0,
       configuredDietaryCounts: makeZeroDietaryCounts(),
       foodBreakdown: [],
       drinkBreakdown: [],
@@ -1826,12 +1814,6 @@ export async function computeWeddingCateringSummary(
           entry.attendingCount += 1;
           memberAttendingAny = true;
           if (m.ageGroup === 'child') entry.kidsCount += 1;
-          if (hh.vipTier === 'vvip') {
-            entry.vipCount += 1;
-            entry.vvipCount += 1;
-          } else if (hh.vipTier === 'vip') {
-            entry.vipCount += 1;
-          }
 
           if (entry.servesFood) {
             const matchedOptionKey = resolvePrimaryDietaryOptionForMember(
@@ -1918,12 +1900,6 @@ export async function computeWeddingCateringSummary(
           const prev = globalAllergyMap.get(hit.key);
           if (prev) prev.count += 1;
           else globalAllergyMap.set(hit.key, { key: hit.key, label: hit.label, count: 1 });
-        }
-        if (hh.vipTier === 'vvip') {
-          totalVvipPax += 1;
-          totalVipPax += 1;
-        } else if (hh.vipTier === 'vip') {
-          totalVipPax += 1;
         }
         const ag = (m.ageGroup || 'adult') as 'adult' | 'child' | 'elder';
         ageTotals[ag] = (ageTotals[ag] || 0) + 1;
@@ -2044,8 +2020,6 @@ export async function computeWeddingCateringSummary(
     totalAttendingPax,
     totalConfirmedPax: totalAttendingPax,
     totalMaybePax,
-    totalVipPax,
-    totalVvipPax,
     vegCount,
     jainCount,
     nonVegCount,
@@ -2159,7 +2133,7 @@ export async function generateSafeOperationalExport(input: {
         ];
       });
     } else {
-      columns = ['Room #', 'Wing', 'Household', 'VIP Tier', 'Dietary / Accessibility', 'Hamper Placed', 'Primary Phone'];
+      columns = ['Room #', 'Wing', 'Household', 'Dietary / Accessibility', 'Hamper Placed', 'Primary Phone'];
       rows = rooms
         .filter((r) => Boolean(r.assignedHouseholdId))
         .map((r) => {
@@ -2169,7 +2143,6 @@ export async function generateSafeOperationalExport(input: {
             sanitizeSpreadsheetCell(r.roomNumber),
             sanitizeSpreadsheetCell(r.wing),
             sanitizeSpreadsheetCell(hh?.householdName || ''),
-            sanitizeSpreadsheetCell(hh?.vipTier || 'standard'),
             sanitizeSpreadsheetCell(dietary),
             r.hamperPlaced ? 'Yes' : 'No',
             sanitizeSpreadsheetCell(hh?.primaryPhoneE164 || ''),

@@ -767,7 +767,7 @@ router.post('/:passToken/gate-verify', async (req: Request, res: Response) => {
         weddingId: pass.weddingId,
         $or: [{ accessToken: candidate }, { familyInviteCode: candidate.toUpperCase() }],
       })
-      .select('householdName salutation side vipTier rsvpStatus inviteScope invitedSeatCap members.fullName members.invitedCeremonyIds')
+      .select('householdName salutation side rsvpStatus inviteScope invitedSeatCap members.fullName members.invitedCeremonyIds')
       .lean();
 
     if (!hh) {
@@ -798,7 +798,6 @@ router.post('/:passToken/gate-verify', async (req: Request, res: Response) => {
       householdId: String(hh._id),
       householdName: `${hh.salutation ? `${hh.salutation} ` : ''}${hh.householdName}`,
       side: hh.side,
-      vipTier: hh.vipTier,
       rsvpStatus: hh.rsvpStatus,
       memberCount: (hh.members || []).length,
       invitedSeatCap: hh.invitedSeatCap,

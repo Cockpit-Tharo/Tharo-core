@@ -2,8 +2,7 @@ import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
 export interface IGuestGroupFilterCriteria {
-  side?: 'bride' | 'groom' | 'both' | 'vip';
-  vipTier?: 'standard' | 'vip' | 'vvip';
+  side?: 'bride' | 'groom' | 'both';
   rsvpStatus?: 'pending' | 'confirmed' | 'declined' | 'partial';
   ceremonyId?: string;
   replyChannel?: 'audio' | 'text';

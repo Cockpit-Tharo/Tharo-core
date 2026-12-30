@@ -315,7 +315,6 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
               >
                 <option value="rsvp_is">Household RSVP Status is</option>
                 <option value="side_is">Wedding Side is</option>
-                <option value="is_vip">Household is VIP / VVIP</option>
                 <option value="is_outstation">Outstation / NRI Guest</option>
                 <option value="invited_to_ceremony">Invited to Selected Ceremony</option>
                 <option value="has_travel_leg">Has Uploaded Travel Ticket</option>
@@ -481,12 +480,6 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
             <div className="pt-1 space-y-2">
               <WeddingTahoeToggle
                 compact
-                label="VIP / VVIP Only"
-                checked={Boolean(localData.vipOnly)}
-                onChange={(v) => patchData({ vipOnly: v })}
-              />
-              <WeddingTahoeToggle
-                compact
                 label="Outstation / Pickup Only"
                 checked={Boolean(localData.outstationOnly)}
                 onChange={(v) => patchData({ outstationOnly: v })}
@@ -577,7 +570,7 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
                 type="text"
                 value={String(localData.tag || '')}
                 onChange={(e) => patchData({ tag: e.target.value })}
-                placeholder="e.g. VVIP Airport Escort"
+                placeholder="e.g. Airport Escort"
                 className={INPUT_CLS}
               />
             </label>

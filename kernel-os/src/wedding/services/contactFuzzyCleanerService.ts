@@ -240,7 +240,6 @@ function inferSideFromTextHints(row: CleanerContactRowInput): WeddingContactSide
   const hay = `${row.familyTag || ''} ${row.notes || ''} ${row.fullName || ''}`.toLowerCase();
   if (/\b(ladke|dulha|groom|var paksh)\b/.test(hay) && row.defaultSide !== 'groom') return 'groom';
   if (/\b(ladki|dulhan|bride|kanya paksh)\b/.test(hay) && row.defaultSide !== 'bride') return 'bride';
-  if (/\b(vvip|vip)\b/.test(hay) && row.defaultSide !== 'vip') return 'vip';
   return undefined;
 }
 

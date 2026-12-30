@@ -121,7 +121,7 @@ export function WeddingLiveControlView({
   const [walkInMode, setWalkInMode] = useState<'new_walk_in' | 'add_plus_one'>('new_walk_in');
   const [walkInName, setWalkInName] = useState('');
   const [walkInPhone, setWalkInPhone] = useState('');
-  const [walkInSide, setWalkInSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('both');
+  const [walkInSide, setWalkInSide] = useState<'bride' | 'groom' | 'both'>('both');
   const [walkInHouseholdId, setWalkInHouseholdId] = useState('');
   const [walkInDiets, setWalkInDiets] = useState<string[]>(['Pure Veg']);
   const [walkInCeremonyIds, setWalkInCeremonyIds] = useState<string[]>([]);
@@ -1608,7 +1608,6 @@ export function WeddingLiveControlView({
                     <option value="bride">Bride Side</option>
                     <option value="groom">Groom Side</option>
                     <option value="both">Both / Common</option>
-                    <option value="vip">VIP</option>
                   </SalonSelect>
                 </label>
               )}

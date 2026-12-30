@@ -300,7 +300,6 @@ async function main() {
           salutation: 'Shri',
           accessToken: 'tok_kapoor_p83',
           side: 'bride',
-          vipTier: 'vip',
           guestOrigin: 'outstation',
           needsRoom: 'yes',
           needsPickup: 'yes',

@@ -60,9 +60,8 @@ export interface WeddingAutomationRuleRecord {
   scheduleTimeLocal: string;
   audienceFilter: {
     rsvpStatus?: 'all' | 'pending' | 'maybe' | 'confirmed';
-    side?: 'all' | 'bride' | 'groom' | 'vip';
+    side?: 'all' | 'bride' | 'groom';
     ceremonyId?: string;
-    vipOnly?: boolean;
     outstationOnly?: boolean;
     missingTravel?: boolean;
     missingId?: boolean;
@@ -115,7 +114,6 @@ interface AudiencePreviewPayload {
     householdName: string;
     rsvpStatus: string;
     side: string;
-    vipTier?: string;
   }>;
   renderedSamplePreview: string;
 }
@@ -202,9 +200,8 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
   const [offsetHours, setOffsetHours] = useState('-24');
   const [scheduleTimeLocal, setScheduleTimeLocal] = useState('10:00');
   const [rsvpStatus, setRsvpStatus] = useState<'all' | 'pending' | 'maybe' | 'confirmed'>('all');
-  const [side, setSide] = useState<'all' | 'bride' | 'groom' | 'vip'>('all');
+  const [side, setSide] = useState<'all' | 'bride' | 'groom'>('all');
   const [ceremonyId, setCeremonyId] = useState('');
-  const [vipOnly, setVipOnly] = useState(false);
   const [outstationOnly, setOutstationOnly] = useState(false);
   const [missingTravel, setMissingTravel] = useState(false);
   const [missingId, setMissingId] = useState(false);
@@ -245,7 +242,6 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
       setRsvpStatus('confirmed');
       setSide('all');
       setCeremonyId('');
-      setVipOnly(false);
       setOutstationOnly(false);
       setMissingTravel(false);
       setMissingId(false);
@@ -270,7 +266,6 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
       setRsvpStatus(rule.audienceFilter?.rsvpStatus || 'all');
       setSide(rule.audienceFilter?.side || 'all');
       setCeremonyId(rule.audienceFilter?.ceremonyId || '');
-      setVipOnly(Boolean(rule.audienceFilter?.vipOnly));
       setOutstationOnly(Boolean(rule.audienceFilter?.outstationOnly));
       setMissingTravel(Boolean(rule.audienceFilter?.missingTravel));
       setMissingId(Boolean(rule.audienceFilter?.missingId));
@@ -352,7 +347,6 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
           rsvpStatus,
           side,
           ceremonyId,
-          vipOnly,
           outstationOnly,
           missingTravel,
           missingId,
@@ -679,7 +673,6 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
                           <option value="all">Both Sides</option>
                           <option value="bride">Bride Side</option>
                           <option value="groom">Groom Side</option>
-                          <option value="vip">VIP Tier Only</option>
                         </SalonSelect>
                       </label>
                     </div>
@@ -705,13 +698,7 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
                       </label>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      <WeddingTahoeToggle
-                        compact
-                        checked={vipOnly}
-                        onChange={setVipOnly}
-                        label="VIP / VVIP Only"
-                      />
+                    <div className="grid grid-cols-1 gap-1.5">
                       <WeddingTahoeToggle
                         compact
                         checked={outstationOnly}

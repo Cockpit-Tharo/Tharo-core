@@ -209,7 +209,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
     const households = await getHouseholdModel()
       .find(householdSideQuery)
       .select(
-        'householdName salutation side vipTier guestOrigin city customTags isIndividualGuest needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest importantNotes wheelchairNeeded cribNeeded stayNeeded beverageSelections hamperStatus hamperTier hamperNotes hamperUpdatedAt inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag accessibilityNeeds gateCheckedInAt roomIds familyInviteCode ticketAttachments members._id members.fullName members.salutation members.isPrimary members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.invitedCeremonyIds members.dietaryTags members.accessibilityTags members.ceremonyRsvps members.travelLegs members.idDocKey'
+        'householdName salutation side guestOrigin city customTags isIndividualGuest needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest importantNotes wheelchairNeeded cribNeeded stayNeeded beverageSelections hamperStatus hamperTier hamperNotes hamperUpdatedAt inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag accessibilityNeeds gateCheckedInAt roomIds familyInviteCode ticketAttachments members._id members.fullName members.salutation members.isPrimary members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.invitedCeremonyIds members.dietaryTags members.accessibilityTags members.ceremonyRsvps members.travelLegs members.idDocKey'
       )
       .lean();
 
@@ -453,9 +453,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       dietaryTagCounts: catering.dietaryTotals,
     };
 
-    const vvipAndElderArrivals = households.filter(
-      (h) => h.vipTier === 'vvip' || h.vipTier === 'vip' || h.elderlyFlag
-    );
+    const elderArrivals = households.filter((h) => Boolean(h.elderlyFlag));
 
     const familyCodeJoins = households.flatMap((h) =>
       (h.members || [])
@@ -550,9 +548,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       totalMediaCount,
       totalBlessingsCount,
       households: sanitizedHouseholds,
-      vvipAndElderArrivals: sanitizedHouseholds.filter(
-        (h) => h.vipTier === 'vvip' || h.vipTier === 'vip' || h.elderlyFlag
-      ),
+      elderArrivals: sanitizedHouseholds.filter((h) => Boolean(h.elderlyFlag)),
       familyCodeJoins,
       blessingsFeed,
       guestRequests,
@@ -1264,7 +1260,7 @@ router.post('/weddings/:weddingId/guest-requests', async (req: Request, res: Res
     );
     const side = isolateSideForCreate
       ? req.weddingUser!.hostSide
-      : ['bride', 'groom', 'both', 'vip'].includes(req.body?.side)
+      : ['bride', 'groom', 'both'].includes(req.body?.side)
       ? req.body.side
       : 'bride';
     const estimatedSeats = Math.max(1, Math.min(30, Math.floor(Number(req.body?.estimatedSeats || 2))));

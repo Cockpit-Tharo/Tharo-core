@@ -116,7 +116,6 @@ export interface IInviteTierConfig {
   ceremonyIds: Types.ObjectId[];
   defaultInviteScope: InviteScope;
   defaultSeatCap: number;
-  vipTier?: 'standard' | 'vip' | 'vvip';
   questionVisibility: {
     showStayNeeded: boolean;
     showTravelArrival: boolean;
@@ -628,7 +627,6 @@ const InviteTierSubSchema = new Schema<IInviteTierConfig>(
       default: 'sahparivar',
     },
     defaultSeatCap: { type: Number, default: 4, min: 1, max: 30 },
-    vipTier: { type: String, enum: ['standard', 'vip', 'vvip'], default: 'standard' },
     questionVisibility: {
       showStayNeeded: { type: Boolean, default: true },
       showTravelArrival: { type: Boolean, default: true },

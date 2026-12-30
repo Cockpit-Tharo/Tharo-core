@@ -1866,7 +1866,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                   {gateResult.valid ? (
                     <>
                       <span>
-                        <strong>ALLOWED:</strong> {gateResult.householdName} ({gateResult.memberCount}/{gateResult.invitedSeatCap} seats · {gateResult.vipTier?.toUpperCase()})
+                        <strong>ALLOWED:</strong> {gateResult.householdName} ({gateResult.memberCount}/{gateResult.invitedSeatCap} seats)
                       </span>
                       {gateResult.householdId && (
                         <button

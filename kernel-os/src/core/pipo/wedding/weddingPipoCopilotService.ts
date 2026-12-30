@@ -249,7 +249,7 @@ export class MockWeddingPipoProvider {
       toolsUsed.push('listUnassignedRooms');
       const previewList = rooms.unassignedHouseholds
         .slice(0, 5)
-        .map((h) => `• ${h.householdName} (${h.memberCount} pax${h.vipTier !== 'standard' ? `, ${h.vipTier.toUpperCase()}` : ''})`)
+        .map((h) => `• ${h.householdName} (${h.memberCount} pax)`)
         .join('\n');
       return {
         reply:
@@ -265,9 +265,7 @@ export class MockWeddingPipoProvider {
 
     // 6. Pending Households List
     if (/(pending|unconfirmed|not responded|awaiting)\b.*\b(family|families|household|guest|rsvp)\b|\bwho hasn't responded\b/i.test(lower)) {
-      const pending = await toolListPendingHouseholds(scope, {
-        vipOnly: /\bvip\b|\bvvip\b/.test(lower),
-      });
+      const pending = await toolListPendingHouseholds(scope);
       toolsUsed.push('listPendingHouseholds');
       const list = pending.households
         .slice(0, 6)
@@ -337,7 +335,7 @@ export class MockWeddingPipoProvider {
       if (detail.found && detail.household) {
         const h = detail.household;
         return {
-          reply: `${h.salutation} ${h.householdName} (${h.side}, ${h.vipTier.toUpperCase()}): RSVP is ${h.rsvpStatus.toUpperCase()}, ${h.members.length} member(s), ${h.billablePhoneCount} WA phone(s), Chat Mode: ${h.pipoChatMode === 'human' ? 'Human' : 'Pipo 24x7'}.`,
+          reply: `${h.salutation} ${h.householdName} (${h.side}): RSVP is ${h.rsvpStatus.toUpperCase()}, ${h.members.length} member(s), ${h.billablePhoneCount} WA phone(s), Chat Mode: ${h.pipoChatMode === 'human' ? 'Human' : 'Pipo 24x7'}.`,
           provider: 'mock_wedding_pipo',
           toolsUsed,
           requiresConfirmation: false,
@@ -381,8 +379,7 @@ const READ_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
     parameters: {
       type: Type.OBJECT,
       properties: {
-        side: { type: Type.STRING, description: 'Optional filter: bride, groom, or vip' },
-        vipOnly: { type: Type.BOOLEAN, description: 'Set true to filter only VIP/VVIP households' },
+        side: { type: Type.STRING, description: 'Optional filter: bride or groom' },
         limit: { type: Type.NUMBER },
       },
     },
@@ -434,7 +431,7 @@ const WRITE_DRAFT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
       type: Type.OBJECT,
       properties: {
         rsvpStatusFilter: { type: Type.STRING, enum: ['pending', 'maybe', 'all'] },
-        side: { type: Type.STRING, enum: ['bride', 'groom', 'vip'] },
+        side: { type: Type.STRING, enum: ['bride', 'groom'] },
         messageTemplate: { type: Type.STRING },
         reasonSummary: { type: Type.STRING },
       },

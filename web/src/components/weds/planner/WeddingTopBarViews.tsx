@@ -2489,7 +2489,7 @@ export function WeddingConnectorsView({
                       type="text"
                       value={poolLabel}
                       onChange={(e) => setPoolLabel(e.target.value)}
-                      placeholder="Sender Label (e.g., VIP Concierge or Sharma Family Phone)"
+                      placeholder="Sender Label (e.g., Hospitality Concierge or Sharma Family Phone)"
                       className={WEDDING_SLATE_INPUT_CLASS}
                     />
 

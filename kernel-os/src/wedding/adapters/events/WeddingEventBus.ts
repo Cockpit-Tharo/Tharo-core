@@ -256,7 +256,7 @@ export interface EmitWeddingEventInput {
   eventName: string;
   audience: 'planner' | 'host' | 'all' | 'household' | 'crew';
   householdId?: string;
-  side?: 'bride' | 'groom' | 'both' | 'vip';
+  side?: 'bride' | 'groom' | 'both';
   data: Record<string, any>;
   activity?: {
     actorRole: 'planner' | 'host' | 'guest' | 'crew' | 'system';

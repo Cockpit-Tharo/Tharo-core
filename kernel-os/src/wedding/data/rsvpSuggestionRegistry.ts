@@ -27,7 +27,6 @@ export interface RsvpSuggestionPresetInfo {
     ceremonyMatchMode: 'all' | 'main' | 'wedding_reception' | 'reception_only';
     defaultInviteScope: 'individual' | 'couple' | 'sahparivar' | 'named_only';
     defaultSeatCap: number;
-    vipTier: 'standard' | 'vip' | 'vvip';
     questionVisibility: {
       showStayNeeded: boolean;
       showTravelArrival: boolean;
@@ -149,12 +148,11 @@ export const CEREMONY_TEMPLATES_BY_COMMUNITY: Record<WeddingCommunity, ICommunit
 const DEFAULT_TIER_TEMPLATES: RsvpSuggestionPresetInfo['tierTemplates'] = [
   {
     key: 'tier_close_family',
-    label: 'Close Family & VIP — All Ceremonies',
+    label: 'Close Family — All Ceremonies',
     description: 'Full sahparivar access across Haldi, Mehendi, Sangeet, Wedding & Reception with stay & pickup.',
     ceremonyMatchMode: 'all',
     defaultInviteScope: 'sahparivar',
     defaultSeatCap: 5,
-    vipTier: 'vip',
     questionVisibility: { showStayNeeded: true, showTravelArrival: true, showAccessibility: true },
   },
   {
@@ -164,7 +162,6 @@ const DEFAULT_TIER_TEMPLATES: RsvpSuggestionPresetInfo['tierTemplates'] = [
     ceremonyMatchMode: 'main',
     defaultInviteScope: 'sahparivar',
     defaultSeatCap: 4,
-    vipTier: 'standard',
     questionVisibility: { showStayNeeded: true, showTravelArrival: true, showAccessibility: true },
   },
   {
@@ -174,7 +171,6 @@ const DEFAULT_TIER_TEMPLATES: RsvpSuggestionPresetInfo['tierTemplates'] = [
     ceremonyMatchMode: 'wedding_reception',
     defaultInviteScope: 'couple',
     defaultSeatCap: 2,
-    vipTier: 'standard',
     questionVisibility: { showStayNeeded: false, showTravelArrival: false, showAccessibility: true },
   },
   {
@@ -184,7 +180,6 @@ const DEFAULT_TIER_TEMPLATES: RsvpSuggestionPresetInfo['tierTemplates'] = [
     ceremonyMatchMode: 'reception_only',
     defaultInviteScope: 'individual',
     defaultSeatCap: 1,
-    vipTier: 'standard',
     questionVisibility: { showStayNeeded: false, showTravelArrival: false, showAccessibility: false },
   },
 ];
@@ -451,7 +446,6 @@ export function buildStarterInviteTiersFromCeremonies(
       ceremonyIds: matched,
       defaultInviteScope: tpl.defaultInviteScope,
       defaultSeatCap: tpl.defaultSeatCap,
-      vipTier: tpl.vipTier,
       questionVisibility: { ...tpl.questionVisibility },
       sortOrder: idx + 1,
     };
@@ -577,7 +571,7 @@ export type DietaryBadgeCatalog = IDietaryOptionConfig[];
 export interface IContingencySuggestionPreset {
   presetKey: string;
   label: string;
-  category: 'weather' | 'heat' | 'curfew' | 'timing' | 'overflow' | 'vip' | 'custom';
+  category: 'weather' | 'heat' | 'curfew' | 'timing' | 'overflow' | 'comfort' | 'custom';
   suggestedVenueSuffix?: string;
   suggestedDelayMinutes: number;
   guestNoticeTemplate: string;
@@ -629,9 +623,9 @@ export const CONTINGENCY_SUGGESTION_PRESETS: IContingencySuggestionPreset[] = [
       'With so much love and family arriving, {{ceremony_title}} has moved to our larger space: {{venue}}.',
   },
   {
-    presetKey: 'vip_elder_comfort',
+    presetKey: 'elder_easy_access',
     label: 'Senior Citizen / Easy Access Hall',
-    category: 'vip',
+    category: 'comfort',
     suggestedVenueSuffix: 'Ground-Level Heritage Hall',
     suggestedDelayMinutes: 0,
     guestNoticeTemplate:

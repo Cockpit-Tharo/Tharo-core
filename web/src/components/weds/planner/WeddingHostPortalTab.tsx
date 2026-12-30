@@ -113,7 +113,7 @@ const VISIBILITY_GROUPS: Array<{
       { key: 'showGuestsTab', label: 'Show Guests Tab', description: 'Allow hosts to browse the invited family list' },
       { key: 'allowHostCallPrimaryContact', label: 'Call Primary Family Contact', description: 'Show one-tap phone button on family cards' },
       { key: 'showGuestDietary', label: 'Meal Preferences', description: 'Display Veg, Jain, or configured meal tags' },
-      { key: 'showGuestTierAndTags', label: 'Invite Tier & Side Tags', description: 'Display VIP tier, group, and family tags' },
+      { key: 'showGuestTierAndTags', label: 'Invite Tier & Family Tags', description: 'Display invite group and family tags' },
       { key: 'showGuestArrivalRoomBadges', label: 'Arrival & Room Badges', description: 'Show quick stay and arrival status chips' },
     ],
   },

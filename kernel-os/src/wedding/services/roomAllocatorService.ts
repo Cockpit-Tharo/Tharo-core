@@ -79,7 +79,7 @@ export async function bulkGenerateHotelRooms(input: {
       : 'room';
     const roomType = blk.roomType || (unitType === 'suite' || unitType === 'villa' ? 'suite' : 'deluxe');
     const capacityVal = Math.max(1, Math.min(10, Number(blk.capacity || (roomType === 'suite' ? 4 : 2))));
-    const preferredSide: RoomPreferredSide = ['any', 'bride', 'groom', 'vip'].includes(
+    const preferredSide: RoomPreferredSide = ['any', 'bride', 'groom'].includes(
       String(blk.preferredSide || '').toLowerCase()
     )
       ? (String(blk.preferredSide).toLowerCase() as RoomPreferredSide)
@@ -319,7 +319,7 @@ export function doesHouseholdNeedRoom(hh: {
  * Deterministic Auto-Suggest Room Allotment Engine (Zero AI):
  * - Manual assignment by default: runs ONLY when planner explicitly triggers Auto-Assign.
  * - Strictly excludes Early-Arrival / Late-Checkout households and rooms so Early Arrival remains 100% manual.
- * - Honors hostPreferenceNote, elderFriendly, preferredSide, VIP tier, and property/wing/floor proximity clustering.
+ * - Honors hostPreferenceNote, elderFriendly, preferredSide, and property/wing/floor proximity clustering.
  * - ALWAYS saves as `draft_assigned` (Reveal Lock stays closed until published).
  */
 export async function autoSuggestRoomAllotment(input: {
@@ -383,11 +383,8 @@ export async function autoSuggestRoomAllotment(input: {
     return true;
   });
 
-  // Deterministic priority sort: VVIP -> VIP -> Elderly -> Larger Pax
-  const tierWeight: Record<string, number> = { vvip: 3, vip: 2, standard: 1 };
+  // Deterministic priority sort: Elderly -> Larger Pax
   unassignedHouseholds.sort((a, b) => {
-    const tDiff = (tierWeight[b.vipTier] || 1) - (tierWeight[a.vipTier] || 1);
-    if (tDiff !== 0) return tDiff;
     if (a.elderlyFlag !== b.elderlyFlag) return a.elderlyFlag ? -1 : 1;
     return (b.members?.length || 0) - (a.members?.length || 0);
   });
@@ -420,14 +417,13 @@ export async function autoSuggestRoomAllotment(input: {
       const floorRank = parseFloorRank(r.floor);
       const note = String(r.hostPreferenceNote || '').toLowerCase();
       const isElderRoom = Boolean(r.elderFriendly || r.isAccessible || floorRank <= 1);
-      const isVipRoom = r.roomType === 'suite' || r.unitType === 'suite' || r.unitType === 'villa' || r.preferredSide === 'vip';
+      const isSuiteRoom = r.roomType === 'suite' || r.unitType === 'suite' || r.unitType === 'villa';
 
-      if ((hh.vipTier === 'vvip' || hh.vipTier === 'vip') && isVipRoom) score += 50;
       if (hh.elderlyFlag && isElderRoom) score += 45;
+      if (isSuiteRoom && pax >= 3) score += 20;
       if (r.preferredSide && r.preferredSide === hh.side) score += 30;
       if (String(r.wing || '').toLowerCase().includes(String(hh.side || '').toLowerCase())) score += 20;
       if (note && (hh.elderlyFlag && /elder|lift|ground|wheelchair|dada|nana|senior/.test(note))) score += 35;
-      if (note && ((hh.vipTier === 'vvip' || hh.vipTier === 'vip') && /vip|parent|suite|family|couple/.test(note))) score += 35;
       if (sideAnchor && r.hotelName === sideAnchor.hotelName && r.wing === sideAnchor.wing) score += 18;
       if (r.capacity >= pax) score += 15;
       return score;
@@ -632,7 +628,7 @@ export async function assignOrUnassignRoom(input: {
   }
   if (input.isAccessible !== undefined) updateFields.isAccessible = Boolean(input.isAccessible);
   if (input.elderFriendly !== undefined) updateFields.elderFriendly = Boolean(input.elderFriendly);
-  if (input.preferredSide && ['any', 'bride', 'groom', 'vip'].includes(input.preferredSide)) {
+  if (input.preferredSide && ['any', 'bride', 'groom'].includes(input.preferredSide)) {
     updateFields.preferredSide = input.preferredSide;
   }
   if (input.earlyArrivalReserved !== undefined) {

@@ -97,7 +97,7 @@ function normalizeWaPhone(raw?: string): string {
 }
 
 type StayUnitType = 'room' | 'villa' | 'cottage' | 'suite' | 'tent';
-type RoomPreferredSide = 'any' | 'bride' | 'groom' | 'vip';
+type RoomPreferredSide = 'any' | 'bride' | 'groom';
 type RoomStatusFilter = 'all' | 'published' | 'draft' | 'allocated' | 'available' | 'checked_in' | 'early' | 'maintenance';
 
 const UNIT_TYPE_LABELS: Record<StayUnitType, string> = {
@@ -583,7 +583,7 @@ export function WeddingRoomsView({
       'hotelName,wing,floor,unitType,roomNumber,roomType,capacity,preferredSide,elderFriendly,earlyArrivalReserved',
       `${wedding?.venueName || 'Grand Heritage Palace'},Lakeview Wing,1st Floor,room,101,deluxe,2,bride,true,false`,
       `${wedding?.venueName || 'Grand Heritage Palace'},Lakeview Wing,1st Floor,room,102,deluxe,2,bride,false,false`,
-      `${wedding?.venueName || 'Grand Heritage Palace'},Royal Villas,Poolside,villa,V-01,suite,4,vip,true,true`,
+      `${wedding?.venueName || 'Grand Heritage Palace'},Royal Villas,Poolside,villa,V-01,suite,4,any,true,true`,
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -992,7 +992,6 @@ export function WeddingRoomsView({
               <option value="any">Any Family Side</option>
               <option value="bride">Bride Side</option>
               <option value="groom">Groom Side</option>
-              <option value="vip">VIP / Elders</option>
             </SalonSelect>
           </label>
           <WeddingTahoeToggle
@@ -1146,7 +1145,6 @@ export function WeddingRoomsView({
               <option value="any">Any Side</option>
               <option value="bride">Bride Side</option>
               <option value="groom">Groom Side</option>
-              <option value="vip">VIP Wing</option>
             </SalonSelect>
           </label>
           <div className="rounded-xl bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2">

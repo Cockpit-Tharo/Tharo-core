@@ -1335,7 +1335,6 @@ export function WeddingCeremoniesView({
                         <option value="curfew">Sound Curfew</option>
                         <option value="timing">Timing Delay</option>
                         <option value="overflow">Crowd Overflow</option>
-                        <option value="vip">VIP Protocol</option>
                         <option value="custom">Custom</option>
                       </SalonSelect>
                       <input

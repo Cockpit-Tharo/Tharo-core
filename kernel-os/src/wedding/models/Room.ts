@@ -3,7 +3,7 @@ import { getWeddingModel } from '../db/weddingConnection';
 
 export type RoomVisibility = 'available' | 'draft_assigned' | 'published' | 'checked_in' | 'maintenance';
 export type RoomUnitType = 'room' | 'villa' | 'cottage' | 'suite' | 'tent';
-export type RoomPreferredSide = 'any' | 'bride' | 'groom' | 'vip';
+export type RoomPreferredSide = 'any' | 'bride' | 'groom';
 export type HamperStatus = 'not_needed' | 'pending' | 'packed' | 'placed_in_room' | 'handed_over';
 
 export interface IWeddingRoom extends Document {
@@ -58,7 +58,7 @@ const RoomSchema = new Schema<IWeddingRoom>(
     extraBedCount: { type: Number, default: 0, min: 0 },
     isAccessible: { type: Boolean, default: false },
     elderFriendly: { type: Boolean, default: false },
-    preferredSide: { type: String, enum: ['any', 'bride', 'groom', 'vip'], default: 'any' },
+    preferredSide: { type: String, enum: ['any', 'bride', 'groom'], default: 'any' },
     assignedHouseholdId: { type: Schema.Types.ObjectId, default: null, index: true },
     checkInDate: { type: Date },
     checkOutDate: { type: Date },

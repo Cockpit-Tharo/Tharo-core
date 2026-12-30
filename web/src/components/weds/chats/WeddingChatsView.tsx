@@ -550,7 +550,6 @@ export function WeddingChatsView({
                   { value: 'bride', label: 'Bride' },
                   { value: 'groom', label: 'Groom' },
                   { value: 'both', label: 'Common' },
-                  { value: 'vip', label: 'VIP' },
                 ].map((opt) => (
                   <button
                     key={opt.value}

@@ -850,7 +850,6 @@ router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Resp
           .replace(/^_+|_+$/g, '')
           .slice(0, 40) || `item_${idx + 1}`;
       const validScopes = new Set(['individual', 'couple', 'sahparivar', 'named_only']);
-      const validVips = new Set(['standard', 'vip', 'vvip']);
       agency.catalogs = {
         dietaryOptions: Array.isArray(cat.dietaryOptions)
           ? cat.dietaryOptions
@@ -902,7 +901,6 @@ router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Resp
                       : scope === 'couple'
                       ? 2
                       : Math.max(1, Math.min(30, Math.floor(Number(t?.defaultSeatCap || 4)))),
-                  vipTier: (validVips.has(String(t?.vipTier || '')) ? String(t.vipTier) : 'standard') as any,
                 };
               })
               .filter(Boolean)
@@ -3203,7 +3201,7 @@ router.get('/weddings/:weddingId/groups', async (req: Request, res: Response) =>
       getHouseholdModel()
         .find({ weddingId: wedding._id })
         .select(
-          '_id side vipTier rsvpStatus primaryPhoneE164 members.phoneE164 members.invitedCeremonyIds replyChannels hasUnreviewedReply customTags lastInboundAt'
+          '_id side rsvpStatus primaryPhoneE164 members.phoneE164 members.invitedCeremonyIds replyChannels hasUnreviewedReply customTags lastInboundAt'
         )
         .lean(),
     ]);
@@ -3224,7 +3222,6 @@ router.get('/weddings/:weddingId/groups', async (req: Request, res: Response) =>
           : [];
         matched = allHouseholds.filter((hh: any) => {
           if (f.side && hh.side !== f.side) return false;
-          if (f.vipTier && hh.vipTier !== f.vipTier) return false;
           if (f.rsvpStatus && hh.rsvpStatus !== f.rsvpStatus) return false;
           if (f.ceremonyId) {
             const targetCid = String(f.ceremonyId);
@@ -4137,7 +4134,7 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
         .map((p: any, idx: number) => ({
           planId: String(p.planId || `plan_${idx + 1}`).trim(),
           label: String(p.label).trim(),
-          category: (['weather', 'heat', 'curfew', 'timing', 'overflow', 'vip', 'custom'].includes(
+          category: (['weather', 'heat', 'curfew', 'timing', 'overflow', 'comfort', 'custom'].includes(
             p.category
           )
             ? p.category
@@ -4482,7 +4479,6 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
             .map((cid: string) => new Types.ObjectId(String(cid))),
           defaultInviteScope: scope,
           defaultSeatCap: cap,
-          vipTier: ['standard', 'vip', 'vvip'].includes(t.vipTier) ? t.vipTier : 'standard',
           questionVisibility: {
             showStayNeeded: t.questionVisibility?.showStayNeeded !== false,
             showTravelArrival: t.questionVisibility?.showTravelArrival !== false,
@@ -4818,7 +4814,6 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       primaryPhoneE164: rawPhone,
       primaryEmail,
       side = 'bride',
-      vipTier = 'standard',
       inviteTierId,
       inviteScope = 'sahparivar',
       invitedSeatCap = 6,
@@ -4904,7 +4899,6 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       customTags: cleanCustomTags,
       notifyAllMemberPhones: Boolean(notifyAllMemberPhones),
       side,
-      vipTier: matchedTier?.vipTier || vipTier,
       guestOrigin: ['local', 'outstation', 'nri'].includes(guestOrigin) ? guestOrigin : 'outstation',
       ...(songRequest ? { songRequest: String(songRequest).trim().slice(0, 160) } : {}),
       earlyArrivalRequested: Boolean(earlyArrivalRequested),
@@ -4999,7 +4993,6 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       customGreetingSuffix,
       invitedCeremonyIds,
       side,
-      vipTier,
       householdName,
       salutation,
       guestOrigin,
@@ -5045,7 +5038,6 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       hh.isIndividualGuest = Boolean(isIndividualGuest);
     }
     if (side !== undefined) hh.side = side;
-    if (vipTier !== undefined) hh.vipTier = vipTier;
     if (guestOrigin && ['local', 'outstation', 'nri'].includes(guestOrigin)) hh.guestOrigin = guestOrigin;
     if (needsRoom && ['unknown', 'yes', 'own_stay', 'not_needed'].includes(needsRoom)) {
       hh.needsRoom = needsRoom;
@@ -5078,7 +5070,6 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
         const cap = invitedSeatCap ?? tier.defaultSeatCap;
         hh.invitedSeatCap = cap;
         hh.maxMembersCap = cap;
-        if (tier.vipTier) hh.vipTier = tier.vipTier;
         const tierCidSet = new Set(tier.ceremonyIds.map(String));
         for (const m of hh.members) {
           m.invitedCeremonyIds = tier.ceremonyIds;
@@ -6953,7 +6944,7 @@ router.post('/weddings/:weddingId/replies/link-household', async (req: Request, 
         return res.status(400).json({ error: 'Family / Household name is required.' });
       }
       const memberName = String(req.body?.memberName || householdName).trim();
-      const side = ['bride', 'groom', 'both', 'vip'].includes(String(req.body?.side))
+      const side = ['bride', 'groom', 'both'].includes(String(req.body?.side))
         ? String(req.body.side)
         : 'both';
       const guestOrigin = ['local', 'outstation', 'nri'].includes(String(req.body?.guestOrigin))
@@ -7336,10 +7327,9 @@ async function handlePlannerWalkIn(req: Request, res: Response) {
         invitedSeatCap: 1,
         maxMembersCap: 1,
         customTags,
-        side: ['bride', 'groom', 'both', 'vip'].includes(String(req.body?.side || ''))
+        side: ['bride', 'groom', 'both'].includes(String(req.body?.side || ''))
           ? req.body.side
           : 'both',
-        vipTier: 'standard',
         guestOrigin: ['local', 'outstation', 'nri'].includes(String(req.body?.guestOrigin || ''))
           ? req.body.guestOrigin
           : 'local',
@@ -8384,7 +8374,6 @@ router.post('/weddings/:weddingId/guest-requests/:requestId/review', async (req:
         invitedSeatCap: resolvedCap,
         maxMembersCap: resolvedCap,
         side: approvedReq.side,
-        vipTier: matchedTier?.vipTier || (approvedReq.side === 'vip' ? 'vip' : 'standard'),
         primaryPhoneE164: approvedReq.primaryPhoneE164,
         primaryEmail: approvedReq.primaryEmail,
         internalNotes: approvedReq.notes
@@ -9682,7 +9671,7 @@ router.post('/contacts', async (req: Request, res: Response) => {
           email: req.body?.email ? String(req.body.email).trim().toLowerCase() : undefined,
           sourceFile: req.body?.sourceFile ? String(req.body.sourceFile).trim() : 'Manual Entry',
           sourceType: 'manual',
-          defaultSide: ['bride', 'groom', 'both', 'vip'].includes(req.body?.defaultSide)
+          defaultSide: ['bride', 'groom', 'both'].includes(req.body?.defaultSide)
             ? req.body.defaultSide
             : 'bride',
           defaultOrigin: ['local', 'outstation', 'nri'].includes(req.body?.defaultOrigin)
@@ -9715,7 +9704,7 @@ router.post('/contacts/import/stage', upload.single('file'), async (req: Request
       weddingId: req.body?.weddingId ? String(req.body.weddingId) : undefined,
       fileBuffer: req.file.buffer,
       fileName: req.file.originalname || 'contacts.csv',
-      defaultSide: ['bride', 'groom', 'both', 'vip'].includes(req.body?.defaultSide)
+      defaultSide: ['bride', 'groom', 'both'].includes(req.body?.defaultSide)
         ? req.body.defaultSide
         : undefined,
       defaultOrigin: ['local', 'outstation', 'nri'].includes(req.body?.defaultOrigin)
@@ -9771,7 +9760,7 @@ router.patch('/contacts/:contactId', async (req: Request, res: Response) => {
     if (req.body?.email !== undefined) {
       contact.email = String(req.body.email || '').trim().toLowerCase() || undefined;
     }
-    if (['bride', 'groom', 'both', 'vip'].includes(req.body?.defaultSide)) {
+    if (['bride', 'groom', 'both'].includes(req.body?.defaultSide)) {
       contact.defaultSide = req.body.defaultSide;
     }
     if (['local', 'outstation', 'nri'].includes(req.body?.defaultOrigin)) {
@@ -9822,7 +9811,7 @@ router.post('/weddings/:weddingId/contacts/promote', async (req: Request, res: R
       contactIds,
       inviteTierId: req.body?.inviteTierId ? String(req.body.inviteTierId) : undefined,
       inviteWave: req.body?.inviteWave ? String(req.body.inviteWave) : undefined,
-      sideOverride: ['bride', 'groom', 'both', 'vip'].includes(req.body?.sideOverride)
+      sideOverride: ['bride', 'groom', 'both'].includes(req.body?.sideOverride)
         ? req.body.sideOverride
         : undefined,
       originOverride: ['local', 'outstation', 'nri'].includes(req.body?.originOverride)
@@ -10421,12 +10410,11 @@ router.post('/weddings/:weddingId/automations', async (req: Request, res: Respon
         rsvpStatus: ['all', 'pending', 'maybe', 'confirmed'].includes(rawFilter.rsvpStatus)
           ? rawFilter.rsvpStatus
           : 'all',
-        side: ['all', 'bride', 'groom', 'vip'].includes(rawFilter.side) ? rawFilter.side : 'all',
+        side: ['all', 'bride', 'groom'].includes(rawFilter.side) ? rawFilter.side : 'all',
         ceremonyId:
           rawFilter.ceremonyId && Types.ObjectId.isValid(String(rawFilter.ceremonyId))
             ? String(rawFilter.ceremonyId)
             : '',
-        vipOnly: Boolean(rawFilter.vipOnly),
         outstationOnly: Boolean(rawFilter.outstationOnly),
         missingTravel: Boolean(rawFilter.missingTravel),
         missingId: Boolean(rawFilter.missingId),
@@ -10511,7 +10499,7 @@ router.patch('/weddings/:weddingId/automations/:ruleId', async (req: Request, re
         rsvpStatus: ['all', 'pending', 'maybe', 'confirmed'].includes(f.rsvpStatus)
           ? f.rsvpStatus
           : rule.audienceFilter?.rsvpStatus || 'all',
-        side: ['all', 'bride', 'groom', 'vip'].includes(f.side)
+        side: ['all', 'bride', 'groom'].includes(f.side)
           ? f.side
           : rule.audienceFilter?.side || 'all',
         ceremonyId:
@@ -10520,7 +10508,6 @@ router.patch('/weddings/:weddingId/automations/:ruleId', async (req: Request, re
             : f.ceremonyId && Types.ObjectId.isValid(String(f.ceremonyId))
             ? String(f.ceremonyId)
             : rule.audienceFilter?.ceremonyId || '',
-        vipOnly: f.vipOnly !== undefined ? Boolean(f.vipOnly) : Boolean(rule.audienceFilter?.vipOnly),
         outstationOnly:
           f.outstationOnly !== undefined
             ? Boolean(f.outstationOnly)

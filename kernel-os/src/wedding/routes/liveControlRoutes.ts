@@ -446,7 +446,6 @@ async function handleLiveResponseOverview(req: Request, res: Response) {
       _id: string;
       householdName: string;
       side: string;
-      vipTier: string;
       customTags: string[];
       rsvpStatus: string;
       responseBucket: 'confirmed' | 'maybe' | 'declined' | 'no_reply' | 'pending';
@@ -556,7 +555,6 @@ async function handleLiveResponseOverview(req: Request, res: Response) {
         _id: String(hh._id),
         householdName: hh.householdName,
         side: hh.side,
-        vipTier: hh.vipTier,
         customTags: hh.customTags || [],
         rsvpStatus: hh.rsvpStatus,
         responseBucket: bucket,
@@ -745,10 +743,9 @@ liveControlRouter.post('/walk-in', async (req: Request, res: Response) => {
         invitedSeatCap: 1,
         maxMembersCap: 1,
         customTags,
-        side: ['bride', 'groom', 'both', 'vip'].includes(String(req.body?.side || ''))
+        side: ['bride', 'groom', 'both'].includes(String(req.body?.side || ''))
           ? req.body.side
           : 'both',
-        vipTier: 'standard',
         guestOrigin: ['local', 'outstation', 'nri'].includes(String(req.body?.guestOrigin || ''))
           ? req.body.guestOrigin
           : 'local',

@@ -117,7 +117,6 @@ function parseVcfContent(rawText: string): Array<{
 function detectSide(raw?: string): WeddingContactSide {
   const s = String(raw || '').toLowerCase();
   if (s.includes('groom') || s.includes('ladke') || s.includes('var')) return 'groom';
-  if (s.includes('vip')) return 'vip';
   if (s.includes('both') || s.includes('common')) return 'both';
   return 'bride';
 }
@@ -563,7 +562,6 @@ export async function promoteContactsToHouseholds(input: {
             needsRoom: origin === 'local' ? 'not_needed' : 'unknown',
             needsPickup: origin === 'local' ? 'not_needed' : 'unknown',
             inviteWave: input.inviteWave?.trim() || undefined,
-            vipTier: matchedTier?.vipTier || (side === 'vip' ? 'vip' : 'standard'),
             primaryPhoneE164: first.phoneE164,
             primaryEmail: first.email,
             customTags: first.familyTag ? [first.familyTag] : [],

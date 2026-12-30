@@ -659,7 +659,7 @@ export async function ensureDemoContactsSeeded(
     email?: string;
     sourceFile: string;
     sourceType: 'vcf' | 'google_csv' | 'xlsx';
-    defaultSide: 'bride' | 'groom' | 'both' | 'vip';
+    defaultSide: 'bride' | 'groom' | 'both';
     defaultOrigin: 'local' | 'outstation' | 'nri';
     familyTag: string;
   }> = [
@@ -689,11 +689,11 @@ export async function ensureDemoContactsSeeded(
       salutation: 'Dr.',
       phoneE164: '+919829099102',
       email: 'vikram.sen@example.in',
-      sourceFile: 'VIP_Udaipur_List.xlsx',
+      sourceFile: 'Close_Family_Udaipur_List.xlsx',
       sourceType: 'xlsx',
-      defaultSide: 'vip',
+      defaultSide: 'both',
       defaultOrigin: 'outstation',
-      familyTag: 'VIP & Dignitaries',
+      familyTag: 'Close Relatives & Elders',
     },
     {
       fullName: 'Aarav Singhal',
@@ -739,7 +739,7 @@ export async function ensureDemoContactsSeeded(
       fullName: 'Prakash Jain',
       salutation: 'Shri',
       phoneE164: '+919829099106',
-      sourceFile: 'VIP_Udaipur_List.xlsx',
+      sourceFile: 'Close_Family_Udaipur_List.xlsx',
       sourceType: 'xlsx',
       defaultSide: 'both',
       defaultOrigin: 'local',
@@ -760,7 +760,7 @@ export async function ensureDemoContactsSeeded(
       fullName: 'Rajendra Chaturvedi',
       salutation: 'Shri',
       phoneE164: '+919829099108',
-      sourceFile: 'VIP_Udaipur_List.xlsx',
+      sourceFile: 'Close_Family_Udaipur_List.xlsx',
       sourceType: 'xlsx',
       defaultSide: 'bride',
       defaultOrigin: 'local',
@@ -1108,7 +1108,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       contactName: 'Riya Kapoor (Lead Planner)',
       phoneE164: '+919820111222',
       deskLocation: 'Royal Events Control Room',
-      notes: 'Ceremony timings, attire & VIP family assistance',
+      notes: 'Ceremony timings, attire & family assistance',
     },
   ];
   await Wedding.updateOne(
@@ -1131,9 +1131,9 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
 
   // 16 Multi-Hotel / Multi-Wing Inventory Units (Suites, Lakeview Rooms & Garden Cottages with realistic wing/floor names)
   const roomSpecs = [
-    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Royal Courtyard', floor: '3rd Floor', num: '301', unitType: 'suite', roomType: 'suite', cap: 4, pref: 'vip', elder: false, access: false, early: true, note: 'VIP Suite near Royal Courtyard for Parents (Early-Arrival Hold)' },
-    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Royal Courtyard', floor: '3rd Floor', num: '302', unitType: 'suite', roomType: 'suite', cap: 4, pref: 'vip', elder: false, access: false, early: false, note: 'Bridal Suite — extra dressing mirror arranged' },
-    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Royal Courtyard', floor: '3rd Floor', num: '303', unitType: 'suite', roomType: 'suite', cap: 4, pref: 'vip', elder: false, access: false, early: false, note: 'Groom Parents Suite' },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Royal Courtyard', floor: '3rd Floor', num: '301', unitType: 'suite', roomType: 'suite', cap: 4, pref: 'bride', elder: false, access: false, early: true, note: 'Family Suite near Royal Courtyard for Parents (Early-Arrival Hold)' },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Royal Courtyard', floor: '3rd Floor', num: '302', unitType: 'suite', roomType: 'suite', cap: 4, pref: 'bride', elder: false, access: false, early: false, note: 'Bridal Suite — extra dressing mirror arranged' },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Royal Courtyard', floor: '3rd Floor', num: '303', unitType: 'suite', roomType: 'suite', cap: 4, pref: 'groom', elder: false, access: false, early: false, note: 'Groom Parents Suite' },
     { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '1st Floor', num: '101', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'bride', elder: true, access: true, early: false, note: 'Ground-floor near elevator for elders' },
     { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '1st Floor', num: '102', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'groom', elder: true, access: true, early: false, note: 'Close to East Lift' },
     { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '1st Floor', num: '103', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'bride', elder: true, access: true, early: false },
@@ -1208,7 +1208,6 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     const partial = idx >= 25 && idx < 29;
     const declined = idx >= 29 && idx < 32;
     const rsvpStatus = confirmed ? 'confirmed' : partial ? 'partial' : declined ? 'declined' : 'pending';
-    const vipTier = idx < 4 ? 'vvip' : idx < 14 ? 'vip' : 'standard';
     const guestOrigin = idx >= 34 ? 'local' : idx === 2 || idx === 9 || idx === 16 ? 'nri' : 'outstation';
     const earlyArrivalRequested = idx === 12 || idx === 13;
     const phoneNum = `+9198201${String(10000 + idx).slice(-5)}`;
@@ -1327,7 +1326,6 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       invitedSeatCap: assignedSeatCap,
       maxMembersCap: assignedSeatCap,
       side: idx % 2 === 0 ? 'bride' : 'groom',
-      vipTier,
       guestOrigin,
       earlyArrivalRequested,
       songRequest: confirmed && idx < 8 ? (idx % 2 === 0 ? 'London Thumakda' : 'Kesariya — Sangeet Medley') : undefined,
@@ -1374,10 +1372,10 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     {
       agencyId,
       weddingId: wedding._id,
-      name: 'Bride Side VIPs & Elders',
-      description: 'Priority suite & ground-floor hospitality guests from Bride side',
+      name: 'Bride Side Close Family & Elders',
+      description: 'Priority ground-floor hospitality guests from Bride side',
       kind: 'smart_filter',
-      filterCriteria: { side: 'bride', vipTier: 'vvip' },
+      filterCriteria: { side: 'bride' },
     },
     {
       agencyId,

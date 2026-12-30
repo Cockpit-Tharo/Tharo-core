@@ -251,7 +251,6 @@ export function WeddingFamilyDrawer({
                         <option value="bride">Bride Side</option>
                         <option value="groom">Groom Side</option>
                         <option value="both">Common</option>
-                        <option value="vip">VIP</option>
                       </SalonSelect>
                     </label>
                     <label className="block space-y-1">
@@ -606,7 +605,7 @@ export function WeddingFamilyDrawer({
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="VIP hamper, elder wheelchair, early check-in note"
+                  placeholder="Welcome hamper, elder wheelchair, early check-in note"
                   className={`${WEDDING_SLATE_TEXTAREA_CLASS} !min-h-[72px]`}
                 />
               </label>

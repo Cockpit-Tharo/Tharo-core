@@ -46,7 +46,7 @@ const HostGuestRequestSchema = new Schema<IHostGuestRequest>(
     submittedByName: { type: String, required: true, trim: true },
     householdName: { type: String, required: true, trim: true },
     salutation: { type: String, default: 'Dear', trim: true },
-    side: { type: String, enum: ['bride', 'groom', 'both', 'vip'], default: 'bride' },
+    side: { type: String, enum: ['bride', 'groom', 'both'], default: 'bride' },
     primaryPhoneE164: { type: String, required: true, trim: true },
     primaryEmail: { type: String, trim: true, lowercase: true },
     estimatedSeats: { type: Number, default: 2, min: 1, max: 30 },

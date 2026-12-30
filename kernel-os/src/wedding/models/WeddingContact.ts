@@ -2,7 +2,7 @@ import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
 export type WeddingContactSourceType = 'vcf' | 'google_csv' | 'csv' | 'xlsx' | 'manual' | 'household_sync';
-export type WeddingContactSide = 'bride' | 'groom' | 'both' | 'vip';
+export type WeddingContactSide = 'bride' | 'groom' | 'both';
 export type WeddingContactOrigin = 'local' | 'outstation' | 'nri';
 
 export interface IWeddingContact extends Document {
@@ -40,7 +40,7 @@ const WeddingContactSchema = new Schema<IWeddingContact>(
     },
     defaultSide: {
       type: String,
-      enum: ['bride', 'groom', 'both', 'vip'],
+      enum: ['bride', 'groom', 'both'],
       default: 'bride',
     },
     defaultOrigin: {

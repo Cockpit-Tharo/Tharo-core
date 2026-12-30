@@ -679,7 +679,6 @@ export async function resolveGroupHouseholds(params: {
   const query: any = { weddingId: params.weddingId };
   if (filter) {
     if (filter.side) query.side = filter.side;
-    if (filter.vipTier) query.vipTier = filter.vipTier;
     if (filter.rsvpStatus) query.rsvpStatus = filter.rsvpStatus;
     if (filter.ceremonyId) query['members.invitedCeremonyIds'] = new Types.ObjectId(filter.ceremonyId);
     if (filter.replyChannel) query.replyChannels = filter.replyChannel;
@@ -3132,7 +3131,7 @@ export async function runDailyHostDigestSweep(
         ? `https://${wedding.customDomain}/host`
         : `https://weds.${APP_BASE_DOMAIN}/${wedding.subdomainSlug}/host`;
 
-      const bodyText = `Daily Host Update (${wedding.title}): Confirmed Families: ${current.rsvpYes} | Regrets: ${current.rsvpDeclined} | Pending +1/VIP Requests: ${current.pendingRequests} | Photos & Blessings Awaiting Review: ${current.pendingPhotos}. Open Host Lounge: ${hostPortalUrl}`;
+      const bodyText = `Daily Host Update (${wedding.title}): Confirmed Families: ${current.rsvpYes} | Regrets: ${current.rsvpDeclined} | Pending Guest Requests: ${current.pendingRequests} | Photos & Blessings Awaiting Review: ${current.pendingPhotos}. Open Host Lounge: ${hostPortalUrl}`;
       const idempotencyKey = `host_digest:${String(wedding._id)}:${String(host._id)}:${dateKey}`;
 
       try {

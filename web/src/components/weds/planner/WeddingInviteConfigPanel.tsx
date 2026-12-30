@@ -420,7 +420,6 @@ export function WeddingInviteConfigPanel({
         ceremonyIds: ceremonies.map((c) => String(c._id)),
         defaultInviteScope: 'sahparivar',
         defaultSeatCap: 4,
-        vipTier: 'standard',
         questionVisibility: {
           showStayNeeded: true,
           showTravelArrival: true,
@@ -462,7 +461,6 @@ export function WeddingInviteConfigPanel({
       const clampedTiers = tiers.map((t, idx) => ({
         ...t,
         sortOrder: idx + 1,
-        vipTier: t.vipTier === 'vvip' ? 'vvip' : t.vipTier === 'vip' ? 'vip' : 'standard',
         defaultSeatCap:
           t.defaultInviteScope === 'individual'
             ? 1
@@ -1189,7 +1187,7 @@ export function WeddingInviteConfigPanel({
                   Guest Invite Tiers
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Control invited ceremonies, seat caps, VIP priority, and whether stay or travel questions appear.
+                  Control invited ceremonies, seat caps, and whether stay or travel questions appear.
                 </p>
               </div>
               <button
@@ -1245,27 +1243,7 @@ export function WeddingInviteConfigPanel({
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <label className="flex flex-col gap-1">
-                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
-                              VIP Level
-                            </span>
-                            <SalonSelect
-                              value={tier.vipTier || 'standard'}
-                              onChange={(e) =>
-                                setTiers((prev) =>
-                                  prev.map((t, i) =>
-                                    i === idx ? { ...t, vipTier: e.target.value } : t
-                                  )
-                                )
-                              }
-                              className="h-9 rounded-xl bg-slate-50 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs"
-                            >
-                              <option value="standard">Standard</option>
-                              <option value="vip">VIP</option>
-                              <option value="vvip">VVIP</option>
-                            </SalonSelect>
-                          </label>
+                        <div className="grid grid-cols-1 gap-2">
                           <label className="flex flex-col gap-1">
                             <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
                               Seat Cap

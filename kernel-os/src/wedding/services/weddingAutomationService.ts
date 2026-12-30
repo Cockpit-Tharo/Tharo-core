@@ -55,7 +55,7 @@ const WEDDING_AUTOMATION_BLUEPRINTS: WeddingAutomationBlueprint[] = [
     triggerType: 'rsvp_pending_chaser',
     offsetHours: -168,
     scheduleTimeLocal: '10:30',
-    audienceFilter: { rsvpStatus: 'pending', side: 'all', vipOnly: false, outstationOnly: false },
+    audienceFilter: { rsvpStatus: 'pending', side: 'all', outstationOnly: false },
     templateName: 'tharo_wedding_utility_v1',
     messageBodyOverride:
       'Namaste {{salutation}} {{household_name}}! We look forward to celebrating {{couple_names}} with you. Kindly confirm your family RSVP here: {{portal_link}}',
@@ -72,7 +72,7 @@ const WEDDING_AUTOMATION_BLUEPRINTS: WeddingAutomationBlueprint[] = [
     triggerType: 'ceremony_briefing',
     offsetHours: -24,
     scheduleTimeLocal: '09:00',
-    audienceFilter: { rsvpStatus: 'confirmed', side: 'all', vipOnly: false, outstationOnly: false },
+    audienceFilter: { rsvpStatus: 'confirmed', side: 'all', outstationOnly: false },
     templateName: 'tharo_wedding_utility_v1',
     messageBodyOverride:
       'Namaste {{salutation}} {{household_name}}! {{ceremony_title}} begins {{ceremony_time}}. Attire: {{dress_code}}. Venue: {{venue_name}}. Full itinerary: {{portal_link}}',
@@ -577,7 +577,7 @@ export async function previewWeddingAutomationAudience(input: {
   skippedCount: number;
   skipReasons: Record<string, number>;
   targetLabel: string;
-  sampleHouseholds: Array<{ _id: string; householdName: string; rsvpStatus: string; side: string; vipTier?: string }>;
+  sampleHouseholds: Array<{ _id: string; householdName: string; rsvpStatus: string; side: string }>;
   renderedSamplePreview: string;
 }> {
   const Wedding = getWeddingModelDef();
@@ -700,14 +700,10 @@ export async function previewWeddingAutomationAudience(input: {
     }
 
     if (filter.side && filter.side !== 'all') {
-      if (filter.side === 'vip') {
-        if (hh.vipTier !== 'vip' && hh.vipTier !== 'vvip') continue;
-      } else if (hh.side !== filter.side && hh.side !== 'both') {
+      if (hh.side !== filter.side && hh.side !== 'both') {
         continue;
       }
     }
-
-    if (filter.vipOnly && hh.vipTier !== 'vip' && hh.vipTier !== 'vvip') continue;
 
     const rsvpFilter = filter.rsvpStatus || 'all';
     if (rsvpFilter === 'pending' && hh.rsvpStatus !== 'pending') continue;
@@ -787,7 +783,6 @@ export async function previewWeddingAutomationAudience(input: {
       householdName: h.householdName,
       rsvpStatus: h.rsvpStatus,
       side: h.side,
-      vipTier: h.vipTier,
     })),
     renderedSamplePreview: renderRuleTemplateForHousehold({
       wedding,
@@ -1031,13 +1026,10 @@ export async function executeWeddingAutomationRule(input: {
 
     const filter = rule.audienceFilter || {};
     if (filter.side && filter.side !== 'all') {
-      if (filter.side === 'vip') {
-        if (hh.vipTier !== 'vip' && hh.vipTier !== 'vvip') continue;
-      } else if (hh.side !== filter.side && hh.side !== 'both') {
+      if (hh.side !== filter.side && hh.side !== 'both') {
         continue;
       }
     }
-    if (filter.vipOnly && hh.vipTier !== 'vip' && hh.vipTier !== 'vvip') continue;
     const rsvpFilter = filter.rsvpStatus || 'all';
     if (rsvpFilter === 'pending' && hh.rsvpStatus !== 'pending') continue;
     if (rsvpFilter === 'maybe' && hh.rsvpStatus !== 'maybe') continue;

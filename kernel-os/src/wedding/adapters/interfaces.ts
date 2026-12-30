@@ -112,7 +112,7 @@ export interface WeddingDomainEventPayload {
   eventName: string;
   audience: 'planner' | 'host' | 'all' | 'household' | 'crew';
   householdId?: string;
-  side?: 'bride' | 'groom' | 'both' | 'vip';
+  side?: 'bride' | 'groom' | 'both';
   data: Record<string, any>;
   timestamp: string;
 }

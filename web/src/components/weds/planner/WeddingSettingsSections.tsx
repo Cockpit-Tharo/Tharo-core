@@ -1878,7 +1878,6 @@ export function WeddingCatalogsSettingsSection() {
   const [newBeverageLabel, setNewBeverageLabel] = useState('');
   const [newTierLabel, setNewTierLabel] = useState('');
   const [newTierScope, setNewTierScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
-  const [newTierVip, setNewTierVip] = useState<'standard' | 'vip' | 'vvip'>('standard');
   const [newTierCap, setNewTierCap] = useState('4');
   const [newQuestionLabel, setNewQuestionLabel] = useState('');
 
@@ -2168,7 +2167,7 @@ export function WeddingCatalogsSettingsSection() {
                     </button>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <SalonSelect
                     disabled={!isSuperAdmin}
                     value={tier.defaultInviteScope || 'sahparivar'}
@@ -2193,21 +2192,6 @@ export function WeddingCatalogsSettingsSection() {
                     <option value="couple">Couple</option>
                     <option value="individual">Individual</option>
                     <option value="named_only">Named Only</option>
-                  </SalonSelect>
-                  <SalonSelect
-                    disabled={!isSuperAdmin}
-                    value={tier.vipTier || 'standard'}
-                    onChange={(e) => {
-                      const vip = e.target.value;
-                      setDefaultInviteTiers((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, vipTier: vip } : item))
-                      );
-                    }}
-                    className="h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-[11px]"
-                  >
-                    <option value="standard">Standard</option>
-                    <option value="vip">VIP</option>
-                    <option value="vvip">VVIP</option>
                   </SalonSelect>
                   <input
                     type="number"
@@ -2245,7 +2229,7 @@ export function WeddingCatalogsSettingsSection() {
             ))}
           </div>
           {isSuperAdmin && (
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_110px_92px_68px_auto] gap-2 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_130px_76px_auto] gap-2 pt-1">
               <input
                 type="text"
                 value={newTierLabel}
@@ -2262,15 +2246,6 @@ export function WeddingCatalogsSettingsSection() {
                 <option value="couple">Couple (2)</option>
                 <option value="individual">Individual (1)</option>
                 <option value="named_only">Named Only</option>
-              </SalonSelect>
-              <SalonSelect
-                value={newTierVip}
-                onChange={(e) => setNewTierVip(e.target.value as 'standard' | 'vip' | 'vvip')}
-                className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs text-slate-900 dark:text-white"
-              >
-                <option value="standard">Standard</option>
-                <option value="vip">VIP</option>
-                <option value="vvip">VVIP</option>
               </SalonSelect>
               <input
                 type="number"
@@ -2300,11 +2275,9 @@ export function WeddingCatalogsSettingsSection() {
                       label,
                       defaultInviteScope: newTierScope,
                       defaultSeatCap: cap,
-                      vipTier: newTierVip,
                     },
                   ]);
                   setNewTierLabel('');
-                  setNewTierVip('standard');
                 }}
                 className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center justify-center gap-1 cursor-pointer"
               >

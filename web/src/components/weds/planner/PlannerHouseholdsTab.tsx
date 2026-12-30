@@ -156,7 +156,6 @@ export function PlannerHouseholdsTab({
   const [sideFilter, setSideFilter] = useState<string>('all');
   const [originFilter, setOriginFilter] = useState<'all' | GuestOriginKey>('all');
   const [waveFilter, setWaveFilter] = useState<string>('all');
-  const [tierFilter, setTierFilter] = useState<string>('all');
   const [subTagFilter, setSubTagFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -183,7 +182,6 @@ export function PlannerHouseholdsTab({
   const [sideOpen, setSideOpen] = useState(false);
   const [originOpen, setOriginOpen] = useState(false);
   const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(false);
-  const [tierOpen, setTierOpen] = useState(false);
   const [waveOpen, setWaveOpen] = useState(false);
   const [subTagOpen, setSubTagOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
@@ -193,7 +191,7 @@ export function PlannerHouseholdsTab({
   const [walkInTargetHhId, setWalkInTargetHhId] = useState<string>('');
   const [walkInName, setWalkInName] = useState('');
   const [walkInPhone, setWalkInPhone] = useState('');
-  const [walkInSide, setWalkInSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('both');
+  const [walkInSide, setWalkInSide] = useState<'bride' | 'groom' | 'both'>('both');
   const [walkInOrigin, setWalkInOrigin] = useState<GuestOriginKey>('local');
   const [walkInAge, setWalkInAge] = useState('');
   const configuredWalkInMeals = useMemo(() => {
@@ -226,8 +224,7 @@ export function PlannerHouseholdsTab({
   const [editHhName, setEditHhName] = useState('');
   const [editHhSalutation, setEditHhSalutation] = useState('');
   const [editHhPhone, setEditHhPhone] = useState('');
-  const [editHhSide, setEditHhSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('both');
-  const [editHhVipTier, setEditHhVipTier] = useState<'standard' | 'vip' | 'vvip'>('standard');
+  const [editHhSide, setEditHhSide] = useState<'bride' | 'groom' | 'both'>('both');
 
   // CSV / XLSX Staging Import state
   const [stagedImport, setStagedImport] = useState<any | null>(null);
@@ -244,7 +241,7 @@ export function PlannerHouseholdsTab({
   const [newHhName, setNewHhName] = useState('');
   const [newHhSalutation, setNewHhSalutation] = useState('Shri & Smt.');
   const [newHhPhone, setNewHhPhone] = useState('');
-  const [newHhSide, setNewHhSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('bride');
+  const [newHhSide, setNewHhSide] = useState<'bride' | 'groom' | 'both'>('bride');
   const [newHhOrigin, setNewHhOrigin] = useState<GuestOriginKey>('outstation');
   const [newHhEarlyArrival, setNewHhEarlyArrival] = useState(false);
   const [newHhLateCheckout, setNewHhLateCheckout] = useState(false);
@@ -380,7 +377,6 @@ export function PlannerHouseholdsTab({
       if (sideFilter !== 'all' && h.side !== sideFilter) return false;
       if (originFilter !== 'all' && (h.guestOrigin || 'outstation') !== originFilter) return false;
       if (waveFilter !== 'all' && String(h.inviteWave || '') !== waveFilter) return false;
-      if (tierFilter !== 'all' && String(h.vipTier || '').toLowerCase() !== tierFilter) return false;
       if (
         subTagFilter !== 'all' &&
         !(h.customTags || []).some((t: string) => String(t).toLowerCase() === subTagFilter.toLowerCase())
@@ -406,11 +402,11 @@ export function PlannerHouseholdsTab({
       if (sortBy === 'rooms') return ((a.roomIds?.length || 0) - (b.roomIds?.length || 0)) * mult;
       return String(a.householdName || '').localeCompare(String(b.householdName || '')) * mult;
     });
-  }, [households, debouncedSearch, rsvpFilter, sideFilter, originFilter, waveFilter, tierFilter, subTagFilter, sortBy, sortDir]);
+  }, [households, debouncedSearch, rsvpFilter, sideFilter, originFilter, waveFilter, subTagFilter, sortBy, sortDir]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, rsvpFilter, sideFilter, originFilter, waveFilter, tierFilter, subTagFilter, sortBy, sortDir]);
+  }, [debouncedSearch, rsvpFilter, sideFilter, originFilter, waveFilter, subTagFilter, sortBy, sortDir]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
@@ -458,9 +454,8 @@ export function PlannerHouseholdsTab({
       setEditHhSalutation(String(selectedHousehold.salutation || ''));
       setEditHhPhone(String(selectedHousehold.primaryPhoneE164 || ''));
       setEditHhSide((selectedHousehold.side || 'both') as any);
-      setEditHhVipTier((selectedHousehold.vipTier || 'standard') as any);
     }
-  }, [selectedHousehold?._id, selectedHousehold?.householdName, selectedHousehold?.salutation, selectedHousehold?.primaryPhoneE164, selectedHousehold?.side, selectedHousehold?.vipTier]);
+  }, [selectedHousehold?._id, selectedHousehold?.householdName, selectedHousehold?.salutation, selectedHousehold?.primaryPhoneE164, selectedHousehold?.side]);
 
   useEffect(() => {
     setSelectedId(null);
@@ -477,9 +472,8 @@ export function PlannerHouseholdsTab({
     let declined = 0;
     let totalMembers = 0;
     let totalRooms = 0;
-    const sideCounts: Record<string, number> = { all: households.length, bride: 0, groom: 0, both: 0, vip: 0 };
+    const sideCounts: Record<string, number> = { all: households.length, bride: 0, groom: 0, both: 0 };
     const originCounts: Record<'all' | GuestOriginKey, number> = { all: households.length, local: 0, outstation: 0, nri: 0 };
-    const tierCounts: Record<string, number> = { all: households.length, vvip: 0, vip: 0, standard: 0 };
     const waveCounts: Record<string, number> = { all: households.length, wave_1_vip: 0, wave_2_outstation: 0, wave_3_local: 0 };
     for (const h of households) {
       if (h.rsvpStatus === 'confirmed') confirmed++;
@@ -492,8 +486,6 @@ export function PlannerHouseholdsTab({
       if (sideCounts[h.side] !== undefined) sideCounts[h.side]++;
       const orig = (h.guestOrigin || 'outstation') as GuestOriginKey;
       if (originCounts[orig] !== undefined) originCounts[orig]++;
-      const tr = String(h.vipTier || 'standard').toLowerCase();
-      if (tierCounts[tr] !== undefined) tierCounts[tr]++;
       const wv = String(h.inviteWave || '');
       if (waveCounts[wv] !== undefined) waveCounts[wv]++;
     }
@@ -508,7 +500,6 @@ export function PlannerHouseholdsTab({
       totalRooms,
       sideCounts,
       originCounts,
-      tierCounts,
       waveCounts,
     };
   }, [households]);
@@ -1202,7 +1193,7 @@ export function PlannerHouseholdsTab({
           metric: h.familyInviteCode || undefined,
           statusLabel: getRsvpStatusLabel(st),
           statusBadgeClass: getWeddingStatusClass(getRsvpStatusTone(st)),
-          secondaryBadge: String(h.vipTier || 'standard').toUpperCase(),
+          secondaryBadge: h.customTags?.[0] ? String(h.customTags[0]) : undefined,
           domainGroup: getRsvpStatusLabel(st),
           dateValue: h.createdAt,
           isSelected: activeDrawer === 'inspector' && String(h._id) === selectedId,
@@ -1216,7 +1207,6 @@ export function PlannerHouseholdsTab({
     (sideFilter !== 'all' ? 1 : 0) +
     (originFilter !== 'all' ? 1 : 0) +
     (waveFilter !== 'all' ? 1 : 0) +
-    (tierFilter !== 'all' ? 1 : 0) +
     (subTagFilter !== 'all' ? 1 : 0) +
     (sortBy !== 'name' ? 1 : 0);
 
@@ -1225,7 +1215,6 @@ export function PlannerHouseholdsTab({
     setSideFilter('all');
     setOriginFilter('all');
     setWaveFilter('all');
-    setTierFilter('all');
     setSubTagFilter('all');
     setSortBy('name');
     setSearch('');
@@ -1310,7 +1299,6 @@ export function PlannerHouseholdsTab({
                 <option value="bride">Bride Side</option>
                 <option value="groom">Groom Side</option>
                 <option value="both">Both / Common</option>
-                <option value="vip">VIP Circle</option>
               </SalonSelect>
             </div>
           </div>
@@ -1323,7 +1311,7 @@ export function PlannerHouseholdsTab({
               type="text"
               value={newHhTagsText}
               onChange={(e) => setNewHhTagsText(e.target.value)}
-              placeholder="e.g. Chacha Side, Mumbai VIP, College Friends"
+              placeholder="e.g. Chacha Side, Mumbai Relatives, College Friends"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
@@ -1814,8 +1802,6 @@ export function PlannerHouseholdsTab({
                     ? 'Groom Side'
                     : sideFilter === 'both'
                     ? 'Both Sides'
-                    : sideFilter === 'vip'
-                    ? 'VIP Guests'
                     : sideFilter
                 }
               >
@@ -1824,7 +1810,6 @@ export function PlannerHouseholdsTab({
                   { value: 'bride', label: 'Bride Side', count: metrics.sideCounts.bride },
                   { value: 'groom', label: 'Groom Side', count: metrics.sideCounts.groom },
                   { value: 'both', label: 'Both / Common', count: metrics.sideCounts.both },
-                  { value: 'vip', label: 'VIP Guests', count: metrics.sideCounts.vip },
                 ].map((opt) => (
                   <button
                     key={opt.value}
@@ -1860,42 +1845,6 @@ export function PlannerHouseholdsTab({
                     onClick={() => setOriginFilter(opt.value as 'all' | GuestOriginKey)}
                     className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       originFilter === opt.value
-                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
-                  </button>
-                ))}
-              </SalonFilterDisclosureSection>
-
-              <SalonFilterDisclosureSection
-                title="Hospitality Tier"
-                isOpen={tierOpen}
-                onToggle={() => setTierOpen((v) => !v)}
-                summary={
-                  tierFilter === 'all'
-                    ? 'All Tiers'
-                    : tierFilter === 'vvip'
-                    ? 'VVIP'
-                    : tierFilter === 'vip'
-                    ? 'VIP'
-                    : 'Standard'
-                }
-              >
-                {[
-                  { value: 'all', label: 'All Tiers', count: metrics.tierCounts.all },
-                  { value: 'vvip', label: 'VVIP', count: metrics.tierCounts.vvip },
-                  { value: 'vip', label: 'VIP', count: metrics.tierCounts.vip },
-                  { value: 'standard', label: 'Standard', count: metrics.tierCounts.standard },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setTierFilter(opt.value)}
-                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      tierFilter === opt.value
                         ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
@@ -2316,7 +2265,7 @@ export function PlannerHouseholdsTab({
                                     {pluralize(computeBillablePhoneCount(hh), 'phone')} · {hh.primaryPhoneE164}
                                   </p>
                                   <div className="@[720px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 capitalize">
-                                    Side: {hh.side} · {String(hh.vipTier || 'standard').toUpperCase()}
+                                    Side: {hh.side}
                                   </div>
                                   <div className="@[900px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 font-mono mt-0.5">
                                     Invite Code: {hh.familyInviteCode || '—'}
@@ -2326,7 +2275,7 @@ export function PlannerHouseholdsTab({
                                   </div>
                                 </td>
                                 <td className="hidden @[720px]:table-cell py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-300">
-                                  {hh.side} · <span className="uppercase font-semibold">{hh.vipTier}</span>
+                                  {hh.side}
                                 </td>
                                 <td className="py-2.5 px-3 align-middle text-center">
                                   <span
@@ -2432,9 +2381,9 @@ export function PlannerHouseholdsTab({
 
                             <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
                               <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
-                                <span className="text-slate-400 dark:text-zinc-500 block">Members / Tier</span>
+                                <span className="text-slate-400 dark:text-zinc-500 block">Members</span>
                                 <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
-                                  {(hh.members || []).length} · {String(hh.vipTier || 'std').toUpperCase()}
+                                  {(hh.members || []).length}
                                 </span>
                               </div>
                               <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
@@ -2714,7 +2663,6 @@ export function PlannerHouseholdsTab({
                       <option value="bride">Bride Side</option>
                       <option value="groom">Groom Side</option>
                       <option value="both">Both / Common</option>
-                      <option value="vip">VIP</option>
                     </SalonSelect>
                   </label>
                   <label className="block space-y-1">
@@ -3287,7 +3235,7 @@ export function PlannerHouseholdsTab({
 
                 {inspectorEditMode && !isReadOnly && (
                   <>
-                    {/* Household Identity (Name, Salutation, Primary Phone, Side & VIP Tier) */}
+                    {/* Household Identity (Name, Salutation, Primary Phone & Side) */}
                     <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
                         Household Identity
@@ -3320,7 +3268,7 @@ export function PlannerHouseholdsTab({
                           />
                         </label>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <label className="flex flex-col gap-1">
                           <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">Primary WhatsApp</span>
                           <input
@@ -3348,23 +3296,6 @@ export function PlannerHouseholdsTab({
                             <option value="bride">Bride Side</option>
                             <option value="groom">Groom Side</option>
                             <option value="both">Both / Common</option>
-                            <option value="vip">VIP</option>
-                          </SalonSelect>
-                        </label>
-                        <label className="flex flex-col gap-1">
-                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">VIP Tier</span>
-                          <SalonSelect
-                            aria-label="Edit Household VIP Tier"
-                            value={editHhVipTier}
-                            onChange={(e) => {
-                              identityDirtyRef.current = true;
-                              setEditHhVipTier(e.target.value as any);
-                            }}
-                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
-                          >
-                            <option value="standard">Standard</option>
-                            <option value="vip">VIP</option>
-                            <option value="vvip">VVIP</option>
                           </SalonSelect>
                         </label>
                       </div>
@@ -3381,7 +3312,6 @@ export function PlannerHouseholdsTab({
                                 salutation: editHhSalutation.trim(),
                                 primaryPhoneE164: editHhPhone.trim(),
                                 side: editHhSide,
-                                vipTier: editHhVipTier,
                               },
                               'Updated household identity'
                             );
@@ -3412,7 +3342,7 @@ export function PlannerHouseholdsTab({
                           className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                         >
                           <option value="">No Wave</option>
-                          <option value="wave_1_vip">Wave 1 · VIP</option>
+                          <option value="wave_1_vip">Wave 1 · Close Family</option>
                           <option value="wave_2_outstation">Wave 2 · Outstation</option>
                           <option value="wave_3_local">Wave 3 · Local</option>
                         </SalonSelect>

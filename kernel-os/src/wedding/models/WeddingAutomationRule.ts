@@ -21,9 +21,8 @@ export type WeddingAutomationTriggerType =
 
 export interface IWeddingAutomationAudienceFilter {
   rsvpStatus?: 'all' | 'pending' | 'maybe' | 'confirmed';
-  side?: 'all' | 'bride' | 'groom' | 'vip';
+  side?: 'all' | 'bride' | 'groom';
   ceremonyId?: string;
-  vipOnly?: boolean;
   outstationOnly?: boolean;
   missingTravel?: boolean;
   missingId?: boolean;
@@ -106,11 +105,10 @@ const WeddingAutomationRuleSchema = new Schema<IWeddingAutomationRule>(
         },
         side: {
           type: String,
-          enum: ['all', 'bride', 'groom', 'vip'],
+          enum: ['all', 'bride', 'groom'],
           default: 'all',
         },
         ceremonyId: { type: String, trim: true, default: '' },
-        vipOnly: { type: Boolean, default: false },
         outstationOnly: { type: Boolean, default: false },
         missingTravel: { type: Boolean, default: false },
         missingId: { type: Boolean, default: false },
@@ -119,7 +117,6 @@ const WeddingAutomationRuleSchema = new Schema<IWeddingAutomationRule>(
         rsvpStatus: 'all',
         side: 'all',
         ceremonyId: '',
-        vipOnly: false,
         outstationOnly: false,
         missingTravel: false,
         missingId: false,

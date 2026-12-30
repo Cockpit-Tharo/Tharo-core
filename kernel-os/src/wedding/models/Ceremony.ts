@@ -14,7 +14,7 @@ export interface ICeremonyRsvpOverrides {
 export interface ICeremonyContingencyPlan {
   planId: string;
   label: string;
-  category?: 'weather' | 'heat' | 'curfew' | 'timing' | 'overflow' | 'vip' | 'custom';
+  category?: 'weather' | 'heat' | 'curfew' | 'timing' | 'overflow' | 'comfort' | 'custom';
   venueName?: string;
   venueMapUrl?: string;
   delayMinutes?: number;
@@ -139,7 +139,7 @@ const CeremonySchema = new Schema<ICeremony>(
             label: { type: String, required: true, trim: true },
             category: {
               type: String,
-              enum: ['weather', 'heat', 'curfew', 'timing', 'overflow', 'vip', 'custom'],
+              enum: ['weather', 'heat', 'curfew', 'timing', 'overflow', 'comfort', 'custom'],
               default: 'custom',
             },
             venueName: { type: String, trim: true },

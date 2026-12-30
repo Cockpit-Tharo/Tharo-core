@@ -569,8 +569,6 @@ function evaluateWorkflowCondition(params: {
         String(household?.side || '').toLowerCase() === val ||
         household?.side === 'both'
       );
-    case 'is_vip':
-      return household?.vipTier === 'vip' || household?.vipTier === 'vvip';
     case 'is_outstation':
       return household?.guestOrigin === 'outstation' || household?.guestOrigin === 'nri' || household?.needsPickup === 'yes';
     case 'invited_to_ceremony':
@@ -735,7 +733,6 @@ export async function executeWeddingWorkflow(input: {
             salutation: 'Shri',
             side: 'bride',
             rsvpStatus: 'pending',
-            vipTier: 'standard',
             guestOrigin: 'outstation',
             needsPickup: 'no',
             customTags: [],
@@ -807,7 +804,6 @@ export async function executeWeddingWorkflow(input: {
         if (d.side && d.side !== 'all') {
           if (hh.side !== d.side && hh.side !== 'both') matched = false;
         }
-        if (d.vipOnly && hh.vipTier !== 'vip' && hh.vipTier !== 'vvip') matched = false;
         if (d.outstationOnly && hh.guestOrigin === 'local' && hh.needsPickup !== 'yes') matched = false;
         if (d.tag) {
           const tags = Array.isArray(hh.customTags) ? hh.customTags.map(String) : [];

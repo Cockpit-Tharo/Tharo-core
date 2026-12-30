@@ -238,7 +238,6 @@ async function main() {
           accessToken: 'sharma-multi-18v',
           salutation: 'Shri',
           side: 'bride',
-          vipTier: 'vip',
           customTags: ['team_bride', 'sharma_cluster'],
           primaryPhoneE164: '+919820421001',
           notifyAllMemberPhones: true,

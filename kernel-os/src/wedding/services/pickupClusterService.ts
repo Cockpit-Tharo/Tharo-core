@@ -983,7 +983,7 @@ export function computeCrewPassTelemetryForPass(
   return {
     completedTasks,
     totalTasks,
-    assignedScopeSummary: 'VIP Transfers & Room Desk',
+    assignedScopeSummary: 'Guest Transfers & Room Desk',
   };
 }
 

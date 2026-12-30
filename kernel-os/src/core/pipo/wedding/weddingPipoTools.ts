@@ -170,7 +170,7 @@ export async function toolGetRsvpAndCateringSummary(scope: WeddingPipoActorScope
  */
 export async function toolListPendingHouseholds(
   scope: WeddingPipoActorScope,
-  opts?: { side?: 'bride' | 'groom' | 'vip'; vipOnly?: boolean; limit?: number }
+  opts?: { side?: 'bride' | 'groom'; limit?: number }
 ) {
   const filter: Record<string, any> = {
     agencyId: scope.agencyId,
@@ -178,20 +178,17 @@ export async function toolListPendingHouseholds(
     rsvpStatus: { $in: ['pending', 'partial', 'maybe'] },
     ...buildSideFilter(scope.viewerHostSide),
   };
-  if (!scope.viewerHostSide && opts?.side && ['bride', 'groom', 'vip'].includes(opts.side)) {
-    filter.side = opts.side === 'vip' ? 'vip' : { $in: [opts.side, 'both'] };
-  }
-  if (opts?.vipOnly) {
-    filter.vipTier = { $in: ['vip', 'vvip'] };
+  if (!scope.viewerHostSide && opts?.side && ['bride', 'groom'].includes(opts.side)) {
+    filter.side = { $in: [opts.side, 'both'] };
   }
 
   const limit = Math.max(1, Math.min(30, Number(opts?.limit || 15)));
   const rows = await getHouseholdModel()
     .find(filter)
-    .sort({ vipTier: -1, updatedAt: -1 })
+    .sort({ updatedAt: -1 })
     .limit(limit)
     .select(
-      'householdName salutation primaryPhoneE164 side vipTier rsvpStatus whatsappOptOut notifyAllMemberPhones members pipoChatMode lastInboundAt'
+      'householdName salutation primaryPhoneE164 side rsvpStatus whatsappOptOut notifyAllMemberPhones members pipoChatMode lastInboundAt'
     )
     .lean();
 
@@ -201,7 +198,6 @@ export async function toolListPendingHouseholds(
       householdId: String(hh._id),
       householdName: `${hh.salutation ? `${hh.salutation} ` : ''}${hh.householdName}`.trim(),
       side: hh.side,
-      vipTier: hh.vipTier || 'standard',
       rsvpStatus: hh.rsvpStatus,
       memberCount: Array.isArray(hh.members) ? hh.members.length : 0,
       billablePhoneCount: hh.whatsappOptOut ? 0 : phones.length,
@@ -236,7 +232,7 @@ export async function toolListUnassignedArrivals(
         rsvpStatus: { $ne: 'declined' },
         ...sideFilter,
       })
-      .select('householdName side vipTier needsPickup members')
+      .select('householdName side needsPickup members')
       .lean(),
     getTravelBatchModel()
       .find({
@@ -265,7 +261,6 @@ export async function toolListUnassignedArrivals(
     memberId: string;
     memberName: string;
     side: string;
-    vipTier: string;
     mode: string;
     carrierCode?: string;
     originCity?: string;
@@ -292,7 +287,6 @@ export async function toolListUnassignedArrivals(
             memberId: String(m._id),
             memberName: m.fullName,
             side: hh.side,
-            vipTier: hh.vipTier || 'standard',
             mode: leg.mode || 'flight',
             carrierCode: leg.carrierCode || '',
             originCity: leg.originCity || '',
@@ -309,7 +303,6 @@ export async function toolListUnassignedArrivals(
         memberId: primary?._id ? String(primary._id) : '',
         memberName: primary?.fullName || hh.householdName,
         side: hh.side,
-        vipTier: hh.vipTier || 'standard',
         mode: 'flight',
         arrivalTime: null,
         missingLegDetails: true,
@@ -361,7 +354,7 @@ export async function toolListUnassignedRooms(
         ...sideFilter,
       })
       .select(
-        'householdName side vipTier needsRoom guestOrigin rsvpStatus roomIds earlyArrivalRequested lateCheckoutRequested members'
+        'householdName side needsRoom guestOrigin rsvpStatus roomIds earlyArrivalRequested lateCheckoutRequested members'
       )
       .lean(),
     getRoomModel()
@@ -418,7 +411,6 @@ export async function toolListUnassignedRooms(
       householdId: String(hh._id),
       householdName: hh.householdName,
       side: hh.side,
-      vipTier: hh.vipTier || 'standard',
       memberCount: Array.isArray(hh.members) ? hh.members.length : 1,
       earlyArrivalRequested: Boolean(hh.earlyArrivalRequested),
       lateCheckoutRequested: Boolean(hh.lateCheckoutRequested),
@@ -558,7 +550,6 @@ export async function toolGetHouseholdDetails(
       householdName: hh.householdName,
       salutation: hh.salutation,
       side: hh.side,
-      vipTier: hh.vipTier || 'standard',
       rsvpStatus: hh.rsvpStatus,
       needsRoom: hh.needsRoom,
       needsPickup: hh.needsPickup,
@@ -594,7 +585,7 @@ export async function toolDraftTargetedReminder(
     householdIds?: string[];
     rsvpStatusFilter?: 'pending' | 'maybe' | 'all';
     ceremonyId?: string;
-    side?: 'bride' | 'groom' | 'vip';
+    side?: 'bride' | 'groom';
     messageTemplate?: string;
     reasonSummary?: string;
   }
@@ -626,8 +617,8 @@ export async function toolDraftTargetedReminder(
   } else {
     filter.rsvpStatus = { $in: ['pending', 'partial'] };
   }
-  if (!scope.viewerHostSide && input.side && ['bride', 'groom', 'vip'].includes(input.side)) {
-    filter.side = input.side === 'vip' ? 'vip' : { $in: [input.side, 'both'] };
+  if (!scope.viewerHostSide && input.side && ['bride', 'groom'].includes(input.side)) {
+    filter.side = { $in: [input.side, 'both'] };
   }
 
   const households = await getHouseholdModel()

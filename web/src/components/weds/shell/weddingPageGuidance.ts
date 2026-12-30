@@ -33,7 +33,7 @@ const WEDDING_CORE_GUIDES: Record<string, PageGuideEntry> = {
     pageLabel: 'Broadcast Studio',
     headline: 'Preview deduplicated family counts before sending reminders',
     summary:
-      'Filter by RSVP status, bride/groom side, VIP tier, ceremony, or invite group, preview exact deduplicated phone counts in venue timezone, and confirm before dispatch.',
+      'Filter by RSVP status, bride/groom side, ceremony, or invite group, preview exact deduplicated phone counts in venue timezone, and confirm before dispatch.',
     whenStuckHint:
       'Dry-run previews automatically reset whenever you edit filters, template body, or schedule time so counts are never stale.',
     steps: [
@@ -291,7 +291,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
     pageLabel: 'Rooms & Keys',
     headline: 'Allocate suites quietly in Draft before making rooms visible to guests',
     summary:
-      'Assign outstation & VIP households in draft mode, track Welcome Hampers and key handovers, and reveal room numbers only when check-in is ready.',
+      'Assign outstation & priority households in draft mode, track Welcome Hampers and key handovers, and reveal room numbers only when check-in is ready.',
     whenStuckHint: 'Draft rooms remain hidden on the Guest Portal until set to Visible to Guests.',
     steps: [
       {
@@ -353,7 +353,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
     pageLabel: 'Configure Wedding',
     headline: 'Configure RSVP fields, meal preferences, invite tiers & ID privacy',
     summary:
-      'Customize guest registration questions, dietary toggles, VIP/ceremony invite tiers, hospitality helpdesk contacts, and Guest ID retention window.',
+      'Customize guest registration questions, dietary toggles, ceremony invite tiers, hospitality helpdesk contacts, and Guest ID retention window.',
     whenStuckHint: 'To switch WhatsApp senders or link Host CoEx, open Connectors from the top communication bar.',
     steps: [
       {

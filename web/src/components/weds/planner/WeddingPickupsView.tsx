@@ -1162,7 +1162,7 @@ export function WeddingPickupsView({
               rows={2}
               value={vehNotes}
               onChange={(e) => setVehNotes(e.target.value)}
-              placeholder="Placard text, luggage rack, VIP instructions"
+              placeholder="Placard text, luggage rack, special instructions"
               className={WEDDING_SLATE_TEXTAREA_CLASS}
             />
           </label>

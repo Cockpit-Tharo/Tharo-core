@@ -53,7 +53,6 @@ export interface IAgencyCatalogInviteTier {
   description?: string;
   defaultInviteScope: 'individual' | 'couple' | 'sahparivar' | 'named_only';
   defaultSeatCap: number;
-  vipTier?: 'standard' | 'vip' | 'vvip';
 }
 
 export interface IAgencyCatalogQuestionPreset {
@@ -352,17 +351,15 @@ const AgencySchema = new Schema<IWeddingAgency>(
               default: 'sahparivar',
             },
             defaultSeatCap: { type: Number, default: 6, min: 1, max: 30 },
-            vipTier: { type: String, enum: ['standard', 'vip', 'vvip'], default: 'standard' },
           },
         ],
         default: [
           {
-            tierId: 'vip_family',
-            label: 'VIP Immediate Family',
+            tierId: 'close_family',
+            label: 'Close Family — All Ceremonies',
             description: 'Full celebration access with hospitality stay',
             defaultInviteScope: 'sahparivar',
             defaultSeatCap: 8,
-            vipTier: 'vip',
           },
           {
             tierId: 'friends_couple',
@@ -370,7 +367,6 @@ const AgencySchema = new Schema<IWeddingAgency>(
             description: 'Ceremony & Reception pass for couples',
             defaultInviteScope: 'couple',
             defaultSeatCap: 2,
-            vipTier: 'standard',
           },
         ],
       },

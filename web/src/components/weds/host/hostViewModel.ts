@@ -209,7 +209,6 @@ export function formatSideLabel(side?: string | null): string {
   const s = String(side || '').toLowerCase();
   if (s === 'bride') return 'Bride Side';
   if (s === 'groom') return 'Groom Side';
-  if (s === 'vip') return 'VIP';
   return 'Common';
 }
 

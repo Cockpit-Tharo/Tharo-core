@@ -263,18 +263,17 @@ async function main() {
     // 4. Bulk Import 150 Synthetic Guests across 75 Households via CSV Staging
     console.log('4. Staging & committing 150 guests (75 households) with E.164 normalization...');
     const csvLines = [
-      'householdName,salutation,memberName,phone,side,vipTier,invitedCeremonies,dietary,ageGroup,preferredLocale',
+      'householdName,salutation,memberName,phone,side,invitedCeremonies,dietary,ageGroup,preferredLocale',
     ];
     for (let i = 0; i < 75; i++) {
       const phoneFormat =
         i % 3 === 0 ? `98100${String(10000 + i).slice(-5)}` : i % 3 === 1 ? `098100-${String(10000 + i).slice(-5)}` : `+91 98100 ${String(10000 + i).slice(-5)}`;
       const invited = i < 25 ? 'ALL' : 'Mehendi Garden, Sangeet & Cocktails, Baraat & Sacred Pheras';
-      const vipTier = i < 5 ? 'vvip' : i < 15 ? 'vip' : 'standard';
       const dietary = i % 4 === 0 ? 'Jain' : '=cmd|calc'; // Also tests CSV formula injection safety!
       const side = i % 2 === 0 ? 'bride' : 'groom';
 
-      csvLines.push(`Family${i} Parivar,Shri,${`ElderMember ${i}`},${phoneFormat},${side},${vipTier},"${invited}",${dietary},${i % 5 === 0 ? 'elder' : 'adult'},marwari_en`);
-      csvLines.push(`Family${i} Parivar,Smt.,${`SpouseMember ${i}`},${phoneFormat},${side},${vipTier},"${invited}",Vegetarian,adult,marwari_en`);
+      csvLines.push(`Family${i} Parivar,Shri,${`ElderMember ${i}`},${phoneFormat},${side},"${invited}",${dietary},${i % 5 === 0 ? 'elder' : 'adult'},marwari_en`);
+      csvLines.push(`Family${i} Parivar,Smt.,${`SpouseMember ${i}`},${phoneFormat},${side},"${invited}",Vegetarian,adult,marwari_en`);
     }
 
     const staged = await stageHouseholdSpreadsheetImport({
@@ -295,7 +294,6 @@ async function main() {
         memberName: r.memberName,
         phoneE164: r.phoneE164!,
         side: r.side,
-        vipTier: r.vipTier,
         invitedCeremonies: r.invitedCeremonies,
         dietaryTags: r.dietaryTags,
         ageGroup: r.ageGroup,
@@ -3127,7 +3125,7 @@ async function main() {
         body: JSON.stringify({
           csvText:
             'hotelName,wing,floor,unitType,roomNumber,roomType,capacity,preferredSide,earlyArrivalReserved\n' +
-            'Umaid Palace Retreat,Royal Wing,Garden Level,suite,E01,suite,4,vip,true\n',
+            'Umaid Palace Retreat,Royal Wing,Garden Level,suite,E01,suite,4,any,true\n',
         }),
       });
       assert.equal(csvImportRes.status, 201);
@@ -6561,11 +6559,10 @@ async function main() {
             beverageOptions: [{ key: 'chai_bar', label: 'Artisan Masala Chai Bar', enabled: true }],
             defaultInviteTiers: [
               {
-                tierId: 'vip_family',
-                label: 'VIP Family',
+                tierId: 'close_family',
+                label: 'Close Family',
                 defaultInviteScope: 'sahparivar',
                 defaultSeatCap: 8,
-                vipTier: 'vip',
               },
             ],
             rsvpQuestionPresets: [{ key: 'song_request', label: 'Sangeet Song Request', enabled: true }],

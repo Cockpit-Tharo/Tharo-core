@@ -77,7 +77,7 @@ type ContactDrawerMode = 'import' | 'promote' | 'add' | 'view' | 'edit' | null;
 
 const WAVE_OPTIONS = [
   { value: '', label: 'No Wave Tag' },
-  { value: 'wave_1_vip', label: 'Wave 1 · Close Family & VIP' },
+  { value: 'wave_1_vip', label: 'Wave 1 · Close Family' },
   { value: 'wave_2_outstation', label: 'Wave 2 · Outstation & NRI' },
   { value: 'wave_3_local', label: 'Wave 3 · Local Reception' },
 ];
@@ -98,7 +98,7 @@ export function WeddingContactsView({
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpromoted' | 'promoted'>('all');
-  const [sideFilter, setSideFilter] = useState<'all' | 'bride' | 'groom' | 'both' | 'vip'>('all');
+  const [sideFilter, setSideFilter] = useState<'all' | 'bride' | 'groom' | 'both'>('all');
   const [originFilter, setOriginFilter] = useState<'all' | 'local' | 'outstation' | 'nri'>('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [tagFilter, setTagFilter] = useState('all');
@@ -124,7 +124,7 @@ export function WeddingContactsView({
 
   // Import staging state (.vcf / Google CSV / Excel)
   const [stagedImport, setStagedImport] = useState<any | null>(null);
-  const [importDefaultSide, setImportDefaultSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('bride');
+  const [importDefaultSide, setImportDefaultSide] = useState<'bride' | 'groom' | 'both'>('bride');
   const [importDefaultOrigin, setImportDefaultOrigin] = useState<'local' | 'outstation' | 'nri'>('outstation');
   const [importFamilyTag, setImportFamilyTag] = useState('');
 
@@ -153,7 +153,7 @@ export function WeddingContactsView({
   const [addName, setAddName] = useState('');
   const [addPhone, setAddPhone] = useState('');
   const [addEmail, setAddEmail] = useState('');
-  const [addSide, setAddSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('bride');
+  const [addSide, setAddSide] = useState<'bride' | 'groom' | 'both'>('bride');
   const [addOrigin, setAddOrigin] = useState<'local' | 'outstation' | 'nri'>('outstation');
   const [addTag, setAddTag] = useState('');
   const [addCustomTags, setAddCustomTags] = useState('');
@@ -162,7 +162,7 @@ export function WeddingContactsView({
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editEmail, setEditEmail] = useState('');
-  const [editSide, setEditSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('bride');
+  const [editSide, setEditSide] = useState<'bride' | 'groom' | 'both'>('bride');
   const [editOrigin, setEditOrigin] = useState<'local' | 'outstation' | 'nri'>('outstation');
   const [editFamilyTag, setEditFamilyTag] = useState('');
   const [editCustomTags, setEditCustomTags] = useState('');
@@ -716,7 +716,6 @@ export function WeddingContactsView({
                 <option value="bride">Bride Side</option>
                 <option value="groom">Groom Side</option>
                 <option value="both">Both</option>
-                <option value="vip">VIP</option>
               </SalonSelect>
             </label>
             <label className="flex flex-col gap-1">
@@ -759,7 +758,7 @@ export function WeddingContactsView({
                 editDirtyRef.current = true;
                 setEditCustomTags(e.target.value);
               }}
-              placeholder="e.g. VIP Flight, Haldi Dance"
+              placeholder="e.g. Priority Flight, Haldi Dance"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
@@ -854,7 +853,6 @@ export function WeddingContactsView({
                 <option value="bride">Bride Side</option>
                 <option value="groom">Groom Side</option>
                 <option value="both">Both Families</option>
-                <option value="vip">VIP</option>
               </SalonSelect>
             </label>
             <label className="flex flex-col gap-1">
@@ -925,7 +923,6 @@ export function WeddingContactsView({
                 <option value="bride">Bride Side</option>
                 <option value="groom">Groom Side</option>
                 <option value="both">Both</option>
-                <option value="vip">VIP</option>
               </SalonSelect>
             </label>
             <label className="flex flex-col gap-1">
@@ -1170,9 +1167,7 @@ export function WeddingContactsView({
                     ? 'Bride Side'
                     : sideFilter === 'groom'
                     ? 'Groom Side'
-                    : sideFilter === 'both'
-                    ? 'Both'
-                    : 'VIP'
+                    : 'Both'
                 }
               >
                 <div className="space-y-1">
@@ -1181,7 +1176,6 @@ export function WeddingContactsView({
                     { value: 'bride', label: 'Bride Side' },
                     { value: 'groom', label: 'Groom Side' },
                     { value: 'both', label: 'Both / Mutual' },
-                    { value: 'vip', label: 'VIP' },
                   ].map((opt) => (
                     <button
                       key={opt.value}
@@ -1486,7 +1480,7 @@ export function WeddingContactsView({
                 }}
                 onFocusGroup={(groupKey) => {
                   const low = groupKey.toLowerCase();
-                  if (low === 'bride' || low === 'groom' || low === 'both' || low === 'vip') {
+                  if (low === 'bride' || low === 'groom' || low === 'both') {
                     setSideFilter(low as any);
                   }
                   setCurrentPage(1);
@@ -1973,7 +1967,6 @@ export function WeddingContactsView({
                     <option value="bride">Bride Side</option>
                     <option value="groom">Groom Side</option>
                     <option value="both">Both</option>
-                    <option value="vip">VIP</option>
                   </SalonSelect>
                 </label>
                 <label className="flex flex-col gap-1">

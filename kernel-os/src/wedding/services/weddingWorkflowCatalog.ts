@@ -110,13 +110,12 @@ export const WEDDING_WORKFLOW_NODE_CATALOG: WeddingWorkflowNodeDef[] = [
     type: 'logic_audience_filter',
     category: 'logic',
     label: 'Audience Filter',
-    subtitle: 'Narrow batch by ceremony, side, VIP, tags, or RSVP',
+    subtitle: 'Narrow batch by ceremony, side, tags, or RSVP',
     accentBg: 'bg-yellow-600',
     defaultData: {
       rsvpStatus: 'all',
       side: 'all',
       ceremonyId: '',
-      vipOnly: false,
       outstationOnly: false,
       tag: '',
     },
@@ -145,7 +144,7 @@ export const WEDDING_WORKFLOW_NODE_CATALOG: WeddingWorkflowNodeDef[] = [
     label: 'Update Household Tag',
     subtitle: 'Add/remove tag or append internal planner note',
     accentBg: 'bg-emerald-700',
-    defaultData: { operation: 'add_tag', tag: 'VIP Care', note: '' },
+    defaultData: { operation: 'add_tag', tag: 'Priority Care', note: '' },
   },
   {
     type: 'action_set_pipo_mode',

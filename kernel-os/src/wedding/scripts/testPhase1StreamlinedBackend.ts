@@ -221,8 +221,8 @@ async function run() {
       },
       inviteTiers: [
         {
-          tierId: 'vip',
-          label: 'VIP',
+          tierId: 'close_family',
+          label: 'Close Family',
           questionVisibility: { showStayNeeded: true, showTravelArrival: true, showAccessibility: true },
         },
       ],
@@ -287,7 +287,7 @@ async function run() {
       primaryPhoneE164: '+919820000301',
       side: 'bride',
       guestOrigin: 'outstation',
-      inviteTierId: 'vip',
+      inviteTierId: 'close_family',
       rsvpStatus: 'pending',
       members: [
         {
@@ -473,7 +473,7 @@ async function run() {
       {
         id: 'ov-tier',
         targetType: 'invite_tier',
-        targetId: 'vip',
+        targetId: 'close_family',
         priority: 10,
         heroMode: 'image_carousel',
         slides: [{ id: 'tier-1', order: 0, storageKey: fakeKey, mimeType: 'image/webp', scope: 'cover', ceremonyId: null }],
@@ -709,7 +709,7 @@ async function run() {
     const walkInRes = await reqJson(`/planner/weddings/${wedding._id}/households/walk-in`, {
       method: 'POST',
       cookie: plannerCookie,
-      body: { fullName: 'Walk In VIP', phoneE164: '+919820000456' },
+      body: { fullName: 'Walk In Guest', phoneE164: '+919820000456' },
     });
     assert.equal(walkInRes.status, 201, 'Walk-in route must succeed');
 
@@ -747,11 +747,10 @@ async function run() {
       {
         agencyId: agency._id,
         weddingId: wedding._id,
-        householdName: 'Caterer Test VVIP Household',
-        accessToken: `cat-vvip-${Date.now()}`,
+        householdName: 'Caterer Test Household',
+        accessToken: `cat-test-${Date.now()}`,
         primaryPhoneE164: '+919820000901',
         importantNotes: 'Peanut allergy for Nandini Jain; Gluten-free preferred',
-        vipTier: 'vvip',
         rsvpStatus: 'confirmed',
         members: [
           {

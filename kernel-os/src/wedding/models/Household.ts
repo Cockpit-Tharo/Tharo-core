@@ -20,8 +20,7 @@ export function generateMomentsViewerCode(householdName?: string): string {
   return `BTS-${cleanWord}-${suffix}`;
 }
 
-export type HouseholdSide = 'bride' | 'groom' | 'both' | 'vip';
-export type VipTier = 'standard' | 'vip' | 'vvip';
+export type HouseholdSide = 'bride' | 'groom' | 'both';
 export type HouseholdInviteScope = 'individual' | 'couple' | 'sahparivar' | 'named_only';
 export type GuestOriginTier = 'local' | 'outstation' | 'nri';
 export type HouseholdRsvpStatus = 'pending' | 'confirmed' | 'maybe' | 'declined' | 'partial';
@@ -176,7 +175,6 @@ export interface IHousehold extends Document {
   maxMembersCap: number;
   familyLinkLocked?: boolean;
   side: HouseholdSide;
-  vipTier: VipTier;
   guestOrigin?: GuestOriginTier;
   needsRoom?: NeedsRoomChoice;
   needsPickup?: NeedsPickupChoice;
@@ -420,8 +418,7 @@ const HouseholdSchema = new Schema<IHousehold>(
     invitedSeatCap: { type: Number, default: 6, min: 1, max: 30 },
     maxMembersCap: { type: Number, default: 6, min: 1, max: 30 },
     familyLinkLocked: { type: Boolean, default: false },
-    side: { type: String, enum: ['bride', 'groom', 'both', 'vip'], default: 'bride' },
-    vipTier: { type: String, enum: ['standard', 'vip', 'vvip'], default: 'standard' },
+    side: { type: String, enum: ['bride', 'groom', 'both'], default: 'bride' },
     guestOrigin: { type: String, enum: ['local', 'outstation', 'nri'], default: 'outstation' },
     needsRoom: {
       type: String,
