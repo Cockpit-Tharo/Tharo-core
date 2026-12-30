@@ -21,6 +21,8 @@ export interface ICeremonyContingencyPlan {
   guestNoticeTemplate?: string;
 }
 
+export type CeremonyServingStyle = 'buffet' | 'plated' | 'thali' | 'family_style' | 'sit_down';
+
 export interface ICeremony extends Document {
   agencyId: Types.ObjectId;
   weddingId: Types.ObjectId;
@@ -34,6 +36,9 @@ export interface ICeremony extends Document {
   customPrepLeadMinutes?: number;
   delayMinutes: number;
   state: CeremonyState;
+  servingStyle?: CeremonyServingStyle;
+  servesFood?: boolean;
+  servesBar?: boolean;
   isPrivate: boolean;
   isSolemnRitual: boolean;
   strictStartTime?: boolean;
@@ -110,6 +115,12 @@ const CeremonySchema = new Schema<ICeremony>(
       enum: ['scheduled', 'pre_event', 'delayed', 'live', 'completed'],
       default: 'scheduled',
     },
+    servingStyle: {
+      type: String,
+      enum: ['buffet', 'plated', 'thali', 'family_style', 'sit_down'],
+    },
+    servesFood: { type: Boolean, default: true },
+    servesBar: { type: Boolean, default: false },
     isPrivate: { type: Boolean, default: false },
     isSolemnRitual: { type: Boolean, default: false },
     strictStartTime: { type: Boolean, default: false },

@@ -54,6 +54,9 @@ interface HeaderProps {
   isNotificationOpen?: boolean;
   isPipoOpen?: boolean;
   onTogglePipo?: () => void;
+  /** Desktop-only Salon companion toggle for the side-by-side WhatsApp drawer */
+  isSideWhatsAppOpen?: boolean;
+  onToggleSideWhatsApp?: () => void;
 }
 
 const WHATSAPP_TABS: { id: TabType; label: string }[] = [
@@ -155,7 +158,9 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigateSubTab,
   isNotificationOpen = false,
   isPipoOpen = false,
-  onTogglePipo
+  onTogglePipo,
+  isSideWhatsAppOpen = false,
+  onToggleSideWhatsApp
 }) => {
   const [internalWorkspaceOpen, setInternalWorkspaceOpen] = useState(false);
   const setIsWorkspaceOpen = customSetIsWorkspaceOpen || setInternalWorkspaceOpen;
@@ -909,6 +914,33 @@ export const Header: React.FC<HeaderProps> = ({
             anchorEl={searchAnchorEl}
           />
         </div>
+
+        {/* 3b. Desktop Side-by-Side WhatsApp Drawer Toggle (Salon Only, hidden while on full Chats tab) */}
+        {onToggleSideWhatsApp && activeTab !== 'chats' && (
+          <button
+            type="button"
+            onClick={onToggleSideWhatsApp}
+            aria-expanded={isSideWhatsAppOpen}
+            aria-label="Toggle Side WhatsApp Drawer"
+            title="Side WhatsApp Drawer"
+            data-testid="topbar-side-whatsapp-btn"
+            className={`hidden lg:inline-flex ${actionPillClass(isSideWhatsAppOpen)} w-8 h-8 justify-center`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className="w-[17px] h-[17px] shrink-0 text-[#008069] dark:text-[#25D366]"
+            >
+              <path
+                fillRule="evenodd"
+                clipRule="evenodd"
+                fill="currentColor"
+                d="M2.75 4H19.8C21.015 4 22 4.985 22 6.2V16.8C22 18.015 21.015 19 19.8 19H6.2C4.985 19 4 18.015 4 16.8V7.6L2.12 5.22C1.74 4.74 2.08 4 2.75 4ZM8.8 8.75C8.36 8.75 8 9.11 8 9.55C8 9.99 8.36 10.35 8.8 10.35H17.2C17.64 10.35 18 9.99 18 9.55C18 9.11 17.64 8.75 17.2 8.75H8.8ZM8.8 12.65C8.36 12.65 8 13.01 8 13.45C8 13.89 8.36 14.25 8.8 14.25H13.7C14.14 14.25 14.5 13.89 14.5 13.45C14.5 13.01 14.14 12.65 13.7 12.65H8.8Z"
+              />
+            </svg>
+          </button>
+        )}
 
         {/* 4. Pipo AI Drawer Toggle */}
         <button

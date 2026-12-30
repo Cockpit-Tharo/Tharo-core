@@ -318,6 +318,12 @@ interface ChatsViewProps {
   onOpenTemplates: () => void;
   onOpenCalendar?: () => void;
   isDarkMode?: boolean;
+  /** Forces phone-style single-column drill-down inside the desktop right companion drawer */
+  compactDrawerMode?: boolean;
+  /** Optional initial search prefill when opening the side drawer for a salon client */
+  initialSearchQuery?: string;
+  /** Optional callback to jump straight to Contacts when inbox/search is empty */
+  onOpenContacts?: () => void;
 }
 
 function buildZonedIsoDateTime(dateStr: string, timeStr: string, timeZone: string): string {
@@ -376,6 +382,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   onRefreshWallet,
   onOpenCalendar,
   isDarkMode,
+  compactDrawerMode = false,
+  initialSearchQuery,
+  onOpenContacts,
 }) => {
   const { activeVertical, currentBranch, selectedBranchId } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
@@ -2163,11 +2172,23 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   };
 
   // Debounce search input
+  const lastAppliedInitialSearchRef = useRef<string | undefined>(undefined);
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     searchDebounceRef.current = setTimeout(() => setDebouncedSearch(val), 300);
   };
+
+  useEffect(() => {
+    if (!compactDrawerMode) return;
+    const clean = (initialSearchQuery || '').trim();
+    if (!clean || lastAppliedInitialSearchRef.current === clean) return;
+    lastAppliedInitialSearchRef.current = clean;
+    queueMicrotask(() => {
+      setSearchQuery(clean);
+      setDebouncedSearch(clean);
+    });
+  }, [compactDrawerMode, initialSearchQuery]);
 
   const handleExportCsv = async () => {
     try {
@@ -2242,8 +2263,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       if (pageToFetch === 1) {
         setCustomers(newItems);
         setCurrentPage(1);
-        // Only auto-select the first conversation on initial desktop load — never override an explicit Close Chat
+        // Only auto-select the first conversation on initial full-page desktop load — never in compact side drawer or after an explicit Close Chat
         if (
+          !compactDrawerMode &&
           !activeCustomerIdRef.current &&
           !hasInitialAutoSelectRef.current &&
           !didUserCloseChatRef.current &&
@@ -4490,12 +4512,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       <TahoeDelegatedTooltips />
 
       {/* LAYER 1: Feathered Sibling Outer Tray Backdrop */}
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute -top-2.5 -right-2.5 -bottom-3 -left-3.5 rounded-[34px] z-0 ${
-          isDark ? styles.trayGlassDark : styles.trayGlassLight
-        }`}
-      />
+      {!compactDrawerMode && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-2.5 -right-2.5 -bottom-3 -left-3.5 rounded-[34px] z-0 ${
+            isDark ? styles.trayGlassDark : styles.trayGlassLight
+          }`}
+        />
+      )}
 
       {/* Inner Content Container: Optional Multi-Branch Toggle Strip + Split Inbox Columns */}
       <div className="relative z-10 flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
@@ -4504,7 +4528,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             {isSalonInbox && (
               <div
                 data-no-ptr="true"
-                className={`flex md:hidden shrink-0 h-9 px-3 border-b border-slate-200/70 dark:border-white/10 items-center gap-4 overflow-x-auto scrollbar-none bg-white/90 dark:bg-[#14151a]/90 ${
+                className={`${compactDrawerMode ? 'flex' : 'flex md:hidden'} shrink-0 h-9 px-3 border-b border-slate-200/70 dark:border-white/10 items-center gap-4 overflow-x-auto scrollbar-none bg-white/90 dark:bg-[#14151a]/90 ${
                   activeCustomer || activeGroup ? 'hidden' : ''
                 }`}
                 role="tablist"
@@ -4540,7 +4564,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             )}
             <div
               className={`shrink-0 px-3 pt-2.5 pb-2 border-b border-slate-200/60 dark:border-white/10 items-center justify-between gap-2.5 bg-white/55 dark:bg-[#14151a]/55 backdrop-blur-md ${
-                isSalonInbox
+                compactDrawerMode
+                  ? 'hidden'
+                  : isSalonInbox
                   ? 'hidden md:flex'
                   : activeCustomer || activeGroup
                   ? 'hidden md:flex'
@@ -4577,9 +4603,19 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         <div className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
       {/* ── COLUMN 1: LIQUID GLASS QUEUES & CONVERSATION SIDEBAR ── */}
       <div
-        className={`relative z-10 w-full md:w-[296px] xl:w-[348px] flex flex-col h-full shrink-0 ${
+        className={`relative z-10 ${
+          compactDrawerMode ? 'w-full' : 'w-full md:w-[296px] xl:w-[348px]'
+        } flex flex-col h-full shrink-0 ${
           isDark ? styles.sidebarGlassDark : styles.sidebarGlassLight
-        } ${activeCustomer || activeGroup ? 'hidden md:flex' : 'flex'}`}
+        } ${
+          compactDrawerMode
+            ? activeCustomer || activeGroup
+              ? 'hidden'
+              : 'flex'
+            : activeCustomer || activeGroup
+            ? 'hidden md:flex'
+            : 'flex'
+        }`}
       >
         {/* Streamlined Search, Labels & Full-Width Concentric Queue Segmented Control */}
         <div className="p-3 border-b border-slate-200/60 dark:border-white/10 space-y-2.5 shrink-0">
@@ -5364,8 +5400,22 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               Loading contacts
             </div>
           ) : customers.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400 dark:text-zinc-500">
-              No conversations in this queue
+            <div className="p-8 text-center text-xs text-slate-400 dark:text-zinc-500 space-y-3">
+              <div>
+                {debouncedSearch.trim()
+                  ? `No chats matching "${debouncedSearch.trim()}"`
+                  : 'No conversations in this queue'}
+              </div>
+              {compactDrawerMode && onOpenContacts && (
+                <button
+                  type="button"
+                  onClick={onOpenContacts}
+                  className="h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Add / Import Contact</span>
+                </button>
+              )}
             </div>
           ) : (
             [...customers]
@@ -5636,20 +5686,30 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               : isDark
               ? styles.chatCanvasDark
               : styles.chatCanvasLight
-          } ${activeCustomer ? 'flex w-full' : 'hidden md:flex'}`}
+          } ${
+            compactDrawerMode
+              ? activeCustomer
+                ? 'flex w-full'
+                : 'hidden'
+              : activeCustomer
+              ? 'flex w-full'
+              : 'hidden md:flex'
+          }`}
         >
           {/* Floating Specular Liquid Glass Thread Header (Overlaying scroll viewport) */}
           <div
-            className={`absolute top-0 inset-x-0 z-20 h-[56px] px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 select-none ${
+            className={`absolute top-0 inset-x-0 z-20 ${
+              compactDrawerMode ? 'h-[52px] px-2.5 gap-1.5' : 'h-[56px] px-3 md:px-4 gap-2'
+            } flex items-center justify-between shrink-0 select-none ${
               isDark ? styles.floatingHeaderDark : styles.floatingHeaderLight
             }`}
           >
-            {/* Customer Info & Mobile Back Button */}
-            <div className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0 overflow-hidden">
+            {/* Customer Info & Mobile / Compact Drawer Back Button */}
+            <div className={`flex items-center ${compactDrawerMode ? 'gap-2' : 'gap-2 sm:gap-2.5'} flex-1 min-w-0 overflow-hidden`}>
               <button
                 type="button"
                 onClick={() => onSelectCustomer(null)}
-                className={`md:hidden p-1.5 -ml-1 rounded-full transition shrink-0 cursor-pointer ${
+                className={`${compactDrawerMode ? 'flex w-7 h-7 items-center justify-center' : 'md:hidden p-1.5 -ml-1'} rounded-full transition shrink-0 cursor-pointer ${
                   isDark ? styles.specularPillDark : styles.specularPillLight
                 } text-slate-600 dark:text-slate-300`}
                 aria-label="Back to contacts"
@@ -5660,14 +5720,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
               <div
                 onClick={() => setIsDrawerOpen(true)}
-                className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0 overflow-hidden cursor-pointer hover:opacity-90 transition"
+                className={`flex items-center ${compactDrawerMode ? 'gap-2' : 'gap-2 sm:gap-2.5'} flex-1 min-w-0 overflow-hidden cursor-pointer hover:opacity-90 transition`}
                 title={`View ${verticalProfile.contactNoun.toLowerCase()} details`}
               >
-                <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold text-xs shrink-0 shadow-xs">
+                <div className={`${compactDrawerMode ? 'w-8 h-8 text-[11px]' : 'w-9 h-9 text-xs'} rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold shrink-0 shadow-xs`}>
                   {(activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone || activeCustomer.whatsappUsername || activeCustomer.bsuid || 'C').charAt(0).toUpperCase()}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <div className={`${compactDrawerMode ? 'text-[13px]' : 'text-xs md:text-sm'} font-semibold text-slate-950 dark:text-white flex items-center gap-1.5 sm:gap-2 min-w-0 leading-tight`}>
                     <span className="truncate min-w-0">{activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone || (activeCustomer.whatsappUsername ? `@${activeCustomer.whatsappUsername}` : activeCustomer.bsuid)}</span>
                     <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden @[560px]:inline truncate max-w-[132px]">
                       {unmaskedCustomers[activeCustomer._id]?.phone ?? activeCustomer.phone ?? (activeCustomer.whatsappUsername ? `@${activeCustomer.whatsappUsername}` : activeCustomer.bsuid)}
@@ -5694,8 +5754,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       )}
                   </div>
                   <div className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1 sm:gap-1.5 min-w-0 flex-nowrap overflow-x-auto scrollbar-none">
-                    <span className="sm:hidden whitespace-nowrap shrink-0 tabular-nums">{windowStatus.shortText}</span>
-                    <span className="hidden sm:inline truncate min-w-0 tabular-nums">{windowStatus.text}</span>
+                    <span className={`${compactDrawerMode ? 'inline' : 'sm:hidden'} whitespace-nowrap shrink-0 tabular-nums`}>{windowStatus.shortText}</span>
+                    <span className={`${compactDrawerMode ? 'hidden' : 'hidden sm:inline'} truncate min-w-0 tabular-nums`}>{windowStatus.text}</span>
                     {ctwaFreeHoursLeft > 0 && (
                       <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10px] sm:text-[10.5px] font-semibold tabular-nums whitespace-nowrap shrink-0">
                         <span className="hidden sm:inline">CTWA 72h Free · {ctwaFreeHoursLeft}h</span>
@@ -5711,12 +5771,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         </span>
                       </span>
                     )}
-                    {multiNumberEnabled && activeCustomer.channelLabel && (
+                    {multiNumberEnabled && activeCustomer.channelLabel && !compactDrawerMode && (
                       <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold whitespace-nowrap shrink-0">
                         Line: {activeCustomer.channelLabel}
                       </span>
                     )}
-                    {activeCustomer.sourceChannel && activeCustomer.sourceChannel !== 'whatsapp' && (
+                    {activeCustomer.sourceChannel && activeCustomer.sourceChannel !== 'whatsapp' && !compactDrawerMode && (
                       <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0">
                         Source: {activeCustomer.sourceChannel}
                       </span>
@@ -5748,7 +5808,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             </div>
 
             {/* Action Bar (Specular Glass Pills & Lenses) */}
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className={`flex items-center ${compactDrawerMode ? 'gap-1' : 'gap-1 sm:gap-1.5'} shrink-0`}>
               {(() => {
                 const isHumanLocked =
                   activeCustomer.botMode === 'human' || Boolean(activeCustomer.aiAutoReplyDisabled);
@@ -5779,15 +5839,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       onClick={() => void handleToggleBotMode('pipo')}
                       aria-pressed={!showHumanActive}
                       aria-label="Switch to Pipo 24x7 AI mode"
-                      className={`relative px-1.5 @[560px]:px-2.5 py-1 rounded-full text-[10.5px] @[560px]:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
+                      className={`relative ${
+                        compactDrawerMode ? 'w-6 h-6 justify-center' : 'px-1.5 @[560px]:px-2.5 py-1 gap-1'
+                      } rounded-full text-[10.5px] @[560px]:text-[11px] font-semibold inline-flex items-center transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
                         !showHumanActive
                           ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950 shadow-2xs'
                           : 'text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10'
                       }`}
                     >
                       <Bot className="w-3 h-3 shrink-0" />
-                      <span className="hidden @[560px]:inline">Pipo 24×7</span>
-                      <span className="@[560px]:hidden">AI</span>
+                      {!compactDrawerMode && (
+                        <>
+                          <span className="hidden @[560px]:inline">Pipo 24×7</span>
+                          <span className="@[560px]:hidden">AI</span>
+                        </>
+                      )}
                     </button>
                     <button
                       type="button"
@@ -5795,19 +5861,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       onClick={() => void handleToggleBotMode('human')}
                       aria-pressed={showHumanActive}
                       aria-label="Switch to Human mode"
-                      className={`relative px-1.5 @[560px]:px-2.5 py-1 rounded-full text-[10.5px] @[560px]:text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
+                      className={`relative ${
+                        compactDrawerMode ? 'w-6 h-6 justify-center' : 'px-1.5 @[560px]:px-2.5 py-1 gap-1'
+                      } rounded-full text-[10.5px] @[560px]:text-[11px] font-semibold inline-flex items-center transition cursor-pointer disabled:opacity-60 after:content-[''] after:absolute after:-inset-y-1.5 after:inset-x-0 sm:after:hidden ${
                         showHumanActive
                           ? 'bg-amber-500/20 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200 border border-amber-400/40'
                           : 'text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10'
                       }`}
                     >
                       <User className="w-3 h-3 shrink-0" />
-                      <span className="hidden @[420px]:inline">Human</span>
+                      {!compactDrawerMode && <span className="hidden @[420px]:inline">Human</span>}
                     </button>
                   </div>
                 );
               })()}
-              {leadAssignmentEnabled && (
+              {leadAssignmentEnabled && !compactDrawerMode && (
                 <div className="hidden sm:flex items-center">
                   <ChatHeaderAssignmentControls
                     customer={activeCustomer}
@@ -5820,20 +5888,22 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   />
                 </div>
               )}
-              <button
-                ref={setSnoozeAnchorEl}
-                type="button"
-                onClick={() => setIsSnoozePopoverOpen((prev) => !prev)}
-                data-tahoe-tooltip={activeCustomer.snoozedUntil ? 'Snoozed — Click to adjust' : 'Snooze conversation'}
-                className={`hidden sm:flex w-8 h-8 rounded-full items-center justify-center transition cursor-pointer ${
-                  activeCustomer.snoozedUntil
-                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                    : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300`
-                }`}
-                aria-label="Snooze conversation"
-              >
-                <AlarmClock className="w-3.5 h-3.5" />
-              </button>
+              {!compactDrawerMode && (
+                <button
+                  ref={setSnoozeAnchorEl}
+                  type="button"
+                  onClick={() => setIsSnoozePopoverOpen((prev) => !prev)}
+                  data-tahoe-tooltip={activeCustomer.snoozedUntil ? 'Snoozed — Click to adjust' : 'Snooze conversation'}
+                  className={`hidden sm:flex w-8 h-8 rounded-full items-center justify-center transition cursor-pointer ${
+                    activeCustomer.snoozedUntil
+                      ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                      : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300`
+                  }`}
+                  aria-label="Snooze conversation"
+                >
+                  <AlarmClock className="w-3.5 h-3.5" />
+                </button>
+              )}
               <TahoeAnchoredPopover
                 open={isSnoozePopoverOpen}
                 onClose={() => setIsSnoozePopoverOpen(false)}
@@ -5879,28 +5949,35 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedCallCustomer(activeCustomer)}
-                className={`w-8 h-8 sm:w-auto sm:px-3 sm:py-1.5 flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold text-[#008069] dark:text-emerald-400 transition cursor-pointer shrink-0 ${
+                className={`${
+                  compactDrawerMode
+                    ? 'w-7 h-7'
+                    : 'w-8 h-8 sm:w-auto sm:px-3 sm:py-1.5 gap-1.5'
+                } flex items-center justify-center rounded-full text-xs font-semibold text-[#008069] dark:text-emerald-400 transition cursor-pointer shrink-0 ${
                   isDark ? styles.specularPillDark : styles.specularPillLight
                 }`}
                 title="Call Customer (Twilio Voice or WhatsApp)"
+                aria-label="Call Customer"
               >
                 <Phone className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Call</span>
+                {!compactDrawerMode && <span className="hidden sm:inline">Call</span>}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setIsDrawerOpen((prev) => !prev)}
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
-                  isDrawerOpen
-                    ? 'bg-[#008069] text-white shadow-xs'
-                    : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300`
-                }`}
-                title={`${verticalProfile.contactNoun} Details`}
-                aria-label={`${verticalProfile.contactNoun} Details`}
-              >
-                <Info className="w-4 h-4" />
-              </button>
+              {!compactDrawerMode && (
+                <button
+                  type="button"
+                  onClick={() => setIsDrawerOpen((prev) => !prev)}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+                    isDrawerOpen
+                      ? 'bg-[#008069] text-white shadow-xs'
+                      : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300`
+                  }`}
+                  title={`${verticalProfile.contactNoun} Details`}
+                  aria-label={`${verticalProfile.contactNoun} Details`}
+                >
+                  <Info className="w-4 h-4" />
+                </button>
+              )}
 
               {/* 3-Dot Options Dropdown */}
               <div className="relative">
@@ -5908,7 +5985,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   ref={setMoreActionsBtnEl}
                   type="button"
                   onClick={() => setIsActionMenuOpen(!isActionMenuOpen)}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  className={`${compactDrawerMode ? 'w-7 h-7' : 'w-8 h-8'} rounded-full flex items-center justify-center transition cursor-pointer ${
                     isDark ? styles.specularPillDark : styles.specularPillLight
                   } text-slate-600 dark:text-slate-300`}
                   title="More options"
@@ -5947,7 +6024,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       setIsActionMenuOpen(false);
                       void handleSnoozeCustomer(activeCustomer.snoozedUntil ? null : 60);
                     }}
-                    className="sm:hidden w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                    className={`${compactDrawerMode ? 'flex' : 'sm:hidden flex'} w-full items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer`}
                   >
                     <AlarmClock className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                     <span>{activeCustomer.snoozedUntil ? 'Clear snooze' : 'Snooze 1 hour'}</span>
@@ -6202,7 +6279,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             }}
             data-scroll-top={msgScrollTop}
             data-scroll-bottom={msgScrollBottom}
-            className={`relative z-10 flex-1 px-4 sm:px-6 pt-[72px] pb-[128px] space-y-2.5 ${styles.scrollViewport}`}
+            className={`relative z-10 flex-1 ${
+              compactDrawerMode ? 'px-3 pt-[64px] pb-[118px]' : 'px-4 sm:px-6 pt-[72px] pb-[128px]'
+            } space-y-2.5 ${styles.scrollViewport}`}
           >
             {isLoadingMessages ? (
               <div className="text-center text-xs text-slate-500 dark:text-slate-400 py-8">Loading messages...</div>
@@ -6557,7 +6636,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           onTouchMove={handleTouchMove}
                           onTouchEnd={handleTouchEnd}
                           onTouchCancel={handleTouchEnd}
-                          className={`msg-selection-keep max-w-[82%] sm:max-w-[70%] px-3 py-2.5 rounded-[18px] text-[12.5px] leading-relaxed relative group/bubble ${
+                          className={`msg-selection-keep ${
+                            compactDrawerMode ? 'max-w-[86%]' : 'max-w-[82%] sm:max-w-[70%]'
+                          } px-3 py-2.5 rounded-[18px] text-[12.5px] leading-relaxed relative group/bubble ${
                             isSelectionMode ? 'cursor-pointer select-none' : 'select-text'
                           } ${
                             isOutbound
@@ -7824,7 +7905,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     )}
                     <form
                       onSubmit={handleSendMessage}
-                      className={`${isSalonInbox ? 'px-2 py-1.5 sm:px-2.5 sm:py-2 rounded-[20px] sm:rounded-[22px] space-y-1 sm:space-y-1.5' : 'px-2.5 py-2 rounded-[22px] space-y-1.5'} ${
+                      className={`${
+                        compactDrawerMode
+                          ? 'px-2 py-1.5 rounded-[20px] space-y-1'
+                          : isSalonInbox
+                          ? 'px-2 py-1.5 sm:px-2.5 sm:py-2 rounded-[20px] sm:rounded-[22px] space-y-1 sm:space-y-1.5'
+                          : 'px-2.5 py-2 rounded-[22px] space-y-1.5'
+                      } ${
                         isDark ? styles.floatingComposerDark : styles.floatingComposerLight
                       }`}
                     >
@@ -7839,11 +7926,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           e.target.value = '';
                         }}
                       />
-                      <div className="flex items-end gap-1.5 sm:gap-2">
+                      <div className={`flex items-end ${compactDrawerMode ? 'gap-1.5' : 'gap-1.5 sm:gap-2'}`}>
                         <button
                           type="button"
                           onClick={() => setShowQuickActions(!showQuickActions)}
-                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                          className={`${compactDrawerMode ? 'w-8 h-8' : 'w-8 h-8 sm:w-9 sm:h-9'} rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
                             showQuickActions
                               ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400 rotate-45'
                               : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
@@ -7923,7 +8010,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             <div
                               role="listbox"
                               aria-label="Insert canned snippet"
-                              className="absolute bottom-full left-0 mb-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] rounded-2xl salon-liquid-glass p-1.5 z-40 space-y-0.5 max-h-64 overflow-y-auto shadow-xl"
+                              className={`absolute bottom-full left-0 mb-2 ${
+                                compactDrawerMode ? 'w-full max-w-[320px]' : 'w-80 sm:w-96 max-w-[calc(100vw-2rem)]'
+                              } rounded-2xl salon-liquid-glass p-1.5 z-40 space-y-0.5 max-h-64 overflow-y-auto shadow-xl`}
                             >
                               <div className="px-2.5 py-1 flex items-center justify-between gap-2 text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
                                 <span>Snippets & Quick Replies</span>
@@ -8018,9 +8107,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             }}
                             onFocus={scheduleKeyboardPinScroll}
                             onBlur={clearFocusScrollTimers}
-                            placeholder="Type a message or / for snippets"
+                            placeholder={compactDrawerMode ? 'Message or /snippet' : 'Type a message or / for snippets'}
                             maxLength={1024}
-                            className={`w-full ${isSalonInbox ? 'min-h-[34px] sm:min-h-[36px] text-base md:text-sm' : 'min-h-[36px] text-sm'} max-h-[124px] px-2.5 py-1.5 bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug overflow-y-auto`}
+                            className={`w-full ${
+                              compactDrawerMode
+                                ? 'min-h-[32px] text-[13px] px-1.5 py-1.5'
+                                : isSalonInbox
+                                ? 'min-h-[34px] sm:min-h-[36px] text-base md:text-sm px-2.5 py-1.5'
+                                : 'min-h-[36px] text-sm px-2.5 py-1.5'
+                            } max-h-[124px] bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug overflow-y-auto`}
                           />
                           {inputText.length > 800 && (
                             <span
@@ -8043,7 +8138,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             setIsLocationPopoverOpen(false);
                             setIsEmojiPickerOpen((prev) => !prev);
                           }}
-                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                          className={`${compactDrawerMode ? 'w-8 h-8' : 'w-8 h-8 sm:w-9 sm:h-9'} rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
                             isEmojiPickerOpen
                               ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
                               : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
@@ -8058,7 +8153,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           <button
                             type="submit"
                             disabled={isSending}
-                            className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            className={`${compactDrawerMode ? 'w-8 h-8' : 'w-9 h-9'} rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer`}
                             title="Send WhatsApp message"
                             aria-label="Send WhatsApp message"
                           >
@@ -8069,7 +8164,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             type="button"
                             onClick={startVoiceRecording}
                             disabled={isSending}
-                            className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            className={`${compactDrawerMode ? 'w-8 h-8' : 'w-9 h-9'} rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer`}
                             title="Record voice message"
                             aria-label="Record voice message"
                           >
@@ -8078,11 +8173,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         )}
                       </div>
 
-                      {/* Compact Single-Strip Mobile Composer Tools (< 768px Salon Only) */}
-                      {isSalonInbox && (
+                      {/* Compact Single-Strip Mobile / Compact Drawer Composer Tools */}
+                      {(isSalonInbox || compactDrawerMode) && (
                         <div
                           data-no-ptr="true"
-                          className="flex md:hidden flex-nowrap items-center justify-between gap-1.5 h-8 pt-1 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5 overflow-x-auto scrollbar-none"
+                          className={`${
+                            compactDrawerMode ? 'flex' : 'flex md:hidden'
+                          } flex-nowrap items-center justify-between gap-1.5 h-8 pt-1 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5 overflow-x-auto scrollbar-none`}
                         >
                           <div className="flex items-center gap-1 shrink-0">
                             <button
@@ -8137,7 +8234,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       )}
 
                       {/* Secondary Composer Tool Row (Desktop/Tablet or non-Salon untouched) */}
-                      <div className={`${isSalonInbox ? 'hidden md:flex' : 'flex'} flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5`}>
+                      <div className={`${
+                        compactDrawerMode
+                          ? 'hidden'
+                          : isSalonInbox
+                          ? 'hidden md:flex'
+                          : 'flex'
+                      } flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5`}>
                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                           <div className="flex @[540px]:hidden items-center gap-1 shrink-0 mr-0.5">
                             <button
@@ -8269,7 +8372,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       onSelectEmoji={handleInsertEmoji}
                     />
 
-                    {isSalonInbox && (
+                    {(isSalonInbox || compactDrawerMode) && (
                       <TahoeAnchoredPopover
                         open={isMobileToolsOpen}
                         anchorEl={mobileToolsBtnEl}
@@ -9115,7 +9218,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         </div>
       ) : (
         <div
-          className={`hidden md:flex flex-1 flex-col items-center justify-center p-8 text-center relative z-10 overflow-hidden ${
+          className={`${compactDrawerMode ? 'hidden' : 'hidden md:flex'} flex-1 flex-col items-center justify-center p-8 text-center relative z-10 overflow-hidden ${
             isSalonChatWallpaper
               ? isDark
                 ? styles.chatCanvasSalonDark
@@ -9152,6 +9255,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           teamAgents={teamAgents}
           onAssignAgent={handleAssignAgent}
           onUpdateCollaborators={handleSaveCollaborators}
+          compactOverlay={compactDrawerMode}
           onClose={() => setIsDrawerOpen(false)}
           onCustomerUpdated={(updated) => {
             onSelectCustomer(updated);
@@ -9163,12 +9267,18 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
       {activeGroup && isGroupDrawerOpen && (
         <>
+          {!compactDrawerMode && (
+            <div
+              className="fixed inset-0 bg-black/[0.08] dark:bg-black/[0.2] z-40 lg:hidden transition-opacity"
+              onClick={() => setIsGroupDrawerOpen(false)}
+            />
+          )}
           <div
-            className="fixed inset-0 bg-black/[0.08] dark:bg-black/[0.2] z-40 lg:hidden transition-opacity"
-            onClick={() => setIsGroupDrawerOpen(false)}
-          />
-          <div
-            className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-full sm:w-[320px] lg:w-[320px] shrink-0 h-full flex flex-col border-l border-slate-200/70 dark:border-white/10 ${
+            className={`${
+              compactDrawerMode
+                ? 'absolute inset-0 z-30 w-full flex flex-col h-full'
+                : 'fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-full sm:w-[320px] lg:w-[320px] shrink-0 h-full flex flex-col border-l border-slate-200/70 dark:border-white/10'
+            } ${
               isDark ? styles.inspectorGlassDark : styles.inspectorGlassLight
             }`}
           >

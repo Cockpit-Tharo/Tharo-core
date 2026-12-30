@@ -9,7 +9,10 @@ import weddingRouter from '../routes';
 import { getStorageAdapter } from '../adapters';
 import { ensureSystemPresetsSeeded } from '../services/demoWeddingSeeder';
 import { applyInternalEntitlementUpdate } from '../services/entitlementService';
-import { runWeddingEventCompletedAutoLockSweep } from '../services/ceremonyStateService';
+import {
+  buildUtcDateFromVenueWallClock,
+  runWeddingEventCompletedAutoLockSweep,
+} from '../services/ceremonyStateService';
 import {
   recomputeHouseholdRsvpStatusFromMembers,
 } from '../services/householdImportExportService';
@@ -717,6 +720,363 @@ async function run() {
     });
     assert.equal(catLinkRes.status, 200, 'Caterer link route must succeed');
     assert.ok(catLinkRes.json?.token);
+
+    // 13b. Multi-tag B-22 catering math, zero-PII caterer endpoint, token rotate/disable 403, and venueTimezone wall-clock helper
+    const sangeetUtc = buildUtcDateFromVenueWallClock('2027-01-13', 1, 19, 30, 'Asia/Kolkata');
+    assert.equal(
+      sangeetUtc.toISOString(),
+      '2027-01-14T14:00:00.000Z',
+      'Evening ceremony in Asia/Kolkata must anchor to 19:30 IST (14:00Z), never 01:30 AM IST'
+    );
+
+    const cerPureVeg = await Ceremony.create({
+      agencyId: agency._id,
+      weddingId: wedding._id,
+      title: 'Satvik Haldi Lunch',
+      phaseKey: 'haldi',
+      sortOrder: 9,
+      startTime: new Date(Date.now() + 23 * 86400_000),
+      endTime: new Date(Date.now() + 23 * 86400_000 + 3 * 3600_000),
+      venueName: 'Courtyard Lawn',
+      servingStyle: 'thali',
+      rsvpOverrides: { pureVegOnly: true, barDisabled: true, skipRsvp: false },
+      themeTokens: defaultThemeTokens,
+      isPrivate: false,
+    });
+    await Household.insertMany([
+      {
+        agencyId: agency._id,
+        weddingId: wedding._id,
+        householdName: 'Caterer Test VVIP Household',
+        accessToken: `cat-vvip-${Date.now()}`,
+        primaryPhoneE164: '+919820000901',
+        importantNotes: 'Peanut allergy for Nandini Jain; Gluten-free preferred',
+        vipTier: 'vvip',
+        rsvpStatus: 'confirmed',
+        members: [
+          {
+            fullName: 'Nandini Jain',
+            isPrimary: true,
+            ageGroup: 'adult',
+            invitedCeremonyIds: [cerPureVeg._id],
+            ceremonyRsvps: [{ ceremonyId: cerPureVeg._id, status: 'attending' }],
+            dietaryTags: ['Jain (No Onion/Garlic/Roots)', 'Jain Chauvihar'],
+          },
+          {
+            fullName: 'Kabir NonVeg',
+            isPrimary: false,
+            ageGroup: 'adult',
+            invitedCeremonyIds: [cerPureVeg._id],
+            ceremonyRsvps: [{ ceremonyId: cerPureVeg._id, status: 'attending' }],
+            dietaryTags: ['Non Veg'],
+          },
+          {
+            fullName: 'Zoya Halal',
+            isPrimary: false,
+            ageGroup: 'adult',
+            invitedCeremonyIds: [cerPureVeg._id],
+            ceremonyRsvps: [{ ceremonyId: cerPureVeg._id, status: 'attending' }],
+            dietaryTags: ['Halal'],
+          },
+        ],
+      },
+    ]);
+
+    const firstToken = String(catLinkRes.json.token);
+    const catActiveRes = await reqJson(`/${wedding.subdomainSlug}/caterer?t=${encodeURIComponent(firstToken)}`);
+    assert.equal(catActiveRes.status, 200, 'Enabled caterer link must succeed');
+    const catRaw = JSON.stringify(catActiveRes.json);
+    assert.ok(!catRaw.includes('+919820000901') && !catRaw.includes('Nandini Jain'), 'Caterer JSON must remain zero-PII');
+    assert.ok(
+      !catRaw.includes('vvipCount') && !catRaw.includes('totalVipPax') && !catRaw.includes('totalVvipPax'),
+      'Vendor caterer JSON must NEVER expose internal VIP/VVIP tiers'
+    );
+    assert.ok(
+      Array.isArray(catActiveRes.json?.rsvpConfig?.configuredDietaryOptions) &&
+        catActiveRes.json.rsvpConfig.configuredDietaryOptions.length > 0,
+      'Caterer response must expose active rsvpConfig.configuredDietaryOptions'
+    );
+    const pureVegRow = (catActiveRes.json?.summary?.perCeremony || []).find(
+      (r: any) => String(r.ceremonyId) === String(cerPureVeg._id)
+    );
+    assert.ok(pureVegRow, 'Pure veg ceremony row must appear in perCeremony breakdown');
+    assert.equal(pureVegRow.jainCount, 1, 'Multi-tag Jain + Chauvihar must increment jainCount once');
+    assert.equal(pureVegRow.chauviharCount, 1, 'Multi-tag Jain + Chauvihar must track chauviharCount once');
+    assert.equal(pureVegRow.nonVegCount, 0, 'pureVegOnly ceremony must convert Non Veg & Halal to veg');
+    assert.equal(pureVegRow.vegCount, 2, 'Non Veg + Halal attending guests convert to 2 veg plates on pureVegOnly');
+    assert.equal(pureVegRow.servingStyle, 'thali', 'Non-buffet ceremony servingStyle must propagate cleanly');
+    const reconciledSum = Object.values(pureVegRow.configuredDietaryCounts || {}).reduce<number>(
+      (acc, n) => acc + Number(n || 0),
+      0
+    );
+    assert.equal(
+      reconciledSum,
+      pureVegRow.attendingCount,
+      'Sum of configuredDietaryCounts must strictly reconcile to Confirmed attendingCount'
+    );
+    assert.ok(
+      Array.isArray(pureVegRow.allergySummary) &&
+        pureVegRow.allergySummary.some((a: any) => a.key === 'nut_allergy' && a.count >= 1) &&
+        pureVegRow.allergySummary.some((a: any) => a.key === 'gluten_free' && a.count >= 1),
+      'Sanitized allergy prep counts must appear without exposing guest names'
+    );
+    assert.ok(
+      Number(catActiveRes.json?.summary?.allEventsTotals?.totalAttendingPlates || 0) >= 3,
+      'allEventsTotals must sum per-ceremony plates'
+    );
+
+    const rotateRes = await reqJson(`/planner/weddings/${wedding._id}/caterer-link`, {
+      method: 'POST',
+      cookie: plannerCookie,
+      body: { enabled: true, rotateToken: true },
+    });
+    assert.equal(rotateRes.status, 200);
+    const rotatedToken = String(rotateRes.json?.token || '');
+    assert.ok(rotatedToken && rotatedToken !== firstToken, 'Rotated caterer token must change');
+
+    const staleTokenRes = await reqJson(`/${wedding.subdomainSlug}/caterer?t=${encodeURIComponent(firstToken)}`);
+    assert.equal(staleTokenRes.status, 403, 'Old token must reject immediately with 403 after rotation');
+    assert.equal(staleTokenRes.json?.code, 'CATERER_LINK_FORBIDDEN');
+
+    const newTokenRes = await reqJson(`/${wedding.subdomainSlug}/caterer?t=${encodeURIComponent(rotatedToken)}`);
+    assert.equal(newTokenRes.status, 200, 'Rotated token must succeed');
+
+    const disableRes = await reqJson(`/planner/weddings/${wedding._id}/caterer-link`, {
+      method: 'POST',
+      cookie: plannerCookie,
+      body: { enabled: false },
+    });
+    assert.equal(disableRes.status, 200);
+    const disabledCheckRes = await reqJson(`/${wedding.subdomainSlug}/caterer?t=${encodeURIComponent(rotatedToken)}`);
+    assert.equal(disabledCheckRes.status, 403, 'Disabled link must reject immediately with 403');
+    assert.equal(disabledCheckRes.json?.code, 'CATERER_LINK_FORBIDDEN');
+
+    // 13c. Dynamic Food & Drinks CRUD, Ceremony servesFood/servesBar, Guest RSVP persistence,
+    // exact 3-state math identity (`confirmed + pending + cancelled === totalInvited`) & `/caterer/:slug`
+    const crudWed = await Wedding.create({
+      agencyId: agency._id,
+      title: 'Riya & Vivaan — Dynamic Menu Test Wedding',
+      coupleNames: { partner1: 'Riya', partner2: 'Vivaan' },
+      subdomainSlug: `riya-vivaan-${Date.now()}`,
+      status: 'active',
+      startDate: new Date(Date.now() + 20 * 86400_000),
+      endDate: new Date(Date.now() + 22 * 86400_000),
+      venueCity: 'Jaipur',
+      venueTimezone: 'Asia/Kolkata',
+      baseThemeTokens: defaultThemeTokens,
+      postWeddingThemeTokens: defaultThemeTokens,
+      toneCopy: { default: {} },
+    });
+    const patchMenuRes = await reqJson(`/planner/weddings/${crudWed._id}/invite-config`, {
+      method: 'PATCH',
+      cookie: plannerCookie,
+      body: {
+        rsvpConfig: {
+          allowMaybeRsvp: true,
+          dietaryOptions: [
+            { key: 'satvik', label: 'satvik veg', enabled: true, sortOrder: 1 },
+            { key: 'gluten_free', label: 'Gluten-Free', enabled: true, sortOrder: 2 },
+          ],
+          beverageConfig: {
+            enabled: true,
+            label: 'Sufi Bar Menu',
+            options: [
+              { key: 'mocktails', label: 'Mocktails', enabled: true },
+              { key: 'cocktails', label: 'Cocktails', enabled: true },
+            ],
+          },
+        },
+      },
+    });
+    assert.equal(patchMenuRes.status, 200, 'Dynamic Food & Drinks CRUD save must succeed');
+    const savedCfg = patchMenuRes.json?.wedding?.rsvpConfig;
+    assert.equal(savedCfg.dietaryOptions.length, 2, 'Zero hardcoded options should leak into configured list');
+    assert.equal(savedCfg.dietaryOptions[0].label, 'Satvik Veg', 'Lowercase food option must normalize cleanly');
+    assert.equal(savedCfg.beverageConfig.label, 'Sufi Bar Menu');
+    assert.equal(savedCfg.beverageConfig.options.length, 2);
+
+    const dryCerRes = await reqJson(`/planner/weddings/${crudWed._id}/ceremonies`, {
+      method: 'POST',
+      cookie: plannerCookie,
+      body: {
+        title: 'Morning Puja',
+        phaseKey: 'haldi',
+        venueName: 'Temple Terrace',
+        servesFood: true,
+        servesBar: false,
+      },
+    });
+    const barCerRes = await reqJson(`/planner/weddings/${crudWed._id}/ceremonies`, {
+      method: 'POST',
+      cookie: plannerCookie,
+      body: {
+        title: 'Sangeet Night',
+        phaseKey: 'sangeet',
+        venueName: 'Darbar Lawn',
+        servesFood: true,
+        servesBar: true,
+      },
+    });
+    const ritualOnlyCerRes = await reqJson(`/planner/weddings/${crudWed._id}/ceremonies`, {
+      method: 'POST',
+      cookie: plannerCookie,
+      body: {
+        title: 'Baraat Welcome',
+        phaseKey: 'pheras',
+        venueName: 'Main Gate',
+        servesFood: false,
+        servesBar: false,
+      },
+    });
+    assert.equal(dryCerRes.status, 201);
+    assert.equal(barCerRes.status, 201);
+    assert.equal(ritualOnlyCerRes.status, 201);
+    const dryCerId = String(dryCerRes.json.ceremony._id);
+    const barCerId = String(barCerRes.json.ceremony._id);
+    const ritualOnlyCerId = String(ritualOnlyCerRes.json.ceremony._id);
+
+    const rsvpHh = await Household.create({
+      agencyId: agency._id,
+      weddingId: crudWed._id,
+      householdName: 'Sharma Family',
+      accessToken: `sharma-${Date.now()}`,
+      primaryPhoneE164: '+919820000955',
+      rsvpStatus: 'pending',
+      members: [
+        {
+          fullName: 'Rohan Sharma',
+          isPrimary: true,
+          ageGroup: 'adult',
+          invitedCeremonyIds: [dryCerId, barCerId, ritualOnlyCerId],
+          ceremonyRsvps: [
+            { ceremonyId: dryCerId, status: 'pending' },
+            { ceremonyId: barCerId, status: 'pending' },
+            { ceremonyId: ritualOnlyCerId, status: 'pending' },
+          ],
+        },
+        {
+          fullName: 'Meera Sharma',
+          isPrimary: false,
+          ageGroup: 'adult',
+          invitedCeremonyIds: [dryCerId, barCerId, ritualOnlyCerId],
+          ceremonyRsvps: [
+            { ceremonyId: dryCerId, status: 'pending' },
+            { ceremonyId: barCerId, status: 'pending' },
+            { ceremonyId: ritualOnlyCerId, status: 'pending' },
+          ],
+        },
+        {
+          fullName: 'Dev Sharma',
+          isPrimary: false,
+          ageGroup: 'adult',
+          invitedCeremonyIds: [dryCerId, barCerId, ritualOnlyCerId],
+          ceremonyRsvps: [
+            { ceremonyId: dryCerId, status: 'pending' },
+            { ceremonyId: barCerId, status: 'pending' },
+            { ceremonyId: ritualOnlyCerId, status: 'pending' },
+          ],
+        },
+      ],
+    });
+    const m0 = String(rsvpHh.members[0]._id);
+    const m1 = String(rsvpHh.members[1]._id);
+    const m2 = String(rsvpHh.members[2]._id);
+
+    const guestSubmitRes = await reqJson(
+      `/guest/portal/${encodeURIComponent(crudWed.subdomainSlug)}/g/${encodeURIComponent(rsvpHh.accessToken)}/rsvp`,
+      {
+        method: 'POST',
+        body: {
+          confirmedIdentity: true,
+          mode: 'attending',
+          memberUpdates: [
+            {
+              memberId: m0,
+              attendingCeremonyIds: [dryCerId, barCerId, ritualOnlyCerId],
+              dietaryTags: ['Satvik Veg'],
+              beverageChoice: 'Mocktails',
+            },
+            {
+              memberId: m1,
+              attendingCeremonyIds: [],
+              maybeCeremonyIds: [dryCerId, barCerId, ritualOnlyCerId],
+              dietaryTags: ['Gluten-Free'],
+              beverageChoice: 'Cocktails',
+            },
+            {
+              memberId: m2,
+              attendingCeremonyIds: [],
+              maybeCeremonyIds: [],
+              dietaryTags: ['Satvik Veg'],
+            },
+          ],
+        },
+      }
+    );
+    assert.equal(guestSubmitRes.status, 200, 'Guest dynamic food & drink RSVP submit must succeed');
+
+    const crudCatLinkRes = await reqJson(`/planner/weddings/${crudWed._id}/caterer-link`, {
+      method: 'POST',
+      cookie: plannerCookie,
+      body: { enabled: true },
+    });
+    assert.equal(crudCatLinkRes.status, 200);
+    const crudCatTok = String(crudCatLinkRes.json.token);
+
+    const aliasRes = await reqJson(`/caterer/${encodeURIComponent(crudWed.subdomainSlug)}?t=${encodeURIComponent(crudCatTok)}`);
+    assert.equal(aliasRes.status, 200, 'GET /api/wedding/caterer/:slug alias must succeed');
+    assert.ok(aliasRes.json?.agency?.name, 'Caterer payload must include dynamic agency.name');
+    assert.ok(aliasRes.json?.wedding?.dateRangeLabel, 'Caterer payload must include wedding.dateRangeLabel');
+
+    const dAll = aliasRes.json.dashboardAllCeremonies;
+    assert.equal(
+      dAll.confirmed + dAll.pending + dAll.cancelled,
+      dAll.totalInvited,
+      'dashboardAllCeremonies must obey confirmed + pending + cancelled === totalInvited'
+    );
+    assert.equal(dAll.confirmed, 3);
+    assert.equal(dAll.pending, 3);
+    assert.equal(dAll.cancelled, 3);
+    assert.equal(dAll.totalInvited, 9);
+
+    const dryRow = aliasRes.json.perCeremony.find((c: any) => c.ceremonyId === dryCerId);
+    const barRow = aliasRes.json.perCeremony.find((c: any) => c.ceremonyId === barCerId);
+    const ritualRow = aliasRes.json.perCeremony.find((c: any) => c.ceremonyId === ritualOnlyCerId);
+    assert.ok(dryRow && barRow && ritualRow);
+    for (const row of [dryRow, barRow, ritualRow]) {
+      assert.equal(
+        row.counts.confirmed + row.counts.pending + row.counts.cancelled,
+        row.counts.totalInvited,
+        `Ceremony ${row.title} counts must obey confirmed + pending + cancelled === totalInvited`
+      );
+      assert.equal(row.counts.confirmed, 1);
+      assert.equal(row.counts.pending, 1, 'Maybe guest must roll consistently into pending');
+      assert.equal(row.counts.cancelled, 1);
+    }
+    assert.equal(dryRow.servesBar, false);
+    assert.deepEqual(dryRow.drinkBreakdown, [], 'Dry ceremony must NEVER render drinkBreakdown boxes');
+    assert.equal(dryRow.foodBreakdown.length, 2, 'Food breakdown must strictly match 2 configured Food options');
+    assert.equal(dryRow.foodBreakdown.find((x: any) => x.key === 'satvik')?.count, 1);
+    assert.equal(dryRow.foodBreakdown.find((x: any) => x.key === 'gluten_free')?.count, 0);
+
+    assert.equal(barRow.servesBar, true);
+    assert.equal(barRow.drinkBreakdown.length, 2, 'Bar ceremony drink breakdown must match 2 configured Drink options');
+    assert.equal(barRow.drinkBreakdown.find((x: any) => x.key === 'mocktails')?.count, 1);
+    assert.equal(barRow.drinkBreakdown.find((x: any) => x.key === 'cocktails')?.count, 0);
+
+    assert.equal(ritualRow.servesFood, false);
+    assert.deepEqual(ritualRow.foodBreakdown, [], 'servesFood:false ritual must omit foodBreakdown');
+    assert.deepEqual(ritualRow.drinkBreakdown, [], 'servesBar:false ritual must omit drinkBreakdown');
+
+    const disableCrudCat = await reqJson(`/planner/weddings/${crudWed._id}/caterer-link`, {
+      method: 'POST',
+      cookie: plannerCookie,
+      body: { enabled: false },
+    });
+    assert.equal(disableCrudCat.status, 200);
+    const revokedCrudCat = await reqJson(`/caterer/${encodeURIComponent(crudWed.subdomainSlug)}?t=${encodeURIComponent(crudCatTok)}`);
+    assert.equal(revokedCrudCat.status, 403, 'Disabled /caterer/:slug must reject with 403');
+    console.log('✅ 13c. Dynamic Food & Drinks CRUD, servesFood/servesBar, Guest persistence & math identity verified');
 
     const deprecatedChecks: Array<[string, string]> = [
       ['POST', `/planner/weddings/${wedding._id}/live/chained-send`],

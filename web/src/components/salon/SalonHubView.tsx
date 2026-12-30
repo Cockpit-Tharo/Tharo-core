@@ -75,7 +75,7 @@ interface SalonHubViewProps {
   controlledSubTab?: string;
   onSubTabChange?: (subTab: string) => void;
   onSelectCustomer?: (customer: Customer) => void;
-  onNavigateToChats?: () => void;
+  onNavigateToChats?: (phone?: string, clientName?: string) => void;
   onOpenSettings?: (section?: string) => void;
 }
 

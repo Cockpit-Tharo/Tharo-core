@@ -90,7 +90,7 @@ export function resolveFrontendRsvpFieldPolicy(
       : [],
     beverageConfig: {
       enabled: Boolean(cfg.beverageConfig?.enabled),
-      label: String(cfg.beverageConfig?.label || 'Beverage Preference'),
+      label: String(cfg.beverageConfig?.label || 'Drinks & Bar Preference'),
       options: Array.isArray(cfg.beverageConfig?.options)
         ? cfg.beverageConfig.options
             .filter((o: any) => o && o.enabled !== false)

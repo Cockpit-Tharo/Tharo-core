@@ -56,6 +56,8 @@ interface CustomerDrawerProps {
   teamAgents?: TeamAgentOption[];
   onAssignAgent?: (agentId: string | null, chatQueue?: string) => Promise<void>;
   onUpdateCollaborators?: (collaboratorIds: string[]) => Promise<void>;
+  /** Renders as an absolute overlay inside a compact 348px/368px side drawer instead of fixed/push column */
+  compactOverlay?: boolean;
 }
 
 type PaymentGatewayId = 'cashfree' | 'razorpay' | 'stripe';
@@ -184,6 +186,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   teamAgents = [],
   onAssignAgent,
   onUpdateCollaborators,
+  compactOverlay = false,
 }) => {
   const { activeVertical } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
@@ -851,16 +854,22 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   return (
     <>
       {/* Mobile/Tablet Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/[0.08] dark:bg-black/[0.2] z-40 xl:hidden transition-opacity"
-        onClick={onClose}
-      />
+      {!compactOverlay && (
+        <div
+          className="fixed inset-0 bg-black/[0.08] dark:bg-black/[0.2] z-40 xl:hidden transition-opacity"
+          onClick={onClose}
+        />
+      )}
 
       <motion.aside
         initial={{ opacity: 0, x: 24 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ type: 'spring', stiffness: 440, damping: 38, mass: 0.85 }}
-        className={`fixed xl:static inset-y-0 right-0 z-50 w-full sm:w-85 xl:w-80 flex flex-col h-full shrink-0 select-none ${
+        className={`${
+          compactOverlay
+            ? 'absolute inset-0 z-30 w-full flex flex-col h-full select-none'
+            : 'fixed xl:static inset-y-0 right-0 z-50 w-full sm:w-85 xl:w-80 flex flex-col h-full shrink-0 select-none'
+        } ${
           isDark ? styles.inspectorGlassDark : styles.inspectorGlassLight
         }`}
       >

@@ -119,6 +119,17 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
   }, [isOpen, onClose]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    const handleSideWhatsAppOpen = () => {
+      if (typeof window !== 'undefined' && window.innerWidth < 1440) {
+        onClose();
+      }
+    };
+    window.addEventListener('tharo-side-whatsapp-open', handleSideWhatsAppOpen);
+    return () => window.removeEventListener('tharo-side-whatsapp-open', handleSideWhatsAppOpen);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
     if (isOpen && rightInspectorMode === 'floating') {
       notifyFloatingInspectorOpened(workspaceId);
     }

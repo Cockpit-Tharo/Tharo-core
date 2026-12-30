@@ -856,7 +856,7 @@ export function WeddingSenderSetupPanel({
                 <span>Automated Vendor Snapshots (Caterer &amp; Hotel)</span>
               </h4>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                Aggregate meal counts (Veg / Jain / Early Sunset Meal) and hotel room check-in sheet triggers without exposing private guest contact details.
+                Aggregate meal &amp; drink counts from your configured RSVP menu and hotel room check-in sheet triggers without exposing private guest contact details.
               </p>
             </div>
           </div>

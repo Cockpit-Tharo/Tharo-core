@@ -2,14 +2,19 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Ban,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
+  ExternalLink,
   LayoutGrid,
   List,
   MapPin,
+  MessageCircle,
+  MoreHorizontal,
   PanelLeftClose,
   Pencil,
   PlayCircle,
@@ -66,6 +71,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { CeremonyAttireSwatches } from '../themes/sharedPrimitives';
 import {
@@ -93,12 +99,112 @@ interface WeddingCeremoniesViewProps {
   onRefresh: () => Promise<void> | void;
 }
 
-function toDatetimeLocalValue(raw?: string | Date): string {
+const CEREMONY_PHASE_LABELS: Record<string, string> = {
+  haldi: 'Haldi / Pithi',
+  mehendi: 'Mehendi',
+  sangeet: 'Sangeet / Cocktail',
+  pheras: 'Pheras / Vows',
+  reception: 'Reception Gala',
+  pre_wedding: 'Pre-Wedding',
+  custom: 'Custom Celebration',
+};
+
+function formatPhaseLabel(raw?: string): string {
+  const k = String(raw || 'custom').trim().toLowerCase();
+  return (
+    CEREMONY_PHASE_LABELS[k] ||
+    k.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+  );
+}
+
+function resolveSafeTimeZone(rawTz?: string): string {
+  const candidate = String(rawTz || '').trim() || 'Asia/Kolkata';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+    return candidate;
+  } catch {
+    return 'Asia/Kolkata';
+  }
+}
+
+function getVenueTzOffsetMs(utcDate: Date, timeZone: string): number {
+  const safeTz = resolveSafeTimeZone(timeZone);
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: safeTz,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  const parts = dtf.formatToParts(utcDate);
+  const map: Record<string, number> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = Number(p.value);
+  }
+  const hour = map.hour === 24 ? 0 : map.hour;
+  const asUtcMs = Date.UTC(map.year, map.month - 1, map.day, hour, map.minute, map.second);
+  const baseMs = utcDate.getTime() - (utcDate.getTime() % 1000);
+  return asUtcMs - baseMs;
+}
+
+function toVenueDatetimeLocalValue(raw: string | Date | undefined, timeZone: string): string {
   if (!raw) return '';
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return '';
-  const off = d.getTimezoneOffset();
-  return new Date(d.getTime() - off * 60000).toISOString().slice(0, 16);
+  const safeTz = resolveSafeTimeZone(timeZone);
+  try {
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const map: Record<string, string> = {};
+    for (const p of dtf.formatToParts(d)) {
+      if (p.type !== 'literal') map[p.type] = p.value;
+    }
+    const hh = map.hour === '24' ? '00' : map.hour;
+    return `${map.year}-${map.month}-${map.day}T${hh}:${map.minute}`;
+  } catch {
+    return '';
+  }
+}
+
+function fromVenueDatetimeLocalValue(localValue: string, timeZone: string): string | undefined {
+  const m = String(localValue || '')
+    .trim()
+    .match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if (!m) {
+    const fallback = new Date(localValue);
+    return Number.isNaN(fallback.getTime()) ? undefined : fallback.toISOString();
+  }
+  const safeTz = resolveSafeTimeZone(timeZone);
+  const wallUtcMs = Date.UTC(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+    0,
+    0
+  );
+  const off1 = getVenueTzOffsetMs(new Date(wallUtcMs), safeTz);
+  const guess1 = wallUtcMs - off1;
+  const off2 = getVenueTzOffsetMs(new Date(guess1), safeTz);
+  return new Date(wallUtcMs - off2).toISOString();
+}
+
+function shiftDateOnlyString(ymd: string, deltaDays: number): string {
+  const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return ymd;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+  return d.toISOString().slice(0, 10);
 }
 
 function formatInVenueTz(
@@ -109,8 +215,9 @@ function formatInVenueTz(
   if (!raw) return '—';
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return '—';
+  const safeTz = resolveSafeTimeZone(timeZone);
   try {
-    return new Intl.DateTimeFormat('en-IN', { ...options, timeZone }).format(d);
+    return new Intl.DateTimeFormat('en-IN', { ...options, timeZone: safeTz }).format(d);
   } catch {
     return d.toLocaleString('en-IN', options);
   }
@@ -163,6 +270,17 @@ export function WeddingCeremoniesView({
     customNote?: string;
   } | null>(null);
   const [catererBusy, setCatererBusy] = useState(false);
+  const [catererLinkState, setCatererLinkState] = useState<{
+    enabled: boolean;
+    token: string;
+    sharePath: string;
+  } | null>(null);
+  const [catererMenuAnchorEl, setCatererMenuAnchorEl] = useState<HTMLElement | null>(null);
+  const [catererConfirmTarget, setCatererConfirmTarget] = useState<{
+    action: 'rotate' | 'disable';
+    anchorEl: HTMLElement;
+  } | null>(null);
+  const [householdPickerQuery, setHouseholdPickerQuery] = useState('');
 
   const [drawerMode, setDrawerMode] = useState<'view' | 'create' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -172,7 +290,6 @@ export function WeddingCeremoniesView({
     title: string;
     anchorEl: HTMLElement;
     confirmedGuestCount?: number;
-    photoCount?: number;
     loadingImpact?: boolean;
   } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -204,7 +321,8 @@ export function WeddingCeremoniesView({
   const [endTimeInput, setEndTimeInput] = useState('');
   const [venueMapUrl, setVenueMapUrl] = useState('');
   const [pureVegOnly, setPureVegOnly] = useState(false);
-  const [barDisabled, setBarDisabled] = useState(false);
+  const [servesFood, setServesFood] = useState(true);
+  const [servesBar, setServesBar] = useState(false);
   const [skipRsvp, setSkipRsvp] = useState(false);
   const [strictStartTime, setStrictStartTime] = useState(false);
   const [customPrepLeadMinutes, setCustomPrepLeadMinutes] = useState('');
@@ -224,6 +342,42 @@ export function WeddingCeremoniesView({
   const [contingenciesOpen, setContingenciesOpen] = useState(false);
   const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    if (wedding?.catererLinkToken && wedding?.subdomainSlug) {
+      setCatererLinkState({
+        enabled: Boolean(wedding.catererLinkEnabled),
+        token: String(wedding.catererLinkToken),
+        sharePath: `/weds/${encodeURIComponent(String(wedding.subdomainSlug))}/caterer?t=${encodeURIComponent(String(wedding.catererLinkToken))}`,
+      });
+    } else {
+      setCatererLinkState(null);
+    }
+  }, [wedding?._id, wedding?.catererLinkEnabled, wedding?.catererLinkToken, wedding?.subdomainSlug]);
+
+  useEffect(() => {
+    setDrawerMode(null);
+    setEditingId(null);
+    setCatererMenuAnchorEl(null);
+    setCatererConfirmTarget(null);
+    setDeleteTarget(null);
+    setLiveConfirmTarget(null);
+    setDelayPanelOpen(false);
+    setNotice(null);
+  }, [wedding?._id]);
+
+  const fullCatererUrl = useMemo(() => {
+    if (!catererLinkState?.enabled || !catererLinkState?.sharePath) return '';
+    if (typeof window === 'undefined') return catererLinkState.sharePath;
+    return `${window.location.origin}${catererLinkState.sharePath}`;
+  }, [catererLinkState]);
+
+  const catererWhatsAppHref = useMemo(() => {
+    if (!fullCatererUrl) return '';
+    const titleLabel = String(wedding?.title || 'Wedding Celebration').trim();
+    const message = `${titleLabel} — Live Kitchen & Meal Count Sheet (read-only, auto-updates every 30s): ${fullCatererUrl}`;
+    return `https://wa.me/?text=${encodeURIComponent(message)}`;
+  }, [fullCatererUrl, wedding?.title]);
+
   const cateringPerCeremonyById = useMemo(() => {
     const m = new Map<string, any>();
     for (const pc of catering?.perCeremony || []) {
@@ -232,7 +386,48 @@ export function WeddingCeremoniesView({
     return m;
   }, [catering]);
 
+  const ceremonyIndexMeta = useMemo(() => {
+    const invitedFamsMap = new Map<string, any[]>();
+    const invitedMembersMap = new Map<string, number>();
+    for (const hh of households) {
+      const members = Array.isArray(hh.members) ? hh.members : [];
+      const seenForHh = new Set<string>();
+      for (const m of members) {
+        for (const id of m.invitedCeremonyIds || []) {
+          const cid = String(id);
+          seenForHh.add(cid);
+          invitedMembersMap.set(cid, (invitedMembersMap.get(cid) || 0) + 1);
+        }
+      }
+      seenForHh.forEach((cid) => {
+        const list = invitedFamsMap.get(cid);
+        if (list) list.push(hh);
+        else invitedFamsMap.set(cid, [hh]);
+      });
+    }
+
+    const startMsById = new Map<string, number>();
+    const confirmedById = new Map<string, number>();
+    const titleLowerById = new Map<string, string>();
+    for (const c of ceremonies) {
+      const cid = String(c._id);
+      const tMs = new Date(c.startTime || 0).getTime();
+      startMsById.set(cid, Number.isNaN(tMs) ? 0 : tMs);
+      const hc = cateringPerCeremonyById.get(cid);
+      confirmedById.set(cid, Number(hc?.attendingCount ?? hc?.confirmedPax ?? 0));
+      titleLowerById.set(cid, String(c.title || '').toLowerCase());
+    }
+    return { invitedFamsMap, invitedMembersMap, startMsById, confirmedById, titleLowerById };
+  }, [ceremonies, households, cateringPerCeremonyById]);
+
   useEffect(() => {
+    if (
+      (drawerMode !== 'create' && drawerMode !== 'edit') ||
+      !contingenciesOpen ||
+      contingencySuggestions.length > 0
+    ) {
+      return;
+    }
     let active = true;
     weddingApiFetch<{ contingencyPresets?: any[] }>('/planner/rsvp-suggestions')
       .then((res) => {
@@ -244,7 +439,7 @@ export function WeddingCeremoniesView({
     return () => {
       active = false;
     };
-  }, []);
+  }, [drawerMode, contingenciesOpen, contingencySuggestions.length]);
 
   const availablePhases = useMemo(() => {
     const map = new Map<string, number>();
@@ -254,7 +449,7 @@ export function WeddingCeremoniesView({
     });
     return Array.from(map.entries()).map(([key, count]) => ({
       key,
-      label: key.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
+      label: formatPhaseLabel(key),
       count,
     }));
   }, [ceremonies]);
@@ -280,20 +475,24 @@ export function WeddingCeremoniesView({
         String(c.title || '').toLowerCase().includes(q) ||
         String(c.venueName || '').toLowerCase().includes(q) ||
         String(c.dressCode || '').toLowerCase().includes(q) ||
-        String(c.phaseKey || '').toLowerCase().includes(q)
+        String(c.phaseKey || '').toLowerCase().includes(q) ||
+        formatPhaseLabel(c.phaseKey).toLowerCase().includes(q)
       );
     });
     const mult = sortDir === 'asc' ? 1 : -1;
+    const { startMsById, confirmedById, titleLowerById } = ceremonyIndexMeta;
     return [...list].sort((a, b) => {
-      if (sortBy === 'title') return String(a.title || '').localeCompare(String(b.title || '')) * mult;
-      if (sortBy === 'attendance') {
-        const ha = cateringPerCeremonyById.get(String(a._id));
-        const hb = cateringPerCeremonyById.get(String(b._id));
-        return ((ha?.attendingCount ?? ha?.confirmedPax ?? 0) - (hb?.attendingCount ?? hb?.confirmedPax ?? 0)) * mult;
+      const ida = String(a._id);
+      const idb = String(b._id);
+      if (sortBy === 'title') {
+        return (titleLowerById.get(ida) || '').localeCompare(titleLowerById.get(idb) || '') * mult;
       }
-      return (new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime()) * mult;
+      if (sortBy === 'attendance') {
+        return ((confirmedById.get(ida) || 0) - (confirmedById.get(idb) || 0)) * mult;
+      }
+      return ((startMsById.get(ida) || 0) - (startMsById.get(idb) || 0)) * mult;
     });
-  }, [ceremonies, debouncedSearch, privacyFilter, phaseFilter, stateFilter, sortBy, sortDir, cateringPerCeremonyById]);
+  }, [ceremonies, debouncedSearch, privacyFilter, phaseFilter, stateFilter, sortBy, sortDir, ceremonyIndexMeta]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -354,35 +553,79 @@ export function WeddingCeremoniesView({
     [isReadOnly, onRefresh, wedding?._id]
   );
 
-  const handleCopyCatererLink = useCallback(async () => {
-    if (!wedding?._id) return;
-    setCatererBusy(true);
-    setNotice(null);
-    try {
-      const res = await weddingApiFetch<{ sharePath?: string; enabled?: boolean }>(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/caterer-link`,
-        {
+  const mutateCatererLink = useCallback(
+    async (opts: { enabled?: boolean; rotateToken?: boolean; copyAfter?: boolean }) => {
+      if (!wedding?._id || isReadOnly) return;
+      setCatererBusy(true);
+      setNotice(null);
+      try {
+        const res = await weddingApiFetch<{
+          enabled?: boolean;
+          token?: string;
+          sharePath?: string;
+        }>(`/planner/weddings/${encodeURIComponent(wedding._id)}/caterer-link`, {
           method: 'POST',
-          body: JSON.stringify({ enabled: true }),
+          body: JSON.stringify({
+            ...(typeof opts.enabled === 'boolean' ? { enabled: opts.enabled } : {}),
+            ...(opts.rotateToken ? { rotateToken: true } : {}),
+          }),
+        });
+        if (res?.token && res?.sharePath) {
+          setCatererLinkState({
+            enabled: Boolean(res.enabled),
+            token: String(res.token),
+            sharePath: String(res.sharePath),
+          });
         }
-      );
-      const url = res?.sharePath
-        ? `${window.location.origin}${res.sharePath}`
-        : '';
-      if (url && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        setNotice('Caterer live meal-count link copied to clipboard.');
-      } else if (url) {
-        setNotice(`Caterer link ready: ${url}`);
-      } else {
-        setNotice('Caterer link enabled.');
+        const fullUrl = res?.sharePath
+          ? `${window.location.origin}${res.sharePath}`
+          : '';
+        if (opts.copyAfter && fullUrl) {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(fullUrl).catch(() => {});
+            setNotice(
+              opts.rotateToken
+                ? 'Caterer link rotated and copied to clipboard'
+                : 'Caterer live meal-count link copied to clipboard'
+            );
+          } else {
+            setNotice(`Caterer link ready: ${fullUrl}`);
+          }
+        } else if (opts.rotateToken) {
+          setNotice('Previous caterer link expired and a new link was issued');
+        } else if (opts.enabled === false) {
+          setNotice('Live caterer link disabled — previous link will stop syncing immediately');
+        } else {
+          setNotice('Live caterer link enabled');
+        }
+        setCatererConfirmTarget(null);
+        await onRefresh();
+      } catch (err: any) {
+        setNotice(err?.message || 'Unable to update caterer link');
+      } finally {
+        setCatererBusy(false);
       }
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to generate caterer link.');
-    } finally {
-      setCatererBusy(false);
+    },
+    [isReadOnly, onRefresh, wedding?._id]
+  );
+
+  const copyActiveCatererLink = useCallback(async () => {
+    if (!fullCatererUrl) {
+      await mutateCatererLink({ enabled: true, copyAfter: true });
+      return;
     }
-  }, [wedding?._id]);
+    setNotice(null);
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(fullCatererUrl);
+        setNotice('Caterer live meal-count link copied to clipboard');
+      } catch {
+        setNotice(`Caterer link ready: ${fullCatererUrl}`);
+      }
+    } else {
+      setNotice(`Caterer link ready: ${fullCatererUrl}`);
+    }
+  }, [fullCatererUrl, mutateCatererLink]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
@@ -434,7 +677,6 @@ export function WeddingCeremoniesView({
           ? {
               ...prev,
               confirmedGuestCount: Number(impact?.confirmedGuestCount || 0),
-              photoCount: Number(impact?.photoCount || 0),
               loadingImpact: false,
             }
           : prev
@@ -469,17 +711,20 @@ export function WeddingCeremoniesView({
     setMediaKeys([]);
     setMediaUrls([]);
     setLayoutStyle('');
-    setStartTimeInput(toDatetimeLocalValue(wedding.startDate));
-    setEndTimeInput(
-      toDatetimeLocalValue(new Date(new Date(wedding.startDate).getTime() + 4 * 3600 * 1000))
-    );
+    const startBase = wedding?.startDate ? new Date(wedding.startDate) : new Date();
+    const defaultStartLocal = toVenueDatetimeLocalValue(startBase, venueTimezone);
+    const defaultStartDateOnly = defaultStartLocal.slice(0, 10) || new Date().toISOString().slice(0, 10);
+    setStartTimeInput(`${defaultStartDateOnly}T16:00`);
+    setEndTimeInput(`${defaultStartDateOnly}T20:00`);
     setVenueMapUrl('');
     setPureVegOnly(false);
-    setBarDisabled(false);
+    setServesFood(true);
+    setServesBar(false);
     setSkipRsvp(false);
     setStrictStartTime(false);
     setCustomPrepLeadMinutes('');
-    setInvitedHouseholdIds([]);
+    setHouseholdPickerQuery('');
+    setInvitedHouseholdIds(households.map((h) => String(h._id)));
     setContingencies([]);
     setDrawerMode('create');
   };
@@ -520,11 +765,18 @@ export function WeddingCeremoniesView({
         ? ceremony.layoutStyle
         : ''
     );
-    setStartTimeInput(toDatetimeLocalValue(ceremony.startTime));
-    setEndTimeInput(toDatetimeLocalValue(ceremony.endTime));
+    setStartTimeInput(toVenueDatetimeLocalValue(ceremony.startTime, venueTimezone));
+    setEndTimeInput(toVenueDatetimeLocalValue(ceremony.endTime, venueTimezone));
     setVenueMapUrl(ceremony.venueMapUrl || '');
     setPureVegOnly(Boolean(ceremony.rsvpOverrides?.pureVegOnly));
-    setBarDisabled(Boolean(ceremony.rsvpOverrides?.barDisabled));
+    setServesFood(ceremony.servesFood !== false);
+    const derivedServesBar =
+      !Boolean(ceremony.rsvpOverrides?.barDisabled) &&
+      (typeof ceremony.servesBar === 'boolean'
+        ? ceremony.servesBar
+        : ['sangeet', 'reception'].includes(String(ceremony.phaseKey || '')) &&
+          !Boolean(ceremony.isSolemnRitual));
+    setServesBar(derivedServesBar);
     setSkipRsvp(Boolean(ceremony.rsvpOverrides?.skipRsvp));
     setStrictStartTime(Boolean(ceremony.strictStartTime));
     setCustomPrepLeadMinutes(
@@ -533,29 +785,35 @@ export function WeddingCeremoniesView({
         : ''
     );
     setContingencies(Array.isArray(ceremony.contingencies) ? ceremony.contingencies : []);
-    setInvitedHouseholdIds(
-      households
-        .filter((h) =>
-          (h.members || []).some((m: any) =>
-            (m.invitedCeremonyIds || []).some((id: any) => String(id) === cid)
-          )
-        )
-        .map((h) => String(h._id))
-    );
+    setHouseholdPickerQuery('');
+    const invitedFams = ceremonyIndexMeta.invitedFamsMap.get(cid) || [];
+    setInvitedHouseholdIds(invitedFams.map((h) => String(h._id)));
     setDrawerMode('edit');
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      setNotice('Please enter a ceremony title.');
+      setNotice('Please enter a ceremony title');
       return;
     }
-    if (startTimeInput && endTimeInput) {
-      const sMs = new Date(startTimeInput).getTime();
-      const eMs = new Date(endTimeInput).getTime();
+    if (!venueName.trim()) {
+      setNotice('Please enter a venue name');
+      return;
+    }
+    const resolvedStartIso = startTimeInput
+      ? fromVenueDatetimeLocalValue(startTimeInput, venueTimezone)
+      : undefined;
+    const resolvedEndIso = endTimeInput
+      ? fromVenueDatetimeLocalValue(endTimeInput, venueTimezone)
+      : undefined;
+    if (resolvedStartIso && resolvedEndIso) {
+      const sMs = new Date(resolvedStartIso).getTime();
+      const eMs = new Date(resolvedEndIso).getTime();
       if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs <= sMs) {
-        setNotice('Ceremony end time must be later than start time.');
+        setNotice(
+          'Ceremony end time must be after start time — for events running past midnight, select the next morning end date'
+        );
         return;
       }
     }
@@ -580,8 +838,8 @@ export function WeddingCeremoniesView({
       const payload = {
         title: title.trim(),
         phaseKey,
-        startTime: startTimeInput ? new Date(startTimeInput).toISOString() : undefined,
-        endTime: endTimeInput ? new Date(endTimeInput).toISOString() : undefined,
+        startTime: resolvedStartIso,
+        endTime: resolvedEndIso,
         venueMode,
         venueName: venueName.trim(),
         wayfindingNote: wayfindingNote.trim() || undefined,
@@ -605,7 +863,9 @@ export function WeddingCeremoniesView({
             : null,
         mediaKeys,
         layoutStyle: layoutStyle || null,
-        rsvpOverrides: { pureVegOnly, barDisabled, skipRsvp },
+        servesFood,
+        servesBar,
+        rsvpOverrides: { pureVegOnly: servesFood ? pureVegOnly : false, barDisabled: !servesBar, skipRsvp },
         contingencies: cleanedContingencies,
       };
 
@@ -614,7 +874,7 @@ export function WeddingCeremoniesView({
           method: 'POST',
           body: JSON.stringify({
             ...payload,
-            ...(households.length > 0 && invitedHouseholdIds.length > 0 ? { invitedHouseholdIds } : {}),
+            ...(households.length > 0 ? { invitedHouseholdIds } : {}),
           }),
         });
         setNotice(`Added ceremony "${title.trim()}"`);
@@ -726,7 +986,7 @@ export function WeddingCeremoniesView({
           statusLabel: getCeremonyStatusLabel(c.state),
           statusBadgeClass: getWeddingStatusClass(statusTone),
           secondaryBadge: c.isPrivate ? 'Selected Families' : 'All Guests',
-          domainGroup: String(c.phaseKey || 'custom').replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
+          domainGroup: formatPhaseLabel(c.phaseKey),
           dateValue: c.startTime,
           isSelected: (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId,
         };
@@ -757,20 +1017,13 @@ export function WeddingCeremoniesView({
     if (!viewCer) return null;
     const cid = String(viewCer._id);
     const headcount = cateringPerCeremonyById.get(cid);
-    const invitedFams = households.filter((h) =>
-      (h.members || []).some((m: any) =>
-        (m.invitedCeremonyIds || []).some((id: any) => String(id) === cid)
-      )
-    );
-    const invitedMembersCount = invitedFams.reduce(
-      (acc, h) => acc + (Array.isArray(h.members) ? h.members.length : 1),
-      0
-    );
+    const invitedFams = ceremonyIndexMeta.invitedFamsMap.get(cid) || [];
+    const invitedMembersCount = ceremonyIndexMeta.invitedMembersMap.get(cid) || 0;
     const matchingTiers = (wedding?.inviteTiers || []).filter((t: any) =>
       (t.ceremonyIds || []).some((id: any) => String(id) === cid)
     );
     return { viewCer, cid, headcount, invitedFams, invitedMembersCount, matchingTiers };
-  }, [drawerMode, editingId, ceremonies, cateringPerCeremonyById, households, wedding?.inviteTiers]);
+  }, [drawerMode, editingId, ceremonies, cateringPerCeremonyById, ceremonyIndexMeta, wedding?.inviteTiers]);
 
   const ceremonyFormBlocks: WeddingPagedFormBlock[] = useMemo(() => [
     {
@@ -850,14 +1103,22 @@ export function WeddingCeremoniesView({
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Date &amp; Time</span>
-            <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">{venueTimezone}</span>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">{venueTimezone}</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <SalonDatePicker
               value={startTimeInput.slice(0, 10)}
               onChange={(e) => {
+                const nextDate = e.target.value;
                 const t = startTimeInput.slice(11, 16) || '16:00';
-                setStartTimeInput(`${e.target.value}T${t}`);
+                setStartTimeInput(`${nextDate}T${t}`);
+                const endDatePart = endTimeInput.slice(0, 10);
+                const endTimePart = endTimeInput.slice(11, 16) || '20:00';
+                if (!endDatePart || endDatePart < nextDate) {
+                  setEndTimeInput(
+                    `${endTimePart <= t ? shiftDateOnlyString(nextDate, 1) : nextDate}T${endTimePart}`
+                  );
+                }
               }}
               className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
             />
@@ -878,7 +1139,16 @@ export function WeddingCeremoniesView({
       id: 'cer-end-dt',
       content: (
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">End Date &amp; Time</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">End Date &amp; Time</span>
+            {startTimeInput.slice(0, 10) &&
+              endTimeInput.slice(0, 10) &&
+              endTimeInput.slice(0, 10) > startTimeInput.slice(0, 10) && (
+                <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                  Next Day (Overnight)
+                </span>
+              )}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <SalonDatePicker
               value={endTimeInput.slice(0, 10)}
@@ -892,11 +1162,14 @@ export function WeddingCeremoniesView({
               value={endTimeInput.slice(11, 16) || '20:00'}
               onChange={(e) => {
                 const val = e.target.value;
-                const d =
-                  endTimeInput.slice(0, 10) ||
-                  startTimeInput.slice(0, 10) ||
-                  new Date().toISOString().slice(0, 10);
-                setEndTimeInput(`${d}T${val}`);
+                const startD = startTimeInput.slice(0, 10) || new Date().toISOString().slice(0, 10);
+                const startT = startTimeInput.slice(11, 16) || '16:00';
+                const currentEndD = endTimeInput.slice(0, 10) || startD;
+                const nextEndD =
+                  currentEndD === startD && val <= startT
+                    ? shiftDateOnlyString(startD, 1)
+                    : currentEndD;
+                setEndTimeInput(`${nextEndD}T${val}`);
               }}
               className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
             />
@@ -1055,7 +1328,7 @@ export function WeddingCeremoniesView({
                             },
                           ])
                         }
-                        className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#14151a] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-teal-400 disabled:opacity-45 cursor-pointer"
+                        className="tahoe-touch-target relative h-8 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#14151a] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-teal-400 disabled:opacity-45 cursor-pointer"
                       >
                         + {preset.label}
                       </button>
@@ -1078,13 +1351,13 @@ export function WeddingCeremoniesView({
                         )
                       }
                       placeholder="Plan label (e.g. Rain Backup Ballroom)"
-                      className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-white"
+                      className="flex-1 h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
                     />
                     <button
                       type="button"
                       onClick={() => setContingencies((prev) => prev.filter((_, idx) => idx !== pIdx))}
                       aria-label="Remove contingency plan"
-                      className="w-7 h-7 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center cursor-pointer"
+                      className="tahoe-touch-target relative w-8 h-8 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1097,7 +1370,7 @@ export function WeddingCeremoniesView({
                           prev.map((item, idx) => (idx === pIdx ? { ...item, category: e.target.value } : item))
                         )
                       }
-                      className="h-8 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                      className="h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                     >
                       <option value="weather">Weather / Rain</option>
                       <option value="heat">Heat / Shade</option>
@@ -1120,7 +1393,7 @@ export function WeddingCeremoniesView({
                         )
                       }
                       placeholder="Delay (mins)"
-                      className="h-8 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                      className="h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
                     />
                   </div>
                   <input
@@ -1132,7 +1405,7 @@ export function WeddingCeremoniesView({
                       )
                     }
                     placeholder="Override venue for this plan (optional)"
-                    className="w-full h-8 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                    className="w-full h-9 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                   />
                 </div>
               ))}
@@ -1150,7 +1423,7 @@ export function WeddingCeremoniesView({
                     },
                   ])
                 }
-                className="w-full h-8 rounded-lg border border-dashed border-slate-300 dark:border-white/20 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/8 cursor-pointer"
+                className="tahoe-touch-target relative w-full h-9 rounded-lg border border-dashed border-slate-300 dark:border-white/20 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/8 cursor-pointer"
               >
                 + Add Custom Contingency Plan
               </button>
@@ -1172,6 +1445,7 @@ export function WeddingCeremoniesView({
             onChange={(e) => setDressCode(e.target.value)}
             placeholder="Marigold Yellows & Ivory"
             className={WEDDING_SLATE_INPUT_CLASS}
+          />
           />
         </label>
       ),
@@ -1239,7 +1513,7 @@ export function WeddingCeremoniesView({
                   )
                 }
                 placeholder="Ritual (e.g. Varmala)"
-                className="col-span-3 h-7 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                className="col-span-3 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
               />
               <input
                 type="text"
@@ -1252,14 +1526,15 @@ export function WeddingCeremoniesView({
                   )
                 }
                 placeholder="4:00 PM"
-                className="col-span-1 h-7 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-1.5 text-[11px]"
+                className="col-span-1 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-1.5 text-base md:text-xs tabular-nums"
               />
               <button
                 type="button"
+                aria-label="Remove sub-ritual"
                 onClick={() => setSubRituals((prev) => prev.filter((_, idx) => idx !== rIdx))}
-                className="text-[10.5px] font-semibold text-rose-600 cursor-pointer"
+                className="tahoe-touch-target relative text-[11px] font-semibold text-rose-600 dark:text-rose-400 cursor-pointer"
               >
-                Del
+                Remove
               </button>
             </div>
           ))}
@@ -1296,7 +1571,7 @@ export function WeddingCeremoniesView({
               Ceremony Photos ({mediaKeys.length}/3)
             </span>
             {mediaKeys.length < 3 && (
-              <label className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold inline-flex items-center cursor-pointer">
+              <label className="tahoe-touch-target relative h-8 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold inline-flex items-center cursor-pointer">
                 <span>{uploadingCerPhoto ? 'Uploading…' : '+ Upload Photo'}</span>
                 <input
                   type="file"
@@ -1343,17 +1618,18 @@ export function WeddingCeremoniesView({
           {mediaUrls.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {mediaUrls.map((u, idx) => (
-                <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-200">
+                <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-200 dark:border-white/15">
                   <img src={u} alt={`Ceremony ${idx + 1}`} className="w-full h-full object-cover" />
                   <button
                     type="button"
+                    aria-label={`Remove photo ${idx + 1}`}
                     onClick={() => {
                       setMediaUrls((prev) => prev.filter((_, i) => i !== idx));
                       setMediaKeys((prev) => prev.filter((_, i) => i !== idx));
                     }}
-                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/70 text-white text-[9px] leading-none flex items-center justify-center cursor-pointer"
+                    className="tahoe-touch-target absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
                   >
-                    x
+                    <X className="w-3 h-3" />
                   </button>
                 </div>
               ))}
@@ -1418,26 +1694,42 @@ export function WeddingCeremoniesView({
       ),
     },
     {
-      id: 'cer-toggle-veg',
+      id: 'cer-toggle-serves-food',
       content: (
         <WeddingTahoeToggle
           compact
-          checked={pureVegOnly}
-          onChange={setPureVegOnly}
-          label="Pure Veg Only"
-          description="Limits meal counts to Veg / Jain for this event"
+          checked={servesFood}
+          onChange={setServesFood}
+          label="Serves Food & Dining"
+          description="Shows food meal preferences for guests on this ceremony"
         />
       ),
     },
+    ...(servesFood
+      ? [
+          {
+            id: 'cer-toggle-veg',
+            content: (
+              <WeddingTahoeToggle
+                compact
+                checked={pureVegOnly}
+                onChange={setPureVegOnly}
+                label="Pure Veg Only"
+                description="Limits meal counts to Veg / Jain for this event"
+              />
+            ),
+          } satisfies WeddingPagedFormBlock,
+        ]
+      : []),
     {
-      id: 'cer-toggle-dry',
+      id: 'cer-toggle-serves-bar',
       content: (
         <WeddingTahoeToggle
           compact
-          checked={barDisabled}
-          onChange={setBarDisabled}
-          label="Dry Ceremony"
-          description="Hides bar & cocktail tags on this ceremony"
+          checked={servesBar}
+          onChange={setServesBar}
+          label="Serves Bar & Drinks"
+          description="Shows drink & bar preferences on the Kitchen Sheet for this event"
         />
       ),
     },
@@ -1467,54 +1759,72 @@ export function WeddingCeremoniesView({
                     <button
                       type="button"
                       onClick={() => setInvitedHouseholdIds(households.map((h) => String(h._id)))}
-                      className="hover:underline cursor-pointer"
+                      className="tahoe-touch-target relative px-1.5 py-0.5 hover:underline cursor-pointer"
                     >
                       Select All
                     </button>
                     <button
                       type="button"
                       onClick={() => setInvitedHouseholdIds([])}
-                      className="hover:underline cursor-pointer"
+                      className="tahoe-touch-target relative px-1.5 py-0.5 hover:underline cursor-pointer"
                     >
                       Clear
                     </button>
                   </div>
                 </div>
+                {households.length > 6 && (
+                  <input
+                    type="text"
+                    value={householdPickerQuery}
+                    onChange={(e) => setHouseholdPickerQuery(e.target.value)}
+                    placeholder="Filter households by name or side"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                )}
                 <div className="max-h-56 overflow-y-auto space-y-1 scrollbar-none">
-                  {households.map((hh) => {
-                    const id = String(hh._id);
-                    const checked = invitedHouseholdIds.includes(id);
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() =>
-                          setInvitedHouseholdIds((prev) =>
-                            checked ? prev.filter((x) => x !== id) : [...prev, id]
-                          )
-                        }
-                        className={`w-full px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between gap-2 text-[11px] cursor-pointer transition ${
-                          checked
-                            ? 'bg-teal-50/85 dark:bg-teal-950/35 border-teal-500/40 text-slate-900 dark:text-white'
-                            : 'bg-white/80 dark:bg-[#17181b] border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-2 min-w-0">
-                          <span
-                            className={`w-4 h-4 rounded-md inline-flex items-center justify-center shrink-0 ${
-                              checked
-                                ? 'bg-teal-700 text-white'
-                                : 'border border-slate-300 dark:border-white/20 bg-white dark:bg-transparent'
-                            }`}
-                          >
-                            {checked && <Check className="w-3 h-3" />}
+                  {households
+                    .filter((hh) => {
+                      const q = householdPickerQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        String(hh.householdName || '').toLowerCase().includes(q) ||
+                        String(hh.side || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .map((hh) => {
+                      const id = String(hh._id);
+                      const checked = invitedHouseholdIds.includes(id);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() =>
+                            setInvitedHouseholdIds((prev) =>
+                              checked ? prev.filter((x) => x !== id) : [...prev, id]
+                            )
+                          }
+                          className={`tahoe-touch-target relative w-full min-h-[38px] lg:min-h-0 px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between gap-2 text-[11px] cursor-pointer transition ${
+                            checked
+                              ? 'bg-teal-50/85 dark:bg-teal-950/35 border-teal-500/40 text-slate-900 dark:text-white'
+                              : 'bg-white/80 dark:bg-[#17181b] border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-4 h-4 rounded-md inline-flex items-center justify-center shrink-0 ${
+                                checked
+                                  ? 'bg-teal-700 text-white'
+                                  : 'border border-slate-300 dark:border-white/20 bg-white dark:bg-transparent'
+                              }`}
+                            >
+                              {checked && <Check className="w-3 h-3" />}
+                            </span>
+                            <span className="truncate font-medium">{hh.householdName}</span>
                           </span>
-                          <span className="truncate font-medium">{hh.householdName}</span>
-                        </span>
-                        <span className="text-[10px] text-slate-500 capitalize shrink-0">{hh.side}</span>
-                      </button>
-                    );
-                  })}
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize shrink-0">{hh.side}</span>
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
             ),
@@ -1553,11 +1863,13 @@ export function WeddingCeremoniesView({
     isSolemnRitual,
     strictStartTime,
     customPrepLeadMinutes,
+    servesFood,
     pureVegOnly,
-    barDisabled,
+    servesBar,
     skipRsvp,
     households,
     invitedHouseholdIds,
+    householdPickerQuery,
   ]);
 
   return (
@@ -1701,8 +2013,8 @@ export function WeddingCeremoniesView({
                 onToggle={() => setPhaseOpen((v) => !v)}
                 summary={
                   phaseFilter === 'all'
-                    ? 'All Phases'
-                    : availablePhases.find((p) => p.key === phaseFilter)?.label || phaseFilter.replace(/_/g, ' ')
+                    ? 'All'
+                    : availablePhases.find((p) => p.key === phaseFilter)?.label || formatPhaseLabel(phaseFilter)
                 }
               >
                 <button
@@ -1740,7 +2052,7 @@ export function WeddingCeremoniesView({
                 onToggle={() => setPrivacyOpen((v) => !v)}
                 summary={
                   privacyFilter === 'all'
-                    ? 'All Events'
+                    ? 'All'
                     : privacyFilter === 'public'
                     ? 'All Guests'
                     : 'Selected Families'
@@ -1774,9 +2086,9 @@ export function WeddingCeremoniesView({
                 onToggle={() => setStateOpen((v) => !v)}
                 summary={
                   stateFilter === 'all'
-                    ? 'All States'
+                    ? 'All'
                     : stateFilter === 'scheduled'
-                    ? 'Scheduled / Upcoming'
+                    ? 'Upcoming'
                     : stateFilter === 'live'
                     ? 'Live Now'
                     : 'Ended'
@@ -1822,7 +2134,7 @@ export function WeddingCeremoniesView({
         </SalonAdaptiveFilterDrawer>
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={860}>
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={680}>
             <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
@@ -1846,7 +2158,7 @@ export function WeddingCeremoniesView({
                     type="button"
                     onClick={() => setPrivacyFilter('all')}
                     aria-label="Clear privacy filter"
-                    className="w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer"
+                    className="tahoe-touch-target relative w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -1861,20 +2173,71 @@ export function WeddingCeremoniesView({
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
-              <SalonToolbarOverflowMenu
-                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                items={[
-                  {
-                    id: 'copy-caterer-link',
-                    label: catererBusy ? 'Generating Caterer Link...' : 'Copy Caterer Link',
-                    icon: <UtensilsCrossed className="w-3.5 h-3.5" />,
-                    disabled: catererBusy || isReadOnly,
-                    onClick: () => {
-                      void handleCopyCatererLink();
-                    },
-                  },
-                ]}
-              />
+              {fullCatererUrl ? (
+                <div className="inline-flex items-center gap-1 shrink-0">
+                  {!filterController.isToolbarCompact && !filterController.isRightDocked && (
+                    <>
+                      <a
+                        href={fullCatererUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-tahoe-tooltip="Open Live Caterer Kitchen Sheet"
+                        className="tahoe-touch-target relative hidden md:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-teal-800 dark:text-teal-300 items-center gap-1.5 shrink-0"
+                      >
+                        <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
+                        <span>Open Caterer Sheet</span>
+                        <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void copyActiveCatererLink()}
+                        data-tahoe-tooltip="Copy Caterer Link"
+                        className="tahoe-touch-target relative hidden xl:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 items-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
+                        <span>Copy Link</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={catererBusy}
+                    aria-label="Caterer sheet actions"
+                    data-tahoe-tooltip="Caterer Sheet & Link Actions"
+                    onClick={(e) => {
+                      const target = e.currentTarget;
+                      setCatererMenuAnchorEl((prev) => (prev === target ? null : target));
+                    }}
+                    className={`tahoe-touch-target relative h-8 ${
+                      filterController.isToolbarCompact || filterController.isRightDocked
+                        ? 'px-2.5'
+                        : 'w-8 px-0'
+                    } rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50`}
+                  >
+                    {(filterController.isToolbarCompact || filterController.isRightDocked) ? (
+                      <>
+                        <UtensilsCrossed className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                        <span className="hidden sm:inline">Caterer</span>
+                      </>
+                    ) : (
+                      <MoreHorizontal className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              ) : (
+                !isReadOnly && (
+                  <button
+                    type="button"
+                    disabled={catererBusy}
+                    onClick={() => void mutateCatererLink({ enabled: true, copyAfter: true })}
+                    data-tahoe-tooltip="Enable & Copy Live Caterer Link"
+                    className="tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Enable Caterer Link</span>
+                  </button>
+                )
+              )}
               <SalonToolbarIconButton
                 icon={
                   <RefreshCw
@@ -1921,9 +2284,9 @@ export function WeddingCeremoniesView({
           </SalonToolbarBar>
 
           {notice && (
-            <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
+            <div className="rounded-xl bg-white/85 dark:bg-[#1c1c22]/90 border border-amber-300/70 dark:border-amber-500/30 px-3.5 py-2 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0 leading-snug">
               <span>{notice}</span>
-              <button type="button" onClick={() => setNotice(null)} className="tahoe-touch-target relative cursor-pointer">
+              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice" className="tahoe-touch-target relative cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -2053,7 +2416,7 @@ export function WeddingCeremoniesView({
                                       : c.wayfindingNote || 'In-Property Hall / Lawn'}
                                   </p>
                                   {c.backupVenueName && (
-                                    <p className="text-[10.5px] text-slate-400 dark:text-zinc-500">
+                                    <p className="text-[11px] text-slate-400 dark:text-zinc-500">
                                       Backup: {c.backupVenueName}
                                     </p>
                                   )}
@@ -2084,7 +2447,7 @@ export function WeddingCeremoniesView({
                                     <span className={getWeddingStatusClass(getCeremonyStatusTone(c.state))}>
                                       {getCeremonyStatusLabel(c.state)}
                                     </span>
-                                    <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                                    <span className="text-[11px] text-slate-500 dark:text-zinc-400">
                                       {c.isPrivate ? 'Selected Families' : 'All Guests'}
                                       {c.isSolemnRitual ? ' · Quiet' : ''}
                                     </span>
@@ -2308,6 +2671,33 @@ export function WeddingCeremoniesView({
                     <SalonInspectorKvRow label="Backup Venue" value={viewCer.backupVenueName} />
                     <SalonInspectorKvRow label="Access" value={viewCer.isPrivate ? 'Selected Families Only' : 'All Guests'} />
                     <SalonInspectorKvRow label="Dress Code" value={viewCer.dressCode || 'Festive Traditional'} />
+                    {viewCer.poeticSubtitle && (
+                      <SalonInspectorKvRow label="Subtitle" value={viewCer.poeticSubtitle} />
+                    )}
+                    {viewCer.fullAddress && (
+                      <SalonInspectorKvRow label="Address" value={viewCer.fullAddress} />
+                    )}
+                    {(viewCer.hostContact?.name || viewCer.hostContact?.phone) && (
+                      <SalonInspectorKvRow
+                        label="Event Contact"
+                        value={[viewCer.hostContact?.name, viewCer.hostContact?.phone].filter(Boolean).join(' · ')}
+                      />
+                    )}
+                    {(viewCer.servesFood === false || viewCer.servesBar === true || viewCer.rsvpOverrides?.pureVegOnly || viewCer.rsvpOverrides?.barDisabled || viewCer.rsvpOverrides?.skipRsvp || viewCer.strictStartTime || viewCer.customPrepLeadMinutes) && (
+                      <SalonInspectorKvRow
+                        label="Rules"
+                        value={[
+                          viewCer.servesFood === false ? 'No Catering' : '',
+                          viewCer.servesFood !== false && viewCer.rsvpOverrides?.pureVegOnly ? 'Pure Veg Only' : '',
+                          viewCer.servesBar === true && !viewCer.rsvpOverrides?.barDisabled ? 'Bar Active' : 'Dry Ceremony',
+                          viewCer.rsvpOverrides?.skipRsvp ? 'Informational Only' : '',
+                          viewCer.strictStartTime ? 'Strict Start Time' : '',
+                          viewCer.customPrepLeadMinutes ? `${viewCer.customPrepLeadMinutes}m Lead` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      />
+                    )}
                     <SalonInspectorKvRow
                       label="Confirmed"
                       tabular
@@ -2320,21 +2710,90 @@ export function WeddingCeremoniesView({
                     />
                   </SalonInspectorOverviewCard>
 
+                  <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Live Caterer Kitchen Sheet
+                      </span>
+                      <span
+                        className={getWeddingStatusClass(fullCatererUrl ? 'emerald' : 'neutral')}
+                      >
+                        {fullCatererUrl ? 'Live' : 'Paused'}
+                      </span>
+                    </div>
+                    {fullCatererUrl ? (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <a
+                            href={fullCatererUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-[11px] font-semibold text-teal-800 dark:text-teal-300 inline-flex items-center justify-center gap-1"
+                          >
+                            <span>Open Caterer Sheet</span>
+                            <ExternalLink className="w-3 h-3 shrink-0 opacity-75" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void copyActiveCatererLink()}
+                            className="tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3 shrink-0" />
+                            <span>Copy Link</span>
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <a
+                            href={catererWhatsAppHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="tahoe-touch-target relative h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50 dark:bg-[#14151a] text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5"
+                          >
+                            <MessageCircle className="w-3 h-3 shrink-0" />
+                            <span>Share on WhatsApp</span>
+                          </a>
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              disabled={catererBusy}
+                              onClick={(e) => {
+                                const target = e.currentTarget;
+                                setCatererMenuAnchorEl((prev) => (prev === target ? null : target));
+                              }}
+                              className="tahoe-touch-target relative h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50 dark:bg-[#14151a] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <MoreHorizontal className="w-3.5 h-3.5" />
+                              <span>Manage</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          Generate a private zero-PII link for kitchen teams
+                        </span>
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            disabled={catererBusy}
+                            onClick={() => void mutateCatererLink({ enabled: true, copyAfter: true })}
+                            className="tahoe-touch-target relative h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
+                          >
+                            <UtensilsCrossed className="w-3 h-3" />
+                            <span>Enable Link</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   {!isReadOnly && (
                     <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                           Quick Live Actions
                         </span>
-                        <button
-                          type="button"
-                          disabled={catererBusy}
-                          onClick={() => void handleCopyCatererLink()}
-                          className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-slate-50 dark:bg-[#14151a] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-teal-500/40 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                        >
-                          <UtensilsCrossed className="w-3 h-3" />
-                          <span>{catererBusy ? 'Copying...' : 'Copy Caterer Link'}</span>
-                        </button>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {viewCer.state !== 'live' && viewCer.state !== 'completed' && (
@@ -2430,7 +2889,7 @@ export function WeddingCeremoniesView({
                                 key={m}
                                 type="button"
                                 onClick={() => setDelayMinutesInput(m)}
-                                className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold tabular-nums cursor-pointer border ${
+                                className={`tahoe-touch-target relative h-8 px-2.5 rounded-lg text-[11px] font-semibold tabular-nums cursor-pointer border ${
                                   delayMinutesInput === m
                                     ? 'bg-amber-500/18 border-amber-500/40 text-amber-900 dark:text-amber-200'
                                     : 'bg-slate-50 dark:bg-[#14151a] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
@@ -2446,7 +2905,7 @@ export function WeddingCeremoniesView({
                               value={delayMinutesInput}
                               onChange={(e) => setDelayMinutesInput(e.target.value)}
                               aria-label="Custom delay minutes"
-                              className="w-16 h-7 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/12 px-2 text-xs tabular-nums text-slate-900 dark:text-white"
+                              className="w-16 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/12 px-2 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
                             />
                           </div>
                           <WeddingTahoeToggle
@@ -2501,7 +2960,7 @@ export function WeddingCeremoniesView({
                                   });
                                 }
                               }}
-                              className="h-8 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                              className="tahoe-touch-target relative h-8 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                             >
                               Apply Delay
                             </button>
@@ -2538,9 +2997,9 @@ export function WeddingCeremoniesView({
                       </span>
                       <div className="flex flex-wrap gap-1">
                         {matchingTiers.map((t: any) => (
-                          <span
+                            <span
                             key={t.tierId}
-                            className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold"
+                            className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[11px] font-semibold"
                           >
                             {t.label}
                           </span>
@@ -2562,12 +3021,12 @@ export function WeddingCeremoniesView({
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-semibold text-slate-800 dark:text-zinc-100">{plan.label}</span>
-                              <span className="text-[10px] uppercase tracking-wide text-teal-700 dark:text-teal-300 font-semibold">
+                              <span className="text-[11px] text-teal-700 dark:text-teal-300 font-semibold">
                                 {plan.category || 'custom'}
                               </span>
                             </div>
                             {(plan.venueName || Number(plan.delayMinutes) > 0) && (
-                              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
                                 {[
                                   plan.venueName ? `Venue: ${plan.venueName}` : '',
                                   Number(plan.delayMinutes) > 0 ? `+${plan.delayMinutes}m delay` : '',
@@ -2577,6 +3036,43 @@ export function WeddingCeremoniesView({
                               </p>
                             )}
                           </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {Array.isArray(viewCer.subRituals) && viewCer.subRituals.length > 0 && (
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                        Sub-Ritual Timings ({viewCer.subRituals.length})
+                      </span>
+                      <div className="space-y-1">
+                        {viewCer.subRituals.map((sr: any, idx: number) => (
+                          <div
+                            key={`${sr.label}-${idx}`}
+                            className="flex items-center justify-between gap-2 text-[11px] text-slate-700 dark:text-zinc-200"
+                          >
+                            <span className="font-medium">{sr.label}</span>
+                            <span className="text-slate-500 dark:text-zinc-400 tabular-nums">{sr.time}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {Array.isArray(viewCer.mediaUrls) && viewCer.mediaUrls.length > 0 && (
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                        Ceremony Photos ({viewCer.mediaUrls.length})
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {viewCer.mediaUrls.map((u: string, idx: number) => (
+                          <img
+                            key={idx}
+                            src={u}
+                            alt={`${viewCer.title} photo ${idx + 1}`}
+                            className="w-12 h-12 rounded-lg object-cover border border-slate-200/80 dark:border-white/15"
+                          />
                         ))}
                       </div>
                     </div>
@@ -2599,7 +3095,7 @@ export function WeddingCeremoniesView({
                     <button
                       type="button"
                       onClick={() => openEdit(viewCer)}
-                      className="flex-1 h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="tahoe-touch-target relative flex-1 h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                       <span>Edit Ceremony</span>
@@ -2664,14 +3160,131 @@ export function WeddingCeremoniesView({
           </div>
           )}
         </SalonSplitInspector>
+        <TahoeAnchoredPopover
+          open={Boolean(catererMenuAnchorEl) && Boolean(fullCatererUrl)}
+          anchorEl={catererMenuAnchorEl}
+          onClose={() => setCatererMenuAnchorEl(null)}
+          preferredPlacement="bottom-end"
+          width={276}
+          maxHeight={380}
+          zIndex={270}
+          ariaLabel="Caterer kitchen link actions"
+        >
+          <div className="p-2.5 space-y-1.5">
+            <div className="px-2 py-1 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/10 pb-2">
+              <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                Caterer Kitchen Link
+              </span>
+              <span className={getWeddingStatusClass('emerald')}>Live</span>
+            </div>
+            <a
+              href={fullCatererUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setCatererMenuAnchorEl(null)}
+              className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-between gap-2"
+            >
+              <span className="inline-flex items-center gap-2">
+                <UtensilsCrossed className="w-3.5 h-3.5" />
+                <span>Open Caterer Sheet</span>
+              </span>
+              <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setCatererMenuAnchorEl(null);
+                void copyActiveCatererLink();
+              }}
+              className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center gap-2 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copy Link</span>
+            </button>
+            <a
+              href={catererWhatsAppHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setCatererMenuAnchorEl(null)}
+              className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-center justify-between gap-2"
+            >
+              <span className="inline-flex items-center gap-2">
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Share on WhatsApp</span>
+              </span>
+              <ExternalLink className="w-3 h-3 opacity-60" />
+            </a>
+            {!isReadOnly && (
+              <div className="pt-1 border-t border-slate-200/70 dark:border-white/10 space-y-1">
+                <button
+                  type="button"
+                  disabled={catererBusy}
+                  onClick={() => {
+                    const anchor = catererMenuAnchorEl || document.body;
+                    setCatererMenuAnchorEl(null);
+                    setCatererConfirmTarget({ action: 'rotate', anchorEl: anchor });
+                  }}
+                  className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-500/10 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Rotate Link</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={catererBusy}
+                  onClick={() => {
+                    const anchor = catererMenuAnchorEl || document.body;
+                    setCatererMenuAnchorEl(null);
+                    setCatererConfirmTarget({ action: 'disable', anchorEl: anchor });
+                  }}
+                  className="tahoe-touch-target relative w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  <span>Disable Link</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </TahoeAnchoredPopover>
+        <TahoeConfirmPopover
+          open={Boolean(catererConfirmTarget)}
+          anchorEl={catererConfirmTarget?.anchorEl}
+          title={
+            catererConfirmTarget?.action === 'rotate'
+              ? 'Rotate Caterer Link?'
+              : 'Disable Caterer Link?'
+          }
+          description={
+            catererConfirmTarget?.action === 'rotate'
+              ? 'The current caterer link will stop working immediately and any open kitchen screen will expire until you share the new link.'
+              : 'Any caterer or kitchen team currently using this link will lose access immediately on the next refresh.'
+          }
+          confirmLabel={catererConfirmTarget?.action === 'rotate' ? 'Rotate Link' : 'Disable Link'}
+          tone="danger"
+          isBusy={catererBusy}
+          onConfirm={() => {
+            if (!catererConfirmTarget) return;
+            if (catererConfirmTarget.action === 'rotate') {
+              void mutateCatererLink({ enabled: true, rotateToken: true, copyAfter: true });
+            } else {
+              void mutateCatererLink({ enabled: false });
+            }
+          }}
+          onCancel={() => setCatererConfirmTarget(null)}
+        />
         <TahoeConfirmPopover
           open={Boolean(deleteTarget)}
           anchorEl={deleteTarget?.anchorEl}
           title={`Delete "${deleteTarget?.title || 'Ceremony'}"?`}
           description={
             deleteTarget?.loadingImpact
-              ? 'Checking confirmed RSVPs and linked Moments photos'
-              : `${deleteTarget?.confirmedGuestCount || 0} confirmed guests and ${deleteTarget?.photoCount || 0} photos are linked to this ceremony. Queued reminders will be cancelled and photos will move to the General Gallery.`
+              ? 'Checking confirmed RSVPs linked to this ceremony'
+              : `${deleteTarget?.confirmedGuestCount || 0} confirmed ${pluralize(
+                  deleteTarget?.confirmedGuestCount || 0,
+                  'guest RSVP'
+                )} ${
+                  deleteTarget?.confirmedGuestCount === 1 ? 'is' : 'are'
+                } linked to this ceremony. Queued reminders for this event will be cancelled.`
           }
           confirmLabel="Delete Ceremony"
           tone="danger"
@@ -2686,7 +3299,7 @@ export function WeddingCeremoniesView({
               );
               setDeleteTarget(null);
               if (editingId === deleteTarget.id) setDrawerMode(null);
-              setNotice(`Deleted ceremony "${deleteTarget.title}".`);
+              setNotice(`Deleted ceremony "${deleteTarget.title}"`);
               await onRefresh();
             } catch (err: any) {
               setNotice(err?.message || 'Unable to delete ceremony');

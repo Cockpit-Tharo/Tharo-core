@@ -126,7 +126,7 @@ export function PublicInviteExperience({
     [personalized]
   );
   const [memberResponses, setMemberResponses] = useState<
-    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealKey: string }>
+    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealKey: string; beverageChoice?: string }>
   >({});
   const [oneShotSong, setOneShotSong] = useState('');
   const [oneShotBeverage, setOneShotBeverage] = useState('');
@@ -139,9 +139,9 @@ export function PublicInviteExperience({
 
   useEffect(() => {
     const defaultMeal = resolvedPolicy.dietaryOptions[0]?.label || '';
-    const init: Record<string, { status: 'attending' | 'maybe' | 'declined'; mealKey: string }> = {};
+    const init: Record<string, { status: 'attending' | 'maybe' | 'declined'; mealKey: string; beverageChoice?: string }> = {};
     for (const m of pendingMemberList) {
-      init[String(m.memberId)] = { status: 'attending', mealKey: defaultMeal };
+      init[String(m.memberId)] = { status: 'attending', mealKey: defaultMeal, beverageChoice: '' };
     }
     setMemberResponses(init);
   }, [pendingMemberList, resolvedPolicy.dietaryOptions]);
@@ -292,13 +292,18 @@ export function PublicInviteExperience({
         const resp = memberResponses[String(m.memberId)] || {
           status: 'attending',
           mealKey: resolvedPolicy.dietaryOptions[0]?.label || '',
+          beverageChoice: '',
         };
         const cerIds = Array.isArray(m.invitedCeremonyIds) ? m.invitedCeremonyIds : [];
+        const chosenDrink = resp.beverageChoice || oneShotBeverage || '';
         return {
           memberId: String(m.memberId),
           attendingCeremonyIds: resp.status === 'attending' ? cerIds : [],
           maybeCeremonyIds: resp.status === 'maybe' ? cerIds : [],
           dietaryTags: resp.status !== 'declined' && resp.mealKey ? [resp.mealKey] : [],
+          ...(resp.status !== 'declined' && resolvedPolicy.beverageConfig.enabled && chosenDrink
+            ? { beverageChoice: chosenDrink }
+            : {}),
         };
       });
       const anyAttending = updates.some((u) => u.attendingCeremonyIds.length > 0);
@@ -1084,33 +1089,69 @@ export function PublicInviteExperience({
                     })}
                   </div>
                 )}
+
+                {cur.status !== 'declined' &&
+                  resolvedPolicy.beverageConfig.enabled &&
+                  resolvedPolicy.beverageConfig.options.length > 0 && (
+                    <div className="space-y-1 pt-0.5">
+                      <p className="text-[11px] font-semibold text-[color:var(--wed-muted-ink)]">
+                        {resolvedPolicy.beverageConfig.label}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {resolvedPolicy.beverageConfig.options.map((opt) => {
+                          const active = (cur.beverageChoice || oneShotBeverage) === opt.label;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() =>
+                                setMemberResponses((prev) => ({
+                                  ...prev,
+                                  [mId]: { ...cur, beverageChoice: opt.label },
+                                }))
+                              }
+                              className={`min-h-[44px] px-3 rounded-full text-xs font-semibold border cursor-pointer ${
+                                active
+                                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                  : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
               </div>
             );
           })}
 
-          {resolvedPolicy.beverageConfig.enabled && resolvedPolicy.beverageConfig.options.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                {resolvedPolicy.beverageConfig.label}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {resolvedPolicy.beverageConfig.options.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => setOneShotBeverage(opt.label)}
-                    className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
-                      oneShotBeverage === opt.label
-                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                        : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+          {resolvedPolicy.beverageConfig.enabled &&
+            resolvedPolicy.beverageConfig.options.length > 0 &&
+            pendingMemberList.length === 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                  {resolvedPolicy.beverageConfig.label}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {resolvedPolicy.beverageConfig.options.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setOneShotBeverage(opt.label)}
+                      className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                        oneShotBeverage === opt.label
+                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                          : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
           {resolvedPolicy.showStayNeeded && (
             <div className="space-y-1.5">

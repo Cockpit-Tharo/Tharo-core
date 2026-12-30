@@ -108,6 +108,7 @@ import {
 } from '../services/authService';
 import {
   applyPlannerCeremonyOverride,
+  buildUtcDateFromVenueWallClock,
   resolvePortalCeremonyStateForHousehold,
 } from '../services/ceremonyStateService';
 import {
@@ -1589,25 +1590,22 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       if (cleanDietaryPreset === 'pure_veg') {
         baseRsvp.dietaryOptions = [
           { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 1 },
-          { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
-          { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
+          { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 2 },
         ];
-        baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: false };
+        baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Drinks & Bar Preference', options: [] }), enabled: false };
       } else if (cleanDietaryPreset === 'jain') {
         baseRsvp.dietaryOptions = [
-          { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true, sortOrder: 1 },
-          { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 2 },
-          { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
+          { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 1 },
+          { key: 'veg', label: 'Regular Veg', enabled: true, sortOrder: 2 },
         ];
-        baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: false };
+        baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Drinks & Bar Preference', options: [] }), enabled: false };
       } else if (cleanDietaryPreset === 'non_veg_bar') {
         baseRsvp.dietaryOptions = [
-          { key: 'veg', label: 'Veg', enabled: true, sortOrder: 1 },
-          { key: 'non_veg', label: 'Non-Veg', enabled: true, isNonVeg: true, sortOrder: 2 },
-          { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 3 },
-          { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+          { key: 'veg', label: 'Vegetarian', enabled: true, sortOrder: 1 },
+          { key: 'non_veg', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 2 },
+          { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 3 },
         ];
-        baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: true };
+        baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Drinks & Bar Preference', options: [] }), enabled: true };
       }
     }
 
@@ -1712,20 +1710,51 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       ? communityTemplates || tonePack?.defaultCeremonies || []
       : [];
     if (starterList.length > 0) {
+      const targetTimeZone = effectiveTimezone || 'Asia/Kolkata';
       const insertedCeremonies = await getCeremonyModel().insertMany(
         starterList.map((dc: any, idx: number) => {
           const cerSkin =
             preset.ceremonySkins[dc.phaseKey as keyof typeof preset.ceremonySkins] ||
             preset.ceremonySkins.pre_wedding;
+          const dayOffset = Number.isFinite(Number(dc.dayOffset))
+            ? Number(dc.dayOffset)
+            : Math.floor(idx / 2);
+          const startHour = Number.isFinite(Number(dc.startHour))
+            ? Number(dc.startHour)
+            : idx % 2 === 0
+              ? 10
+              : 19;
+          const startMinute = Number.isFinite(Number(dc.startMinute)) ? Number(dc.startMinute) : 30;
+          const durationHours = Number.isFinite(Number(dc.durationHours))
+            ? Number(dc.durationHours)
+            : 3;
+          const cerStart = buildUtcDateFromVenueWallClock(
+            startDate || start,
+            dayOffset,
+            startHour,
+            startMinute,
+            targetTimeZone
+          );
+          const cerEnd = new Date(cerStart.getTime() + durationHours * 3600 * 1000);
+          const cerServesBar =
+            Boolean(baseRsvp.beverageConfig?.enabled) &&
+            (dc.phaseKey === 'sangeet' || dc.phaseKey === 'reception');
           return {
             agencyId,
             weddingId: wedding._id,
             title: dc.title,
             phaseKey: dc.phaseKey,
             sortOrder: idx + 1,
-            startTime: new Date(start.getTime() + (idx * 8 + 4) * 3600 * 1000),
-            endTime: new Date(start.getTime() + (idx * 8 + 8) * 3600 * 1000),
-            isPrivate: Boolean(dc.isPrivateByDefault),
+            startTime: cerStart,
+            endTime: cerEnd,
+            servesFood: true,
+            servesBar: cerServesBar,
+            rsvpOverrides: {
+              pureVegOnly: false,
+              barDisabled: !cerServesBar,
+              skipRsvp: false,
+            },
+            isPrivate: Boolean(dc.isPrivate ?? dc.isPrivateByDefault),
             isSolemnRitual: Boolean(dc.isSolemnRitual),
             venueName: venueName ? String(venueName).trim() : `${venueCity || 'Wedding'} Main Venue`,
             venueMode: cleanMode === 'local' ? 'external_map' : 'in_property',
@@ -3942,8 +3971,8 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
       return res.status(400).json({ error: 'Valid ceremony start and end times are required.' });
     }
-    if (end.getTime() < start.getTime()) {
-      return res.status(400).json({ error: 'Ceremony end time cannot be earlier than start time.' });
+    if (end.getTime() <= start.getTime()) {
+      return res.status(400).json({ error: 'Ceremony end time must be after start time.' });
     }
 
     const customPrepLead =
@@ -3967,6 +3996,11 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
       strictStartTime: Boolean(req.body?.strictStartTime),
       delayMinutes: 0,
       state: 'scheduled',
+      servesFood: req.body?.servesFood !== undefined ? Boolean(req.body.servesFood) : true,
+      servesBar:
+        req.body?.servesBar !== undefined
+          ? Boolean(req.body.servesBar) && !Boolean(req.body?.rsvpOverrides?.barDisabled)
+          : false,
       isPrivate: Boolean(req.body?.isPrivate),
       isSolemnRitual: Boolean(req.body?.isSolemnRitual),
       venueName: String(req.body?.venueName || `${wedding.venueCity} Main Lawn`).trim(),
@@ -4236,14 +4270,40 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
         );
       }
     }
+    if (req.body?.servesFood !== undefined) {
+      ceremony.servesFood = Boolean(req.body.servesFood);
+    }
+    if (req.body?.servesBar !== undefined) {
+      ceremony.servesBar = Boolean(req.body.servesBar);
+    }
     if (req.body?.rsvpOverrides !== undefined) {
+      const explicitBarDisabled =
+        req.body.rsvpOverrides?.barDisabled !== undefined
+          ? Boolean(req.body.rsvpOverrides.barDisabled)
+          : req.body?.servesBar !== undefined
+            ? !Boolean(req.body.servesBar)
+            : Boolean(ceremony.rsvpOverrides?.barDisabled);
+      if (explicitBarDisabled) {
+        ceremony.servesBar = false;
+      } else if (req.body?.servesBar === undefined && ceremony.servesBar === undefined) {
+        ceremony.servesBar = true;
+      }
       ceremony.rsvpOverrides = {
         skipRsvp: Boolean(req.body.rsvpOverrides?.skipRsvp),
         pureVegOnly: Boolean(req.body.rsvpOverrides?.pureVegOnly),
-        barDisabled: Boolean(req.body.rsvpOverrides?.barDisabled),
+        barDisabled: explicitBarDisabled,
         customMealLabel: req.body.rsvpOverrides?.customMealLabel
           ? String(req.body.rsvpOverrides.customMealLabel).trim()
           : undefined,
+      };
+    } else if (req.body?.servesBar !== undefined) {
+      ceremony.rsvpOverrides = {
+        skipRsvp: Boolean(ceremony.rsvpOverrides?.skipRsvp),
+        pureVegOnly: Boolean(ceremony.rsvpOverrides?.pureVegOnly),
+        barDisabled: !Boolean(req.body.servesBar),
+        ...(ceremony.rsvpOverrides?.customMealLabel
+          ? { customMealLabel: ceremony.rsvpOverrides.customMealLabel }
+          : {}),
       };
     }
     if (Array.isArray(req.body?.contingencies)) {
@@ -4611,22 +4671,100 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
     if (req.body?.rsvpConfig && typeof req.body.rsvpConfig === 'object') {
       const current = resolveEffectiveRsvpConfigForWedding(wedding);
       const nextCfg = req.body.rsvpConfig;
+      const normalizeMenuLabel = (raw: any, fallback: string): string => {
+        const trimmed = String(raw || '').trim().slice(0, 64);
+        if (!trimmed) return fallback;
+        // Preserve explicit casing when author included uppercase; capitalize clean all-lowercase tags
+        if (trimmed === trimmed.toLowerCase()) {
+          return trimmed.replace(/(^|\s)([a-z])/g, (m) => m.toUpperCase());
+        }
+        return trimmed;
+      };
+      const sanitizeUniqueKey = (rawKey: any, cleanLabel: string, fallbackPrefix: string, used: Set<string>, idx: number): string => {
+        const base =
+          String(rawKey || '')
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_|_$/g, '') ||
+          cleanLabel
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_|_$/g, '') ||
+          `${fallbackPrefix}_${idx + 1}`;
+        let candidate = base;
+        let suffix = 2;
+        while (used.has(candidate)) {
+          candidate = `${base}_${suffix++}`;
+        }
+        used.add(candidate);
+        return candidate;
+      };
+
+      let cleanDietaryOptions = current.dietaryOptions;
+      if (Array.isArray(nextCfg.dietaryOptions)) {
+        const usedDietKeys = new Set<string>();
+        cleanDietaryOptions = nextCfg.dietaryOptions
+          .slice(0, 24)
+          .map((d: any, idx: number) => {
+            const label = normalizeMenuLabel(d?.label, '');
+            if (!label) return null;
+            const key = sanitizeUniqueKey(d?.key, label, 'meal', usedDietKeys, idx);
+            const lower = label.toLowerCase();
+            const inferredNonVeg =
+              d?.isNonVeg !== undefined
+                ? Boolean(d.isNonVeg)
+                : /\b(non[- ]?veg|halal|chicken|mutton|seafood|fish|meat|poultry|egg)\b/i.test(lower);
+            return {
+              key,
+              label,
+              ...(d?.description ? { description: String(d.description).trim().slice(0, 140) } : {}),
+              enabled: d?.enabled !== false,
+              ...(d?.isChauviharEarlyMeal ? { isChauviharEarlyMeal: true } : {}),
+              ...(inferredNonVeg ? { isNonVeg: true } : {}),
+              sortOrder: Number.isFinite(Number(d?.sortOrder)) ? Number(d.sortOrder) : idx + 1,
+            };
+          })
+          .filter(Boolean) as any[];
+      }
+
+      let cleanBeverageConfig = current.beverageConfig;
+      if (nextCfg.beverageConfig && typeof nextCfg.beverageConfig === 'object') {
+        const usedDrinkKeys = new Set<string>();
+        const cleanDrinkOpts = Array.isArray(nextCfg.beverageConfig.options)
+          ? nextCfg.beverageConfig.options
+              .slice(0, 24)
+              .map((o: any, idx: number) => {
+                const label = normalizeMenuLabel(o?.label, '');
+                if (!label) return null;
+                const key = sanitizeUniqueKey(o?.key, label, 'drink', usedDrinkKeys, idx);
+                return {
+                  key,
+                  label,
+                  enabled: o?.enabled !== false,
+                };
+              })
+              .filter(Boolean)
+          : [];
+        cleanBeverageConfig = {
+          enabled: Boolean(nextCfg.beverageConfig.enabled),
+          label: normalizeMenuLabel(nextCfg.beverageConfig.label, 'Drinks & Bar Preference'),
+          options: cleanDrinkOpts as any[],
+        };
+      }
+
+      const syncedMealTags = cleanDietaryOptions
+        .filter((d) => d && d.enabled !== false)
+        .map((d) => String(d.label || '').trim())
+        .filter(Boolean);
+
       wedding.rsvpConfig = {
         ...current,
         ...nextCfg,
         rsvpDeadline: nextCfg.rsvpDeadline ? new Date(nextCfg.rsvpDeadline) : null,
-        dietaryOptions: Array.isArray(nextCfg.dietaryOptions)
-          ? nextCfg.dietaryOptions
-          : current.dietaryOptions,
-        beverageConfig: nextCfg.beverageConfig
-          ? {
-              enabled: Boolean(nextCfg.beverageConfig.enabled),
-              label: String(nextCfg.beverageConfig.label || 'Beverage Preference'),
-              options: Array.isArray(nextCfg.beverageConfig.options)
-                ? nextCfg.beverageConfig.options
-                : [],
-            }
-          : current.beverageConfig,
+        dietaryOptions: cleanDietaryOptions,
+        mealTags: syncedMealTags,
+        beverageConfig: cleanBeverageConfig,
         questions: Array.isArray(nextCfg.questions)
           ? sanitizeHospQuestionsInput(nextCfg.questions)
           : current.questions,
