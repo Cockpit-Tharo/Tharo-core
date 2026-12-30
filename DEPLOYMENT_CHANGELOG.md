@@ -15,6 +15,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.30-dev (30 December 2026)
+
+### Salon Side WhatsApp Drawer Header Removal & Filled Chat Bubble Top-Bar Icon (`web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 30 December 2026
+* **Feature / Modification (`web`)**:
+  - **Removed Side Drawer Header Row (`web/src/components/salon/SalonWhatsAppSideDrawer.tsx`, `web/src/components/layout/SalonAppShell.tsx`):** Removed the top `h-11` switcher/expand/close row (`WhatsApp | Pipo AI`, expand, and close buttons) inside `SalonWhatsAppSideDrawer` so the compact WhatsApp inbox/thread sits flush at the top for maximum vertical chat height, and removed the now-unused `onExpandToFullChats`, `onSwitchToPipo`, and `onClose` props from `SalonAppShell.tsx`. Drawer remains toggleable via the top-bar icon and `Escape`.
+  - **Top-Bar WhatsApp Icon Update (`web/src/components/layout/Header.tsx`):** Replaced `<MessageSquare />` on `topbar-side-whatsapp-btn` with a WhatsApp-style filled speech-bubble SVG icon with top-left tail and two cutout horizontal lines (`fillRule="evenodd"`, `#008069` / `#25D366`, no unread count badge).
+  - **Local Dev Zone Lock (Option A):** Activated OS kernel-level read-only lock (`npm run os:lock -- salon`) locally so `salon` and `salon_shell` stay writable while `wedding`, `clinic`, `real_estate`, and `frozen_rules` are write-protected (`chmod a-w`), without enabling strict git commit hooks.
+* **Verification**:
+  - **Zone Guard (`UNLOCK_ZONES=salon,salon_shell ACTIVE_OS=salon npm run verify:zone`)**: PASS (`49 files`).
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS (`0` errors).
+* **Why Added / Business Necessity**: Maximizes vertical space inside the desktop side WhatsApp drawer and makes the top-bar toggle instantly recognizable as WhatsApp Chats without visual clutter.
+* **Decision Rationale & Architecture**: Used `fillRule="evenodd"` inline SVG for theme-independent cutout lines and removed redundant drawer chrome because the top bar already provides direct WhatsApp and Pipo AI toggles.
+
+---
+
 ## Release: v3.14.29-dev (30 December 2026)
 
 ### Salon-Only Desktop Side-by-Side WhatsApp Companion Drawer + P1.2 CI Test Fixture Fix (`web` + `kernel-os`)

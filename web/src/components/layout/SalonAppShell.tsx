@@ -1871,15 +1871,6 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
               setIsSideWhatsAppOpen(false);
               handleNavigateTab('contacts');
             }}
-            onExpandToFullChats={() => {
-              setIsSideWhatsAppOpen(false);
-              handleNavigateTab('chats');
-            }}
-            onSwitchToPipo={() => {
-              setIsSideWhatsAppOpen(false);
-              setIsPipoOpen(true);
-            }}
-            onClose={() => setIsSideWhatsAppOpen(false)}
             isDarkMode={isDarkMode}
             initialSearchQuery={sideWhatsAppPrefillSearch}
             resolvingClientLabel={resolvingSideChatLabel}
