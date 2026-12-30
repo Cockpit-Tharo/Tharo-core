@@ -13,6 +13,7 @@ export interface PlannerLogisticsTabProps {
   batches: any[];
   showKpiWidgets?: boolean;
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
   onOpenIssues?: (opts?: { roomId?: string; pickupBatchId?: string; householdId?: string }) => void;
   openIssuesCount?: number;
@@ -27,6 +28,7 @@ export function PlannerLogisticsTab({
   batches,
   showKpiWidgets = true,
   isReadOnly = false,
+  isRefreshing = false,
   onRefresh,
   onOpenIssues,
   openIssuesCount = 0,
@@ -39,6 +41,7 @@ export function PlannerLogisticsTab({
         households={households}
         showKpiWidgets={showKpiWidgets}
         isReadOnly={isReadOnly}
+        isRefreshing={isRefreshing}
         onRefresh={onRefresh}
         onOpenIssues={onOpenIssues ? (roomId?: string) => onOpenIssues({ roomId }) : undefined}
         openIssuesCount={openIssuesCount}
@@ -55,6 +58,7 @@ export function PlannerLogisticsTab({
       batches={batches}
       showKpiWidgets={showKpiWidgets}
       isReadOnly={isReadOnly}
+      isRefreshing={isRefreshing}
       onRefresh={onRefresh}
       onOpenIssues={
         onOpenIssues ? (pickupBatchId?: string) => onOpenIssues({ pickupBatchId }) : undefined

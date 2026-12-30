@@ -51,6 +51,7 @@ import getCeremonyModel from '../models/Ceremony';
 import getCrewPassModel from '../models/CrewPass';
 import getHouseholdModel from '../models/Household';
 import getWeddingModelDef from '../models/Wedding';
+import getWeddingAgencyModel from '../models/Agency';
 import { getWeddingDbHealthStatus } from '../db/weddingConnection';
 import { getStorageAdapter } from '../adapters';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
@@ -733,10 +734,66 @@ weddingRouter.get('/:slug/calendar.ics', async (req: Request, res: Response) => 
  */
 
 /**
- * Read-Only Live Caterer Link Endpoint (`GET /api/wedding/:slug/caterer?t=<token>`).
- * Strictly zero guest PII (returns only wedding title, live ceremony delays/venues & meal counts).
+ * Read-Only Live Caterer Link Endpoints:
+ *   - `GET /api/wedding/caterer/:slug?t=<token>`
+ *   - `GET /api/wedding/:slug/caterer?t=<token>`
+ * Strictly zero guest PII (returns only agency/wedding header, live ceremony status & RSVP-driven meal/bar counts).
  */
-weddingRouter.get('/:slug/caterer', async (req: Request, res: Response) => {
+function formatVenueDateRangeLabel(startIso: any, endIso: any, venueTimezone: string): string {
+  try {
+    const start = new Date(startIso);
+    const end = new Date(endIso || startIso);
+    if (Number.isNaN(start.getTime())) return '';
+    const safeTz = venueTimezone || 'Asia/Kolkata';
+    const partFmt = (opts: Intl.DateTimeFormatOptions, d: Date) =>
+      new Intl.DateTimeFormat('en-IN', { timeZone: safeTz, ...opts }).format(d);
+    const startDay = partFmt({ day: 'numeric' }, start);
+    const startMonth = partFmt({ month: 'short' }, start);
+    const startYear = partFmt({ year: 'numeric' }, start);
+    const endDay = partFmt({ day: 'numeric' }, end);
+    const endMonth = partFmt({ month: 'short' }, end);
+    const endYear = partFmt({ year: 'numeric' }, end);
+    if (startYear === endYear && startMonth === endMonth && startDay === endDay) {
+      return `${startDay} ${startMonth} ${startYear}`;
+    }
+    if (startYear === endYear && startMonth === endMonth) {
+      return `${startDay}–${endDay} ${startMonth} ${startYear}`;
+    }
+    if (startYear === endYear) {
+      return `${startDay} ${startMonth} – ${endDay} ${endMonth} ${endYear}`;
+    }
+    return `${startDay} ${startMonth} ${startYear} – ${endDay} ${endMonth} ${endYear}`;
+  } catch {
+    return '';
+  }
+}
+
+function formatCeremonyDateTimeLabel(startIso: any, venueTimezone: string, delayMinutes = 0): string {
+  try {
+    const dt = new Date(new Date(startIso).getTime() + Number(delayMinutes || 0) * 60_000);
+    if (Number.isNaN(dt.getTime())) return '';
+    const safeTz = venueTimezone || 'Asia/Kolkata';
+    const dayDate = new Intl.DateTimeFormat('en-IN', {
+      timeZone: safeTz,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(dt);
+    const timePart = new Intl.DateTimeFormat('en-IN', {
+      timeZone: safeTz,
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(dt);
+    return `${dayDate} · ${timePart}`;
+  } catch {
+    return '';
+  }
+}
+
+async function handleCatererSheetGet(req: Request, res: Response) {
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
     const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
@@ -758,13 +815,66 @@ weddingRouter.get('/:slug/caterer', async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Invalid caterer access token.', code: 'CATERER_LINK_FORBIDDEN' });
     }
 
-    const summary = await computeWeddingCateringSummary(String(wedding._id));
+    const [agencyDoc, summary] = await Promise.all([
+      getWeddingAgencyModel().findById(wedding.agencyId).select('name').lean(),
+      computeWeddingCateringSummary(String(wedding._id)),
+    ]);
+    const venueTimezone = wedding.venueTimezone || 'Asia/Kolkata';
+    const agencyName = String(agencyDoc?.name || 'Wedding Hospitality').trim();
+    const dateRangeLabel = formatVenueDateRangeLabel(wedding.startDate, wedding.endDate, venueTimezone);
+
+    const safePerCeremony = summary.perCeremony.map((row) => ({
+      ceremonyId: row.ceremonyId,
+      title: row.title,
+      phaseKey: row.phaseKey,
+      startTime: row.startTime,
+      endTime: row.endTime,
+      dateTimeFormatted: formatCeremonyDateTimeLabel(row.startTime, venueTimezone, row.delayMinutes),
+      delayMinutes: row.delayMinutes,
+      state: row.state,
+      liveState: row.state,
+      venueName: row.venueName,
+      usingBackupVenue: row.usingBackupVenue,
+      venueSwapped: row.usingBackupVenue,
+      ...(row.servingStyle ? { servingStyle: row.servingStyle } : {}),
+      servesFood: row.servesFood,
+      servesBar: row.servesBar,
+      pureVegOnly: row.pureVegOnly,
+      barDisabled: row.barDisabled,
+      counts: row.counts,
+      foodBreakdown: row.foodBreakdown,
+      drinkBreakdown: row.drinkBreakdown,
+      attendingCount: row.attendingCount,
+      maybeCount: row.maybeCount,
+      pendingCount: row.pendingCount,
+      declinedCount: row.declinedCount,
+      vegCount: row.vegCount,
+      jainCount: row.jainCount,
+      nonVegCount: row.nonVegCount,
+      chauviharCount: row.chauviharCount,
+      kidsCount: row.kidsCount,
+      barCount: row.barCount,
+      configuredDietaryCounts: row.configuredDietaryCounts,
+      allergySummary: row.allergySummary,
+    }));
     return res.json({
+      agency: { name: agencyName },
+      wedding: {
+        title: wedding.title,
+        coupleNames: wedding.coupleNames,
+        city: wedding.venueCity,
+        dateRangeLabel,
+        venueTimezone,
+      },
+      rsvpMenuConfig: summary.rsvpMenuConfig,
+      dashboardAllCeremonies: summary.dashboardAllCeremonies,
+      perCeremony: safePerCeremony,
       weddingTitle: wedding.title,
       coupleNames: wedding.coupleNames,
       venueCity: wedding.venueCity,
-      venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
+      venueTimezone,
       generatedAt: new Date().toISOString(),
+      rsvpConfig: summary.rsvpConfig,
       summary: {
         totalAttendingPax: summary.totalAttendingPax,
         totalMaybePax: summary.totalMaybePax,
@@ -774,17 +884,18 @@ weddingRouter.get('/:slug/caterer', async (req: Request, res: Response) => {
         kidsCount: summary.kidsCount,
         barGuestsCount: summary.barGuestsCount,
         chauviharCount: summary.chauviharCount,
-        totalVipPax: (summary as any).totalVipPax ?? 0,
-        totalVvipPax: (summary as any).totalVvipPax ?? 0,
-        dietaryTotals: summary.dietaryTotals,
-        beverageTotals: summary.beverageTotals,
-        perCeremony: summary.perCeremony,
+        allEventsTotals: summary.allEventsTotals,
+        allergySummary: summary.allergySummary,
+        perCeremony: safePerCeremony,
       },
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
-});
+}
+
+weddingRouter.get('/caterer/:slug', handleCatererSheetGet);
+weddingRouter.get('/:slug/caterer', handleCatererSheetGet);
 
 /**
  * Read-Only Hotel Front-Desk Link Endpoints (`GET /api/wedding/:slug/hotel-desk?t=<token>`)

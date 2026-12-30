@@ -3239,7 +3239,9 @@ async function main() {
                 direction: 'arrival',
                 mode: 'flight',
                 carrierCode: 'EK-512',
-                arrivalTime: new Date(Date.now() + 20 * 24 * 3600 * 1000).toISOString(),
+                arrivalTime: new Date(
+                  new Date(w2Ceremonies[0].startTime).getTime() - 2 * 3600 * 1000
+                ).toISOString(),
                 originCity: 'Dubai',
               },
             },

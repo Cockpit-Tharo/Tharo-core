@@ -170,7 +170,7 @@ export const WEDDING_WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   wedding_catering_dietary: {
     id: 'wedding_catering_dietary',
     title: 'Catering & Dietary Headcount',
-    sublabel: 'Veg, Jain, Non-Veg & Kids plates',
+    sublabel: 'Confirmed RSVP food & drink plates',
     category: 'analytics',
     vertical: 'wedding_os',
     iconName: 'PieChart',
@@ -179,10 +179,10 @@ export const WEDDING_WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'ceremonies',
-    description: 'Proportional meal counts for the next or selected ceremony synced to dietary configuration.',
+    description: 'Proportional meal and drink counts for the next or selected ceremony synced to dietary configuration.',
     sizeSummaries: {
       sm: 'Confirmed plates with proportional dietary bar',
-      md: 'Veg, Jain, Non-Veg, and Kids plate distribution',
+      md: 'Dynamic food and drink plate distribution',
       lg: 'Detailed dietary matrix with Ceremonies shortcut',
     },
   },

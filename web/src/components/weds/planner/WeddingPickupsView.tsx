@@ -18,6 +18,7 @@ import {
   Phone,
   Plane,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
   UserMinus,
@@ -41,6 +42,7 @@ import {
   SalonListPagination,
   SalonSortableHeader,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -70,7 +72,7 @@ import { WeddingOcrReviewPanel } from './WeddingOcrReviewPanel';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
-import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
+import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   pluralize,
@@ -87,6 +89,7 @@ export interface WeddingPickupsViewProps {
   batches: any[];
   showKpiWidgets?: boolean;
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
   onOpenIssues?: (pickupBatchId?: string) => void;
   openIssuesCount?: number;
@@ -206,6 +209,7 @@ export function WeddingPickupsView({
   batches,
   showKpiWidgets = true,
   isReadOnly = false,
+  isRefreshing = false,
   onRefresh,
   onOpenIssues,
   openIssuesCount = 0,
@@ -213,6 +217,7 @@ export function WeddingPickupsView({
   const venueTimezone = wedding?.venueTimezone || wedding?.timezone || 'Asia/Kolkata';
 
   const [busy, setBusy] = useState(false);
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'arrivals' | 'departures'>('arrivals');
@@ -901,272 +906,292 @@ export function WeddingPickupsView({
     setNotice(`Exported ${sortedBatches.length} ${pluralize(sortedBatches.length, 'vehicle')} to Driver Sheet CSV.`);
   }, [sortedBatches, hhMemberCountById, activeDirection, activeTab, venueTimezone, wedding?.subdomainSlug]);
 
-  // ── SalonPagedForm Blocks: Add / Edit Vehicle & Driver ──────────────────────
-  const vehicleFormBlocks: SalonPagedFormBlock[] = [
+  // ── WeddingPagedForm Blocks: Add / Edit Vehicle & Driver (Height-Budgeted) ──
+  const vehicleFormBlocks: WeddingPagedFormBlock[] = [
     {
-      id: 'veh-basics',
-      pageGroup: 0,
+      id: 'veh-type-row',
       content: (
-        <div className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Trip Type</span>
-              <SalonSelect
-                aria-label="Trip direction"
-                value={vehDirection}
-                onChange={(e) => setVehDirection(e.target.value as 'arrival' | 'departure')}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="arrival">Arrival Pickup</option>
-                <option value="departure">Departure Drop</option>
-              </SalonSelect>
-            </div>
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Vehicle Type</span>
-              <SalonSelect
-                aria-label="Vehicle type"
-                value={vehType}
-                onChange={(e) => {
-                  const next = e.target.value as VehicleType;
-                  setVehType(next);
-                  setVehCapacity(String(VEHICLE_DEFAULT_CAPACITY[next] || 6));
-                }}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="sedan">Sedan (4 pax)</option>
-                <option value="suv">SUV / Innova (6 pax)</option>
-                <option value="tempo_traveller">Tempo Traveller (12 pax)</option>
-                <option value="bus">Bus (32 pax)</option>
-                <option value="coach">Luxury Coach (40 pax)</option>
-                <option value="other">Other Vehicle</option>
-              </SalonSelect>
-            </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Trip Type</span>
+            <SalonSelect
+              aria-label="Trip direction"
+              value={vehDirection}
+              onChange={(e) => setVehDirection(e.target.value as 'arrival' | 'departure')}
+              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="arrival">Arrival Pickup</option>
+              <option value="departure">Departure Drop</option>
+            </SalonSelect>
           </div>
-
-          <label className="block space-y-1">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-              Vehicle Name / Label
-            </span>
-            <input
-              type="text"
-              required
-              value={vehLabel}
-              onChange={(e) => setVehLabel(e.target.value)}
-              placeholder="e.g. Innova Crysta #1 or Tempo Traveller A"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Number Plate
-              </span>
-              <input
-                type="text"
-                value={vehPlate}
-                onChange={(e) => setVehPlate(e.target.value.toUpperCase())}
-                placeholder="RJ-27-TA-4401"
-                className={`${WEDDING_SLATE_INPUT_CLASS} font-mono tabular-nums`}
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Seat Capacity
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={80}
-                value={vehCapacity}
-                onChange={(e) => setVehCapacity(e.target.value)}
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-              />
-            </label>
-          </div>
-
-          <label className="block space-y-1">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-              Pickup / Drop Point
-            </span>
-            <input
-              type="text"
-              value={vehPickupGate}
-              onChange={(e) => setVehPickupGate(e.target.value)}
-              placeholder="Airport Gate 2"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-
-          <div className="grid grid-cols-1 gap-2">
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  Scheduled Date
-                </span>
-                <SalonDatePicker
-                  aria-label="Scheduled Pickup Date"
-                  value={vehWindowStart ? vehWindowStart.slice(0, 10) : ''}
-                  onChange={(e) => {
-                    const nextDate = e.target.value;
-                    if (!nextDate) {
-                      setVehWindowStart('');
-                      return;
-                    }
-                    const currentTime = vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : '12:00';
-                    setVehWindowStart(`${nextDate}T${currentTime}`);
-                  }}
-                  className={WEDDING_SLATE_INPUT_CLASS}
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  Time ({venueTimezone})
-                </span>
-                <SalonTimePicker
-                  aria-label="Scheduled Pickup Time"
-                  disabled={!vehWindowStart || !vehWindowStart.slice(0, 10)}
-                  value={vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : ''}
-                  onChange={(e) => {
-                    const nextTime = e.target.value;
-                    const datePart = vehWindowStart ? vehWindowStart.slice(0, 10) : '';
-                    if (!datePart) return;
-                    setVehWindowStart(nextTime ? `${datePart}T${nextTime}` : '');
-                  }}
-                  className={WEDDING_SLATE_INPUT_CLASS}
-                />
-              </label>
-            </div>
+          <div className="space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Vehicle Type</span>
+            <SalonSelect
+              aria-label="Vehicle type"
+              value={vehType}
+              onChange={(e) => {
+                const next = e.target.value as VehicleType;
+                setVehType(next);
+                setVehCapacity(String(VEHICLE_DEFAULT_CAPACITY[next] || 6));
+              }}
+              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="sedan">Sedan (4 pax)</option>
+              <option value="suv">SUV / Innova (6 pax)</option>
+              <option value="tempo_traveller">Tempo Traveller (12 pax)</option>
+              <option value="bus">Bus (32 pax)</option>
+              <option value="coach">Luxury Coach (40 pax)</option>
+              <option value="other">Other Vehicle</option>
+            </SalonSelect>
           </div>
         </div>
       ),
     },
     {
-      id: 'veh-driver-guests',
-      pageGroup: 1,
+      id: 'veh-label',
       content: (
-        <div className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Driver Name</span>
-              <input
-                type="text"
-                value={vehDriverName}
-                onChange={(e) => setVehDriverName(e.target.value)}
-                placeholder="e.g. Mahendra Singh"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Driver Phone</span>
-              <input
-                type="tel"
-                value={vehDriverPhone}
-                onChange={(e) => setVehDriverPhone(e.target.value)}
-                placeholder="+91 98290 11223"
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-              />
-            </label>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Dispatch Status</span>
-              <SalonSelect
-                aria-label="Dispatch status"
-                value={vehStatus}
-                onChange={(e) => setVehStatus(e.target.value as BatchStatus)}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="scheduled">Scheduled</option>
-                <option value="en_route">En Route</option>
-                <option value="picked_up">Picked Up</option>
-                <option value="dropped">Dropped Off</option>
-              </SalonSelect>
-            </div>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Batch Title (Optional)
-              </span>
-              <input
-                type="text"
-                value={vehBatchLabel}
-                onChange={(e) => setVehBatchLabel(e.target.value)}
-                placeholder="Auto-generated if empty"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-          </div>
-
-          <div className="space-y-1.5">
-            {(() => {
-              const selectedPax = vehSelectedHouseholdIds.reduce(
-                (sum, hhId) => sum + (hhMemberCountById.get(hhId) || 1),
-                0
-              );
-              const cap = Number(vehCapacity) || 0;
-              const isOver = cap > 0 && selectedPax > cap;
-              return (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Assign Guest Families ({vehSelectedHouseholdIds.length} · {selectedPax} pax)
-                  </span>
-                  {isOver && (
-                    <span className="text-[10.5px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
-                      Exceeds {cap} seats by {selectedPax - cap}
-                    </span>
-                  )}
-                </div>
-              );
-            })()}
-            <div className="max-h-36 overflow-y-auto scrollbar-none space-y-1 rounded-xl bg-white/85 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-1.5">
-              {assignableHouseholds.map((hh) => {
-                const hhId = String(hh._id);
-                const selected = vehSelectedHouseholdIds.includes(hhId);
-                return (
-                  <button
-                    key={hhId}
-                    type="button"
-                    onClick={() =>
-                      setVehSelectedHouseholdIds((prev) =>
-                        prev.includes(hhId) ? prev.filter((id) => id !== hhId) : [...prev, hhId]
-                      )
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[11.5px] font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
-                      selected
-                        ? 'bg-teal-700 dark:bg-teal-600 text-white'
-                        : 'hover:bg-slate-100/90 dark:hover:bg-[#17181b] text-slate-800 dark:text-zinc-200'
-                    }`}
-                  >
-                    <span className="truncate">
-                      {hh.householdName} ({(hh.members || []).length || 1} pax)
-                    </span>
-                    <span className="shrink-0 inline-flex items-center gap-1 text-[10px] opacity-85">
-                      {hh.needsPickup === 'yes' ? 'Needs Pickup' : hh.guestOrigin || ''}
-                      {selected && <Check className="w-3.5 h-3.5" />}
-                    </span>
-                  </button>
-                );
-              })}
-              {assignableHouseholds.length === 0 && (
-                <p className="py-3 text-center text-[11px] text-slate-500 dark:text-zinc-400">
-                  No guest families added yet
-                </p>
-              )}
-            </div>
-          </div>
-
+        <label className="block space-y-1">
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+            Vehicle Name / Label
+          </span>
+          <input
+            type="text"
+            required
+            value={vehLabel}
+            onChange={(e) => setVehLabel(e.target.value)}
+            placeholder="e.g. Innova Crysta #1 or Tempo Traveller A"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'veh-plate-cap',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
           <label className="block space-y-1">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Driver / Desk Notes</span>
-            <textarea
-              rows={2}
-              value={vehNotes}
-              onChange={(e) => setVehNotes(e.target.value)}
-              placeholder="Placard text, luggage rack, VIP instructions"
-              className={WEDDING_SLATE_TEXTAREA_CLASS}
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Number Plate
+            </span>
+            <input
+              type="text"
+              value={vehPlate}
+              onChange={(e) => setVehPlate(e.target.value.toUpperCase())}
+              placeholder="RJ-27-TA-4401"
+              className={`${WEDDING_SLATE_INPUT_CLASS} font-mono tabular-nums`}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Seat Capacity
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={80}
+              value={vehCapacity}
+              onChange={(e) => setVehCapacity(e.target.value)}
+              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
             />
           </label>
         </div>
+      ),
+    },
+    {
+      id: 'veh-gate',
+      content: (
+        <label className="block space-y-1">
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+            Pickup / Drop Point
+          </span>
+          <input
+            type="text"
+            value={vehPickupGate}
+            onChange={(e) => setVehPickupGate(e.target.value)}
+            placeholder="Airport Gate 2"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'veh-schedule',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Scheduled Date
+            </span>
+            <SalonDatePicker
+              aria-label="Scheduled Pickup Date"
+              value={vehWindowStart ? vehWindowStart.slice(0, 10) : ''}
+              onChange={(e) => {
+                const nextDate = e.target.value;
+                if (!nextDate) {
+                  setVehWindowStart('');
+                  return;
+                }
+                const currentTime = vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : '12:00';
+                setVehWindowStart(`${nextDate}T${currentTime}`);
+              }}
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Time ({venueTimezone})
+            </span>
+            <SalonTimePicker
+              aria-label="Scheduled Pickup Time"
+              disabled={!vehWindowStart || !vehWindowStart.slice(0, 10)}
+              value={vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : ''}
+              onChange={(e) => {
+                const nextTime = e.target.value;
+                const datePart = vehWindowStart ? vehWindowStart.slice(0, 10) : '';
+                if (!datePart) return;
+                setVehWindowStart(nextTime ? `${datePart}T${nextTime}` : '');
+              }}
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+        </div>
+      ),
+    },
+    {
+      id: 'veh-driver',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Driver Name</span>
+            <input
+              type="text"
+              value={vehDriverName}
+              onChange={(e) => setVehDriverName(e.target.value)}
+              placeholder="e.g. Mahendra Singh"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Driver Phone</span>
+            <input
+              type="tel"
+              value={vehDriverPhone}
+              onChange={(e) => setVehDriverPhone(e.target.value)}
+              placeholder="+91 98290 11223"
+              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+            />
+          </label>
+        </div>
+      ),
+    },
+    {
+      id: 'veh-status-title',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Dispatch Status</span>
+            <SalonSelect
+              aria-label="Dispatch status"
+              value={vehStatus}
+              onChange={(e) => setVehStatus(e.target.value as BatchStatus)}
+              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="scheduled">Scheduled</option>
+              <option value="en_route">En Route</option>
+              <option value="picked_up">Picked Up</option>
+              <option value="dropped">Dropped Off</option>
+            </SalonSelect>
+          </div>
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Batch Title (Optional)
+            </span>
+            <input
+              type="text"
+              value={vehBatchLabel}
+              onChange={(e) => setVehBatchLabel(e.target.value)}
+              placeholder="Auto-generated if empty"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+        </div>
+      ),
+    },
+    {
+      id: 'veh-assign-guests',
+      content: (
+        <div className="space-y-1.5">
+          {(() => {
+            const selectedPax = vehSelectedHouseholdIds.reduce(
+              (sum, hhId) => sum + (hhMemberCountById.get(hhId) || 1),
+              0
+            );
+            const cap = Number(vehCapacity) || 0;
+            const isOver = cap > 0 && selectedPax > cap;
+            return (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                  Assign Guest Families ({vehSelectedHouseholdIds.length} · {selectedPax} pax)
+                </span>
+                {isOver && (
+                  <span className="text-[10.5px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                    Exceeds {cap} seats by {selectedPax - cap}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
+          <div className="max-h-36 overflow-y-auto scrollbar-none space-y-1 rounded-xl bg-white/85 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-1.5">
+            {assignableHouseholds.map((hh) => {
+              const hhId = String(hh._id);
+              const selected = vehSelectedHouseholdIds.includes(hhId);
+              return (
+                <button
+                  key={hhId}
+                  type="button"
+                  onClick={() =>
+                    setVehSelectedHouseholdIds((prev) =>
+                      prev.includes(hhId) ? prev.filter((id) => id !== hhId) : [...prev, hhId]
+                    )
+                  }
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[11.5px] font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
+                    selected
+                      ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                      : 'hover:bg-slate-100/90 dark:hover:bg-[#17181b] text-slate-800 dark:text-zinc-200'
+                  }`}
+                >
+                  <span className="truncate">
+                    {hh.householdName} ({(hh.members || []).length || 1} pax)
+                  </span>
+                  <span className="shrink-0 inline-flex items-center gap-1 text-[10px] opacity-85">
+                    {hh.needsPickup === 'yes' ? 'Needs Pickup' : hh.guestOrigin || ''}
+                    {selected && <Check className="w-3.5 h-3.5" />}
+                  </span>
+                </button>
+              );
+            })}
+            {assignableHouseholds.length === 0 && (
+              <p className="py-3 text-center text-[11px] text-slate-500 dark:text-zinc-400">
+                No guest families added yet
+              </p>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'veh-notes',
+      content: (
+        <label className="block space-y-1">
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Driver / Desk Notes</span>
+          <textarea
+            rows={2}
+            value={vehNotes}
+            onChange={(e) => setVehNotes(e.target.value)}
+            placeholder="Placard text, luggage rack, VIP instructions"
+            className={WEDDING_SLATE_TEXTAREA_CLASS}
+          />
+        </label>
       ),
     },
   ];
@@ -1415,7 +1440,7 @@ export function WeddingPickupsView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
-            <div className="flex flex-wrap items-center gap-2 min-w-0 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   activeCount={activeFilterCount}
@@ -1424,6 +1449,13 @@ export function WeddingPickupsView({
                   onClick={filterController.toggleFilters}
                 />
               )}
+              <SalonToolbarSearch
+                value={search}
+                onChange={setSearch}
+                compact={filterController.isSearchCompact}
+                placeholder="Search vehicle, plate, driver, family"
+                className="flex-1 min-w-0 max-w-[260px]"
+              />
               <SalonSegmentedControl
                 layoutId="wedding-pickups-2tabs-v25"
                 ariaLabel="Pickups and vehicles tab"
@@ -1461,7 +1493,7 @@ export function WeddingPickupsView({
                 <button
                   type="button"
                   onClick={() => onOpenIssues()}
-                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums ${
+                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums shrink-0 ${
                     openIssuesCount > 0
                       ? 'bg-amber-500/15 border-amber-500/35 text-amber-900 dark:text-amber-200'
                       : 'border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200'
@@ -1483,13 +1515,7 @@ export function WeddingPickupsView({
               )}
             </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
-              <SalonToolbarSearch
-                value={search}
-                onChange={setSearch}
-                compact={filterController.isSearchCompact}
-                placeholder="Search vehicle, plate, driver, family"
-              />
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={activeItems.length}
                 currentPage={paginated.safePage}
@@ -1500,16 +1526,6 @@ export function WeddingPickupsView({
               <SalonToolbarOverflowMenu
                 compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 label="Pickup actions"
-                viewToggle={{
-                  layoutId: 'wedding-pickups-view',
-                  ariaLabel: 'Pickups layout',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ]),
-                }}
                 items={[
                   ...(!isReadOnly
                     ? [
@@ -1540,6 +1556,40 @@ export function WeddingPickupsView({
                     onClick: () => handleDownloadExport('caterer'),
                   },
                 ]}
+              />
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      isRefreshing || localRefreshing || queuesLoading ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh pickups"
+                title="Refresh pickups"
+                onClick={async () => {
+                  setLocalRefreshing(true);
+                  try {
+                    await Promise.resolve(onRefresh());
+                  } finally {
+                    setLocalRefreshing(false);
+                  }
+                }}
+              />
+              <SalonToolbarOverflowMenu
+                compact={false}
+                label="Pickups layout"
+                viewToggle={{
+                  layoutId: 'wedding-pickups-view',
+                  ariaLabel: 'Pickups layout',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ]),
+                }}
+                items={[]}
               />
               {!isReadOnly && inspectorMode !== 'create_batch' && (
                 <SalonToolbarPrimaryButton
@@ -2398,7 +2448,7 @@ export function WeddingPickupsView({
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
               </div>
-              <SalonPagedForm
+              <WeddingPagedForm
                 resetKey={`veh-form-${inspectorMode}-${selectedBatch?._id || 'new'}`}
                 blocks={vehicleFormBlocks}
                 onSubmit={handleSaveVehicle}

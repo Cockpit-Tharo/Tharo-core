@@ -2,11 +2,14 @@
 
 import React, { useEffect, useState } from 'react';
 import {
+  Check,
   Clock,
   Gift,
   HeartHandshake,
+  Pencil,
   Phone,
   Plus,
+  RefreshCw,
   Save,
   ShieldCheck,
   Tag,
@@ -30,6 +33,8 @@ interface WeddingInviteConfigPanelProps {
   ceremonies: any[];
   themes?: any[];
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
+  onRefresh?: () => Promise<void> | void;
   onNavigateSubTab?: (subTab: string) => void;
   onSaved: () => Promise<void> | void;
 }
@@ -40,7 +45,6 @@ interface DietaryOptionDraft {
   key: string;
   label: string;
   enabled: boolean;
-  isChauviharEarlyMeal?: boolean;
   isNonVeg?: boolean;
   sortOrder: number;
 }
@@ -52,17 +56,17 @@ interface BeverageOptionDraft {
 }
 
 const DEFAULT_MEAL_TAGS: DietaryOptionDraft[] = [
-  { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 1 },
-  { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
-  { key: 'non_veg', label: 'Non-Veg', enabled: false, isNonVeg: true, sortOrder: 3 },
-  { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+  { key: 'vegetarian', label: 'Vegetarian', enabled: true, sortOrder: 1 },
+  { key: 'non_vegetarian', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 2 },
 ];
 
-const DEFAULT_BEVERAGE_OPTIONS: BeverageOptionDraft[] = [
-  { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
-  { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
-  { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
-];
+const QUICK_DRINK_SUGGESTIONS = [
+  'Mocktails',
+  'Cocktails',
+  'Alcohol / Spirits',
+  'Beer & Wine',
+  'Soft Drinks',
+] as const;
 
 const UNIFIED_STARTER_PRESETS: Array<{
   key: string;
@@ -71,43 +75,40 @@ const UNIFIED_STARTER_PRESETS: Array<{
   dietaryPresetValue: 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom';
   beverageEnabled: boolean;
   dietaryOptions: DietaryOptionDraft[];
+  beverageOptions?: BeverageOptionDraft[];
 }> = [
   {
     key: 'pure_veg',
     label: 'Pure Veg',
-    subtitle: 'Veg, Jain & Kids · Dry menu',
+    subtitle: 'Pure Veg & Jain · Dry menu',
     dietaryPresetValue: 'pure_veg',
     beverageEnabled: false,
     dietaryOptions: [
       { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 1 },
-      { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
-      { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
+      { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 2 },
     ],
   },
   {
     key: 'jain',
     label: 'Jain',
-    subtitle: 'Jain, Early Sunset & Veg · Dry',
+    subtitle: 'Jain & Regular Veg · Dry menu',
     dietaryPresetValue: 'jain',
     beverageEnabled: false,
     dietaryOptions: [
       { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 1 },
-      { key: 'chauvihar', label: 'Early Sunset Meal', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
-      { key: 'veg', label: 'Regular Veg', enabled: true, sortOrder: 3 },
-      { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+      { key: 'veg', label: 'Regular Veg', enabled: true, sortOrder: 2 },
     ],
   },
   {
     key: 'classic',
     label: 'Classic',
-    subtitle: 'Veg, Jain, Non-Veg & Kids',
+    subtitle: 'Veg, Jain & Non-Veg · Dry',
     dietaryPresetValue: 'custom',
     beverageEnabled: false,
     dietaryOptions: [
-      { key: 'veg', label: 'Veg', enabled: true, sortOrder: 1 },
-      { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
-      { key: 'non_veg', label: 'Non-Veg', enabled: true, isNonVeg: true, sortOrder: 3 },
-      { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+      { key: 'veg', label: 'Vegetarian', enabled: true, sortOrder: 1 },
+      { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 2 },
+      { key: 'non_veg', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 3 },
     ],
   },
   {
@@ -117,29 +118,41 @@ const UNIFIED_STARTER_PRESETS: Array<{
     dietaryPresetValue: 'non_veg_bar',
     beverageEnabled: true,
     dietaryOptions: [
-      { key: 'veg', label: 'Veg', enabled: true, sortOrder: 1 },
-      { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
-      { key: 'non_veg', label: 'Non-Veg', enabled: true, isNonVeg: true, sortOrder: 3 },
-      { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+      { key: 'veg', label: 'Vegetarian', enabled: true, sortOrder: 1 },
+      { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 2 },
+      { key: 'non_veg', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 3 },
+    ],
+    beverageOptions: [
+      { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
+      { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
+      { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
     ],
   },
 ];
 
+function normalizeMenuOptionLabel(raw: string): string {
+  const clean = String(raw || '').trim().slice(0, 64);
+  if (!clean) return '';
+  if (clean === clean.toLowerCase()) {
+    return clean.replace(/(^|\s)([a-z])/g, (m) => m.toUpperCase());
+  }
+  return clean;
+}
+
 function hydrateDietaryOptions(existing: any[] | undefined): DietaryOptionDraft[] {
-  const list = Array.isArray(existing) && existing.length > 0 ? existing : DEFAULT_MEAL_TAGS;
-  return list.map((opt, idx) => ({
+  if (!Array.isArray(existing)) return DEFAULT_MEAL_TAGS.map((o) => ({ ...o }));
+  return existing.map((opt, idx) => ({
     key: String(opt?.key || `meal_${idx + 1}`),
     label: String(opt?.label || `Meal ${idx + 1}`),
     enabled: opt?.enabled !== false,
-    isChauviharEarlyMeal: Boolean(opt?.isChauviharEarlyMeal),
     isNonVeg: Boolean(opt?.isNonVeg),
     sortOrder: Number(opt?.sortOrder ?? idx + 1),
   }));
 }
 
 function hydrateBeverageOptions(existing: any[] | undefined): BeverageOptionDraft[] {
-  const list = Array.isArray(existing) && existing.length > 0 ? existing : DEFAULT_BEVERAGE_OPTIONS;
-  return list.map((opt, idx) => ({
+  if (!Array.isArray(existing)) return [];
+  return existing.map((opt, idx) => ({
     key: String(opt?.key || `drink_${idx + 1}`),
     label: String(opt?.label || `Drink ${idx + 1}`),
     enabled: opt?.enabled !== false,
@@ -171,8 +184,11 @@ export function WeddingInviteConfigPanel({
   wedding,
   ceremonies,
   isReadOnly = false,
+  isRefreshing = false,
+  onRefresh,
   onSaved,
 }: WeddingInviteConfigPanelProps) {
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<ConfigureSubTab>('rsvp_meals');
   const [tiers, setTiers] = useState<any[]>(() =>
     Array.isArray(wedding?.inviteTiers) ? wedding.inviteTiers : []
@@ -225,10 +241,13 @@ export function WeddingInviteConfigPanel({
     () => wedding?.maskSensitiveIds !== false
   );
 
-  // Inputs
+  // Inputs & Inline Edit State for Food / Drinks CRUD
   const [newDietLabel, setNewDietLabel] = useState('');
-  const [newDietEarly, setNewDietEarly] = useState(false);
+  const [editingDietKey, setEditingDietKey] = useState<string | null>(null);
+  const [editingDietLabel, setEditingDietLabel] = useState('');
   const [newBeverageLabel, setNewBeverageLabel] = useState('');
+  const [editingBeverageKey, setEditingBeverageKey] = useState<string | null>(null);
+  const [editingBeverageLabel, setEditingBeverageLabel] = useState('');
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'success' | 'error' } | null>(
     null
@@ -276,13 +295,21 @@ export function WeddingInviteConfigPanel({
 
   const applyStarterPreset = (preset: (typeof UNIFIED_STARTER_PRESETS)[number]) => {
     setDietaryPreset(preset.dietaryPresetValue);
+    setEditingDietKey(null);
+    setEditingBeverageKey(null);
     setRsvpConfig((prev: any) => ({
       ...prev,
       dietaryOptions: preset.dietaryOptions.map((o) => ({ ...o })),
       beverageConfig: {
         enabled: preset.beverageEnabled,
-        label: prev?.beverageConfig?.label || 'Bar / Drinks Preference',
-        options: hydrateBeverageOptions(prev?.beverageConfig?.options),
+        label: prev?.beverageConfig?.label || 'Drinks & Bar Preference',
+        options: preset.beverageEnabled
+          ? hydrateBeverageOptions(
+              Array.isArray(prev?.beverageConfig?.options) && prev.beverageConfig.options.length > 0
+                ? prev.beverageConfig.options
+                : preset.beverageOptions
+            )
+          : hydrateBeverageOptions(prev?.beverageConfig?.options),
       },
     }));
     setNotice({
@@ -292,15 +319,18 @@ export function WeddingInviteConfigPanel({
   };
 
   const addCustomDietaryOption = () => {
-    const clean = newDietLabel.trim();
+    const clean = normalizeMenuOptionLabel(newDietLabel);
     if (!clean) return;
     const baseKey = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
     const current = hydrateDietaryOptions(rsvpConfig?.dietaryOptions);
     const key = baseKey || `meal_${Date.now()}`;
-    if (current.some((d) => d.key === key)) {
+    if (current.some((d) => d.key === key || d.label.toLowerCase() === clean.toLowerCase())) {
       setNotice({ text: `"${clean}" is already in your meal list.`, tone: 'info' });
       return;
     }
+    const inferredNonVeg = /\b(non[- ]?veg|halal|chicken|mutton|seafood|fish|meat|poultry|egg)\b/i.test(
+      clean.toLowerCase()
+    );
     setDietaryPreset('custom');
     setRsvpConfig((prev: any) => ({
       ...prev,
@@ -310,22 +340,46 @@ export function WeddingInviteConfigPanel({
           key,
           label: clean,
           enabled: true,
-          isChauviharEarlyMeal: newDietEarly,
+          ...(inferredNonVeg ? { isNonVeg: true } : {}),
           sortOrder: current.length + 1,
         },
       ],
     }));
     setNewDietLabel('');
-    setNewDietEarly(false);
   };
 
-  const addBeverageOption = () => {
-    const clean = newBeverageLabel.trim();
+  const commitEditDietaryOption = (targetKey: string) => {
+    const clean = normalizeMenuOptionLabel(editingDietLabel);
+    if (!clean) {
+      setEditingDietKey(null);
+      return;
+    }
+    const current = hydrateDietaryOptions(rsvpConfig?.dietaryOptions);
+    if (current.some((d) => d.key !== targetKey && d.label.toLowerCase() === clean.toLowerCase())) {
+      setNotice({ text: `"${clean}" is already in your meal list.`, tone: 'info' });
+      return;
+    }
+    const inferredNonVeg = /\b(non[- ]?veg|halal|chicken|mutton|seafood|fish|meat|poultry|egg)\b/i.test(
+      clean.toLowerCase()
+    );
+    setDietaryPreset('custom');
+    setRsvpConfig((prev: any) => ({
+      ...prev,
+      dietaryOptions: current.map((d) =>
+        d.key === targetKey ? { ...d, label: clean, isNonVeg: inferredNonVeg } : d
+      ),
+    }));
+    setEditingDietKey(null);
+    setEditingDietLabel('');
+  };
+
+  const addBeverageOption = (overrideLabel?: string) => {
+    const clean = normalizeMenuOptionLabel(overrideLabel ?? newBeverageLabel);
     if (!clean) return;
     const baseKey = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
     const current = hydrateBeverageOptions(rsvpConfig?.beverageConfig?.options);
     const key = baseKey || `drink_${Date.now()}`;
-    if (current.some((o) => o.key === key)) {
+    if (current.some((o) => o.key === key || o.label.toLowerCase() === clean.toLowerCase())) {
       setNotice({ text: `"${clean}" is already in your drinks list.`, tone: 'info' });
       return;
     }
@@ -334,11 +388,33 @@ export function WeddingInviteConfigPanel({
       beverageConfig: {
         ...(prev?.beverageConfig || {}),
         enabled: true,
-        label: prev?.beverageConfig?.label || 'Bar / Drinks Preference',
+        label: prev?.beverageConfig?.label || 'Drinks & Bar Preference',
         options: [...current, { key, label: clean, enabled: true }],
       },
     }));
-    setNewBeverageLabel('');
+    if (!overrideLabel) setNewBeverageLabel('');
+  };
+
+  const commitEditBeverageOption = (targetKey: string) => {
+    const clean = normalizeMenuOptionLabel(editingBeverageLabel);
+    if (!clean) {
+      setEditingBeverageKey(null);
+      return;
+    }
+    const current = hydrateBeverageOptions(rsvpConfig?.beverageConfig?.options);
+    if (current.some((o) => o.key !== targetKey && o.label.toLowerCase() === clean.toLowerCase())) {
+      setNotice({ text: `"${clean}" is already in your drinks list.`, tone: 'info' });
+      return;
+    }
+    setRsvpConfig((prev: any) => ({
+      ...prev,
+      beverageConfig: {
+        ...(prev?.beverageConfig || {}),
+        options: current.map((o) => (o.key === targetKey ? { ...o, label: clean } : o)),
+      },
+    }));
+    setEditingBeverageKey(null);
+    setEditingBeverageLabel('');
   };
 
   const addTier = () => {
@@ -369,8 +445,17 @@ export function WeddingInviteConfigPanel({
       const ci = parseTimeToHourMin(checkInTime);
       const co = parseTimeToHourMin(checkOutTime);
 
+      const finalDietary = hydrateDietaryOptions(rsvpConfig?.dietaryOptions);
+      const finalBeverageOpts = hydrateBeverageOptions(rsvpConfig?.beverageConfig?.options);
       const cleanedRsvpConfig = {
         ...rsvpConfig,
+        dietaryOptions: finalDietary,
+        mealTags: finalDietary.filter((d) => d.enabled !== false).map((d) => d.label),
+        beverageConfig: {
+          enabled: Boolean(rsvpConfig?.beverageConfig?.enabled),
+          label: normalizeMenuOptionLabel(rsvpConfig?.beverageConfig?.label || '') || 'Drinks & Bar Preference',
+          options: finalBeverageOpts,
+        },
         hotelCheckInHour: ci.hour,
         hotelCheckInMinute: ci.minute,
         hotelCheckOutHour: co.hour,
@@ -513,16 +598,36 @@ export function WeddingInviteConfigPanel({
             ]}
           />
         </div>
-        <button
-          type="button"
-          data-wedding-mutating="true"
-          disabled={saving || isReadOnly}
-          onClick={() => void handleSaveAll()}
-          className="tahoe-touch-target relative h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-        >
-          <Save className="w-3.5 h-3.5" />
-          <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={async () => {
+                setLocalRefreshing(true);
+                try {
+                  await Promise.resolve(onRefresh());
+                } finally {
+                  setLocalRefreshing(false);
+                }
+              }}
+              aria-label="Refresh wedding setup"
+              data-tahoe-tooltip="Refresh"
+              className="tahoe-touch-target relative h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || localRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+          <button
+            type="button"
+            data-wedding-mutating="true"
+            disabled={saving || isReadOnly}
+            onClick={() => void handleSaveAll()}
+            className="tahoe-touch-target relative h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
+          </button>
+        </div>
       </div>
 
       <fieldset disabled={isReadOnly} className="space-y-3 min-w-0">
@@ -579,79 +684,124 @@ export function WeddingInviteConfigPanel({
                   </div>
 
                   <div className="space-y-2">
-                    {dietaryList.map((opt) => (
-                      <div
-                        key={opt.key}
-                        className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-[#17181b] px-3 py-2 flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={opt.enabled}
-                            aria-label={`Toggle ${opt.label}`}
-                            onClick={() =>
-                              setRsvpConfig((prev: any) => ({
-                                ...prev,
-                                dietaryOptions: dietaryList.map((d) =>
-                                  d.key === opt.key ? { ...d, enabled: !d.enabled } : d
-                                ),
-                              }))
-                            }
-                            className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                              opt.enabled
-                                ? 'bg-teal-600 dark:bg-teal-500'
-                                : 'bg-slate-300 dark:bg-[#2a2d36]'
-                            }`}
+                    {dietaryList.length === 0 ? (
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl border border-dashed border-slate-200/85 dark:border-white/10 px-3 py-2.5">
+                        No food options configured yet — add items below or pick a starter menu above.
+                      </p>
+                    ) : (
+                      dietaryList.map((opt) => {
+                        const isEditing = editingDietKey === opt.key;
+                        return (
+                          <div
+                            key={opt.key}
+                            className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-[#17181b] px-3 py-2 flex flex-wrap items-center justify-between gap-2"
                           >
-                            <span
-                              className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
-                                opt.enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
-                              }`}
-                            />
-                          </button>
-                          <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                            {opt.label}
-                          </span>
-                        </div>
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={opt.enabled}
+                                aria-label={`Toggle ${opt.label}`}
+                                onClick={() =>
+                                  setRsvpConfig((prev: any) => ({
+                                    ...prev,
+                                    dietaryOptions: dietaryList.map((d) =>
+                                      d.key === opt.key ? { ...d, enabled: !d.enabled } : d
+                                    ),
+                                  }))
+                                }
+                                className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                                  opt.enabled
+                                    ? 'bg-teal-600 dark:bg-teal-500'
+                                    : 'bg-slate-300 dark:bg-[#2a2d36]'
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                                    opt.enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
+                                  }`}
+                                />
+                              </button>
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={editingDietLabel}
+                                  onChange={(e) => setEditingDietLabel(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      commitEditDietaryOption(opt.key);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingDietKey(null);
+                                      setEditingDietLabel('');
+                                    }
+                                  }}
+                                  className={`${WEDDING_SLATE_INPUT_CLASS} h-8 flex-1 min-w-0`}
+                                />
+                              ) : (
+                                <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                  {opt.label}
+                                </span>
+                              )}
+                            </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setRsvpConfig((prev: any) => ({
-                                ...prev,
-                                dietaryOptions: dietaryList.map((d) =>
-                                  d.key === opt.key
-                                    ? { ...d, isChauviharEarlyMeal: !d.isChauviharEarlyMeal }
-                                    : d
-                                ),
-                              }))
-                            }
-                            className={`tahoe-touch-target relative px-2 py-1 rounded-lg text-[10.5px] font-semibold border cursor-pointer ${
-                              opt.isChauviharEarlyMeal
-                                ? 'bg-amber-500/15 border-amber-500/30 text-amber-800 dark:text-amber-200'
-                                : 'bg-white dark:bg-[#14151a] border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-400'
-                            }`}
-                          >
-                            Early Sunset
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Remove ${opt.label}`}
-                            onClick={() =>
-                              setRsvpConfig((prev: any) => ({
-                                ...prev,
-                                dietaryOptions: dietaryList.filter((d) => d.key !== opt.key),
-                              }))
-                            }
-                            className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                            <div className="flex items-center gap-1 shrink-0">
+                              {isEditing ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    aria-label={`Save ${opt.label}`}
+                                    onClick={() => commitEditDietaryOption(opt.key)}
+                                    className="tahoe-touch-target relative w-7 h-7 rounded-lg text-teal-600 dark:text-teal-400 hover:bg-teal-500/10 inline-flex items-center justify-center cursor-pointer"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label="Cancel rename"
+                                    onClick={() => {
+                                      setEditingDietKey(null);
+                                      setEditingDietLabel('');
+                                    }}
+                                    className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 inline-flex items-center justify-center cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    aria-label={`Rename ${opt.label}`}
+                                    onClick={() => {
+                                      setEditingDietKey(opt.key);
+                                      setEditingDietLabel(opt.label);
+                                    }}
+                                    className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 inline-flex items-center justify-center cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${opt.label}`}
+                                    onClick={() =>
+                                      setRsvpConfig((prev: any) => ({
+                                        ...prev,
+                                        dietaryOptions: dietaryList.filter((d) => d.key !== opt.key),
+                                      }))
+                                    }
+                                    className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
 
                   <div className="flex flex-col sm:flex-row gap-2 pt-1">
@@ -670,17 +820,6 @@ export function WeddingInviteConfigPanel({
                     />
                     <button
                       type="button"
-                      onClick={() => setNewDietEarly((v) => !v)}
-                      className={`tahoe-touch-target relative h-9 px-2.5 rounded-xl border text-[11px] font-semibold shrink-0 cursor-pointer ${
-                        newDietEarly
-                          ? 'bg-amber-500/15 border-amber-500/30 text-amber-800 dark:text-amber-200'
-                          : 'bg-white dark:bg-[#17181b] border-slate-200/85 dark:border-white/12 text-slate-600 dark:text-zinc-300'
-                      }`}
-                    >
-                      Early Sunset
-                    </button>
-                    <button
-                      type="button"
                       onClick={addCustomDietaryOption}
                       className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center justify-center gap-1 shrink-0 cursor-pointer"
                     >
@@ -694,7 +833,7 @@ export function WeddingInviteConfigPanel({
                   <div className="flex items-center gap-2">
                     <Wine className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                      Beverage &amp; Bar Options
+                      Drinks &amp; Bar Options
                     </h3>
                   </div>
 
@@ -706,8 +845,8 @@ export function WeddingInviteConfigPanel({
                         beverageConfig: {
                           ...(prev?.beverageConfig || {}),
                           enabled: checked,
-                          label: prev?.beverageConfig?.label || 'Bar / Drinks Preference',
-                          options: beverageOptions,
+                          label: prev?.beverageConfig?.label || 'Drinks & Bar Preference',
+                          options: hydrateBeverageOptions(prev?.beverageConfig?.options),
                         },
                       }))
                     }
@@ -716,69 +855,193 @@ export function WeddingInviteConfigPanel({
                   />
 
                   {beverageEnabled && (
-                    <div className="space-y-2 pt-1">
+                    <div className="space-y-2.5 pt-1">
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                          Drinks Question Title
+                        </span>
+                        <input
+                          type="text"
+                          value={rsvpConfig?.beverageConfig?.label || ''}
+                          onChange={(e) =>
+                            setRsvpConfig((prev: any) => ({
+                              ...prev,
+                              beverageConfig: {
+                                ...(prev?.beverageConfig || {}),
+                                enabled: true,
+                                label: e.target.value,
+                                options: beverageOptions,
+                              },
+                            }))
+                          }
+                          placeholder="Drinks & Bar Preference"
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
+
+                      <div className="space-y-2">
+                        {beverageOptions.length === 0 ? (
+                          <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl border border-dashed border-slate-200/85 dark:border-white/10 px-3 py-2.5">
+                            No drink options added yet — add your menu choices below (e.g. Mocktails, Cocktails, Soft Drinks).
+                          </p>
+                        ) : (
+                          beverageOptions.map((opt) => {
+                            const isEditing = editingBeverageKey === opt.key;
+                            return (
+                              <div
+                                key={opt.key}
+                                className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-[#17181b] px-3 py-2 flex items-center justify-between gap-2"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={opt.enabled}
+                                    aria-label={`Toggle drink ${opt.label}`}
+                                    onClick={() =>
+                                      setRsvpConfig((prev: any) => ({
+                                        ...prev,
+                                        beverageConfig: {
+                                          ...(prev?.beverageConfig || {}),
+                                          options: beverageOptions.map((o) =>
+                                            o.key === opt.key ? { ...o, enabled: !o.enabled } : o
+                                          ),
+                                        },
+                                      }))
+                                    }
+                                    className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                                      opt.enabled
+                                        ? 'bg-teal-600 dark:bg-teal-500'
+                                        : 'bg-slate-300 dark:bg-[#2a2d36]'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                                        opt.enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
+                                      }`}
+                                    />
+                                  </button>
+                                  {isEditing ? (
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      value={editingBeverageLabel}
+                                      onChange={(e) => setEditingBeverageLabel(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          commitEditBeverageOption(opt.key);
+                                        } else if (e.key === 'Escape') {
+                                          setEditingBeverageKey(null);
+                                          setEditingBeverageLabel('');
+                                        }
+                                      }}
+                                      className={`${WEDDING_SLATE_INPUT_CLASS} h-8 flex-1 min-w-0`}
+                                    />
+                                  ) : (
+                                    <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                      {opt.label}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {isEditing ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        aria-label={`Save ${opt.label}`}
+                                        onClick={() => commitEditBeverageOption(opt.key)}
+                                        className="tahoe-touch-target relative w-7 h-7 rounded-lg text-teal-600 dark:text-teal-400 hover:bg-teal-500/10 inline-flex items-center justify-center cursor-pointer"
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        aria-label="Cancel rename drink"
+                                        onClick={() => {
+                                          setEditingBeverageKey(null);
+                                          setEditingBeverageLabel('');
+                                        }}
+                                        className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 inline-flex items-center justify-center cursor-pointer"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        aria-label={`Rename ${opt.label}`}
+                                        onClick={() => {
+                                          setEditingBeverageKey(opt.key);
+                                          setEditingBeverageLabel(opt.label);
+                                        }}
+                                        className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 inline-flex items-center justify-center cursor-pointer"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        aria-label={`Remove ${opt.label}`}
+                                        onClick={() =>
+                                          setRsvpConfig((prev: any) => ({
+                                            ...prev,
+                                            beverageConfig: {
+                                              ...(prev?.beverageConfig || {}),
+                                              options: beverageOptions.filter((o) => o.key !== opt.key),
+                                            },
+                                          }))
+                                        }
+                                        className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
                       <div className="flex flex-wrap gap-1.5">
-                        {beverageOptions.map((opt) => (
-                          <div
-                            key={opt.key}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#17181b] px-2.5 py-1.5"
+                        {QUICK_DRINK_SUGGESTIONS.filter(
+                          (sug) => !beverageOptions.some((o) => o.label.toLowerCase() === sug.toLowerCase())
+                        ).map((sug) => (
+                          <button
+                            key={sug}
+                            type="button"
+                            onClick={() => addBeverageOption(sug)}
+                            className="tahoe-touch-target relative px-2.5 py-1 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] text-[11px] font-medium text-slate-700 dark:text-zinc-300 hover:border-teal-500/50 cursor-pointer"
                           >
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={opt.enabled}
-                              aria-label={`Toggle drink ${opt.label}`}
-                              onClick={() =>
-                                setRsvpConfig((prev: any) => ({
-                                  ...prev,
-                                  beverageConfig: {
-                                    ...(prev?.beverageConfig || {}),
-                                    options: beverageOptions.map((o) =>
-                                      o.key === opt.key ? { ...o, enabled: !o.enabled } : o
-                                    ),
-                                  },
-                                }))
-                              }
-                              className={`w-2.5 h-2.5 rounded-full cursor-pointer ${
-                                opt.enabled ? 'bg-teal-500' : 'bg-slate-400 dark:bg-zinc-600'
-                              }`}
-                            />
-                            <span className="text-xs font-medium text-slate-800 dark:text-zinc-200">
-                              {opt.label}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${opt.label}`}
-                              onClick={() =>
-                                setRsvpConfig((prev: any) => ({
-                                  ...prev,
-                                  beverageConfig: {
-                                    ...(prev?.beverageConfig || {}),
-                                    options: beverageOptions.filter((o) => o.key !== opt.key),
-                                  },
-                                }))
-                              }
-                              className="text-slate-400 hover:text-rose-500 cursor-pointer"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
+                            + {sug}
+                          </button>
                         ))}
                       </div>
+
                       <div className="flex gap-2">
                         <input
                           type="text"
                           value={newBeverageLabel}
                           onChange={(e) => setNewBeverageLabel(e.target.value)}
-                          placeholder="Add drink option"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              addBeverageOption();
+                            }
+                          }}
+                          placeholder="Add drink option (e.g. Mocktails, Soft Drinks)"
                           className={`${WEDDING_SLATE_INPUT_CLASS} flex-1`}
                         />
                         <button
                           type="button"
-                          onClick={addBeverageOption}
-                          className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold shrink-0 cursor-pointer"
+                          onClick={() => addBeverageOption()}
+                          className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                         >
-                          Add
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add</span>
                         </button>
                       </div>
                     </div>

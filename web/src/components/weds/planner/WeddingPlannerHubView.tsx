@@ -669,6 +669,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     return unsubscribe;
   }, [activeWeddingId, subscribeToWeddingSse, loadActiveWeddingDetails, loadPortfolio, dispatchAuthRequired]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onBillingUpdated = () => {
+      void loadPortfolio().catch(() => null);
+    };
+    window.addEventListener('tharo:wedding-billing-updated', onBillingUpdated);
+    return () => window.removeEventListener('tharo:wedding-billing-updated', onBillingUpdated);
+  }, [loadPortfolio]);
+
   const activeWedding =
     overview?.wedding ||
     weddings.find((w) => String(w._id) === activeWeddingId) ||
@@ -1454,40 +1463,19 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             </div>
           )}
 
-          {currentSubTab !== 'dashboard' && (
-          <div className="flex items-center gap-1.5 shrink-0 pb-0.5 sm:pb-0">
-            {/* Manual Refresh Trigger */}
-            <button
-              type="button"
-              onClick={() => {
-                void loadPortfolio().catch((err: any) => {
-                  const status = Number(err?.status || 0);
-                  if (status === 401 || status === 403) dispatchAuthRequired();
-                  else setRefreshError(true);
-                });
-                if (activeWeddingId) void loadActiveWeddingDetails(activeWeddingId);
-              }}
-              aria-label="Refresh wedding data"
-              data-tahoe-tooltip="Refresh"
-              className="tahoe-touch-target relative h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center transition cursor-pointer shrink-0"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            </button>
-
-            {/* Hide / Show KPI Widgets Toggle Pill — rendered ONLY on pages that have KPI widgets */}
-            {(() => {
-              const tabHasKpiWidgets = [
-                'weddings',
-                'contacts',
-                'ceremonies',
-                'households',
-                'theme_design',
-                'rooms',
-                'pickups',
-              ].includes(currentSubTab);
-              if (!tabHasKpiWidgets) return null;
-              const widgetTooltipLabel = showKpiWidgets ? 'Hide Widgets' : 'Show Widgets';
-              return (
+          {currentSubTab !== 'dashboard' && (() => {
+            const tabHasKpiWidgets = [
+              'contacts',
+              'ceremonies',
+              'households',
+              'theme_design',
+              'rooms',
+              'pickups',
+            ].includes(currentSubTab);
+            if (!tabHasKpiWidgets) return null;
+            const widgetTooltipLabel = showKpiWidgets ? 'Hide Widgets' : 'Show Widgets';
+            return (
+              <div className="flex items-center gap-1.5 shrink-0 pb-0.5 sm:pb-0">
                 <button
                   type="button"
                   onClick={toggleKpiWidgets}
@@ -1518,10 +1506,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                     <ChevronDown className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
                   )}
                 </button>
-              );
-            })()}
-          </div>
-          )}
+              </div>
+            );
+          })()}
         </header>
 
         {/* ── WEDDING WORKSPACE ROOT + SCROLLABLE BODY (Matches #salon-os-workspace 1:1) ── */}
@@ -1796,12 +1783,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 currentUser={plannerUser}
                 isDevMode={isDevMode}
                 weddings={weddings}
-                demoWedding={demoWedding}
                 activeWeddingId={activeWeddingId}
-                demoVisibility={demoVisibility}
                 tonePacks={tonePacks}
                 host={host}
-                showKpiWidgets={showKpiWidgets}
                 onSelectWedding={(id) => {
                   selectWeddingContext(id);
                   navigateSubTab('dashboard');
@@ -1811,16 +1795,12 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   selectWeddingContext(String(created._id), created);
                   navigateSubTab('wedding_setup');
                 }}
-                onOpenDemoWorkspace={(dw) => {
-                  setDemoWedding(dw);
-                  selectWeddingContext(String(dw._id), dw);
-                  navigateSubTab('dashboard');
-                }}
                 onRefresh={async () => {
                   await loadPortfolio();
                   if (activeWeddingId) await loadActiveWeddingDetails(activeWeddingId);
                 }}
-                onNavigateSubTab={navigateSubTab}
+                isRefreshing={refreshing}
+                onNavigateSubTab={(sub) => navigateSubTab(sub as WeddingPlannerSubTab)}
               />
             )}
 
@@ -1830,6 +1810,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   wedding={activeWedding}
                   host={host}
                   isSetupReadOnly={isSetupReadOnly}
+                  isRefreshing={refreshing}
                   onRequestLeadControl={() => setEditReqModalOpen(true)}
                   onRefresh={async () => {
                     await loadPortfolio();
@@ -1848,6 +1829,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   catering={catering}
                   showKpiWidgets={showKpiWidgets}
                   isReadOnly={currentWeddingAccess === 'view'}
+                  isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
               </WeddingReadOnlyGuard>
@@ -1858,6 +1840,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 activeWedding={activeWedding}
                 showKpiWidgets={showKpiWidgets}
                 isReadOnly={currentWeddingAccess === 'view'}
+                isRefreshing={refreshing}
+                onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 onPromotedToWedding={() => loadActiveWeddingDetails(activeWeddingId)}
                 onNavigateHouseholds={() => navigateSubTab('households')}
               />
@@ -1873,6 +1857,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   guestRequests={guestRequests}
                   showKpiWidgets={showKpiWidgets}
                   isReadOnly={currentWeddingAccess === 'view'}
+                  isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                   onOpenIssues={(householdId) => openIssuesPanel({ householdId: householdId || null })}
                   openIssuesCount={openIssuesList.length}
@@ -1902,6 +1887,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   themes={themes}
                   tonePacks={tonePacks}
                   showKpiWidgets={showKpiWidgets}
+                  isRefreshing={refreshing}
+                  onRefresh={async () => {
+                    await Promise.all([loadPortfolio(), loadActiveWeddingDetails(activeWeddingId)]);
+                  }}
                   onPublished={async () => {
                     await Promise.all([loadPortfolio(), loadActiveWeddingDetails(activeWeddingId)]);
                   }}
@@ -1933,6 +1922,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   ceremonies={ceremonies}
                   themes={themes}
                   isReadOnly={isSetupReadOnly}
+                  isRefreshing={refreshing}
+                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                   onNavigateSubTab={navigateSubTab}
                   onSaved={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
@@ -1950,6 +1941,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   batches={batches}
                   showKpiWidgets={showKpiWidgets}
                   isReadOnly={currentWeddingAccess === 'view'}
+                  isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                   onOpenIssues={(opts) => openIssuesPanel(opts)}
                   openIssuesCount={openIssuesList.length}
@@ -1968,6 +1960,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   batches={batches}
                   showKpiWidgets={showKpiWidgets}
                   isReadOnly={currentWeddingAccess === 'view'}
+                  isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                   onOpenIssues={(opts) => openIssuesPanel(opts)}
                   openIssuesCount={openIssuesList.length}

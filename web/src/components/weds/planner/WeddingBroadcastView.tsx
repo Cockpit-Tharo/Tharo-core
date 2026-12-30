@@ -44,6 +44,7 @@ import {
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -974,7 +975,7 @@ export function WeddingBroadcastView({
 
             <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
               <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={860}>
-                <div className="flex items-center gap-2 min-w-0 shrink-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   {!filterController.isInlineDocked && (
                     <SalonFiltersToggleButton
                       isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -983,15 +984,16 @@ export function WeddingBroadcastView({
                       activeCount={activeBroadcastFilterCount}
                     />
                   )}
-                </div>
-
-                <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
                   <SalonToolbarSearch
                     value={search}
                     onChange={setSearch}
                     placeholder="Search campaigns, groups"
                     compact={filterController.isSearchCompact}
+                    className="flex-1 min-w-0 max-w-[320px]"
                   />
+                </div>
+
+                <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
                   <SalonListPagination
                     totalItems={pipelineRows.length}
                     currentPage={safePage}
@@ -999,36 +1001,44 @@ export function WeddingBroadcastView({
                     onPageChange={setPage}
                     onOpenAtlas={() => setPipelineLayout('atlas')}
                   />
-                  <div ref={overflowWrapRef} className="shrink-0">
-                    <SalonToolbarOverflowMenu
-                      compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
-                      viewToggle={{
-                        layoutId: 'wedding-broadcast-layout',
-                        ariaLabel: 'Broadcast pipeline view',
-                        value: pipelineLayout,
-                        onChange: (next) => setPipelineLayout(next as 'table' | 'grid' | 'atlas'),
-                        options: appendAtlasViewOption([
-                          { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                          { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                        ]),
-                      }}
-                      items={
-                        effectiveReadOnly
-                          ? []
-                          : [
-                              {
-                                id: 'queue-official-invites',
-                                label: 'Queue Official Invites',
-                                title: 'Queue official invite template to invited households',
-                                icon: <Send className="w-3.5 h-3.5 shrink-0" />,
-                                disabled: sending,
-                                onClick: () =>
-                                  setConfirmDispatch({ mode: 'invites', anchorEl: overflowWrapRef.current }),
-                              },
-                            ]
-                      }
-                    />
-                  </div>
+                  {!effectiveReadOnly && (
+                    <div ref={overflowWrapRef} className="shrink-0">
+                      <SalonToolbarOverflowMenu
+                        compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
+                        items={[
+                          {
+                            id: 'queue-official-invites',
+                            label: 'Queue Official Invites',
+                            title: 'Queue official invite template to invited households',
+                            icon: <Send className="w-3.5 h-3.5 shrink-0" />,
+                            disabled: sending,
+                            onClick: () =>
+                              setConfirmDispatch({ mode: 'invites', anchorEl: overflowWrapRef.current }),
+                          },
+                        ]}
+                      />
+                    </div>
+                  )}
+                  <SalonToolbarIconButton
+                    icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+                    label="Refresh broadcasts"
+                    title="Refresh broadcasts"
+                    onClick={() => void (onRefresh ? onRefresh() : bundle.reload())}
+                  />
+                  <SalonToolbarOverflowMenu
+                    compact={false}
+                    viewToggle={{
+                      layoutId: 'wedding-broadcast-layout',
+                      ariaLabel: 'Broadcast pipeline view',
+                      value: pipelineLayout,
+                      onChange: (next) => setPipelineLayout(next as 'table' | 'grid' | 'atlas'),
+                      options: appendAtlasViewOption([
+                        { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                        { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                      ]),
+                    }}
+                    items={[]}
+                  />
                   <SalonToolbarPrimaryButton
                     label="New Broadcast"
                     mobileLabel="Studio"
@@ -2054,15 +2064,17 @@ export function WeddingBroadcastView({
               { value: 'composer', label: 'New Broadcast' },
             ]}
           />
-          <button
-            type="button"
-            onClick={() => void bundle.reload()}
-            aria-label="Refresh wedding broadcasts"
-            data-tahoe-tooltip="Refresh wedding broadcasts"
-            className="h-8 w-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          {viewMode === 'composer' && (
+            <button
+              type="button"
+              onClick={() => void bundle.reload()}
+              aria-label="Refresh wedding broadcasts"
+              data-tahoe-tooltip="Refresh wedding broadcasts"
+              className="h-8 w-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          )}
           {viewMode === 'pipeline' && (
             <button
               type="button"

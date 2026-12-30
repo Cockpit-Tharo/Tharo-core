@@ -2003,9 +2003,27 @@
   - Live interactive browser QA: not executed in this turn.
   - **Suite 21v Follow-Up (2026-12-29):** Aligned `testPhase81MetaSenderAndFlows.ts` fixture with Entry 046 planner lock (`WeddingAgency` + `WeddingUser` seed, `WEDDING_DEV_AUTH_BYPASS = 'false'`, retired Phase 1 route checks for `host-digest`, `crewOfflineRoutes`, and `table-qr` asserted as `404` with `[RETIRED-PHASE-1]`) — **PASS (`EXIT=0`)**, `kernel-os` `type-check` (`EXIT=0`), `verify:zone` (`EXIT=0`).
 
+---
 
+## Entry 053 — 2026-12-30 — `All Weddings` Add/Edit Drawer Overhaul (`Wedding Type` Dropdown, Dynamic `Dietary Options` Multi-Select, Non-Destructive `PATCH` & Zero Hardcodes)
 
-
-
-
-
+- **Who:** Ronak + AI Coding Assistant
+- **Base Commit:** `5d077d6` (`develop`, local commit only — **NO `git push`**)
+- **Isolation:** Strictly inside Wedding writable scope (`kernel-os/src/wedding/**`, `web/src/components/weds/planner/**`, `WEDDING_CHANGELOG.md`). **0 edits to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`), 0 edits to Zone 1B frozen theme renderer, and 0 edits to `.agents/rules/**`.**
+- **What Changed:**
+  1. **Backend Schema, Slug & Non-Destructive Portfolio Contracts (`kernel-os/src/wedding/models/Wedding.ts`, `services/authService.ts`, `services/weddingPortfolioService.ts`, `routes/plannerRoutes.ts`):**
+     - Added `dietaryPresets: string[]` to `IWedding` / `WeddingSchema` alongside legacy `dietaryPreset` compatibility (`normalizeDietaryPresetsInput`, `inferLegacyDietaryPresetEnum`, `buildRsvpDietaryConfigFromLabels`).
+     - Extended `RESERVED_WEDDING_SLUGS` in `authService.ts` with `'caterer'`, `'hotel'`, `'moments'`, and `'upload'`.
+     - Updated `POST /planner/weddings` to validate explicit slugs upfront (`409 SLUG_ALREADY_TAKEN` on collision, `400 RESERVED_SLUG` on invalid/reserved slugs), honor explicit `dietaryPresets: []` or multi-select arrays without legacy preset overrides, and avoid spawning hosts unless explicitly submitted.
+     - Updated `PATCH /planner/weddings/:weddingId` to support safe `subdomainSlug` edits (self-exclusion `_id: { $ne: wedding._id }`, invalidation of both old and new `wed:slug:*` Redis cache keys, `409` / `400` codes preserved), persist `dietaryPresets: string[]`, and keep omitted fields (`sacredCrest`, `venueSetting`, `tonePackKey`, `hostPermissions`, `hostSupportDirectory`, and existing `Host` users) untouched.
+  2. **Dynamic `Dietary Options` Multi-Select & Unified `All Weddings` Drawers (`WeddingDietaryMultiSelect.tsx`, `WeddingPortfolioCard.tsx`, `WeddingPortfolioView.tsx`):**
+     - Created `WeddingDietaryMultiSelect.tsx` using a portaled macOS 26 Tahoe menu (`TAHOE_GLASS_MENU_SURFACE`, `visualViewport` flip, `Escape`/outside dismiss, `role="combobox"`/`role="listbox"`, `#80ef80` mint hover, inline `Add dietary option` input + `Add` button with `Enter`, case-insensitive deduplication, zero hardcoded menu presets) populated dynamically from `agency.catalogs.dietaryOptions`, existing agency weddings, and in-session additions.
+     - Unified `WeddingPortfolioView.tsx` Add & Edit drawers via shared `buildWeddingFormBlocks(mode: 'create' | 'edit')`: replaced the segmented `Format` pill with full-width `<SalonSelect required hoverHighlightTone="mint">` **`Wedding Type`** (unselected `"Select wedding type"` on Add), replaced hardcoded dietary pills with `<WeddingDietaryMultiSelect />`, removed **Venue Setting**, **Sacred Crest Line**, **First Family Host**, and **Greeting Tone Pack** (`sacredCrest` & `tonePackKey` remain editable in `Setup -> Theme & Invite Card` via `PlannerThemeDesignTab.tsx`; hosts in `Setup -> Host Portal`), simplified `Advanced` strictly to `Custom URL Slug` with live wrapping link preview + inline reserved/duplicate validation, added `TahoeConfirmPopover` dirty-form discard guard + `WeddingReadOnlyGuard` wrappers, and scrubbed sample names/cities/placeholders across `WeddingPortfolioView.tsx` and `WeddingPortfolioCard.tsx`.
+  3. **Expanded Backend Tests (`kernel-os/src/wedding/scripts/testWeddingPortfolioOverhaul.ts`):**
+     - Added Suite 6 verifying `dietaryPresets: []` empty creation, case-insensitive multi-select dedupe + `rsvpConfig` sync, no unintended host auto-creation, reserved/duplicate `POST` & `PATCH` slug validation (`self` allowed vs `409`/`400`), and non-destructive `PATCH` preservation of `sacredCrest`, `venueSetting`, `hostPermissions`, and `hostSupportDirectory`.
+- **Verification Results (Observed 2026-12-30):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`), `npm run build` (`EXIT=0`).
+  - Backend Suites: `testWeddingPortfolioOverhaul.ts` (Suites 1–6), `testPhase1StreamlinedBackend.ts` (13/13), `testPhase85CashfreeBilling.ts` (Suite 25v), and `stressTestWeddingBackend.ts` (Suites 1–17.12v) — all **PASS (`EXIT=0`)**.
+  - `web`: `npx next typegen` (`EXIT=0`), `npx tsc --noEmit` (`EXIT=0`), `npm run build` (`EXIT=0`, Next.js 16.4.6 Turbopack, 19/19 static pages).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**; `en.json` ↔ `hi.json` parity (`641 / 641`, `0` missing); `All Weddings` hygiene scan (`0` matches).
+  - Live interactive browser QA: not executed in this turn.

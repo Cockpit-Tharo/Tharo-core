@@ -18,6 +18,7 @@ import {
   PanelLeftClose,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
   Unlock,
   Upload,
@@ -40,6 +41,7 @@ import {
   SalonListPagination,
   SalonSortableHeader,
   SalonToolbarBar,
+  SalonToolbarIconButton,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
@@ -66,7 +68,7 @@ import {
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
-import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
+import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle, pluralize } from './WeddingFormControls';
 import {
@@ -84,6 +86,7 @@ export interface WeddingRoomsViewProps {
   households: any[];
   showKpiWidgets?: boolean;
   isReadOnly?: boolean;
+  isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
   onOpenIssues?: (roomId?: string) => void;
   openIssuesCount?: number;
@@ -155,11 +158,13 @@ export function WeddingRoomsView({
   households,
   showKpiWidgets = true,
   isReadOnly = false,
+  isRefreshing = false,
   onRefresh,
   onOpenIssues,
   openIssuesCount = 0,
 }: WeddingRoomsViewProps) {
   const [busy, setBusy] = useState(false);
+  const [localRefreshing, setLocalRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -844,371 +849,451 @@ export function WeddingRoomsView({
     setCurrentPage(1);
   };
 
-  const addRangeBlocks: SalonPagedFormBlock[] = [
+  const addRangeBlocks: WeddingPagedFormBlock[] = [
     {
-      id: 'room-range-basics',
-      pageGroup: 0,
+      id: 'room-r-mode',
       content: (
-        <div className="space-y-2.5">
-          <SalonSegmentedControl
-            layoutId="wedding-room-range-mode"
-            ariaLabel="Room entry style"
-            value={rangeInputType}
-            onChange={(v) => setRangeInputType(v as 'range' | 'list')}
-            options={[
-              { value: 'range', label: 'Number Range (101–115)' },
-              { value: 'list', label: 'Specific Units (V-01, 104)' },
-            ]}
+        <SalonSegmentedControl
+          layoutId="wedding-room-range-mode"
+          ariaLabel="Room entry style"
+          value={rangeInputType}
+          onChange={(v) => setRangeInputType(v as 'range' | 'list')}
+          options={[
+            { value: 'range', label: 'Number Range (101–115)' },
+            { value: 'list', label: 'Specific Units (V-01, 104)' },
+          ]}
+        />
+      ),
+    },
+    {
+      id: 'room-r-hotel',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Hotel / Property Name</span>
+          <input
+            type="text"
+            required
+            value={addHotelName}
+            onChange={(e) => setAddHotelName(e.target.value)}
+            placeholder="e.g. Taj Lake Palace"
+            className={WEDDING_SLATE_INPUT_CLASS}
           />
+        </label>
+      ),
+    },
+    {
+      id: 'room-r-wing-floor',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Hotel / Property Name</span>
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Wing / Block</span>
             <input
               type="text"
-              required
-              value={addHotelName}
-              onChange={(e) => setAddHotelName(e.target.value)}
-              placeholder="e.g. Taj Lake Palace"
+              value={addWing}
+              onChange={(e) => setAddWing(e.target.value)}
+              placeholder="Lakeview Wing"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Wing / Block</span>
-              <input
-                type="text"
-                value={addWing}
-                onChange={(e) => setAddWing(e.target.value)}
-                placeholder="Lakeview Wing"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Floor / Level</span>
-              <input
-                type="text"
-                value={addFloor}
-                onChange={(e) => setAddFloor(e.target.value)}
-                placeholder="1st Floor / Poolside"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-          </div>
-          {rangeInputType === 'range' ? (
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Room #</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={addStartRoomInput}
-                  onChange={(e) => setAddStartRoomInput(e.target.value)}
-                  onBlur={() => setAddStartRoomInput(String(addStartRoom))}
-                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">End Room #</span>
-                <input
-                  type="number"
-                  min={addStartRoom}
-                  value={addEndRoomInput}
-                  onChange={(e) => setAddEndRoomInput(e.target.value)}
-                  onBlur={() => setAddEndRoomInput(String(addEndRoom))}
-                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                />
-              </label>
-            </div>
-          ) : (
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                Room / Villa Numbers (comma-separated)
-              </span>
-              <input
-                type="text"
-                required
-                value={addSpecificList}
-                onChange={(e) => setAddSpecificList(e.target.value)}
-                placeholder="104, 107, V-01, V-02, Cottage-3"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-          )}
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Floor / Level</span>
+            <input
+              type="text"
+              value={addFloor}
+              onChange={(e) => setAddFloor(e.target.value)}
+              placeholder="1st Floor / Poolside"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
         </div>
       ),
     },
     {
-      id: 'room-range-flags',
-      pageGroup: 1,
-      content: (
-        <div className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Unit Type</span>
-              <SalonSelect
-                value={addUnitType}
-                onChange={(e) => setAddUnitType(e.target.value as StayUnitType)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="room">Room</option>
-                <option value="suite">Suite</option>
-                <option value="villa">Villa</option>
-                <option value="cottage">Cottage</option>
-                <option value="tent">Tent</option>
-              </SalonSelect>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Capacity (Guests)</span>
-              <input
-                type="number"
-                min={1}
-                max={10}
-                value={addCapacityInput}
-                onChange={(e) => setAddCapacityInput(e.target.value)}
-                onBlur={() => setAddCapacityInput(String(addCapacity))}
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-              />
-            </label>
-          </div>
-          {addUnitType === 'room' && (
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Room Tier</span>
-              <SalonSelect
-                value={addCategory}
-                onChange={(e) => setAddCategory(e.target.value as 'standard' | 'deluxe' | 'suite')}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="standard">Standard</option>
-                <option value="deluxe">Deluxe</option>
-              </SalonSelect>
-            </label>
-          )}
+      id: 'room-r-numbers',
+      content: rangeInputType === 'range' ? (
+        <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Preferred Family Side</span>
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Room #</span>
+            <input
+              type="number"
+              min={1}
+              value={addStartRoomInput}
+              onChange={(e) => setAddStartRoomInput(e.target.value)}
+              onBlur={() => setAddStartRoomInput(String(addStartRoom))}
+              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">End Room #</span>
+            <input
+              type="number"
+              min={addStartRoom}
+              value={addEndRoomInput}
+              onChange={(e) => setAddEndRoomInput(e.target.value)}
+              onBlur={() => setAddEndRoomInput(String(addEndRoom))}
+              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+            />
+          </label>
+        </div>
+      ) : (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+            Room / Villa Numbers (comma-separated)
+          </span>
+          <input
+            type="text"
+            required
+            value={addSpecificList}
+            onChange={(e) => setAddSpecificList(e.target.value)}
+            placeholder="104, 107, V-01, V-02, Cottage-3"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'room-r-type-cap',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Unit Type</span>
             <SalonSelect
-              value={addPreferredSide}
-              onChange={(e) => setAddPreferredSide(e.target.value as RoomPreferredSide)}
+              value={addUnitType}
+              onChange={(e) => setAddUnitType(e.target.value as StayUnitType)}
               className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
-              <option value="any">Any Family Side</option>
-              <option value="bride">Bride Side</option>
-              <option value="groom">Groom Side</option>
-              <option value="vip">VIP / Elders</option>
+              <option value="room">Room</option>
+              <option value="suite">Suite</option>
+              <option value="villa">Villa</option>
+              <option value="cottage">Cottage</option>
+              <option value="tent">Tent</option>
             </SalonSelect>
           </label>
-          <WeddingTahoeToggle
-            compact
-            checked={addElderFriendly}
-            onChange={setAddElderFriendly}
-            label="Elder / Lift-Adjacent Friendly"
-            description="Prioritized for households with senior or mobility flags"
-          />
-          <WeddingTahoeToggle
-            compact
-            checked={addEarlyManual}
-            onChange={setAddEarlyManual}
-            label="Early Check-In Hold (Manual Only)"
-            description="Strictly excluded from Auto-Suggest — assigned manually by Planner"
-          />
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Capacity (Guests)</span>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              value={addCapacityInput}
+              onChange={(e) => setAddCapacityInput(e.target.value)}
+              onBlur={() => setAddCapacityInput(String(addCapacity))}
+              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+            />
+          </label>
         </div>
+      ),
+    },
+    ...(addUnitType === 'room'
+      ? [
+          {
+            id: 'room-r-tier',
+            content: (
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Room Tier</span>
+                <SalonSelect
+                  value={addCategory}
+                  onChange={(e) => setAddCategory(e.target.value as 'standard' | 'deluxe' | 'suite')}
+                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                >
+                  <option value="standard">Standard</option>
+                  <option value="deluxe">Deluxe</option>
+                </SalonSelect>
+              </label>
+            ),
+          } satisfies WeddingPagedFormBlock,
+        ]
+      : []),
+    {
+      id: 'room-r-side',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Preferred Family Side</span>
+          <SalonSelect
+            value={addPreferredSide}
+            onChange={(e) => setAddPreferredSide(e.target.value as RoomPreferredSide)}
+            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+          >
+            <option value="any">Any Family Side</option>
+            <option value="bride">Bride Side</option>
+            <option value="groom">Groom Side</option>
+            <option value="vip">VIP / Elders</option>
+          </SalonSelect>
+        </label>
+      ),
+    },
+    {
+      id: 'room-r-elder',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={addElderFriendly}
+          onChange={setAddElderFriendly}
+          label="Elder / Lift-Adjacent Friendly"
+          description="Prioritized for households with senior or mobility flags"
+        />
+      ),
+    },
+    {
+      id: 'room-r-early',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={addEarlyManual}
+          onChange={setAddEarlyManual}
+          label="Early Check-In Hold (Manual Only)"
+          description="Strictly excluded from Auto-Suggest — assigned manually by Planner"
+        />
       ),
     },
   ];
 
-  const editRoomBlocks: SalonPagedFormBlock[] = [
+  const editRoomBlocks: WeddingPagedFormBlock[] = [
     {
-      id: 'edit-room-assign',
-      pageGroup: 0,
+      id: 'edit-room-hh',
       content: (
-        <div className="space-y-2.5">
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Assigned Household</span>
+          <SalonSelect
+            value={editAssignedHhId}
+            onChange={(e) => setEditAssignedHhId(e.target.value)}
+            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+          >
+            <option value="">Unassigned (Available)</option>
+            {households
+              .filter((h) => h.rsvpStatus !== 'declined')
+              .map((h) => (
+                <option key={String(h._id)} value={String(h._id)}>
+                  {h.householdName} ({h.members?.length || 1} guests · {h.side}
+                  {h.earlyArrivalRequested ? ' · Early Check-In' : ''})
+                </option>
+              ))}
+          </SalonSelect>
+        </label>
+      ),
+    },
+    {
+      id: 'edit-room-vis',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Room &amp; Guest Visibility</span>
+          <SalonSelect
+            value={editVisibility}
+            onChange={(e) => setEditVisibility(e.target.value as any)}
+            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+          >
+            <option value="available">Available</option>
+            <option value="draft_assigned">Hidden from Guests (Draft)</option>
+            <option value="published">Visible to Guests</option>
+            <option value="checked_in">Checked In (Key Handed Over)</option>
+            <option value="maintenance">Maintenance Hold</option>
+          </SalonSelect>
+        </label>
+      ),
+    },
+    {
+      id: 'edit-room-hotel-floor',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Assigned Household</span>
-            <SalonSelect
-              value={editAssignedHhId}
-              onChange={(e) => setEditAssignedHhId(e.target.value)}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-            >
-              <option value="">Unassigned (Available)</option>
-              {households
-                .filter((h) => h.rsvpStatus !== 'declined')
-                .map((h) => (
-                  <option key={String(h._id)} value={String(h._id)}>
-                    {h.householdName} ({h.members?.length || 1} guests · {h.side}
-                    {h.earlyArrivalRequested ? ' · Early Check-In' : ''})
-                  </option>
-                ))}
-            </SalonSelect>
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Room &amp; Guest Visibility</span>
-            <SalonSelect
-              value={editVisibility}
-              onChange={(e) => setEditVisibility(e.target.value as any)}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-            >
-              <option value="available">Available</option>
-              <option value="draft_assigned">Hidden from Guests (Draft)</option>
-              <option value="published">Visible to Guests</option>
-              <option value="checked_in">Checked In (Key Handed Over)</option>
-              <option value="maintenance">Maintenance Hold</option>
-            </SalonSelect>
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Hotel / Property</span>
-              <input
-                type="text"
-                value={editHotelName}
-                onChange={(e) => setEditHotelName(e.target.value)}
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Floor / Level</span>
-              <input
-                type="text"
-                value={editFloor}
-                onChange={(e) => setEditFloor(e.target.value)}
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Wing</span>
-              <input
-                type="text"
-                value={editWing}
-                onChange={(e) => setEditWing(e.target.value)}
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Unit Type</span>
-              <SalonSelect
-                value={editUnitType}
-                onChange={(e) => setEditUnitType(e.target.value as StayUnitType)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="room">Room</option>
-                <option value="suite">Suite</option>
-                <option value="villa">Villa</option>
-                <option value="cottage">Cottage</option>
-                <option value="tent">Tent</option>
-              </SalonSelect>
-            </label>
-          </div>
-          {editUnitType === 'room' && (
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Room Tier</span>
-              <SalonSelect
-                aria-label="Edit Room Tier"
-                value={editCategory}
-                onChange={(e) => setEditCategory(e.target.value as 'standard' | 'deluxe' | 'suite')}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-              >
-                <option value="standard">Standard</option>
-                <option value="deluxe">Deluxe</option>
-                <option value="suite">Suite</option>
-              </SalonSelect>
-            </label>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Capacity (Guests)</span>
-              <input
-                type="number"
-                min={1}
-                max={10}
-                value={editCapacityInput}
-                onChange={(e) => setEditCapacityInput(e.target.value)}
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Extra Beds</span>
-              <input
-                type="number"
-                min={0}
-                max={4}
-                value={editExtraBedsInput}
-                onChange={(e) => setEditExtraBedsInput(e.target.value)}
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-              />
-            </label>
-          </div>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Preferred Side</span>
-            <SalonSelect
-              value={editPreferredSide}
-              onChange={(e) => setEditPreferredSide(e.target.value as RoomPreferredSide)}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-            >
-              <option value="any">Any Side</option>
-              <option value="bride">Bride Side</option>
-              <option value="groom">Groom Side</option>
-              <option value="vip">VIP Wing</option>
-            </SalonSelect>
-          </label>
-          <div className="rounded-xl bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
-              <Gift className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              Welcome Hamper Tracker
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <SalonSelect
-                aria-label="Welcome Hamper Status"
-                value={editHamperStatus}
-                onChange={(e) => setEditHamperStatus(e.target.value as HamperStatusValue)}
-                className="h-8 w-full rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
-              >
-                {HAMPER_STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </SalonSelect>
-              <input
-                type="text"
-                value={editHamperTier}
-                onChange={(e) => setEditHamperTier(e.target.value)}
-                placeholder="Tier (e.g. Royal / Standard)"
-                className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-white"
-              />
-            </div>
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Hotel / Property</span>
             <input
               type="text"
-              value={editHamperNotes}
-              onChange={(e) => setEditHamperNotes(e.target.value)}
-              placeholder="Hamper note (e.g. Jain dry fruits, sugar-free)"
-              className="w-full h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-white"
+              value={editHotelName}
+              onChange={(e) => setEditHotelName(e.target.value)}
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Floor / Level</span>
+            <input
+              type="text"
+              value={editFloor}
+              onChange={(e) => setEditFloor(e.target.value)}
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+        </div>
+      ),
+    },
+    {
+      id: 'edit-room-wing-type',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Wing</span>
+            <input
+              type="text"
+              value={editWing}
+              onChange={(e) => setEditWing(e.target.value)}
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Unit Type</span>
+            <SalonSelect
+              value={editUnitType}
+              onChange={(e) => setEditUnitType(e.target.value as StayUnitType)}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="room">Room</option>
+              <option value="suite">Suite</option>
+              <option value="villa">Villa</option>
+              <option value="cottage">Cottage</option>
+              <option value="tent">Tent</option>
+            </SalonSelect>
+          </label>
+        </div>
+      ),
+    },
+    ...(editUnitType === 'room'
+      ? [
+          {
+            id: 'edit-room-tier',
+            content: (
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Room Tier</span>
+                <SalonSelect
+                  aria-label="Edit Room Tier"
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value as 'standard' | 'deluxe' | 'suite')}
+                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                >
+                  <option value="standard">Standard</option>
+                  <option value="deluxe">Deluxe</option>
+                  <option value="suite">Suite</option>
+                </SalonSelect>
+              </label>
+            ),
+          } satisfies WeddingPagedFormBlock,
+        ]
+      : []),
+    {
+      id: 'edit-room-cap-beds',
+      content: (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Capacity (Guests)</span>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              value={editCapacityInput}
+              onChange={(e) => setEditCapacityInput(e.target.value)}
+              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Extra Beds</span>
+            <input
+              type="number"
+              min={0}
+              max={4}
+              value={editExtraBedsInput}
+              onChange={(e) => setEditExtraBedsInput(e.target.value)}
+              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+            />
+          </label>
+        </div>
+      ),
+    },
+    {
+      id: 'edit-room-side',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Preferred Side</span>
+          <SalonSelect
+            value={editPreferredSide}
+            onChange={(e) => setEditPreferredSide(e.target.value as RoomPreferredSide)}
+            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+          >
+            <option value="any">Any Side</option>
+            <option value="bride">Bride Side</option>
+            <option value="groom">Groom Side</option>
+            <option value="vip">VIP Wing</option>
+          </SalonSelect>
+        </label>
+      ),
+    },
+    {
+      id: 'edit-room-hamper',
+      content: (
+        <div className="rounded-xl bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
+            <Gift className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+            Welcome Hamper Tracker
+          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <SalonSelect
+              aria-label="Welcome Hamper Status"
+              value={editHamperStatus}
+              onChange={(e) => setEditHamperStatus(e.target.value as HamperStatusValue)}
+              className="h-8 w-full rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
+            >
+              {HAMPER_STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </SalonSelect>
+            <input
+              type="text"
+              value={editHamperTier}
+              onChange={(e) => setEditHamperTier(e.target.value)}
+              placeholder="Tier (e.g. Royal / Standard)"
+              className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-white"
             />
           </div>
+          <input
+            type="text"
+            value={editHamperNotes}
+            onChange={(e) => setEditHamperNotes(e.target.value)}
+            placeholder="Hamper note (e.g. Jain dry fruits, sugar-free)"
+            className="w-full h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-white"
+          />
+        </div>
+      ),
+    },
+    {
+      id: 'edit-room-flags-1',
+      content: (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           <WeddingTahoeToggle
             compact
             checked={editAccessible}
             onChange={setEditAccessible}
-            label="Wheelchair / Accessible Unit"
+            label="Accessible Unit"
           />
           <WeddingTahoeToggle
             compact
             checked={editLateCheckoutReserved}
             onChange={setEditLateCheckoutReserved}
-            label="Late Check-Out Reserved"
+            label="Late Check-Out"
           />
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Host / Desk Note</span>
-            <input
-              type="text"
-              value={editHostNote}
-              onChange={(e) => setEditHostNote(e.target.value)}
-              placeholder="e.g. Baby crib + fruit basket before 1 PM"
-              className={WEDDING_SLATE_INPUT_CLASS}
-            />
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            <WeddingTahoeToggle compact checked={editElderFriendly} onChange={setEditElderFriendly} label="Elder Friendly" />
-            <WeddingTahoeToggle compact checked={editEarlyReserved} onChange={setEditEarlyReserved} label="Early Check-In" />
-          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'edit-room-note',
+      content: (
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Host / Desk Note</span>
+          <input
+            type="text"
+            value={editHostNote}
+            onChange={(e) => setEditHostNote(e.target.value)}
+            placeholder="e.g. Baby crib + fruit basket before 1 PM"
+            className={WEDDING_SLATE_INPUT_CLASS}
+          />
+        </label>
+      ),
+    },
+    {
+      id: 'edit-room-flags-2',
+      content: (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <WeddingTahoeToggle compact checked={editElderFriendly} onChange={setEditElderFriendly} label="Elder Friendly" />
+          <WeddingTahoeToggle compact checked={editEarlyReserved} onChange={setEditEarlyReserved} label="Early Check-In" />
         </div>
       ),
     },
@@ -1552,7 +1637,7 @@ export function WeddingRoomsView({
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -1561,11 +1646,18 @@ export function WeddingRoomsView({
                   activeCount={activeFiltersCount + (sortBy !== 'room' ? 1 : 0)}
                 />
               )}
+              <SalonToolbarSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search room, hotel, family"
+                compact={filterController.isSearchCompact}
+                className="flex-1 min-w-0 max-w-[300px]"
+              />
               {onOpenIssues && (
                 <button
                   type="button"
                   onClick={() => onOpenIssues()}
-                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums ${
+                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums shrink-0 ${
                     openIssuesCount > 0
                       ? 'bg-amber-500/15 border-amber-500/35 text-amber-900 dark:text-amber-200'
                       : 'border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200'
@@ -1576,7 +1668,7 @@ export function WeddingRoomsView({
                 </button>
               )}
               {statusFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize">
+                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize shrink-0">
                   <span>{statusFilter === 'draft' ? 'Hidden' : statusFilter === 'published' ? 'Visible' : statusFilter === 'allocated' ? 'Allocated' : statusFilter.replace(/_/g, ' ')}</span>
                   <button
                     type="button"
@@ -1590,13 +1682,7 @@ export function WeddingRoomsView({
               )}
             </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
-              <SalonToolbarSearch
-                value={search}
-                onChange={setSearch}
-                placeholder="Search room, hotel, family"
-                compact={filterController.isSearchCompact}
-              />
+            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filteredRooms.length}
                 currentPage={safePage}
@@ -1607,16 +1693,6 @@ export function WeddingRoomsView({
               <SalonToolbarOverflowMenu
                 compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 label="Room actions"
-                viewToggle={{
-                  value: viewMode,
-                  layoutId: 'wedding-rooms-view',
-                  ariaLabel: 'Switch rooms layout',
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
-                  ]),
-                }}
                 items={[
                   ...(!isReadOnly && rooms.length > 0
                     ? [
@@ -1704,6 +1780,40 @@ export function WeddingRoomsView({
                     onClick: handleDownloadSampleSheet,
                   },
                 ]}
+              />
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      isRefreshing || localRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh rooms"
+                title="Refresh rooms"
+                onClick={async () => {
+                  setLocalRefreshing(true);
+                  try {
+                    await Promise.resolve(onRefresh());
+                  } finally {
+                    setLocalRefreshing(false);
+                  }
+                }}
+              />
+              <SalonToolbarOverflowMenu
+                compact={false}
+                label="Rooms layout"
+                viewToggle={{
+                  value: viewMode,
+                  layoutId: 'wedding-rooms-view',
+                  ariaLabel: 'Switch rooms layout',
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
+                  ]),
+                }}
+                items={[]}
               />
               {!isReadOnly && drawerMode !== 'add_range' && (
                 <SalonToolbarPrimaryButton
@@ -2196,7 +2306,7 @@ export function WeddingRoomsView({
                   <X className="w-4 h-4 text-slate-500" />
                 </button>
               </div>
-              <SalonPagedForm
+              <WeddingPagedForm
                 resetKey={`edit-room-${selectedRoom._id}`}
                 blocks={editRoomBlocks}
                 onSubmit={handleSaveEditRoom}
@@ -2220,7 +2330,7 @@ export function WeddingRoomsView({
                   <X className="w-4 h-4 text-slate-500" />
                 </button>
               </div>
-              <SalonPagedForm
+              <WeddingPagedForm
                 resetKey={`add-range-${rangeInputType}`}
                 blocks={addRangeBlocks}
                 onSubmit={handleAddRoomRange}

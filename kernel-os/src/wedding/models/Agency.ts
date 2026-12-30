@@ -319,10 +319,9 @@ const AgencySchema = new Schema<IWeddingAgency>(
         ],
         default: [
           { key: 'veg', label: 'Pure Veg', enabled: true },
-          { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true },
+          { key: 'jain', label: 'Jain', enabled: true },
           { key: 'vegan', label: 'Vegan / Dairy-Free', enabled: true },
           { key: 'non_veg', label: 'Non-Veg', enabled: false, isNonVeg: true },
-          { key: 'kids_meal', label: 'Kids Meal', enabled: true },
         ],
       },
       beverageOptions: {
@@ -335,7 +334,7 @@ const AgencySchema = new Schema<IWeddingAgency>(
           },
         ],
         default: [
-          { key: 'mocktails', label: 'Mocktails & Masala Chai / Juices', enabled: true },
+          { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
           { key: 'wine_beer', label: 'Beer & Wine', enabled: false },
           { key: 'spirits', label: 'Cocktails & Spirits', enabled: false },
         ],
