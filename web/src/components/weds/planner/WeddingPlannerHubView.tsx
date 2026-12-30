@@ -1532,7 +1532,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             const tabHasKpiWidgets = [
               'contacts',
               'households',
-              'theme_design',
               'rooms',
               'pickups',
             ].includes(currentSubTab);
@@ -1958,7 +1957,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   ceremonies={ceremonies}
                   themes={themes}
                   tonePacks={tonePacks}
-                  showKpiWidgets={showKpiWidgets}
                   isRefreshing={refreshing}
                   onRefresh={async () => {
                     await Promise.all([loadPortfolio(), loadActiveWeddingDetails(activeWeddingId)]);

@@ -38,7 +38,6 @@ import {
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { CANVA_STARTER_TEMPLATES, CANVA_UPLOAD_MICRO_GUIDE } from '@/weds/lib/canvaStarterTemplates';
 import { ThemeMobilePreviewFrame } from '../themes/ThemeMobilePreviewFrame';
-import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
@@ -86,7 +85,6 @@ interface PlannerThemeDesignTabProps {
   ceremonies?: any[];
   themes?: any[];
   tonePacks: any[];
-  showKpiWidgets?: boolean;
   isRefreshing?: boolean;
   onRefresh?: () => Promise<void> | void;
   onPublished: () => Promise<void> | void;
@@ -201,7 +199,6 @@ export function PlannerThemeDesignTab({
   ceremonies = [],
   themes = [],
   tonePacks,
-  showKpiWidgets = true,
   isRefreshing = false,
   onRefresh,
   onPublished,
@@ -928,45 +925,6 @@ export function PlannerThemeDesignTab({
           </button>
         </div>
       </div>
-
-      <SalonKpiStrip visible={showKpiWidgets} columns={4}>
-        <SalonKpiCard
-          label="Invite Format"
-          value={heroModeLabel}
-          subtext={activeThemeMeta?.name || 'Interactive web invite'}
-          tone="teal"
-        />
-        <SalonKpiCard
-          label="Starter Designs"
-          value={starterThemes.length + customDbThemes.length}
-          subtext="Plus MP4 video & Canva PDF"
-          tone="purple"
-        />
-        <SalonKpiCard
-          label="Destination Horizon"
-          value={venueCity || wedding.venueCity}
-          subtext={VENUE_SETTING_OPTIONS.find((o) => o.key === venueSetting)?.label || venueSetting}
-          tone="blue"
-        />
-        <SalonKpiCard
-          label="Host Approval"
-          value={
-            pendingHostReq
-              ? 'Change Requested'
-              : hostESignApproved
-              ? 'Confirmed'
-              : 'Awaiting Host'
-          }
-          subtext={
-            pendingHostReq
-              ? `From ${pendingHostReq.requestedByName || 'Host'}`
-              : hostESignApproved
-              ? `Signed by ${hostESignApprovedBy}`
-              : 'Host reviews in Host Portal'
-          }
-          tone={pendingHostReq ? 'amber' : hostESignApproved ? 'teal' : 'neutral'}
-        />
-      </SalonKpiStrip>
 
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-4 lg:pb-2">
         {wedding?.customInviteMedia?.status === 'host_draft' && (
