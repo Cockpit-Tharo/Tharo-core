@@ -1656,20 +1656,6 @@ export function WeddingRoomsView({
                 compact={filterController.isSearchCompact}
                 className="flex-1 min-w-0 max-w-[300px]"
               />
-              {onOpenIssues && (
-                <button
-                  type="button"
-                  onClick={() => onOpenIssues()}
-                  className={`h-8 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums shrink-0 ${
-                    openIssuesCount > 0
-                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-900 dark:text-amber-200'
-                      : 'border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200'
-                  }`}
-                >
-                  <AlertCircle className="w-3.5 h-3.5" />
-                  <span>Issues ({openIssuesCount})</span>
-                </button>
-              )}
               {statusFilter !== 'all' && (
                 <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize shrink-0">
                   <span>{statusFilter === 'draft' ? 'Hidden' : statusFilter === 'published' ? 'Visible' : statusFilter === 'allocated' ? 'Allocated' : statusFilter.replace(/_/g, ' ')}</span>

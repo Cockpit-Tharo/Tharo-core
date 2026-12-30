@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -55,14 +55,17 @@ export interface WeddingGuestIssueItem {
 export interface WeddingGuestIssuesPanelProps {
   isOpen: boolean;
   onClose: () => void;
-  weddingId: string;
+  weddingId?: string | null;
   households?: Array<{ _id: string; householdName?: string }>;
   rooms?: Array<{ _id: string; roomNumber?: string; hotelName?: string }>;
   initialHouseholdId?: string | null;
   initialRoomId?: string | null;
   initialPickupBatchId?: string | null;
+  highlightedIssueId?: string | null;
+  onHighlightConsumed?: () => void;
   isReadOnly?: boolean;
   onCountChange?: (openCount: number) => void;
+  onClearContext?: () => void;
 }
 
 export function WeddingGuestIssuesPanel({
@@ -74,8 +77,11 @@ export function WeddingGuestIssuesPanel({
   initialHouseholdId = null,
   initialRoomId = null,
   initialPickupBatchId = null,
+  highlightedIssueId = null,
+  onHighlightConsumed,
   isReadOnly = false,
   onCountChange,
+  onClearContext,
 }: WeddingGuestIssuesPanelProps) {
   const { subscribeToWeddingSse } = useActiveWeddingBundle({ skipCoreData: true });
   const [issues, setIssues] = useState<WeddingGuestIssueItem[]>([]);
@@ -112,9 +118,15 @@ export function WeddingGuestIssuesPanel({
     title: string;
     anchorEl: HTMLElement | null;
   } | null>(null);
+  const [pulsingIssueId, setPulsingIssueId] = useState<string | null>(null);
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const loadIssues = useCallback(async () => {
-    if (!weddingId) return;
+    if (!weddingId) {
+      setIssues([]);
+      onCountChange?.(0);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -135,6 +147,28 @@ export function WeddingGuestIssuesPanel({
     if (!isOpen || !weddingId) return;
     void loadIssues();
   }, [isOpen, weddingId, loadIssues]);
+
+  useEffect(() => {
+    if (!isOpen || !highlightedIssueId) return;
+    setStatusFilter('all');
+    setPriorityFilter('all');
+    setCategoryFilter('all');
+    setPulsingIssueId(String(highlightedIssueId));
+    const timer = window.setTimeout(() => {
+      const el = cardRefs.current.get(String(highlightedIssueId));
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        onHighlightConsumed?.();
+      }
+    }, 180);
+    const clearTimer = window.setTimeout(() => {
+      setPulsingIssueId((prev) => (prev === String(highlightedIssueId) ? null : prev));
+    }, 3200);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [isOpen, highlightedIssueId, issues.length, onHighlightConsumed]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -336,42 +370,55 @@ export function WeddingGuestIssuesPanel({
 
   return (
     <>
-      <div
-        onClick={onClose}
-        aria-hidden="true"
-        className="fixed inset-0 z-[119] bg-black/[0.28] dark:bg-black/[0.52]"
-      />
       <aside
-        role="dialog"
-        aria-modal="true"
         aria-label="Guest Issues & Requests"
+        data-testid="guest-issues-drawer"
         data-tharo-workspace="true"
         data-salon-mint-selects="true"
-        className="fixed z-[120] top-3 bottom-3 right-3 w-[min(460px,calc(100vw-24px))] rounded-[24px] bg-white dark:bg-[#131316] border border-slate-200/85 dark:border-white/12 shadow-[0_24px_60px_rgba(0,0,0,0.34)] flex flex-col overflow-hidden"
+        className="fixed top-[calc(54px+env(safe-area-inset-top))] lg:top-0 right-0 bottom-[var(--keyboard-inset,0px)] lg:static flex flex-col shrink-0 h-[calc(100dvh-54px-env(safe-area-inset-top)-var(--keyboard-inset,0px))] lg:h-full w-full sm:w-[390px] xl:w-[420px] z-[114] lg:z-20 bg-white dark:bg-[#131316] border-l border-slate-200/80 dark:border-white/[0.09] shadow-[-8px_0_28px_rgba(15,23,42,0.08)] lg:shadow-none overflow-hidden pb-[env(safe-area-inset-bottom)] lg:pb-0 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
       >
         {/* Header */}
-        <div className="px-4 py-3.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-slate-50 dark:bg-[#14151a]">
+        <div className="px-4 py-3 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-slate-50 dark:bg-[#14151a]">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>Guest Issues</span>
-              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-500/14 text-amber-900 dark:text-amber-200 tabular-nums">
-                {openCount} Open
-              </span>
+              {weddingId && (
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-500/14 text-amber-900 dark:text-amber-200 tabular-nums">
+                  {openCount} Open
+                </span>
+              )}
             </h2>
-            <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
-              {scopedLabel ? `Filtered to ${scopedLabel}` : 'Track room, travel, dietary, and medical requests live'}
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5 flex items-center gap-1.5">
+              <span className="truncate">
+                {!weddingId
+                  ? 'Select a wedding to track live requests'
+                  : scopedLabel
+                  ? `Filtered to ${scopedLabel}`
+                  : 'Track room, travel, dietary, and medical requests live'}
+              </span>
+              {scopedLabel && onClearContext && (
+                <button
+                  type="button"
+                  onClick={onClearContext}
+                  className="text-teal-700 dark:text-teal-300 font-semibold hover:underline shrink-0 cursor-pointer"
+                >
+                  Show All
+                </button>
+              )}
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => void loadIssues()}
-              aria-label="Refresh issues"
-              className="tahoe-touch-target w-8 h-8 rounded-full hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+            {weddingId && (
+              <button
+                type="button"
+                onClick={() => void loadIssues()}
+                aria-label="Refresh issues"
+                className="tahoe-touch-target w-8 h-8 rounded-full hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -382,6 +429,21 @@ export function WeddingGuestIssuesPanel({
             </button>
           </div>
         </div>
+
+        {!weddingId ? (
+          <div className="flex-1 flex items-center justify-center p-6">
+            <div className="w-full max-w-xs rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-[#17181b] p-6 text-center space-y-2">
+              <AlertCircle className="w-6 h-6 text-amber-600 dark:text-amber-400 mx-auto" />
+              <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                No Active Wedding Selected
+              </p>
+              <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+                Open a wedding to view and log guest issues.
+              </p>
+            </div>
+          </div>
+        ) : (
+        <>
 
         {/* Filter Bar + Log CTA */}
         <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 space-y-2.5 shrink-0 bg-white dark:bg-[#131316]">
@@ -437,7 +499,7 @@ export function WeddingGuestIssuesPanel({
               className="tahoe-touch-target w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>{showForm && !editingId ? 'Close Form' : '+ Log Issue'}</span>
+              <span>{showForm && !editingId ? 'Close Form' : 'Log Issue'}</span>
             </button>
           </WeddingReadOnlyGuard>
         </div>
@@ -630,10 +692,20 @@ export function WeddingGuestIssuesPanel({
               {filteredIssues.map((issue) => {
                 const hhLabel = issue.householdId ? householdNameMap.get(String(issue.householdId)) : null;
                 const roomLabel = issue.roomId ? roomLabelMap.get(String(issue.roomId)) : null;
+                const isHighlighted = pulsingIssueId === String(issue._id);
                 return (
                   <div
                     key={issue._id}
-                    className="rounded-2xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2 text-xs"
+                    ref={(node) => {
+                      if (node) cardRefs.current.set(String(issue._id), node);
+                      else cardRefs.current.delete(String(issue._id));
+                    }}
+                    data-issue-id={String(issue._id)}
+                    className={`rounded-2xl bg-slate-50 dark:bg-[#17181b] border p-3 space-y-2 text-xs transition-all duration-300 ${
+                      isHighlighted
+                        ? 'border-amber-500 ring-2 ring-amber-500/35 shadow-[0_0_0_4px_rgba(245,158,11,0.12)]'
+                        : 'border-slate-200/80 dark:border-white/10'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 space-y-1">
@@ -781,6 +853,8 @@ export function WeddingGuestIssuesPanel({
             </div>
           )}
         </div>
+        </>
+        )}
       </aside>
 
       <TahoeConfirmPopover

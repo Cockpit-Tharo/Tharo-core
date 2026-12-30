@@ -27,8 +27,6 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -93,7 +91,6 @@ interface WeddingCeremoniesViewProps {
   ceremonies: any[];
   households?: any[];
   catering: any;
-  showKpiWidgets: boolean;
   isReadOnly?: boolean;
   isRefreshing?: boolean;
   onRefresh: () => Promise<void> | void;
@@ -228,7 +225,6 @@ export function WeddingCeremoniesView({
   ceremonies,
   households = [],
   catering,
-  showKpiWidgets,
   isReadOnly = false,
   isRefreshing = false,
   onRefresh,
@@ -907,28 +903,6 @@ export function WeddingCeremoniesView({
     }
   };
 
-  const kpiStats = useMemo(() => {
-    let priv = 0;
-    let quiet = 0;
-    let live = 0;
-    let active = 0;
-    for (const c of ceremonies) {
-      if (c.isPrivate) priv += 1;
-      if (c.isSolemnRitual) quiet += 1;
-      if (c.state === 'live') live += 1;
-      if (c.state !== 'completed' && c.state !== 'ended') active += 1;
-    }
-    return { privateCount: priv, quietCount: quiet, liveCount: live, activeCount: active };
-  }, [ceremonies]);
-
-  const { privateCount, quietCount, liveCount, activeCount } = kpiStats;
-
-  const dietaryEntries = useMemo(
-    () =>
-      Object.entries(catering?.dietaryTotals || {}).filter(([, v]) => Number(v) > 0),
-    [catering]
-  );
-
   const filterController = useSalonFilterController(
     'tharo_wedding_ceremonies_filters_open',
     false,
@@ -951,7 +925,7 @@ export function WeddingCeremoniesView({
     isRightInspectorOpen: filterController.isRightDocked,
     rightInspectorSize: 'standard',
     deterministicTransition: true,
-    hasKpiRow: showKpiWidgets,
+    hasKpiRow: false,
     tableRowHeight: 62,
     gridCardHeight: 215,
     mobileCardHeight: 165,
@@ -1879,92 +1853,6 @@ export function WeddingCeremoniesView({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
-      <SalonKpiStrip visible={showKpiWidgets} columns={4}>
-        <SalonKpiCard
-          label="Total Ceremonies"
-          value={ceremonies.length}
-          subtext={`${ceremonies.length - privateCount} public · ${privateCount} private`}
-          tone="teal"
-          onClick={() => {
-            setPrivacyFilter('all');
-            setPhaseFilter('all');
-            setStateFilter('all');
-          }}
-          isActive={false}
-          bottomVisual={
-            ceremonies.length > 0 ? (
-              <MicroProportionalTrack
-                segments={[
-                  {
-                    label: 'Public',
-                    pct: Math.round(((ceremonies.length - privateCount) / ceremonies.length) * 100),
-                    tone: 'teal',
-                  },
-                  {
-                    label: 'Private',
-                    pct: Math.round((privateCount / ceremonies.length) * 100),
-                    tone: 'mint',
-                  },
-                ]}
-              />
-            ) : (
-              <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />
-            )
-          }
-        />
-        <SalonKpiCard
-          label="Private Events"
-          value={privateCount}
-          subtext="Visible only to invited families"
-          tone="mint"
-          onClick={() => setPrivacyFilter((p) => (p === 'private' ? 'all' : 'private'))}
-          isActive={privacyFilter === 'private'}
-          microVisual={
-            <MicroGradientRing
-              pct={ceremonies.length > 0 ? Math.round((privateCount / ceremonies.length) * 100) : 0}
-              tone="mint"
-              sizePx={36}
-            />
-          }
-        />
-        <SalonKpiCard
-          label="Live"
-          value={liveCount}
-          subtext={`${quietCount} quiet · ${activeCount} upcoming`}
-          tone="amber"
-          onClick={() => setStateFilter((s) => (s === 'live' ? 'all' : 'live'))}
-          isActive={stateFilter === 'live'}
-        />
-        <SalonKpiCard
-          label="Confirmed Plates"
-          value={catering?.totalAttendingPax ?? catering?.totalConfirmedPax ?? 0}
-          subtext={
-            Object.keys(catering?.dietaryTotals || {}).length > 0
-              ? Object.entries(catering.dietaryTotals)
-                  .slice(0, 3)
-                  .map(([k, v]) => `${k}: ${v}`)
-                  .join(' · ')
-              : 'Updated from guest RSVPs'
-          }
-          tone="teal"
-          bottomVisual={(() => {
-            const sum = dietaryEntries.reduce((acc, [, v]) => acc + Number(v), 0);
-            if (sum <= 0) {
-              return <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />;
-            }
-            return (
-              <MicroProportionalTrack
-                segments={dietaryEntries.slice(0, 4).map(([k, v], i) => ({
-                  label: k,
-                  pct: Math.round((Number(v) / sum) * 100),
-                  tone: (['teal', 'mint', 'amber', 'coral'] as const)[i % 4],
-                }))}
-              />
-            );
-          })()}
-        />
-      </SalonKpiStrip>
-
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}

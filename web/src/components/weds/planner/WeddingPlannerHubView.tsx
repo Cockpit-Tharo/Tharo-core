@@ -34,7 +34,6 @@ import { WeddingReadOnlyGuard, pluralize } from './WeddingFormControls';
 import { WeddingHostPortalTab } from './WeddingHostPortalTab';
 import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
 import { WeddingContactsView } from './WeddingContactsView';
-import { WeddingGuestIssuesPanel } from './WeddingGuestIssuesPanel';
 import {
   doesHouseholdNeedRoom,
   isPickupBatchCompleted,
@@ -234,18 +233,28 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const [groups, setGroups] = useState<any[]>([]);
   const [batches, setBatches] = useState<any[]>([]);
   const [guestIssues, setGuestIssues] = useState<any[]>([]);
-  const [issuesDrawerOpen, setIssuesDrawerOpen] = useState(false);
-  const [issuesFilterCtx, setIssuesFilterCtx] = useState<{
-    householdId?: string | null;
-    roomId?: string | null;
-    pickupBatchId?: string | null;
-  }>({});
   const openIssuesPanel = useCallback(
-    (opts?: { householdId?: string | null; roomId?: string | null; pickupBatchId?: string | null }) => {
-      setIssuesFilterCtx(opts || {});
-      setIssuesDrawerOpen(true);
+    (opts?: {
+      householdId?: string | null;
+      roomId?: string | null;
+      pickupBatchId?: string | null;
+      issueId?: string | null;
+    }) => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('tharo:wedding-open-issues', {
+            detail: {
+              weddingId: activeWeddingId || null,
+              householdId: opts?.householdId || null,
+              roomId: opts?.roomId || null,
+              pickupBatchId: opts?.pickupBatchId || null,
+              issueId: opts?.issueId || null,
+            },
+          })
+        );
+      }
     },
-    []
+    [activeWeddingId]
   );
   const [guestRequests, setGuestRequests] = useState<any[]>([]);
   const detailsSeqRef = useRef(0);
@@ -569,7 +578,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       title: string,
       body: string,
       actionSubTab: string,
-      opts?: { type?: 'message' | 'system'; priority?: 'high' | 'normal'; id?: string; actionTab?: string }
+      opts?: {
+        type?: 'message' | 'system' | 'issue';
+        priority?: 'high' | 'normal' | 'urgent';
+        id?: string;
+        actionTab?: string;
+        issueId?: string;
+        weddingId?: string;
+        familyName?: string;
+      }
     ) => {
       window.dispatchEvent(
         new CustomEvent('tharo:wedding-notification', {
@@ -581,7 +598,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             actionSubTab,
             type: opts?.type || 'system',
             priority: opts?.priority || 'normal',
-            category: `Wedding OS · ${activeWeddingTitleRef.current}`,
+            category: opts?.type === 'issue' ? 'Guest Issues' : `Wedding OS · ${activeWeddingTitleRef.current}`,
+            issueId: opts?.issueId,
+            weddingId: opts?.weddingId || activeWeddingId || undefined,
+            familyName: opts?.familyName,
           },
         })
       );
@@ -624,13 +644,63 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         case 'room.hamper_updated':
         case 'pickup.updated':
         case 'wedding.theme_published':
-        case 'issue.updated':
+        case 'issue.updated': {
+          const issData = parsed?.data || {};
+          if (issData.escalatedToUrgent) {
+            const issId = issData.issueId ? String(issData.issueId) : undefined;
+            const famName = issData.familyName ? String(issData.familyName) : undefined;
+            dispatchBell(
+              'Urgent Issue Escalated',
+              `${famName ? `${famName}: ` : ''}${issData.title || 'An issue was escalated to Urgent.'}`,
+              'issues',
+              {
+                type: 'issue',
+                priority: 'urgent',
+                id: evId,
+                issueId: issId,
+                weddingId: parsed?.weddingId || activeWeddingId || undefined,
+                familyName: famName,
+              }
+            );
+            setLiveToastNotice({
+              message: `Urgent issue: ${issData.title || 'Needs immediate attention'}`,
+              actionLabel: 'Open Issue',
+              targetTab: 'dashboard',
+              issueId: issId,
+            } as any);
+          }
+          window.dispatchEvent(new CustomEvent('tharo:wedding-issues-updated'));
           refresh();
           break;
-        case 'issue.created':
-          dispatchBell('New Guest Issue', 'A guest issue was logged and needs planner attention.', 'dashboard', { priority: 'high', id: evId });
+        }
+        case 'issue.created': {
+          const issData = parsed?.data || {};
+          const issId = issData.issueId ? String(issData.issueId) : undefined;
+          const famName = issData.familyName ? String(issData.familyName) : undefined;
+          const isUrgent = issData.priority === 'urgent';
+          dispatchBell(
+            isUrgent ? 'Urgent Guest Issue' : 'New Guest Issue',
+            `${famName ? `${famName}: ` : ''}${issData.title || 'A guest issue was logged and needs attention.'}`,
+            'issues',
+            {
+              type: 'issue',
+              priority: isUrgent ? 'urgent' : 'high',
+              id: evId,
+              issueId: issId,
+              weddingId: parsed?.weddingId || activeWeddingId || undefined,
+              familyName: famName,
+            }
+          );
+          setLiveToastNotice({
+            message: `${isUrgent ? 'Urgent issue' : 'New guest issue'}: ${issData.title || 'Needs attention'}`,
+            actionLabel: 'Open Issue',
+            targetTab: 'dashboard',
+            issueId: issId,
+          } as any);
+          window.dispatchEvent(new CustomEvent('tharo:wedding-issues-updated'));
           refresh();
           break;
+        }
         case 'rsvp.updated':
           dispatchBell('RSVP Updated', 'A family updated their ceremony RSVP.', 'households', { id: evId });
           refresh();
@@ -1424,30 +1494,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
           {currentSubTab === 'dashboard' && (
             <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0">
-              {activeWedding && (
-                <button
-                  type="button"
-                  onClick={() => setIssuesDrawerOpen(true)}
-                  className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap ${
-                    openIssuesList.length > 0
-                      ? 'text-amber-800 dark:text-amber-200'
-                      : 'text-slate-700 dark:text-zinc-200'
-                  }`}
-                >
-                  <AlertCircle
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      openIssuesList.length > 0
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-slate-500 dark:text-zinc-400'
-                    }`}
-                  />
-                  <span>
-                    <span className="hidden sm:inline">Open Guest Issues </span>
-                    <span className="sm:hidden">Issues </span>
-                    <span className="tabular-nums">({openIssuesList.length})</span>
-                  </span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1485,7 +1531,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           {currentSubTab !== 'dashboard' && (() => {
             const tabHasKpiWidgets = [
               'contacts',
-              'ceremonies',
               'households',
               'theme_design',
               'rooms',
@@ -1642,13 +1687,22 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               <div className="shrink-0 mb-2.5 rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-100 flex items-center justify-between gap-2">
                 <span>{liveToastNotice.message}</span>
                 <div className="flex items-center gap-2 shrink-0">
-                  {liveToastNotice.actionLabel && liveToastNotice.targetTab && (
+                  {liveToastNotice.actionLabel && (liveToastNotice.targetTab || (liveToastNotice as any).issueId) && (
                     <button
                       type="button"
                       onClick={() => {
+                        const issueId = (liveToastNotice as any).issueId as string | undefined;
                         const target = liveToastNotice.targetTab!;
                         setLiveToastNotice(null);
-                        navigateSubTab(target);
+                        if (issueId) {
+                          window.dispatchEvent(
+                            new CustomEvent('tharo:wedding-open-issues', {
+                              detail: { issueId, weddingId: activeWeddingId },
+                            })
+                          );
+                        } else {
+                          navigateSubTab(target);
+                        }
                       }}
                       className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
                     >
@@ -1846,7 +1900,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   ceremonies={ceremonies}
                   households={households}
                   catering={catering}
-                  showKpiWidgets={showKpiWidgets}
                   isReadOnly={currentWeddingAccess === 'view'}
                   isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
@@ -2014,26 +2067,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           </div>
         </div>
 
-        {/* Full-CRUD Guest Issues Slide-Over (Phase 4) */}
-        {activeWeddingId && (
-          <WeddingGuestIssuesPanel
-            isOpen={issuesDrawerOpen}
-            onClose={() => {
-              setIssuesDrawerOpen(false);
-              setIssuesFilterCtx({});
-            }}
-            weddingId={activeWeddingId}
-            households={households}
-            rooms={rooms}
-            initialHouseholdId={issuesFilterCtx.householdId || null}
-            initialRoomId={issuesFilterCtx.roomId || null}
-            initialPickupBatchId={issuesFilterCtx.pickupBatchId || null}
-            isReadOnly={currentWeddingAccess === 'view'}
-            onCountChange={() => {
-              void loadActiveWeddingDetails(activeWeddingId);
-            }}
-          />
-        )}
+        {/* Global Guest Issues drawer now lives docked inside WeddingAppShell beside Pipo AI */}
       </MotionConfig>
     </div>
   );

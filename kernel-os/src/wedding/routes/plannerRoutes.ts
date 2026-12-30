@@ -8235,20 +8235,33 @@ router.post('/weddings/:weddingId/issues', async (req: Request, res: Response) =
       assignedToName: req.body?.assignedToName ? String(req.body.assignedToName).trim().slice(0, 120) : undefined,
       side,
     });
+    const familyDoc = issue.householdId
+      ? await getHouseholdModel().findById(issue.householdId).select('householdName').lean()
+      : null;
+    const familyName = familyDoc?.householdName ? String(familyDoc.householdName) : undefined;
     await emitWeddingDomainEvent({
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
-      eventName: 'issue.updated',
+      eventName: 'issue.created',
       audience: 'all',
       side,
-      data: { issueId: String(issue._id), status: issue.status, priority: issue.priority },
+      data: {
+        issueId: String(issue._id),
+        weddingId: String(wedding._id),
+        title: issue.title,
+        status: issue.status,
+        priority: issue.priority,
+        category: issue.category,
+        ...(familyName ? { familyName } : {}),
+        createdAt: issue.createdAt || new Date(),
+      },
       activity: {
         actorRole: 'planner',
         actorId: req.weddingUser!.userId,
         actorName: req.weddingUser!.name || 'Planner',
-        summary: `Logged guest issue: ${title}`,
-        entityType: 'wedding',
-        entityId: String(wedding._id),
+        summary: `${issue.priority === 'urgent' ? 'Urgent issue' : 'Guest issue'}${familyName ? ` (${familyName})` : ''}: ${title}`,
+        entityType: 'issue',
+        entityId: String(issue._id),
         hostVisible: true,
       },
     }).catch(() => {});
@@ -8266,6 +8279,7 @@ router.patch('/weddings/:weddingId/issues/:issueId', async (req: Request, res: R
       weddingId: wedding._id,
     });
     if (!issue) return res.status(404).json({ error: 'Issue not found.' });
+    const prevPriority = issue.priority;
     if (req.body?.title !== undefined) issue.title = String(req.body.title).trim().slice(0, 180);
     if (req.body?.notes !== undefined) issue.notes = String(req.body.notes || '').trim().slice(0, 1000);
     if (req.body?.priority === 'normal' || req.body?.priority === 'urgent') issue.priority = req.body.priority;
@@ -8283,13 +8297,41 @@ router.patch('/weddings/:weddingId/issues/:issueId', async (req: Request, res: R
       issue.side = req.body.side;
     }
     await issue.save();
+    const escalatedToUrgent = prevPriority !== 'urgent' && issue.priority === 'urgent';
+    const familyDoc = issue.householdId
+      ? await getHouseholdModel().findById(issue.householdId).select('householdName').lean()
+      : null;
+    const familyName = familyDoc?.householdName ? String(familyDoc.householdName) : undefined;
     await emitWeddingDomainEvent({
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
       eventName: 'issue.updated',
       audience: 'all',
       side: issue.side,
-      data: { issueId: String(issue._id), status: issue.status, priority: issue.priority },
+      data: {
+        issueId: String(issue._id),
+        weddingId: String(wedding._id),
+        title: issue.title,
+        status: issue.status,
+        priority: issue.priority,
+        category: issue.category,
+        ...(familyName ? { familyName } : {}),
+        escalatedToUrgent,
+        createdAt: new Date(),
+      },
+      ...(escalatedToUrgent
+        ? {
+            activity: {
+              actorRole: 'planner' as const,
+              actorId: req.weddingUser!.userId,
+              actorName: req.weddingUser!.name || 'Planner',
+              summary: `Issue escalated to Urgent${familyName ? ` (${familyName})` : ''}: ${issue.title}`,
+              entityType: 'issue',
+              entityId: String(issue._id),
+              hostVisible: true,
+            },
+          }
+        : {}),
     }).catch(() => {});
     return res.json({ issue });
   } catch (err: any) {

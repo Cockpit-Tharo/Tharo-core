@@ -1,18 +1,18 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { AppNotification } from '@/hooks/useNotificationManager';
+import type { WeddingAppNotification } from './weddingNotificationGrouping';
 
 const WEDDING_CUSTOM_NOTIFICATIONS_KEY = 'tharo_custom_notifications_wedding_os_v1';
 const WEDDING_READ_IDS_STORAGE_KEY = 'tharo_wedding_read_notif_ids_v1';
 const WEDDING_DISMISSED_IDS_STORAGE_KEY = 'tharo_wedding_dismissed_notif_ids_v1';
 
-function readPersistedWeddingNotifications(): AppNotification[] {
+function readPersistedWeddingNotifications(): WeddingAppNotification[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(WEDDING_CUSTOM_NOTIFICATIONS_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as Array<Omit<AppNotification, 'timestamp'> & { timestamp: string }>;
+    const parsed = JSON.parse(raw) as Array<Omit<WeddingAppNotification, 'timestamp'> & { timestamp: string }>;
     if (!Array.isArray(parsed)) return [];
     return parsed.map((item) => ({
       ...item,
@@ -24,7 +24,7 @@ function readPersistedWeddingNotifications(): AppNotification[] {
   }
 }
 
-function writePersistedWeddingNotifications(list: AppNotification[]): void {
+function writePersistedWeddingNotifications(list: WeddingAppNotification[]): void {
   if (typeof window === 'undefined') return;
   try {
     const persistable = list.filter((item) => item.persist);
@@ -113,12 +113,14 @@ function mapWeddingActionToSubTab(action: string, entityType?: string): string {
   if (action.startsWith('rsvp.') || action.startsWith('host.guest') || action.startsWith('family_')) {
     return 'households';
   }
+  if (action.startsWith('issue.')) return 'issues';
+  if (entityType === 'issue') return 'issues';
   if (entityType === 'ceremony') return 'ceremonies';
   return 'dashboard';
 }
 
 export function useWeddingNotifications() {
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notifications, setNotifications] = useState<WeddingAppNotification[]>([]);
   const [permission, setPermission] = useState<NotificationPermission>('default');
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
   const [isPushPaused, setIsPushPaused] = useState<boolean>(false);
@@ -160,7 +162,7 @@ export function useWeddingNotifications() {
 
   const pushNotification = useCallback(
     (
-      item: Omit<AppNotification, 'id' | 'timestamp' | 'read'> & { id?: string },
+      item: Omit<WeddingAppNotification, 'id' | 'timestamp' | 'read'> & { id?: string },
       options?: { silent?: boolean }
     ) => {
       const silent = Boolean(options?.silent);
@@ -172,7 +174,7 @@ export function useWeddingNotifications() {
         return;
       }
 
-      const newNotif: AppNotification = {
+      const newNotif: WeddingAppNotification = {
         ...item,
         sourceApp: item.sourceApp || 'wedding_os',
         id: targetId,
@@ -238,28 +240,58 @@ export function useWeddingNotifications() {
         const rows: any[] = Array.isArray(json?.notifications) ? json.notifications : [];
         const readIds = readWeddingIdSet(WEDDING_READ_IDS_STORAGE_KEY);
         const dismissedIds = readWeddingIdSet(WEDDING_DISMISSED_IDS_STORAGE_KEY);
-        const mapped: AppNotification[] = rows
+        const mapped: WeddingAppNotification[] = rows
           .filter((row) => !dismissedIds.has(`wed_act_${row.id}`))
           .map((row) => {
             const actionStr = String(row.action || '');
             const isReply = actionStr.startsWith('reply.');
+            const isIssue =
+              actionStr.startsWith('issue.') ||
+              row.entityType === 'issue' ||
+              Boolean(row.metadata?.issueId);
+            const issueId = row.metadata?.issueId
+              ? String(row.metadata.issueId)
+              : isIssue && row.entityId
+              ? String(row.entityId)
+              : undefined;
+            const priorityLevel: 'urgent' | 'normal' =
+              row.metadata?.priority === 'urgent' ? 'urgent' : 'normal';
             return {
               id: `wed_act_${row.id}`,
-              type: isReply ? 'message' : 'system',
-              sourceApp: 'wedding_os',
-              category: `Event Planner OS · ${String(row.actorRole || 'system').toUpperCase()}`,
-              title: row.actorName ? `${row.actorName}` : 'Wedding Update',
+              type: isIssue ? 'issue' : isReply ? 'message' : 'system',
+              sourceApp: isIssue ? 'wedding_issues' : 'wedding_os',
+              category: isIssue
+                ? 'Guest Issues'
+                : `Event Planner OS · ${String(row.actorRole || 'system').toUpperCase()}`,
+              title: isIssue
+                ? priorityLevel === 'urgent'
+                  ? 'Urgent Guest Issue'
+                  : 'Guest Issue Logged'
+                : row.actorName
+                ? `${row.actorName}`
+                : 'Wedding Update',
               body: String(row.summary || row.action || 'Activity recorded'),
               timestamp: row.createdAt ? new Date(row.createdAt) : new Date(),
               read: readIds.has(`wed_act_${row.id}`),
               actionTab: isReply ? 'chats' : 'wedding_os',
-              actionSubTab: isReply ? undefined : mapWeddingActionToSubTab(actionStr, row.entityType),
-              priority:
-                actionStr.startsWith('reply.audio') ||
-                actionStr.startsWith('edit_access.') ||
-                actionStr.startsWith('host.guest')
-                  ? 'high'
-                  : 'normal',
+              actionSubTab: isIssue
+                ? 'issues'
+                : isReply
+                ? undefined
+                : mapWeddingActionToSubTab(actionStr, row.entityType),
+              issueId,
+              weddingId: row.weddingId ? String(row.weddingId) : undefined,
+              familyName: row.metadata?.familyName ? String(row.metadata.familyName) : undefined,
+              priorityLevel,
+              priority: isIssue
+                ? priorityLevel === 'urgent'
+                  ? 'urgent'
+                  : 'high'
+                : actionStr.startsWith('reply.audio') ||
+                  actionStr.startsWith('edit_access.') ||
+                  actionStr.startsWith('host.guest')
+                ? 'high'
+                : 'normal',
               persist: false,
             };
           });
@@ -283,16 +315,31 @@ export function useWeddingNotifications() {
       if (!detail || !detail.title) return;
       const nextId = detail.id || `wed_sse_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const isReplyTarget = detail.actionTab === 'chats' || detail.actionSubTab === 'triage';
+      const isIssueTarget =
+        detail.type === 'issue' || detail.actionSubTab === 'issues' || Boolean(detail.issueId);
       pushNotification({
         id: nextId,
-        type: detail.type === 'message' || isReplyTarget ? 'message' : 'system',
-        sourceApp: 'wedding_os',
-        category: detail.category || 'Event Planner OS · Live',
+        type: isIssueTarget ? 'issue' : detail.type === 'message' || isReplyTarget ? 'message' : 'system',
+        sourceApp: isIssueTarget ? 'wedding_issues' : 'wedding_os',
+        category: isIssueTarget ? 'Guest Issues' : detail.category || 'Event Planner OS · Live',
         title: detail.title,
         body: detail.body || '',
         actionTab: isReplyTarget ? 'chats' : 'wedding_os',
-        actionSubTab: isReplyTarget ? undefined : detail.actionSubTab || 'dashboard',
-        priority: detail.priority === 'high' ? 'high' : 'normal',
+        actionSubTab: isIssueTarget
+          ? 'issues'
+          : isReplyTarget
+          ? undefined
+          : detail.actionSubTab || 'dashboard',
+        issueId: detail.issueId ? String(detail.issueId) : undefined,
+        weddingId: detail.weddingId ? String(detail.weddingId) : undefined,
+        familyName: detail.familyName ? String(detail.familyName) : undefined,
+        priorityLevel: detail.priority === 'urgent' ? 'urgent' : 'normal',
+        priority:
+          detail.priority === 'urgent'
+            ? 'urgent'
+            : detail.priority === 'high'
+            ? 'high'
+            : 'normal',
         persist: false,
       });
     };

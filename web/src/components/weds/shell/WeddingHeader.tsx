@@ -22,6 +22,7 @@ import {
   FileText,
   Megaphone,
   CalendarDays,
+  AlertCircle,
 } from 'lucide-react';
 import styles from '@/components/layout/TahoeShell.module.css';
 import { WeddingCommandSearchModal } from './WeddingCommandSearchModal';
@@ -44,6 +45,9 @@ interface WeddingHeaderProps {
   isNotificationOpen: boolean;
   isPipoOpen: boolean;
   onTogglePipo: () => void;
+  isIssuesOpen?: boolean;
+  openIssuesCount?: number;
+  onToggleIssues?: () => void;
   onNavigateWeddingSubTab: (subTab: string) => void;
   weddingHasActiveSlug: boolean;
   canGoBack?: boolean;
@@ -146,6 +150,9 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
   isNotificationOpen,
   isPipoOpen,
   onTogglePipo,
+  isIssuesOpen = false,
+  openIssuesCount = 0,
+  onToggleIssues,
   onNavigateWeddingSubTab,
   weddingHasActiveSlug,
   canGoBack = false,
@@ -461,6 +468,30 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
       </div>
 
       <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+        {onToggleIssues && (
+          <button
+            type="button"
+            onClick={onToggleIssues}
+            aria-label={`Guest Issues (${openIssuesCount} Open)`}
+            aria-pressed={isIssuesOpen}
+            title={`Guest Issues (${openIssuesCount} Open)`}
+            data-tahoe-tooltip={`Guest Issues (${openIssuesCount} Open)`}
+            data-no-tahoe-pill="true"
+            data-testid="topbar-issues-btn"
+            className={`${actionPillClass(isIssuesOpen)} tahoe-touch-target relative w-8 h-8 sm:w-auto sm:h-8 px-0 sm:px-2 justify-center group`}
+          >
+            <AlertCircle className={`w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0 ${openIssuesCount > 0 ? 'text-amber-600 dark:text-amber-400' : ''}`} />
+            {openIssuesCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums leading-none pointer-events-none shadow-xs">
+                {openIssuesCount > 99 ? '99+' : openIssuesCount}
+              </span>
+            )}
+            <span className="hidden sm:inline text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 sm:group-hover:max-w-[76px] sm:group-hover:opacity-100 sm:group-hover:ml-1.5">
+              Issues
+            </span>
+          </button>
+        )}
+
         <button
           ref={setWalletAnchorEl}
           type="button"

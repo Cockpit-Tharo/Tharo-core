@@ -9,7 +9,8 @@ import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import { usePlatformStatus } from '@/hooks/usePlatformStatus';
 import { PlatformMaintenanceScreen, PlatformStatusBanner } from '@/components/layout/PlatformStatusBanner';
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
-import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
+import { WeddingNotificationDrawer } from './WeddingNotificationDrawer';
+import { WeddingGuestIssuesPanel } from '@/components/weds/planner/WeddingGuestIssuesPanel';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { resolveWeddingPageGuidance } from './weddingPageGuidance';
 import { useWeddingFrictionDetector } from './useWeddingFrictionDetector';
@@ -159,6 +160,14 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState<WeddingUtilityPanelType>(null);
   const [isPipoOpen, setIsPipoOpen] = useState(false);
+  const [isIssuesOpen, setIsIssuesOpen] = useState(false);
+  const [openIssuesCount, setOpenIssuesCount] = useState(0);
+  const [issuesContext, setIssuesContext] = useState<{
+    householdId?: string | null;
+    roomId?: string | null;
+    pickupBatchId?: string | null;
+  }>({});
+  const [highlightedIssueId, setHighlightedIssueId] = useState<string | null>(null);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -582,6 +591,20 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
   const handleOpenBilling = useCallback(() => handleOpenSettings('billing'), [handleOpenSettings]);
   const handleTogglePipo = useCallback(() => setIsPipoOpen((prev) => !prev), []);
   const handleClosePipo = useCallback(() => setIsPipoOpen(false), []);
+  const handleToggleIssues = useCallback(() => {
+    setIsIssuesOpen((prev) => {
+      if (prev) {
+        setIssuesContext({});
+        setHighlightedIssueId(null);
+      }
+      return !prev;
+    });
+  }, []);
+  const handleCloseIssues = useCallback(() => {
+    setIsIssuesOpen(false);
+    setIssuesContext({});
+    setHighlightedIssueId(null);
+  }, []);
   const handleCloseWorkspace = useCallback(() => setIsWorkspaceOpen(false), []);
   const handleCloseUtilityPanel = useCallback(() => setActiveUtilityPanel(null), []);
   const handleOpenEditWidgetsFromShell = useCallback(() => {
@@ -711,6 +734,66 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
       window.dispatchEvent(new CustomEvent('tharo:wedding-session-updated'));
     }
   }, [suggestionsEngine]);
+
+  // Keep top-bar open Issues badge synced for the active wedding
+  useEffect(() => {
+    if (!activeWeddingId) {
+      setOpenIssuesCount(0);
+      return;
+    }
+    let cancelled = false;
+    const fetchCount = async () => {
+      try {
+        const res = await weddingApiFetch<{ issues?: Array<{ status?: string }> }>(
+          `/planner/weddings/${encodeURIComponent(activeWeddingId)}/issues`
+        );
+        if (cancelled) return;
+        const list = Array.isArray(res?.issues) ? res.issues : [];
+        setOpenIssuesCount(list.filter((i) => i.status !== 'resolved').length);
+      } catch {
+        // Non-blocking badge sync
+      }
+    };
+    void fetchCount();
+    const onIssuesUpdated = () => {
+      void fetchCount();
+    };
+    window.addEventListener('tharo:wedding-issues-updated', onIssuesUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('tharo:wedding-issues-updated', onIssuesUpdated);
+    };
+  }, [activeWeddingId]);
+
+  // Deep-link listener: live toasts, Notification Center cards, and contextual row menus
+  useEffect(() => {
+    const onOpenIssues = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        weddingId?: string | null;
+        issueId?: string | null;
+        householdId?: string | null;
+        roomId?: string | null;
+        pickupBatchId?: string | null;
+      }>)?.detail;
+      if (detail?.weddingId && detail.weddingId !== activeWeddingId) {
+        setActiveWeddingId(detail.weddingId);
+        try {
+          window.localStorage.setItem('tharo_wedding_active_id', detail.weddingId);
+          window.dispatchEvent(new Event('tharo:wedding-active-changed'));
+        } catch {}
+      }
+      setIssuesContext({
+        householdId: detail?.householdId || null,
+        roomId: detail?.roomId || null,
+        pickupBatchId: detail?.pickupBatchId || null,
+      });
+      setHighlightedIssueId(detail?.issueId || null);
+      setIsNotificationOpen(false);
+      setIsIssuesOpen(true);
+    };
+    window.addEventListener('tharo:wedding-open-issues', onOpenIssues);
+    return () => window.removeEventListener('tharo:wedding-open-issues', onOpenIssues);
+  }, [activeWeddingId]);
 
   const isGuideOverlayBlocked =
     isSettingsOpen ||
@@ -893,6 +976,9 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
             isNotificationOpen={isNotificationOpen}
             isPipoOpen={isPipoOpen}
             onTogglePipo={handleTogglePipo}
+            isIssuesOpen={isIssuesOpen}
+            openIssuesCount={openIssuesCount}
+            onToggleIssues={handleToggleIssues}
             onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
             weddingHasActiveSlug={Boolean(activeWeddingSlug)}
             canGoBack={canGoBackMobile}
@@ -1088,6 +1174,22 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
               )}
             </main>
 
+            {isIssuesOpen && (
+              <WeddingGuestIssuesPanel
+                isOpen={isIssuesOpen}
+                onClose={handleCloseIssues}
+                weddingId={activeWeddingId}
+                initialHouseholdId={issuesContext.householdId || null}
+                initialRoomId={issuesContext.roomId || null}
+                initialPickupBatchId={issuesContext.pickupBatchId || null}
+                highlightedIssueId={highlightedIssueId}
+                onHighlightConsumed={() => setHighlightedIssueId(null)}
+                onClearContext={() => setIssuesContext({})}
+                isReadOnly={activeWeddingIsViewOnly}
+                onCountChange={(count) => setOpenIssuesCount(count)}
+              />
+            )}
+
             <WeddingPipoDrawer
               isOpen={isPipoOpen}
               onClose={handleClosePipo}
@@ -1133,8 +1235,8 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
           onExecuteTarget={handleExecuteSuggestionTarget}
         />
 
-        {/* Notifications Slide Drawer */}
-        <NotificationDrawer
+        {/* Wedding Notifications Slide Drawer (All | Chats | Issues | System) */}
+        <WeddingNotificationDrawer
           isOpen={isNotificationOpen}
           onClose={() => setIsNotificationOpen(false)}
           notifications={notificationManager.notifications}
@@ -1151,6 +1253,18 @@ export const WeddingAppShell: React.FC<WeddingAppShellProps> = ({
           onDismissNotification={notificationManager.dismissNotification}
           onDismissStack={notificationManager.dismissNotifications}
           onNotificationClick={(notif) => {
+            if (notif.type === 'issue' || notif.actionSubTab === 'issues' || notif.issueId) {
+              setIsNotificationOpen(false);
+              window.dispatchEvent(
+                new CustomEvent('tharo:wedding-open-issues', {
+                  detail: {
+                    weddingId: notif.weddingId || activeWeddingId || null,
+                    issueId: notif.issueId || null,
+                  },
+                })
+              );
+              return;
+            }
             if (notif.actionTab === 'wedding_os' && notif.actionSubTab) {
               if (notif.actionSubTab === 'triage' || notif.actionSubTab === 'chats') {
                 handleNavigateTab('chats');
