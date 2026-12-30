@@ -121,7 +121,7 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
             exit={{ opacity: 0, scale: 0.96, y: -3 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             data-testid={`header-summary-widget-${sectionKey}`}
-            className="group/hdrwidget relative overflow-visible rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/[0.11] shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:shadow-none px-3.5 py-2.5 min-w-[272px] sm:min-w-[310px] max-w-full"
+            className="group/hdrwidget relative overflow-visible rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/[0.11] shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:shadow-none px-3.5 py-2 min-w-[272px] sm:min-w-[310px] max-w-full"
           >
             {/* Stationary Apple-style Corner Three-Dots Menu Trigger */}
             <button
@@ -167,7 +167,7 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
               </div>
             </WeddingAnchoredPopover>
 
-            <div className="space-y-2 min-w-0">
+            <div className="space-y-1.5 min-w-0">
               {/* Row 1: Primary Headline Count + Section Title + Subtitle + Secondary Action Chip */}
               <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 pr-3">
                 {onResetFilter ? (
@@ -178,7 +178,7 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
                     title={`Show all ${title.toLowerCase()} (${total})`}
                     className="inline-flex items-baseline gap-1.5 min-w-0 text-left rounded-lg px-1 -mx-1 py-0.5 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/50"
                   >
-                    <span className="text-[18px] font-bold tabular-nums leading-none tracking-[-0.02em] text-slate-950 dark:text-white">
+                    <span className="text-[16px] font-bold tabular-nums leading-none tracking-[-0.02em] text-slate-950 dark:text-white">
                       {total}
                     </span>
                     <span className="text-[12px] font-semibold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
@@ -192,7 +192,7 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
                   </button>
                 ) : (
                   <div className="inline-flex items-baseline gap-1.5 min-w-0 py-0.5">
-                    <span className="text-[18px] font-bold tabular-nums leading-none tracking-[-0.02em] text-slate-950 dark:text-white">
+                    <span className="text-[16px] font-bold tabular-nums leading-none tracking-[-0.02em] text-slate-950 dark:text-white">
                       {total}
                     </span>
                     <span className="text-[12px] font-semibold text-slate-700 dark:text-zinc-200 whitespace-nowrap">

@@ -1542,7 +1542,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   <h1
                     className={`${weddingDisplayFont.className} ${
                       isHeaderWidgetExpanded
-                        ? 'text-[28px] sm:text-[36px] lg:text-[42px] leading-[1.08] tracking-[-0.03em]'
+                        ? 'text-[24px] sm:text-[28px] lg:text-[31px] leading-[1.15] tracking-[-0.02em]'
                         : 'text-[19px] sm:text-[22px] leading-tight tracking-tight'
                     } font-semibold text-slate-900 dark:text-white whitespace-normal break-words transition-[font-size,line-height,letter-spacing] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none`}
                   >
@@ -1557,9 +1557,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 <p
                   className={`${weddingBodyFont.className} hidden sm:block ${
                     isHeaderWidgetExpanded
-                      ? 'text-[14px] sm:text-[16px] lg:text-[18px] mt-1.5 leading-[1.35]'
-                      : 'text-xs sm:text-[13px] mt-0.5 leading-snug'
-                  } font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words transition-[font-size,margin,line-height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none`}
+                      ? 'text-[13px] sm:text-[14px] lg:text-[15px] mt-1 leading-[1.4] text-slate-500/90 dark:text-zinc-400/90'
+                      : 'text-xs sm:text-[13px] mt-0.5 leading-snug text-slate-500 dark:text-zinc-400'
+                  } font-medium whitespace-normal break-words transition-[font-size,margin,line-height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none`}
                 >
                   {moduleMeta.subtitle}
                 </p>
