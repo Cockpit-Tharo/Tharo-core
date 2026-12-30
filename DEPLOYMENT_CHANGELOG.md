@@ -15,6 +15,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.31-dev (30 December 2026)
+
+### Remove WhatsApp | Pipo AI Toggle from Pipo AI Drawer Header (`web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 30 December 2026
+* **Feature / Modification (`web`)**:
+  - **Removed Switcher Toggle (`web/src/components/pipo/PipoAIDrawer.tsx`, `web/src/components/layout/SalonAppShell.tsx`):** Removed the desktop `WhatsApp | Pipo AI` `SalonSegmentedControl` switcher and unused `onSwitchToWhatsApp` / `unreadWhatsAppCount` props (plus unused `MessageSquare` and `SalonSegmentedControl` imports) from `PipoAIDrawer`, restoring the clean thread title (`Pipo Assistant` / active thread title) on desktop viewports.
+* **Verification**:
+  - **Zone Guard (`UNLOCK_ZONES=salon,salon_shell ACTIVE_OS=salon npm run verify:zone`)**: PASS.
+  - **Frontend (`web`)**: `npx tsc --noEmit` PASS (`0` errors).
+* **Why Added / Business Necessity**: Matches the earlier removal of the duplicate switcher bar from `SalonWhatsAppSideDrawer` — both drawers are now toggled cleanly from the top bar without redundant in-drawer switch controls.
+* **Decision Rationale & Architecture**: Restoring the header title avoids cramped drawer headers and keeps top-bar icons as the single source of truth for switching between Pipo AI and Side WhatsApp.
+
+---
+
 ## Release: v3.14.30-dev (30 December 2026)
 
 ### Salon Side WhatsApp Drawer Header Removal & Filled Chat Bubble Top-Bar Icon (`web`)

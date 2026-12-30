@@ -1884,15 +1884,6 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
             setIsSideWhatsAppOpen(false);
             setIsPipoOpen(true);
           }}
-          onSwitchToWhatsApp={
-            activeVertical === 'salon' && activeTab !== 'chats'
-              ? () => {
-                  setIsPipoOpen(false);
-                  setSideWhatsAppPrefillSearch('');
-                  setIsSideWhatsAppOpen(true);
-                }
-              : undefined
-          }
           tenantId={tenant?.id}
           vertical={activeVertical}
           activeSubTab={currentSubTab}
