@@ -264,6 +264,84 @@ import {
   RSVP_SUGGESTION_PRESETS,
 } from '../data/rsvpSuggestionRegistry';
 
+const BASIC_DRESS_COLOR_MAP: Record<string, { label: string; hex: string }> = {
+  maroon: { label: 'Maroon', hex: '#7F1D1D' },
+  crimson: { label: 'Crimson', hex: '#BE123C' },
+  red: { label: 'Red', hex: '#DC2626' },
+  pink: { label: 'Pink', hex: '#EC4899' },
+  coral: { label: 'Coral', hex: '#FB7185' },
+  peach: { label: 'Peach', hex: '#FDBA74' },
+  orange: { label: 'Orange', hex: '#F97316' },
+  yellow: { label: 'Yellow', hex: '#FACC15' },
+  cream: { label: 'Cream', hex: '#F6EFE2' },
+  mint: { label: 'Mint', hex: '#86EFAC' },
+  green: { label: 'Green', hex: '#15803D' },
+  olive: { label: 'Olive', hex: '#5A6E2A' },
+  teal: { label: 'Teal', hex: '#0F766E' },
+  'sky blue': { label: 'Sky Blue', hex: '#38BDF8' },
+  blue: { label: 'Blue', hex: '#2563EB' },
+  'navy blue': { label: 'Navy Blue', hex: '#1E3A8A' },
+  navy: { label: 'Navy Blue', hex: '#1E3A8A' },
+  lavender: { label: 'Lavender', hex: '#C4B5FD' },
+  purple: { label: 'Purple', hex: '#7E22CE' },
+  white: { label: 'White', hex: '#FFFFFF' },
+  grey: { label: 'Grey', hex: '#6B7280' },
+  gray: { label: 'Grey', hex: '#6B7280' },
+  black: { label: 'Black', hex: '#171717' },
+  brown: { label: 'Brown', hex: '#78350F' },
+  gold: { label: 'Gold', hex: '#D4AF37' },
+  silver: { label: 'Silver', hex: '#C0C5CE' },
+  'rose gold': { label: 'Rose Gold', hex: '#D89A8E' },
+  bronze: { label: 'Bronze', hex: '#8E5E30' },
+  copper: { label: 'Copper', hex: '#A85330' },
+};
+
+function getDefaultPhaseDressSwatches(phaseKey?: string): Array<{ label: string; hex: string }> {
+  const phase = String(phaseKey || '').toLowerCase();
+  if (phase === 'haldi') {
+    return [BASIC_DRESS_COLOR_MAP.yellow, BASIC_DRESS_COLOR_MAP.orange, BASIC_DRESS_COLOR_MAP.cream];
+  }
+  if (phase === 'mehendi') {
+    return [BASIC_DRESS_COLOR_MAP.green, BASIC_DRESS_COLOR_MAP.mint, BASIC_DRESS_COLOR_MAP.gold];
+  }
+  if (phase === 'sangeet') {
+    return [BASIC_DRESS_COLOR_MAP['navy blue'], BASIC_DRESS_COLOR_MAP.gold, BASIC_DRESS_COLOR_MAP.maroon];
+  }
+  if (phase === 'pheras') {
+    return [BASIC_DRESS_COLOR_MAP.crimson, BASIC_DRESS_COLOR_MAP.gold, BASIC_DRESS_COLOR_MAP.cream];
+  }
+  if (phase === 'reception') {
+    return [BASIC_DRESS_COLOR_MAP.black, BASIC_DRESS_COLOR_MAP.gold, BASIC_DRESS_COLOR_MAP.white];
+  }
+  return [BASIC_DRESS_COLOR_MAP.maroon, BASIC_DRESS_COLOR_MAP.gold, BASIC_DRESS_COLOR_MAP.cream];
+}
+
+function normalizeDressColorSwatches(raw: unknown[]): Array<{ label: string; hex: string }> {
+  return raw
+    .slice(0, 6)
+    .map((s: any, idx: number) => {
+      if (typeof s === 'string') {
+        const clean = s.trim();
+        if (!clean) return null;
+        const byName = BASIC_DRESS_COLOR_MAP[clean.toLowerCase()];
+        if (byName) return byName;
+        return { label: `Shade ${idx + 1}`, hex: clean };
+      }
+      if (s && typeof s === 'object') {
+        const label = String(s.label || s.name || '').trim();
+        const hex = String(s.hex || '').trim();
+        const byName = label ? BASIC_DRESS_COLOR_MAP[label.toLowerCase()] : undefined;
+        if (hex) {
+          return { label: label || byName?.label || `Shade ${idx + 1}`, hex };
+        }
+        if (byName) return byName;
+        if (label) return { label, hex: '#D4AF37' };
+      }
+      return null;
+    })
+    .filter(Boolean) as Array<{ label: string; hex: string }>;
+}
+
 function normalizeHospitalityDirectoryInput(raw: any) {
   if (!raw || typeof raw !== 'object') return undefined;
   const norm = (v: any) =>
@@ -1838,11 +1916,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
             venueName: venueName ? String(venueName).trim() : `${venueCity || 'Wedding'} Main Venue`,
             venueMode: cleanMode === 'local' ? 'external_map' : 'in_property',
             dressCode: dc.dressCode || 'Festive Traditional',
-            dressColorSwatches: [
-              { label: 'Primary', hex: cerSkin.primary },
-              { label: 'Accent', hex: cerSkin.accent },
-              { label: 'Base', hex: cerSkin.background },
-            ],
+            dressColorSwatches: getDefaultPhaseDressSwatches(dc.phaseKey),
             themeTokens: cerSkin,
           };
         })
@@ -4106,21 +4180,8 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
       venueMapUrl: req.body?.venueMapUrl ? String(req.body.venueMapUrl).trim() : undefined,
       dressCode: String(req.body?.dressCode || 'Festive Traditional').trim(),
       dressColorSwatches: Array.isArray(req.body?.dressColorSwatches)
-        ? req.body.dressColorSwatches
-            .slice(0, 6)
-            .map((s: any, idx: number) =>
-              typeof s === 'string'
-                ? { label: `Shade ${idx + 1}`, hex: s.trim() }
-                : s && s.hex
-                  ? { label: String(s.label || `Shade ${idx + 1}`).trim(), hex: String(s.hex).trim() }
-                  : null
-            )
-            .filter(Boolean)
-        : [
-            { label: 'Primary', hex: skin.primary },
-            { label: 'Accent', hex: skin.accent },
-            { label: 'Base', hex: skin.background },
-          ],
+        ? normalizeDressColorSwatches(req.body.dressColorSwatches)
+        : getDefaultPhaseDressSwatches(phaseKey),
       programNotes: req.body?.programNotes ? String(req.body.programNotes).trim() : undefined,
       poeticSubtitle: req.body?.poeticSubtitle
         ? String(req.body.poeticSubtitle).trim().slice(0, 220)
@@ -4299,16 +4360,7 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
       ceremony.venueMapUrl = String(req.body.venueMapUrl).trim();
     if (req.body?.dressCode !== undefined) ceremony.dressCode = String(req.body.dressCode).trim();
     if (Array.isArray(req.body?.dressColorSwatches)) {
-      ceremony.dressColorSwatches = req.body.dressColorSwatches
-        .slice(0, 6)
-        .map((s: any, idx: number) =>
-          typeof s === 'string'
-            ? { label: `Shade ${idx + 1}`, hex: s.trim() }
-            : s && s.hex
-              ? { label: String(s.label || `Shade ${idx + 1}`).trim(), hex: String(s.hex).trim() }
-              : null
-        )
-        .filter(Boolean) as Array<{ label: string; hex: string }>;
+      ceremony.dressColorSwatches = normalizeDressColorSwatches(req.body.dressColorSwatches);
     }
     if (req.body?.programNotes !== undefined)
       ceremony.programNotes = String(req.body.programNotes).trim();

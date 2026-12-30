@@ -337,29 +337,29 @@ export interface DressSwatchItem {
 
 const PHASE_FALLBACK_SWATCHES: Record<string, DressSwatchItem[]> = {
   haldi: [
-    { hex: '#F59E0B', label: 'Marigold' },
-    { hex: '#FDE047', label: 'Mustard' },
-    { hex: '#FEF3C7', label: 'Ivory' },
+    { hex: '#FACC15', label: 'Yellow' },
+    { hex: '#F97316', label: 'Orange' },
+    { hex: '#F6EFE2', label: 'Cream' },
   ],
   mehendi: [
-    { hex: '#15803D', label: 'Emerald' },
+    { hex: '#15803D', label: 'Green' },
     { hex: '#86EFAC', label: 'Mint' },
-    { hex: '#D97706', label: 'Antique Gold' },
+    { hex: '#D4AF37', label: 'Gold' },
   ],
   sangeet: [
-    { hex: '#1E293B', label: 'Midnight' },
+    { hex: '#1E3A8A', label: 'Navy Blue' },
     { hex: '#D4AF37', label: 'Gold' },
-    { hex: '#9D174D', label: 'Berry' },
+    { hex: '#7F1D1D', label: 'Maroon' },
   ],
   pheras: [
-    { hex: '#9F1239', label: 'Crimson' },
-    { hex: '#F59E0B', label: 'Saffron' },
-    { hex: '#FDF2F8', label: 'Blush' },
+    { hex: '#BE123C', label: 'Crimson' },
+    { hex: '#D4AF37', label: 'Gold' },
+    { hex: '#F6EFE2', label: 'Cream' },
   ],
   reception: [
-    { hex: '#18181B', label: 'Noir' },
-    { hex: '#D4AF37', label: 'Champagne' },
-    { hex: '#E2E8F0', label: 'Pearl' },
+    { hex: '#171717', label: 'Black' },
+    { hex: '#D4AF37', label: 'Gold' },
+    { hex: '#FFFFFF', label: 'White' },
   ],
 };
 
@@ -369,10 +369,10 @@ export function resolveCeremonyDressSwatches(ceremony: any): DressSwatchItem[] {
     return raw
       .map((s: any, idx: number) => {
         if (typeof s === 'string' && s.trim()) {
-          return { hex: s.trim(), label: `Palette ${idx + 1}` };
+          return { hex: s.trim(), label: `Color ${idx + 1}` };
         }
         if (s && typeof s === 'object' && s.hex) {
-          return { hex: String(s.hex).trim(), label: String(s.label || s.name || `Tone ${idx + 1}`) };
+          return { hex: String(s.hex).trim(), label: String(s.label || s.name || `Color ${idx + 1}`) };
         }
         return null;
       })
@@ -383,9 +383,9 @@ export function resolveCeremonyDressSwatches(ceremony: any): DressSwatchItem[] {
     return PHASE_FALLBACK_SWATCHES[phase];
   }
   return [
-    { hex: '#8B1E2B', label: 'Royal Wine' },
-    { hex: '#C68B2C', label: 'Gold' },
-    { hex: '#F5EFE6', label: 'Ivory' },
+    { hex: '#7F1D1D', label: 'Maroon' },
+    { hex: '#D4AF37', label: 'Gold' },
+    { hex: '#F6EFE2', label: 'Cream' },
   ];
 }
 

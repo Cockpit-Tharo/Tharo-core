@@ -449,23 +449,23 @@ export interface RoyalHaveliStoryModel {
 
 const DEFAULT_SWATCHES: Record<RoyalHaveliChapterKey | 'extra', DressColorSwatch[]> = {
   haldi: [
-    { label: 'Marigold', hex: '#EAB308' },
-    { label: 'Turmeric', hex: '#F59E0B' },
-    { label: 'Ivory', hex: '#F9F4E8' },
+    { label: 'Yellow', hex: '#FACC15' },
+    { label: 'Orange', hex: '#F97316' },
+    { label: 'Cream', hex: '#F6EFE2' },
   ],
   sangeet: [
-    { label: 'Twilight Indigo', hex: '#1E2949' },
-    { label: 'Burnished Gold', hex: '#C69749' },
-    { label: 'Wine Velvet', hex: '#7F1D3A' },
+    { label: 'Navy Blue', hex: '#1E3A8A' },
+    { label: 'Gold', hex: '#D4AF37' },
+    { label: 'Maroon', hex: '#7F1D1D' },
   ],
   wedding: [
-    { label: 'Bridal Sindoor', hex: '#8B1E24' },
-    { label: 'Antique Gold', hex: '#C69749' },
-    { label: 'Sandstone Cream', hex: '#F5EFE2' },
+    { label: 'Crimson', hex: '#BE123C' },
+    { label: 'Gold', hex: '#D4AF37' },
+    { label: 'Cream', hex: '#F6EFE2' },
   ],
   extra: [
-    { label: 'Terracotta', hex: '#B45309' },
-    { label: 'Ivory Silk', hex: '#F5EFE2' },
+    { label: 'Brown', hex: '#78350F' },
+    { label: 'Cream', hex: '#F6EFE2' },
   ],
 };
 
@@ -1373,11 +1373,11 @@ export function buildRoyalHaveliModel(params: {
       chapterKey: 'extra',
       isoStart: day1Start,
       timeText: '1:30 PM Onwards',
-      dressCode: 'Emerald · Lime · Floral Prints',
+      dressCode: 'Green · Mint · Gold',
       swatches: [
-        { label: 'Henna Emerald', hex: '#1E6B52' },
-        { label: 'Pistachio Silk', hex: '#84A97C' },
-        { label: 'Festive Gold', hex: '#C69749' },
+        { label: 'Green', hex: '#15803D' },
+        { label: 'Mint', hex: '#86EFAC' },
+        { label: 'Gold', hex: '#D4AF37' },
       ],
       notes: 'Artisanal henna, folk melodies, lac bangle craft, and courtyard high-tea.',
     });
@@ -1389,7 +1389,7 @@ export function buildRoyalHaveliModel(params: {
       chapterKey: 'haldi',
       isoStart: day2Start,
       timeText: '10:00 AM Onwards',
-      dressCode: 'Marigold · Turmeric · Ivory',
+      dressCode: 'Yellow · Orange · Cream',
       swatches: DEFAULT_SWATCHES.haldi,
       notes: 'Sun-drenched marigold showers beneath the swaying courtyard jhoola.',
     });
@@ -1401,11 +1401,11 @@ export function buildRoyalHaveliModel(params: {
       chapterKey: 'extra',
       isoStart: offsetIsoDate(day2Start, 4),
       timeText: '3:00 PM Onwards',
-      dressCode: 'Terracotta · Saffron · Bandhani',
+      dressCode: 'Orange · Red · Cream',
       swatches: [
-        { label: 'Royal Terracotta', hex: '#B45309' },
-        { label: 'Saffron Glow', hex: '#EAB308' },
-        { label: 'Ivory Raw Silk', hex: '#F5EFE2' },
+        { label: 'Orange', hex: '#F97316' },
+        { label: 'Yellow', hex: '#FACC15' },
+        { label: 'Cream', hex: '#F6EFE2' },
       ],
       notes: 'Cherished maternal blessings, traditional folk songs & afternoon mithai.',
     });
@@ -1417,7 +1417,7 @@ export function buildRoyalHaveliModel(params: {
       chapterKey: 'sangeet',
       isoStart: offsetIsoDate(day2Start, 8),
       timeText: '7:30 PM Onwards',
-      dressCode: 'Jewel Tones · Indo-Western Couture',
+      dressCode: 'Navy Blue · Gold · Maroon',
       swatches: DEFAULT_SWATCHES.sangeet,
       notes: 'Candlelit courtyard dances, family performances, and celebration under the stars.',
     });
@@ -1429,7 +1429,7 @@ export function buildRoyalHaveliModel(params: {
       chapterKey: 'wedding',
       isoStart: day3Start,
       timeText: '4:30 PM Onwards',
-      dressCode: 'Royal Heritage · Crimson & Gold',
+      dressCode: 'Red · Cream · Gold',
       swatches: DEFAULT_SWATCHES.wedding,
       notes: 'Auspicious Baraat welcome, golden-hour Varmala, and sacred Saat Phere by the lake.',
     });
@@ -1441,11 +1441,11 @@ export function buildRoyalHaveliModel(params: {
       chapterKey: 'extra',
       isoStart: offsetIsoDate(day3Start, 4),
       timeText: '8:30 PM Onwards',
-      dressCode: 'Royal Black Tie · Evening Couture',
+      dressCode: 'Black · Gold · White',
       swatches: [
-        { label: 'Champagne Gold', hex: '#D4B475' },
-        { label: 'Midnight Velvet', hex: '#1E2949' },
-        { label: 'Ivory Pearl', hex: '#F9F7F2' },
+        { label: 'Gold', hex: '#D4AF37' },
+        { label: 'Black', hex: '#171717' },
+        { label: 'White', hex: '#FFFFFF' },
       ],
       notes: 'An intimate formal toast, royal banquet dinner, and heartfelt music beneath chandeliers.',
     });

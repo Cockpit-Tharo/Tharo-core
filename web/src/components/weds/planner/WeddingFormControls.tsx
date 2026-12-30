@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Check, Palette, Plus, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, X } from 'lucide-react';
 
 export const WEDDING_SLATE_INPUT_CLASS =
   'w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] px-3 text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition';
@@ -138,48 +138,129 @@ export interface DressColorSwatchItem {
   hex: string;
 }
 
-const PRESET_SWATCHES: DressColorSwatchItem[] = [
-  { label: 'Marigold', hex: '#D97706' },
-  { label: 'Emerald', hex: '#0F766E' },
-  { label: 'Ivory', hex: '#F5EFE6' },
-  { label: 'Sindoor', hex: '#991B1B' },
-  { label: 'Gold', hex: '#B45309' },
-  { label: 'Blush', hex: '#F472B6' },
-  { label: 'Midnight', hex: '#1E293B' },
-  { label: 'Sage', hex: '#6B8E78' },
+export interface DressCodePaletteOption extends DressColorSwatchItem {
+  isLight?: boolean;
+  isMetallic?: boolean;
+  metallicGradient?: string;
+}
+
+/**
+ * Concise 9×3 Dress Code Palette (22 everyday colors + 5 metallics at the end).
+ * Zero custom hex inputs exposed in UI; each color maps cleanly to a recognizable name.
+ */
+export const DRESS_CODE_SWATCH_PALETTE: readonly DressCodePaletteOption[] = [
+  // Row 1 — Warm hues & Cream
+  { label: 'Maroon', hex: '#7F1D1D' },
+  { label: 'Crimson', hex: '#BE123C' },
+  { label: 'Red', hex: '#DC2626' },
+  { label: 'Pink', hex: '#EC4899', isLight: true },
+  { label: 'Coral', hex: '#FB7185', isLight: true },
+  { label: 'Peach', hex: '#FDBA74', isLight: true },
+  { label: 'Orange', hex: '#F97316', isLight: true },
+  { label: 'Yellow', hex: '#FACC15', isLight: true },
+  { label: 'Cream', hex: '#F6EFE2', isLight: true },
+  // Row 2 — Greens, Blues & Purples
+  { label: 'Mint', hex: '#86EFAC', isLight: true },
+  { label: 'Green', hex: '#15803D' },
+  { label: 'Olive', hex: '#5A6E2A' },
+  { label: 'Teal', hex: '#0F766E' },
+  { label: 'Sky Blue', hex: '#38BDF8', isLight: true },
+  { label: 'Blue', hex: '#2563EB' },
+  { label: 'Navy Blue', hex: '#1E3A8A' },
+  { label: 'Lavender', hex: '#C4B5FD', isLight: true },
+  { label: 'Purple', hex: '#7E22CE' },
+  // Row 3 — Neutrals & Metallics
+  { label: 'White', hex: '#FFFFFF', isLight: true },
+  { label: 'Grey', hex: '#6B7280' },
+  { label: 'Black', hex: '#171717' },
+  { label: 'Brown', hex: '#78350F' },
+  {
+    label: 'Gold',
+    hex: '#D4AF37',
+    isLight: true,
+    isMetallic: true,
+    metallicGradient: 'linear-gradient(135deg, #FCE786 0%, #D4AF37 52%, #A67C00 100%)',
+  },
+  {
+    label: 'Silver',
+    hex: '#C0C5CE',
+    isLight: true,
+    isMetallic: true,
+    metallicGradient: 'linear-gradient(135deg, #F3F4F6 0%, #C0C5CE 52%, #8A919E 100%)',
+  },
+  {
+    label: 'Rose Gold',
+    hex: '#D89A8E',
+    isLight: true,
+    isMetallic: true,
+    metallicGradient: 'linear-gradient(135deg, #FADAD1 0%, #D89A8E 52%, #B56E61 100%)',
+  },
+  {
+    label: 'Bronze',
+    hex: '#8E5E30',
+    isMetallic: true,
+    metallicGradient: 'linear-gradient(135deg, #CC9B68 0%, #8E5E30 52%, #633D18 100%)',
+  },
+  {
+    label: 'Copper',
+    hex: '#A85330',
+    isMetallic: true,
+    metallicGradient: 'linear-gradient(135deg, #DF916E 0%, #A85330 52%, #7A371D 100%)',
+  },
 ];
 
-const SWATCH_PICKER_OPTIONS: readonly string[] = [
-  '#F59E0B',
-  '#B45309',
-  '#9D174D',
-  '#E11D48',
-  '#0F766E',
-  '#15803D',
-  '#1D4ED8',
-  '#1E293B',
-  '#6B7280',
-  '#D4AF37',
-  '#9F1239',
-  '#FFF8E7',
-];
+const PALETTE_BY_KEY = new Map<string, DressCodePaletteOption>();
+for (const entry of DRESS_CODE_SWATCH_PALETTE) {
+  PALETTE_BY_KEY.set(entry.label.toLowerCase(), entry);
+  PALETTE_BY_KEY.set(entry.hex.toLowerCase(), entry);
+}
+const navyOption = PALETTE_BY_KEY.get('navy blue');
+if (navyOption) PALETTE_BY_KEY.set('navy', navyOption);
+const greyOption = PALETTE_BY_KEY.get('grey');
+if (greyOption) PALETTE_BY_KEY.set('gray', greyOption);
 
-function computeHexContrastOnWhite(hex: string): number {
-  const clean = hex.replace('#', '').trim();
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => `${c}${c}`)
-          .join('')
-      : clean.slice(0, 6);
-  if (!/^[0-9a-fA-F]{6}$/.test(full)) return 1;
-  const r = parseInt(full.slice(0, 2), 16) / 255;
-  const g = parseInt(full.slice(2, 4), 16) / 255;
-  const b = parseInt(full.slice(4, 6), 16) / 255;
-  const toLin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const L = 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
-  return (1.0 + 0.05) / (L + 0.05);
+/** Resolves a stored swatch without ever surfacing raw #hex codes as user-visible text. */
+export function resolveBasicDressSwatch(
+  raw: { label?: string; hex?: string } | string,
+  fallbackIndex = 0
+): DressCodePaletteOption {
+  const rawLabel = typeof raw === 'string' ? raw.trim() : String(raw?.label || '').trim();
+  const rawHex =
+    typeof raw === 'string'
+      ? /^#[0-9a-fA-F]{3,8}$/.test(rawLabel)
+        ? rawLabel
+        : ''
+      : String(raw?.hex || '').trim();
+
+  const matched =
+    PALETTE_BY_KEY.get(rawLabel.toLowerCase()) ||
+    PALETTE_BY_KEY.get(rawHex.toLowerCase());
+
+  const isGenericOrHexLabel =
+    !rawLabel ||
+    /^#[0-9a-fA-F]{3,8}$/.test(rawLabel) ||
+    /^(?:shade|tone|palette|color)\s*\d*$/i.test(rawLabel);
+
+  if (matched) {
+    return {
+      ...matched,
+      label: isGenericOrHexLabel ? matched.label : rawLabel,
+    };
+  }
+
+  return {
+    label: isGenericOrHexLabel ? `Color ${fallbackIndex + 1}` : rawLabel,
+    hex: /^#[0-9a-fA-F]{3,8}$/.test(rawHex) ? rawHex : '#D4AF37',
+  };
+}
+
+export function getDressSwatchSurfaceStyle(swatch: {
+  hex: string;
+  metallicGradient?: string;
+}): React.CSSProperties {
+  return swatch.metallicGradient
+    ? { backgroundColor: swatch.hex, backgroundImage: swatch.metallicGradient }
+    : { backgroundColor: swatch.hex };
 }
 
 export function WeddingDressSwatchesEditor({
@@ -189,176 +270,127 @@ export function WeddingDressSwatchesEditor({
   swatches: Array<{ label: string; hex: string }>;
   onChange: (next: Array<{ label: string; hex: string }>) => void;
 }) {
-  const [customLabel, setCustomLabel] = useState('');
-  const [customHex, setCustomHex] = useState('#0F766E');
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [limitNotice, setLimitNotice] = useState(false);
 
-  const validHex = /^#[0-9a-fA-F]{6}$/.test(customHex.trim()) ? customHex.trim().toUpperCase() : '#0F766E';
-  const contrastWhite = computeHexContrastOnWhite(validHex);
-  const wcagOk = contrastWhite >= 4.5;
+  useEffect(() => {
+    if (!limitNotice) return;
+    const timer = window.setTimeout(() => setLimitNotice(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [limitNotice]);
 
-  const addSwatch = (swatch: { label: string; hex: string }) => {
-    if (swatches.length >= 6) return;
-    if (swatches.some((s) => s.hex.toLowerCase() === swatch.hex.toLowerCase() && s.label.toLowerCase() === swatch.label.toLowerCase())) {
+  const findSwatchIndex = (preset: DressCodePaletteOption) =>
+    swatches.findIndex(
+      (s) =>
+        s.label.trim().toLowerCase() === preset.label.toLowerCase() ||
+        s.hex.trim().toLowerCase() === preset.hex.toLowerCase()
+    );
+
+  const togglePreset = (preset: DressCodePaletteOption) => {
+    const existingIdx = findSwatchIndex(preset);
+    if (existingIdx >= 0) {
+      setLimitNotice(false);
+      onChange(swatches.filter((_, idx) => idx !== existingIdx));
       return;
     }
-    onChange([...swatches, swatch]);
+    if (swatches.length >= 6) {
+      setLimitNotice(true);
+      return;
+    }
+    setLimitNotice(false);
+    onChange([...swatches, { label: preset.label, hex: preset.hex }]);
   };
 
   return (
-    <div className="space-y-2 relative">
-      {/* Selected swatches */}
-      <div className="flex flex-wrap gap-1.5">
-        {swatches.map((swatch, idx) => (
-          <span
-            key={`${swatch.label}-${swatch.hex}-${idx}`}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/12 text-slate-800 dark:text-zinc-100"
-          >
+    <div className="space-y-2">
+      {/* Selected swatches strip */}
+      <div className="flex flex-wrap items-center gap-1.5 min-h-[26px]">
+        {swatches.map((swatch, idx) => {
+          const resolved = resolveBasicDressSwatch(swatch, idx);
+          return (
             <span
-              className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
-              style={{ backgroundColor: swatch.hex }}
-            />
-            <span>{swatch.label}</span>
-            <button
-              type="button"
-              onClick={() => onChange(swatches.filter((_, i) => i !== idx))}
-              aria-label={`Remove ${swatch.label} color`}
-              data-tahoe-tooltip="Remove color swatch"
-              className="tahoe-touch-target relative w-4 h-4 rounded-full hover:bg-slate-200/80 dark:hover:bg-white/15 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+              key={`${resolved.label}-${idx}`}
+              className="inline-flex items-center gap-1.5 h-6 pl-2 pr-1 rounded-full text-[11px] font-medium bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] text-slate-800 dark:text-zinc-100"
             >
-              <X className="w-2.5 h-2.5" />
-            </button>
-          </span>
-        ))}
+              <span
+                className={`w-3 h-3 rounded-[4px] border shrink-0 ${
+                  resolved.isLight
+                    ? 'border-slate-300 dark:border-white/25'
+                    : 'border-black/20 dark:border-white/20'
+                }`}
+                style={getDressSwatchSurfaceStyle(resolved)}
+              />
+              <span>{resolved.label}</span>
+              <button
+                type="button"
+                data-wedding-mutating="true"
+                onClick={() => {
+                  setLimitNotice(false);
+                  onChange(swatches.filter((_, i) => i !== idx));
+                }}
+                aria-label={`Remove ${resolved.label}`}
+                data-tahoe-tooltip={`Remove ${resolved.label}`}
+                className="tahoe-touch-target relative w-4 h-4 rounded-full hover:bg-slate-200/80 dark:hover:bg-white/15 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+              >
+                <X className="w-2.5 h-2.5 pointer-events-none" />
+              </button>
+            </span>
+          );
+        })}
         {swatches.length === 0 && (
           <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-            No custom swatches — defaults to theme palette automatically.
+            Click colors below to pick up to 6. Optional.
           </span>
         )}
       </div>
 
-      {/* Quick preset chips */}
-      <div className="flex flex-wrap gap-1">
-        {PRESET_SWATCHES.map((preset) => {
-          const added = swatches.some((s) => s.hex.toLowerCase() === preset.hex.toLowerCase());
-          return (
-            <button
-              key={preset.label}
-              type="button"
-              disabled={added || swatches.length >= 6}
-              onClick={() => addSwatch(preset)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-medium bg-white dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#23252b] disabled:opacity-40 cursor-pointer transition"
-            >
-              <span
-                className="w-2.5 h-2.5 rounded-full border border-black/15"
-                style={{ backgroundColor: preset.hex }}
-              />
-              <span>{preset.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Custom swatch adder — Tahoe popover swatch + hex input + live WCAG contrast indicator */}
-      {swatches.length < 6 && (
-        <div className="relative">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              data-wedding-mutating="true"
-              onClick={() => setPickerOpen((prev) => !prev)}
-              aria-label="Pick custom dress code color"
-              aria-expanded={pickerOpen}
-              className="tahoe-touch-target relative h-9 px-2.5 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] inline-flex items-center gap-1.5 cursor-pointer shrink-0 hover:border-slate-400 dark:hover:border-slate-500 transition"
-            >
-              <span
-                className="w-4 h-4 rounded-md border border-black/15 dark:border-white/25 shrink-0"
-                style={{ backgroundColor: validHex }}
-              />
-              <Palette className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-            </button>
-            <input
-              type="text"
-              value={customLabel}
-              onChange={(e) => setCustomLabel(e.target.value)}
-              placeholder="Custom shade (e.g. Pastel Peach)"
-              className={`${WEDDING_SLATE_INPUT_CLASS} flex-1`}
-            />
-            <button
-              type="button"
-              data-wedding-mutating="true"
-              onClick={() => {
-                const label = customLabel.trim() || validHex;
-                addSwatch({ label, hex: validHex });
-                setCustomLabel('');
-                setPickerOpen(false);
-              }}
-              className="tahoe-touch-target relative h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add</span>
-            </button>
-          </div>
-
-          {pickerOpen && (
-            <div className="absolute left-0 top-11 z-40 w-64 rounded-2xl bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/14 shadow-xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                  Swatch &amp; Hex
-                </span>
-                <span
-                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums ${
-                    wcagOk
-                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-amber-500/14 text-amber-800 dark:text-amber-300'
-                  }`}
-                >
-                  {contrastWhite.toFixed(1)}:1 {wcagOk ? 'AA Pass' : 'Low vs White'}
-                </span>
-              </div>
-              <div className="grid grid-cols-6 gap-1.5">
-                {SWATCH_PICKER_OPTIONS.map((hex) => {
-                  const active = validHex.toUpperCase() === hex.toUpperCase();
-                  return (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() => setCustomHex(hex)}
-                      aria-label={`Select color ${hex}`}
-                      className={`h-7 rounded-lg border flex items-center justify-center cursor-pointer transition ${
-                        active
-                          ? 'ring-2 ring-teal-500 border-white dark:border-zinc-900'
-                          : 'border-black/15 dark:border-white/20 hover:scale-105'
-                      }`}
-                      style={{ backgroundColor: hex }}
-                    >
-                      {active && <Check className="w-3 h-3 text-white drop-shadow" />}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={customHex}
-                  onChange={(e) => setCustomHex(e.target.value)}
-                  maxLength={7}
-                  placeholder="#0F766E"
-                  aria-label="Hex color code"
-                  className={`${WEDDING_SLATE_INPUT_CLASS} font-mono uppercase`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setPickerOpen(false)}
-                  className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer shrink-0"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-          )}
+      {/* Compact 9×3 grid of basic colors + metallics (hover reveals name; click toggles) */}
+      <div className="rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] p-2">
+        <div className="grid grid-cols-9 gap-1.5" role="group" aria-label="Dress code color palette">
+          {DRESS_CODE_SWATCH_PALETTE.map((preset) => {
+            const isSelected = findSwatchIndex(preset) >= 0;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                data-wedding-mutating="true"
+                data-tahoe-tooltip={preset.label}
+                data-tahoe-always="true"
+                aria-label={
+                  isSelected
+                    ? `${preset.label} selected — click to remove`
+                    : `Select ${preset.label}`
+                }
+                aria-pressed={isSelected}
+                onClick={() => togglePreset(preset)}
+                className={`relative h-7 w-full rounded-[7px] border flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-[1.07] active:scale-[0.95] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white focus-visible:ring-offset-1 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#17181b] ${
+                  isSelected
+                    ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-1 ring-offset-white dark:ring-offset-[#17181b] border-transparent'
+                    : preset.isLight
+                      ? 'border-slate-300/90 dark:border-white/25'
+                      : 'border-black/20 dark:border-white/20'
+                }`}
+                style={getDressSwatchSurfaceStyle(preset)}
+              >
+                {isSelected && (
+                  <Check
+                    aria-hidden="true"
+                    className={`pointer-events-none w-3.5 h-3.5 stroke-[2.6] ${
+                      preset.isLight
+                        ? 'text-slate-950'
+                        : 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
-      )}
+        {limitNotice && (
+          <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            Up to 6 colors — click any selected color to remove one first.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

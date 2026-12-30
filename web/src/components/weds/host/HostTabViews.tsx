@@ -26,6 +26,10 @@ import {
   Users,
 } from 'lucide-react';
 import { cleanDigits } from '../shared/consumerHelpers';
+import {
+  getDressSwatchSurfaceStyle,
+  resolveBasicDressSwatch,
+} from '../planner/WeddingFormControls';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import {
   HostAccordionCard,
@@ -1916,7 +1920,7 @@ export const HostEventsTab = React.memo(function HostEventsTab({
                   const safeMapUrl = /^https?:\/\//i.test(rawMapUrl) ? rawMapUrl : '';
                   const dressCode = String(c.dressCode || '').trim();
                   const swatches = Array.isArray(c.dressColorSwatches)
-                    ? c.dressColorSwatches.filter((s: any) => s && s.hex)
+                    ? c.dressColorSwatches.filter((s: any) => s && (s.hex || s.label))
                     : [];
                   const stats = getCeremonyGuestStats(c, households);
 
@@ -1984,14 +1988,17 @@ export const HostEventsTab = React.memo(function HostEventsTab({
                                 {dressCode && <span className="break-words">{dressCode}</span>}
                                 {swatches.length > 0 && (
                                   <span className="inline-flex items-center gap-1 shrink-0">
-                                    {swatches.slice(0, 5).map((sw: any, i: number) => (
-                                      <span
-                                        key={`${cid}-sw-${i}`}
-                                        title={sw.label || sw.hex}
-                                        className="w-3.5 h-3.5 rounded-full border border-black/15"
-                                        style={{ backgroundColor: String(sw.hex) }}
-                                      />
-                                    ))}
+                                    {swatches.slice(0, 5).map((sw: any, i: number) => {
+                                      const resolved = resolveBasicDressSwatch(sw, i);
+                                      return (
+                                        <span
+                                          key={`${cid}-sw-${i}`}
+                                          title={resolved.label}
+                                          className="w-3.5 h-3.5 rounded-full border border-black/15"
+                                          style={getDressSwatchSurfaceStyle(resolved)}
+                                        />
+                                      );
+                                    })}
                                   </span>
                                 )}
                               </div>

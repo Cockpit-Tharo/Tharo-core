@@ -238,42 +238,46 @@ export interface AttireColorSwatch {
 }
 
 const KEYWORD_SWATCH_MAP: Array<{ match: RegExp; swatch: AttireColorSwatch }> = [
-  { match: /marigold|haldi|yellow|mustard|turmeric|citrus|saffron/i, swatch: { name: 'Marigold', hex: '#EAB308' } },
-  { match: /emerald|green|mehendi|henna|phulkari/i, swatch: { name: 'Emerald', hex: '#0F766E' } },
-  { match: /sage|botanical|olive|eucalyptus|mint/i, swatch: { name: 'Sage', hex: '#6B8E78' } },
-  { match: /crimson|red|sindoor|maroon|benarasi|panetar|paithani/i, swatch: { name: 'Sindoor', hex: '#9F1239' } },
-  { match: /gold|zari|champagne|kasavu|brass|gota/i, swatch: { name: 'Champagne Gold', hex: '#C6973F' } },
-  { match: /ivory|white|cream|alabaster|pearl|linen/i, swatch: { name: 'Ivory', hex: '#F4EFE6' } },
-  { match: /blush|pink|rose|pastel|floral|bandhani/i, swatch: { name: 'Rose Blush', hex: '#E18AA2' } },
-  { match: /midnight|black|obsidian|glam|cocktail|evening|velvet|western/i, swatch: { name: 'Midnight', hex: '#1E293B' } },
-  { match: /sapphire|royal|navy|blue/i, swatch: { name: 'Royal Sapphire', hex: '#1E3A8A' } },
+  { match: /marigold|haldi|yellow|mustard|turmeric|citrus|saffron/i, swatch: { name: 'Yellow', hex: '#FACC15' } },
+  { match: /emerald|green|mehendi|henna|phulkari/i, swatch: { name: 'Green', hex: '#15803D' } },
+  { match: /mint|pistachio/i, swatch: { name: 'Mint', hex: '#86EFAC' } },
+  { match: /olive|sage|botanical|eucalyptus/i, swatch: { name: 'Olive', hex: '#5A6E2A' } },
+  { match: /crimson|sindoor|red|panetar|paithani/i, swatch: { name: 'Red', hex: '#DC2626' } },
+  { match: /maroon|wine|benarasi|berry/i, swatch: { name: 'Maroon', hex: '#7F1D1D' } },
+  { match: /gold|zari|champagne|kasavu|brass|gota/i, swatch: { name: 'Gold', hex: '#D4AF37' } },
+  { match: /cream|ivory|white|alabaster|pearl|linen|beige/i, swatch: { name: 'Cream', hex: '#F6EFE2' } },
+  { match: /blush|pink|rose|floral|bandhani/i, swatch: { name: 'Pink', hex: '#EC4899' } },
+  { match: /peach|coral/i, swatch: { name: 'Peach', hex: '#FDBA74' } },
+  { match: /midnight|navy/i, swatch: { name: 'Navy Blue', hex: '#1E3A8A' } },
+  { match: /black|obsidian|glam|cocktail|evening|velvet|western/i, swatch: { name: 'Black', hex: '#171717' } },
+  { match: /sapphire|royal|blue/i, swatch: { name: 'Blue', hex: '#2563EB' } },
 ];
 
 const PHASE_FALLBACK_SWATCHES: Record<string, AttireColorSwatch[]> = {
   haldi: [
-    { name: 'Marigold', hex: '#F59E0B' },
-    { name: 'Ivory', hex: '#FAF6EE' },
-    { name: 'Saffron', hex: '#D97706' },
+    { name: 'Yellow', hex: '#FACC15' },
+    { name: 'Cream', hex: '#F6EFE2' },
+    { name: 'Orange', hex: '#F97316' },
   ],
   mehendi: [
-    { name: 'Emerald', hex: '#15803D' },
-    { name: 'Sage', hex: '#7C9A82' },
-    { name: 'Gota Gold', hex: '#C6973F' },
+    { name: 'Green', hex: '#15803D' },
+    { name: 'Mint', hex: '#86EFAC' },
+    { name: 'Gold', hex: '#D4AF37' },
   ],
   sangeet: [
-    { name: 'Midnight', hex: '#172554' },
-    { name: 'Champagne', hex: '#D4AF37' },
-    { name: 'Plum', hex: '#701A75' },
+    { name: 'Navy Blue', hex: '#1E3A8A' },
+    { name: 'Gold', hex: '#D4AF37' },
+    { name: 'Purple', hex: '#7E22CE' },
   ],
   pheras: [
-    { name: 'Sindoor', hex: '#9F1239' },
-    { name: 'Antique Gold', hex: '#B8860B' },
-    { name: 'Ivory Silk', hex: '#F7F1E5' },
+    { name: 'Red', hex: '#DC2626' },
+    { name: 'Gold', hex: '#D4AF37' },
+    { name: 'Cream', hex: '#F6EFE2' },
   ],
   reception: [
-    { name: 'Obsidian', hex: '#18181B' },
-    { name: 'Champagne Gold', hex: '#D4AF37' },
-    { name: 'Pearl', hex: '#F4F4F5' },
+    { name: 'Black', hex: '#171717' },
+    { name: 'Gold', hex: '#D4AF37' },
+    { name: 'White', hex: '#FFFFFF' },
   ],
 };
 
@@ -290,9 +294,9 @@ export function resolveAttireSwatches(dressCode?: string, phaseKey?: string): At
 
   const fallback =
     (phaseKey && PHASE_FALLBACK_SWATCHES[phaseKey.toLowerCase()]) || [
-      { name: 'Antique Gold', hex: '#C6973F' },
-      { name: 'Ivory', hex: '#F5F0E6' },
-      { name: 'Heritage Wine', hex: '#881337' },
+      { name: 'Gold', hex: '#D4AF37' },
+      { name: 'Cream', hex: '#F6EFE2' },
+      { name: 'Maroon', hex: '#7F1D1D' },
     ];
   for (const sw of fallback) {
     if (!found.some((f) => f.name === sw.name) && found.length < 3) {

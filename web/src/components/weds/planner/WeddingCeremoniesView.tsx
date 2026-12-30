@@ -78,7 +78,9 @@ import {
   WEDDING_SLATE_TEXTAREA_CLASS,
   WeddingDressSwatchesEditor,
   WeddingTahoeToggle,
+  getDressSwatchSurfaceStyle,
   pluralize,
+  resolveBasicDressSwatch,
 } from './WeddingFormControls';
 import {
   getCeremonyStatusLabel,
@@ -299,7 +301,7 @@ export function WeddingCeremoniesView({
   const [venueName, setVenueName] = useState('');
   const [wayfindingNote, setWayfindingNote] = useState('');
   const [backupVenueName, setBackupVenueName] = useState('');
-  const [dressCode, setDressCode] = useState('Marigold Yellows & Ivory');
+  const [dressCode, setDressCode] = useState('');
   const [dressColorSwatches, setDressColorSwatches] = useState<DressColorSwatchItem[]>([]);
   const [isPrivate, setIsPrivate] = useState(false);
   const [isSolemnRitual, setIsSolemnRitual] = useState(false);
@@ -698,11 +700,8 @@ export function WeddingCeremoniesView({
     setWayfindingNote('');
     setBackupVenueName('');
     setShowBackupVenue(false);
-    setDressCode('Marigold Yellows & Ivory');
-    setDressColorSwatches([
-      { label: 'Emerald', hex: '#0F766E' },
-      { label: 'Gold', hex: '#B45309' },
-    ]);
+    setDressCode('');
+    setDressColorSwatches([]);
     setIsPrivate(false);
     setIsSolemnRitual(false);
     setProgramNotes('');
@@ -746,11 +745,11 @@ export function WeddingCeremoniesView({
     setDressColorSwatches(
       Array.isArray(ceremony.dressColorSwatches)
         ? ceremony.dressColorSwatches
-            .filter((s: any) => s && s.hex)
-            .map((s: any, idx: number) => ({
-              label: String(s.label || `Shade ${idx + 1}`),
-              hex: String(s.hex),
-            }))
+            .filter((s: any) => s && (s.hex || s.label))
+            .map((s: any, idx: number) => {
+              const resolved = resolveBasicDressSwatch(s, idx);
+              return { label: resolved.label, hex: resolved.hex };
+            })
         : []
     );
     setIsPrivate(Boolean(ceremony.isPrivate));
@@ -1423,7 +1422,7 @@ export function WeddingCeremoniesView({
             type="text"
             value={dressCode}
             onChange={(e) => setDressCode(e.target.value)}
-            placeholder="Marigold Yellows & Ivory"
+            placeholder="e.g. Yellow & Cream"
             className={WEDDING_SLATE_INPUT_CLASS}
           />
         </label>
@@ -2320,14 +2319,18 @@ export function WeddingCeremoniesView({
                                   </p>
                                   {Array.isArray(c.dressColorSwatches) && c.dressColorSwatches.length > 0 ? (
                                     <div className="flex items-center justify-center gap-1 mt-1">
-                                      {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => (
-                                        <span
-                                          key={`${sw.hex}-${sIdx}`}
-                                          data-tahoe-tooltip={sw.label || sw.hex}
-                                          className="w-3.5 h-3.5 rounded-full border border-black/15"
-                                          style={{ backgroundColor: sw.hex }}
-                                        />
-                                      ))}
+                                      {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => {
+                                        const resolved = resolveBasicDressSwatch(sw, sIdx);
+                                        return (
+                                          <span
+                                            key={`${resolved.hex}-${sIdx}`}
+                                            data-tahoe-tooltip={resolved.label}
+                                            data-tahoe-always="true"
+                                            className="w-3.5 h-3.5 rounded-full border border-black/15 dark:border-white/25"
+                                            style={getDressSwatchSurfaceStyle(resolved)}
+                                          />
+                                        );
+                                      })}
                                     </div>
                                   ) : (
                                     <div className="flex justify-center">
@@ -2423,14 +2426,18 @@ export function WeddingCeremoniesView({
                               </p>
                               {Array.isArray(c.dressColorSwatches) && c.dressColorSwatches.length > 0 ? (
                                 <div className="flex items-center gap-1">
-                                  {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => (
-                                    <span
-                                      key={`${sw.hex}-${sIdx}`}
-                                      data-tahoe-tooltip={sw.label || sw.hex}
-                                      className="w-3.5 h-3.5 rounded-full border border-black/15"
-                                      style={{ backgroundColor: sw.hex }}
-                                    />
-                                  ))}
+                                  {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => {
+                                    const resolved = resolveBasicDressSwatch(sw, sIdx);
+                                    return (
+                                      <span
+                                        key={`${resolved.hex}-${sIdx}`}
+                                        data-tahoe-tooltip={resolved.label}
+                                        data-tahoe-always="true"
+                                        className="w-3.5 h-3.5 rounded-full border border-black/15 dark:border-white/25"
+                                        style={getDressSwatchSurfaceStyle(resolved)}
+                                      />
+                                    );
+                                  })}
                                 </div>
                               ) : (
                                 <CeremonyAttireSwatches dressCode={c.dressCode} phaseKey={c.phaseKey} />
@@ -2872,15 +2879,21 @@ export function WeddingCeremoniesView({
                         Attire Color Swatches
                       </span>
                       <div className="flex flex-wrap gap-1.5">
-                        {viewCer.dressColorSwatches.map((sw: any, idx: number) => (
-                          <span
-                            key={`${sw.hex}-${idx}`}
-                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#14151a] text-[11px] font-medium text-slate-700 dark:text-zinc-200"
-                          >
-                            <span className="w-2.5 h-2.5 rounded-full border border-black/15" style={{ backgroundColor: sw.hex }} />
-                            <span>{sw.label || sw.hex}</span>
-                          </span>
-                        ))}
+                        {viewCer.dressColorSwatches.map((sw: any, idx: number) => {
+                          const resolved = resolveBasicDressSwatch(sw, idx);
+                          return (
+                            <span
+                              key={`${resolved.hex}-${idx}`}
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#14151a] text-[11px] font-medium text-slate-700 dark:text-zinc-200"
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-black/15 dark:border-white/25"
+                                style={getDressSwatchSurfaceStyle(resolved)}
+                              />
+                              <span>{resolved.label}</span>
+                            </span>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
