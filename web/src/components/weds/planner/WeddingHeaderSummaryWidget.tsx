@@ -15,6 +15,8 @@ import {
 
 export type WeddingHeaderWidgetSectionKey = 'households' | 'rooms' | 'pickups' | 'contacts';
 
+export const WEDDING_HEADER_WIDGET_VISIBILITY_EVENT = 'tharo:wedding-header-widget-visibility';
+
 export interface WeddingHeaderSegment {
   id: string;
   label: string;
@@ -65,13 +67,22 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
 
   useEffect(() => {
     setMenuOpen(false);
+    let initialVisible = true;
     try {
       const saved = window.localStorage.getItem(getStorageKey(sectionKey));
-      setIsVisible(saved !== 'false');
+      initialVisible = saved !== 'false';
     } catch {
-      setIsVisible(true);
+      initialVisible = true;
     }
+    setIsVisible(initialVisible);
     setHydrated(true);
+    try {
+      window.dispatchEvent(
+        new CustomEvent(WEDDING_HEADER_WIDGET_VISIBILITY_EVENT, {
+          detail: { sectionKey, visible: initialVisible },
+        })
+      );
+    } catch {}
   }, [sectionKey]);
 
   const setVisibility = useCallback(
@@ -83,6 +94,13 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
       } catch {
         // Ignore storage restrictions
       }
+      try {
+        window.dispatchEvent(
+          new CustomEvent(WEDDING_HEADER_WIDGET_VISIBILITY_EVENT, {
+            detail: { sectionKey, visible: next },
+          })
+        );
+      } catch {}
     },
     [sectionKey]
   );

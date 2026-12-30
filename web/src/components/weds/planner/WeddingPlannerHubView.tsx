@@ -32,6 +32,7 @@ import { WeddingHostPortalTab } from './WeddingHostPortalTab';
 import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
 import { WeddingContactsView } from './WeddingContactsView';
 import { WeddingFlipClock } from './WeddingFlipClock';
+import { WEDDING_HEADER_WIDGET_VISIBILITY_EVENT } from './WeddingHeaderSummaryWidget';
 import {
   doesHouseholdNeedRoom,
   isPickupBatchCompleted,
@@ -151,6 +152,32 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const dashboardHeaderRef = useRef<HTMLElement>(null);
   const [dashboardHeaderHeight, setDashboardHeaderHeight] = useState(78);
   const [subHeaderWidgetSlot, setSubHeaderWidgetSlot] = useState<HTMLDivElement | null>(null);
+  const [subHeaderWidgetVisible, setSubHeaderWidgetVisible] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!['contacts', 'households', 'rooms', 'pickups'].includes(currentSubTab)) {
+      setSubHeaderWidgetVisible(false);
+      return;
+    }
+    try {
+      const saved = window.localStorage.getItem(
+        `tharo_wedding_header_widget_visible_${currentSubTab}`
+      );
+      setSubHeaderWidgetVisible(saved !== 'false');
+    } catch {
+      setSubHeaderWidgetVisible(true);
+    }
+    const onVisibilityChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ sectionKey?: string; visible?: boolean }>)?.detail;
+      if (detail?.sectionKey === currentSubTab && typeof detail.visible === 'boolean') {
+        setSubHeaderWidgetVisible(detail.visible);
+      }
+    };
+    window.addEventListener(WEDDING_HEADER_WIDGET_VISIBILITY_EVENT, onVisibilityChange);
+    return () =>
+      window.removeEventListener(WEDDING_HEADER_WIDGET_VISIBILITY_EVENT, onVisibilityChange);
+  }, [currentSubTab]);
 
   const [host, setHost] = useState<string>(hostProp || '');
   const [bootstrapping, setBootstrapping] = useState(true);
@@ -1327,6 +1354,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   }, [activeWedding]);
 
   const moduleMeta = MODULE_META[currentSubTab] || MODULE_META.dashboard;
+  const isHeaderWidgetExpanded =
+    ['contacts', 'households', 'rooms', 'pickups'].includes(currentSubTab) &&
+    (currentSubTab === 'contacts' || Boolean(activeWedding)) &&
+    subHeaderWidgetVisible;
   const openIssuesList = useMemo(
     () =>
       guestIssues.filter(
@@ -1403,7 +1434,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           className={
             currentSubTab === 'dashboard'
               ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 salon-tahoe-header flex flex-col @[700px]/wedhub:flex-row @[700px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
-              : 'px-3 sm:px-5 lg:px-6 pt-2.5 sm:pt-3 pb-2 bg-transparent flex flex-col @[780px]/wedhub:flex-row @[780px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0 overflow-visible'
+              : 'px-3 sm:px-5 pt-3 pb-0 bg-transparent flex flex-col @[780px]/wedhub:flex-row @[780px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0 overflow-visible'
           }
         >
           {/* Left: Greeting Hero on Dashboard, Active Module Identity on Sub-Modules */}
@@ -1411,7 +1442,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             className={
               currentSubTab === 'dashboard'
                 ? 'flex items-start justify-between gap-2 min-w-0 flex-1 py-0.5'
-                : 'flex items-start justify-between gap-2 min-w-0 flex-1 py-0.5'
+                : 'flex items-center justify-between gap-2 min-w-0 flex-1 py-0'
             }
           >
             {currentSubTab === 'dashboard' ? (
@@ -1509,7 +1540,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <h1
-                    className={`${weddingDisplayFont.className} text-[19px] sm:text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words`}
+                    className={`${weddingDisplayFont.className} ${
+                      isHeaderWidgetExpanded
+                        ? 'text-[22px] sm:text-[27px] lg:text-[30px] leading-[1.12] tracking-[-0.025em]'
+                        : 'text-[19px] sm:text-[22px] leading-tight tracking-tight'
+                    } font-semibold text-slate-900 dark:text-white whitespace-normal break-words transition-[font-size,line-height,letter-spacing] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none`}
                   >
                     {moduleMeta.title}
                   </h1>
@@ -1520,7 +1555,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   )}
                 </div>
                 <p
-                  className={`${weddingBodyFont.className} hidden sm:block text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words`}
+                  className={`${weddingBodyFont.className} hidden sm:block ${
+                    isHeaderWidgetExpanded
+                      ? 'text-[13px] sm:text-[14.5px] lg:text-[15px] mt-1 leading-snug'
+                      : 'text-xs sm:text-[13px] mt-0.5'
+                  } font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words transition-[font-size,margin] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none`}
                 >
                   {moduleMeta.subtitle}
                 </p>
@@ -1556,7 +1595,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           <div
             className={
               currentSubTab !== 'dashboard'
-                ? `flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-2.5 sm:pt-3 ${
+                ? `flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-3 ${
                     !standaloneMode ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-4'
                   } space-y-3 lg:space-y-0 scrollbar-none`
                 : `flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 ${
