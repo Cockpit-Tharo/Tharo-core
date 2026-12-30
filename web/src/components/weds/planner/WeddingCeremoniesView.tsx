@@ -1446,7 +1446,6 @@ export function WeddingCeremoniesView({
             placeholder="Marigold Yellows & Ivory"
             className={WEDDING_SLATE_INPUT_CLASS}
           />
-          />
         </label>
       ),
     },
