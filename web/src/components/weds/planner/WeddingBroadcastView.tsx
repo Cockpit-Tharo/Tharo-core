@@ -30,8 +30,6 @@ import { normalizeCampaignStatusLabel } from '../shared/weddingStatusCanonical';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
-import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
@@ -135,19 +133,6 @@ const VARIABLE_CHIPS = [
   '{{portal_link}}',
 ];
 
-const BROADCAST_WIDGETS_KEY = 'tharo_wedding_broadcast_widgets_visible';
-const BROADCAST_WIDGETS_EVENT = 'tharo-wedding-broadcast-widgets-change';
-
-const subscribeBroadcastWidgets = (cb: () => void) => {
-  if (typeof window === 'undefined') return () => {};
-  window.addEventListener('storage', cb);
-  window.addEventListener(BROADCAST_WIDGETS_EVENT, cb);
-  return () => {
-    window.removeEventListener('storage', cb);
-    window.removeEventListener(BROADCAST_WIDGETS_EVENT, cb);
-  };
-};
-
 export function WeddingBroadcastView({
   isReadOnly = false,
   initialTemplateBody,
@@ -169,27 +154,6 @@ export function WeddingBroadcastView({
   const households = externalHouseholds ?? bundle.households;
   const groups = externalGroups ?? bundle.groups;
   const loading = embedded ? false : bundle.loading;
-
-  const showKpiStored = useSyncExternalStore(
-    subscribeBroadcastWidgets,
-    () => {
-      try {
-        return window.localStorage.getItem(BROADCAST_WIDGETS_KEY) !== 'false';
-      } catch {
-        return true;
-      }
-    },
-    () => true
-  );
-  const showKpiWidgets = externalShowKpiWidgets ?? showKpiStored;
-
-  const toggleKpiWidgets = () => {
-    const next = !showKpiStored;
-    try {
-      window.localStorage.setItem(BROADCAST_WIDGETS_KEY, String(next));
-      window.dispatchEvent(new Event(BROADCAST_WIDGETS_EVENT));
-    } catch {}
-  };
 
   const [viewMode, setViewMode] = useState<'pipeline' | 'composer'>(
     initialTemplateBody ? 'composer' : 'pipeline'
@@ -425,7 +389,7 @@ export function WeddingBroadcastView({
     viewMode: pipelineLayout === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: filterController.isRightDocked,
-    hasKpiRow: showKpiWidgets,
+    hasKpiRow: false,
     tableRowHeight: 58,
     gridCardHeight: 195,
     mobileCardHeight: 158,
@@ -770,72 +734,6 @@ export function WeddingBroadcastView({
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden gap-3">
       {viewMode === 'pipeline' ? (
         <>
-          <SalonKpiStrip visible={showKpiWidgets} columns={4}>
-            <SalonKpiCard
-              label="Reachable Families"
-              value={households.length}
-              subtext="E.164 WhatsApp numbers"
-              tone="teal"
-              isActive={pipelineTab === 'all'}
-              onClick={() => {
-                setPipelineTab('all');
-                setPage(1);
-              }}
-              microVisual={
-                <MicroGradientRing
-                  pct={households.length > 0 ? 100 : 0}
-                  tone="teal"
-                  sizePx={36}
-                />
-              }
-            />
-            <SalonKpiCard
-              label="Saved Segments"
-              value={groups.length}
-              subtext="Wedding guest cohorts"
-              tone="blue"
-              isActive={pipelineTab === 'groups'}
-              onClick={() => {
-                setPipelineTab((prev) => (prev === 'groups' ? 'all' : 'groups'));
-                setPage(1);
-              }}
-            />
-            <SalonKpiCard
-              label="Dispatched Runs"
-              value={campaignLogs.length}
-              subtext={wedding?.isDemo ? 'Demo sandbox safe' : 'WhatsApp Cloud API'}
-              tone="amber"
-              isActive={pipelineTab === 'sent'}
-              onClick={() => {
-                setPipelineTab((prev) => (prev === 'sent' ? 'all' : 'sent'));
-                setPage(1);
-              }}
-              bottomVisual={(() => {
-                const total = campaignLogs.length + groups.length || 1;
-                const sentPct = Math.round((campaignLogs.length / total) * 100);
-                const grpPct = Math.max(0, 100 - sentPct);
-                return (
-                  <MicroProportionalTrack
-                    segments={
-                      campaignLogs.length + groups.length > 0
-                        ? [
-                            { label: 'Delivered', pct: sentPct, tone: 'teal' },
-                            { label: 'Segments', pct: grpPct, tone: 'blue' },
-                          ]
-                        : [{ label: 'Empty', pct: 0, tone: 'teal' }]
-                    }
-                  />
-                );
-              })()}
-            />
-            <SalonKpiCard
-              label="Active Sender"
-              value={senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
-              subtext={eSignApproved ? 'Host E-Sign Approved' : 'E-Sign pending'}
-              tone="teal"
-            />
-          </SalonKpiStrip>
-
           <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
             <SalonAdaptiveFilterDrawer
               mode={filterController.mode}
@@ -2056,17 +1954,6 @@ export function WeddingBroadcastView({
               className="h-8 w-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-          )}
-          {viewMode === 'pipeline' && (
-            <button
-              type="button"
-              onClick={toggleKpiWidgets}
-              className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}</span>
-              {showKpiWidgets ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
           )}
         </div>

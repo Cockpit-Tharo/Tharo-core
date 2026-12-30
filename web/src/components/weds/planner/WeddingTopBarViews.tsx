@@ -44,14 +44,12 @@ import {
 } from 'lucide-react';
 import type { Tenant } from '@/types';
 import { launchMetaEmbeddedSignupV5 } from '@/lib/metaEmbeddedSignup';
-import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import { buildWeddingAbsoluteUrl, copyTextSafe } from '@/weds/lib/routing';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { TahoeSwitch, TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
 import { IPhone18ProFrame } from '@/components/weds/themes/IPhone18ProFrame';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
-import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
@@ -257,7 +255,7 @@ export function WeddingTemplatesView({
     viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: filterController.isRightDocked,
-    hasKpiRow: showKpiRow,
+    hasKpiRow: false,
     tableRowHeight: 60,
     gridCardHeight: 248,
     mobileCardHeight: 210,
@@ -528,72 +526,6 @@ export function WeddingTemplatesView({
           />
         ) : (
         <>
-        <SalonKpiStrip visible={showKpiRow} columns={4}>
-          <SalonKpiCard
-            label="Meta Approved"
-            value={approvedCount}
-            subtext={`${pluralize(templates.length, 'wedding template')} synced`}
-            tone="teal"
-            isActive={statusFilter === 'APPROVED'}
-            onClick={() => {
-              setStatusFilter((prev) => (prev === 'APPROVED' ? 'ALL' : 'APPROVED'));
-              setPage(1);
-            }}
-            microVisual={
-              <MicroGradientRing
-                pct={templates.length > 0 ? Math.round((approvedCount / templates.length) * 100) : 0}
-                tone="teal"
-                sizePx={36}
-              />
-            }
-          />
-          <SalonKpiCard
-            label="Template Mix"
-            value={`${utilityCount + authCount} / ${marketingCount}`}
-            subtext="Hospitality updates vs. Invites"
-            tone="blue"
-            isActive={category !== 'ALL'}
-            onClick={() => {
-              setCategory((prev) => (prev === 'UTILITY' ? 'MARKETING' : prev === 'MARKETING' ? 'ALL' : 'UTILITY'));
-              setPage(1);
-            }}
-            bottomVisual={(() => {
-              const total = templates.length || 1;
-              const hospPct = Math.round(((utilityCount + authCount) / total) * 100);
-              const invPct = Math.max(0, 100 - hospPct);
-              return (
-                <MicroProportionalTrack
-                  segments={
-                    templates.length > 0
-                      ? [
-                          { label: 'Hospitality', pct: hospPct, tone: 'blue' },
-                          { label: 'Invite', pct: invPct, tone: 'amber' },
-                        ]
-                      : [{ label: 'Empty', pct: 0, tone: 'blue' }]
-                  }
-                />
-              );
-            })()}
-          />
-          <SalonKpiCard
-            label="Custom Drafts"
-            value={customCount}
-            subtext="Studio customized message copy"
-            tone="blue"
-            isActive={statusFilter === 'DRAFT'}
-            onClick={() => {
-              setStatusFilter((prev) => (prev === 'DRAFT' ? 'ALL' : 'DRAFT'));
-              setPage(1);
-            }}
-          />
-          <SalonKpiCard
-            label="Active Sender"
-            value={senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
-            subtext={senderCfg.phoneNumber}
-            tone="amber"
-          />
-        </SalonKpiStrip>
-
         <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
@@ -2030,55 +1962,6 @@ export function WeddingConnectorsView({
         className="@container flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4"
       >
         <WeddingReadOnlyGuard isReadOnly={effectiveReadOnly}>
-        <SalonKpiStrip visible columns={4}>
-          <SalonKpiCard
-            label="Connectors Ready"
-            value={connectorCards.length}
-            subtext="WhatsApp, Webhooks, .ics & Vault"
-            tone="teal"
-            isActive={category === 'all'}
-            onClick={() => setCategory('all')}
-            microVisual={
-              <MicroGradientRing
-                pct={
-                  connectorCards.length > 0
-                    ? Math.round(
-                        (connectorCards.filter((c) => c.isActiveSender).length / connectorCards.length) *
-                          100
-                      )
-                    : 0
-                }
-                tone="teal"
-                sizePx={36}
-              />
-            }
-          />
-          <SalonKpiCard
-            label="Active Sender"
-            value={senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
-            subtext={senderCfg.mode === 'platform_shared' ? 'Shared instant line' : ownPhone || 'Own WABA line'}
-            tone="blue"
-            isActive={category === 'senders'}
-            onClick={() => setCategory((prev) => (prev === 'senders' ? 'all' : 'senders'))}
-          />
-          <SalonKpiCard
-            label="Live Sync Endpoints"
-            value={wedding?.subdomainSlug ? '2 / 2' : '1 / 2'}
-            subtext={wedding?.subdomainSlug ? 'Meta Webhook & Apple/Google .ics' : 'Meta Webhook ready · Add slug for .ics'}
-            tone="amber"
-            isActive={category === 'sync'}
-            onClick={() => setCategory((prev) => (prev === 'sync' ? 'all' : 'sync'))}
-          />
-          <SalonKpiCard
-            label="Vault & Audio Policy"
-            value={`${wedding?.idRetentionDays || 10}d ID`}
-            subtext="Zero-audio + auto-purge active"
-            tone="blue"
-            isActive={category === 'security'}
-            onClick={() => setCategory((prev) => (prev === 'security' ? 'all' : 'security'))}
-          />
-        </SalonKpiStrip>
-
         <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={connectorFilterController.mode}
