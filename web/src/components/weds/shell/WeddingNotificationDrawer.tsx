@@ -40,6 +40,7 @@ import {
   type NotificationGroup,
 } from './weddingNotificationGrouping';
 import styles from '@/components/notifications/NotificationDrawer.module.css';
+import weddingStyles from './WeddingNotificationDrawer.module.css';
 
 export interface WeddingNotificationDrawerProps {
   isOpen: boolean;
@@ -528,28 +529,21 @@ export function WeddingNotificationDrawer({
             aria-label="Notification Center"
             data-state="open"
             data-testid="notification-drawer"
-            initial={{ opacity: 0, scale: 0.92, y: -4 }}
+            initial={{ x: '115%' }}
             animate={{
-              opacity: 1,
-              scale: 1,
-              y: 0,
+              x: '0%',
               transition: {
-                scale: { type: 'spring', stiffness: 440, damping: 32, mass: 0.72 },
-                y: { type: 'spring', stiffness: 440, damping: 32, mass: 0.72 },
-                opacity: { duration: 0.14, ease: 'easeOut' },
+                duration: 0.28,
+                ease: [0.22, 1, 0.36, 1],
               },
             }}
             exit={{
-              opacity: 0,
-              scale: 0.92,
-              y: -4,
+              x: '115%',
               transition: {
-                scale: { duration: 0.18, ease: [0.32, 0.72, 0, 1] },
-                y: { duration: 0.18, ease: [0.32, 0.72, 0, 1] },
-                opacity: { duration: 0.14, ease: 'easeIn' },
+                duration: 0.22,
+                ease: [0.32, 0.72, 0, 1],
               },
             }}
-            style={{ transformOrigin: 'calc(100% - 26px) 24px' }}
             onTouchStart={(e) => {
               if (e.touches.length !== 1) {
                 drawerSwipeRef.current = null;
@@ -606,13 +600,13 @@ export function WeddingNotificationDrawer({
                 }
               }
             }}
-            className="fixed z-50 top-2 right-2 left-2 sm:top-1 sm:left-auto sm:right-1.5 sm:w-[392px] sm:max-w-[calc(100vw-0.75rem)] h-fit max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-0.5rem)] flex flex-col font-sans transform-gpu will-change-transform"
+            className={`${weddingStyles.weddingTrayRoot} fixed z-50 top-2 right-2 left-2 sm:top-1 sm:left-auto sm:right-1.5 sm:w-[392px] sm:max-w-[calc(100vw-0.75rem)] h-fit max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-0.5rem)] flex flex-col font-sans transform-gpu will-change-transform`}
           >
             {/* LAYER 1: Feathered, Ultra-Transparent Outer Glass Surface (Dissolves seamlessly at perimeter) */}
             <div
               aria-hidden="true"
               data-testid="notification-tray-glass"
-              className={`pointer-events-none absolute inset-0 sm:-top-1 sm:-right-1.5 sm:-bottom-3 sm:-left-3.5 rounded-[26px] sm:rounded-[34px] z-0 ${
+              className={`${weddingStyles.weddingTrayGlass} pointer-events-none absolute inset-0 sm:-top-1 sm:-right-1.5 sm:-bottom-3 sm:-left-3.5 rounded-[26px] sm:rounded-[34px] z-0 ${
                 isDarkMode ? styles.trayGlassDark : styles.trayGlassLight
               }`}
             />

@@ -1,0 +1,30 @@
+/*
+ * Wedding Notification Center — Compositor & Slide Optimization
+ *
+ * Scoped strictly to Wedding OS (.weddingTrayRoot) so Salon OS's shared
+ * NotificationDrawer.module.css remains untouched. Keeps Layer 1's outer glass
+ * blur active while removing redundant nested card/pill backdrop-filter passes
+ * that stall frame rates during horizontal slide-in/slide-out transitions.
+ */
+
+.weddingTrayRoot {
+  contain: layout style;
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.weddingTrayGlass {
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
+.weddingTrayRoot header *,
+.weddingTrayRoot [data-testid='notification-scroll-viewport'] * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
