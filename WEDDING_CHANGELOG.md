@@ -2586,3 +2586,21 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working, `--staged`, & `--range origin/develop..HEAD`): **PASS (`EXIT=0`)**.
   - `git diff --check origin/develop..HEAD`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 082 — 2026-12-31 — Refine `IPhone18ProFrame` Hardware Chassis from Figma Node `6204:9`
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Strictly inside `web/src/components/weds/themes/IPhone18ProFrame.tsx` and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, unrelated Wedding files, or `.agents/rules/**`.
+- **Source:** Figma MCP `get_design_context` + `get_metadata` on node `6204:9` (`iPhone 18 Pro Glacier`, `439x916`, `432x904` aluminum band, `402x874` OLED screen). All geometry/gradients extracted inline (0 external temporary Figma URLs, 0 extra repo asset files).
+- **Changes Delivered:**
+  - Replaced CSS `border-radius` phone shell with `ResizeObserver`-backed inline SVG hardware geometry using Figma's exact `cornerSmoothing=0.6` continuous superellipse cubic-Bezier coefficients (`r=76/70/68/63` concentric layers for Aluminum, Rim+Shading, Ceramic Shield Bezel, and OLED Screen cutout + hairline bezel seam).
+  - Reproduced Glacier Aluminum vertical metallic gradient, masked-then-blurred `#FBFEFF` specular band highlight, chamfer edge shade, 4-corner `#1E2836` radial vignettes + bottom gravity darkening, 4 antenna breaks, top-center curved speaker cutout, and Action/Volume+/Volume-/Power side hardware keys with vertical specular gradients (with compact-height button repositioning).
+  - Matched Figma `6204:9` Dynamic Island proportions (`94x36` at `top=14` on `402px` screen) with 5-layer TrueDepth camera optics (halo, ring, glint, coated optical glass, pupil), non-overlapping `shrink-0` iOS status bar (`9:41`, cellular, Wi-Fi, rounded capsule battery), `overscroll-contain` content slot, bottom Home Indicator, and light/Obsidian dark ambient drop shadows.
+  - Preserved 100% of `IPhone18ProFrame` export name and `IPhone18ProFrameProps` interface (zero breaking changes for callers).
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
+  - `git diff --check -- web/src/components/weds/themes/IPhone18ProFrame.tsx`: **PASS (`EXIT=0`)**.
