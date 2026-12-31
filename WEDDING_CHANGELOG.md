@@ -2362,3 +2362,18 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 068 — 2026-12-31 — Rooms Header Stacking Under Right Drawers & `[Refresh] -> [Swap Rooms] -> [Sheets & Exports ▾]` Order
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingRoomsView.tsx` (+ `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A, Zone 1B, `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  1. **Responsive Header Stacking Under Right Drawers (`WeddingRoomsView.tsx`):** Whenever Pipo AI, WhatsApp Split View, Guest Issues (`filterController.isPipoOpen`), an internal Rooms right inspector drawer (`filterController.isRightDocked || drawerMode !== null`), or narrow workspace widths (`< 980px`) are active, the `Rooms` summary widget moves cleanly to the top (`order-1`) and the Option 1B `Open Hospitality Desk Link` split pill stacks neatly underneath (`order-2`), giving the `Rooms & Keys` heading and description full horizontal room.
+  2. **Rooms Toolbar Action Order:** Reordered the trailing controls cleanly to `[Pagination] -> [↻ Refresh] -> [Swap Rooms] -> [Sheets & Exports ▾] -> [List | Grid | Atlas] -> [+ Add Room Range]`.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.

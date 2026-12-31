@@ -1512,79 +1512,97 @@ export function WeddingRoomsView({
     </div>
   );
 
+  const stackHeaderRightControls =
+    filterController.isPipoOpen ||
+    filterController.isRightDocked ||
+    drawerMode !== null ||
+    filterController.canvasWidth < 980;
+
   const headerWidgetContent = (
-    <div className="flex flex-wrap items-center justify-end gap-2.5 max-w-full">
-      {deskHeaderSplitPill}
-      <WeddingHeaderSummaryWidget
-        sectionKey="rooms"
-        portalTarget={undefined}
-        title="Rooms"
-        total={metrics.total}
-        subtitle={`${hotels.length} ${pluralize(hotels.length, 'property', 'properties')} · ${metrics.checkedInCount} checked in`}
-        isAllActive={statusFilter === 'all' && hamperFilter === 'all'}
-        onResetFilter={() => {
-          setHamperFilter('all');
-          setMaintenanceOnlyFilter(false);
-          setStatusFilter('all');
-          setCurrentPage(1);
-        }}
-        secondaryAction={
-          metrics.needsQueueCount > 0
-            ? {
-                label: 'Needs Room',
-                count: metrics.needsQueueCount,
-                tone: 'amber',
-                isActive: drawerMode === 'needs_queue',
-                onClick: () => setDrawerMode('needs_queue'),
-              }
-            : undefined
-        }
-        segments={[
-          {
-            id: 'allocated',
-            label: 'Allocated',
-            count: metrics.allocated,
-            tone: 'teal',
-            isActive: statusFilter === 'allocated' && hamperFilter === 'all',
-            onSelect: () => {
-              setHamperFilter('all');
-              setMaintenanceOnlyFilter(false);
-              setStatusFilter((s) => (s === 'allocated' ? 'all' : 'allocated'));
-              setCurrentPage(1);
+    <div
+      data-testid="rooms-header-right-controls"
+      data-stacked={stackHeaderRightControls ? 'true' : 'false'}
+      className={
+        stackHeaderRightControls
+          ? 'flex flex-col items-start @[780px]/wedhub:items-end gap-2 max-w-full'
+          : 'flex flex-wrap items-center justify-end gap-2.5 max-w-full'
+      }
+    >
+      <div className={stackHeaderRightControls ? 'order-2 max-w-full' : 'order-1 max-w-full'}>
+        {deskHeaderSplitPill}
+      </div>
+      <div className={stackHeaderRightControls ? 'order-1 max-w-full' : 'order-2 max-w-full'}>
+        <WeddingHeaderSummaryWidget
+          sectionKey="rooms"
+          portalTarget={undefined}
+          title="Rooms"
+          total={metrics.total}
+          subtitle={`${hotels.length} ${pluralize(hotels.length, 'property', 'properties')} · ${metrics.checkedInCount} checked in`}
+          isAllActive={statusFilter === 'all' && hamperFilter === 'all'}
+          onResetFilter={() => {
+            setHamperFilter('all');
+            setMaintenanceOnlyFilter(false);
+            setStatusFilter('all');
+            setCurrentPage(1);
+          }}
+          secondaryAction={
+            metrics.needsQueueCount > 0
+              ? {
+                  label: 'Needs Room',
+                  count: metrics.needsQueueCount,
+                  tone: 'amber',
+                  isActive: drawerMode === 'needs_queue',
+                  onClick: () => setDrawerMode('needs_queue'),
+                }
+              : undefined
+          }
+          segments={[
+            {
+              id: 'allocated',
+              label: 'Allocated',
+              count: metrics.allocated,
+              tone: 'teal',
+              isActive: statusFilter === 'allocated' && hamperFilter === 'all',
+              onSelect: () => {
+                setHamperFilter('all');
+                setMaintenanceOnlyFilter(false);
+                setStatusFilter((s) => (s === 'allocated' ? 'all' : 'allocated'));
+                setCurrentPage(1);
+              },
             },
-          },
-          {
-            id: 'available',
-            label: 'Available',
-            count: metrics.available,
-            tone: 'amber',
-            isActive: statusFilter === 'available' && hamperFilter === 'all',
-            onSelect: () => {
-              setHamperFilter('all');
-              setMaintenanceOnlyFilter(false);
-              setStatusFilter((s) => (s === 'available' ? 'all' : 'available'));
-              setCurrentPage(1);
+            {
+              id: 'available',
+              label: 'Available',
+              count: metrics.available,
+              tone: 'amber',
+              isActive: statusFilter === 'available' && hamperFilter === 'all',
+              onSelect: () => {
+                setHamperFilter('all');
+                setMaintenanceOnlyFilter(false);
+                setStatusFilter((s) => (s === 'available' ? 'all' : 'available'));
+                setCurrentPage(1);
+              },
             },
-          },
-          ...(metrics.maintenance > 0
-            ? [
-                {
-                  id: 'maintenance',
-                  label: 'Maintenance',
-                  count: metrics.maintenance,
-                  tone: 'rose' as const,
-                  isActive: statusFilter === 'maintenance' && hamperFilter === 'all',
-                  onSelect: () => {
-                    setHamperFilter('all');
-                    setMaintenanceOnlyFilter(false);
-                    setStatusFilter((s) => (s === 'maintenance' ? 'all' : 'maintenance'));
-                    setCurrentPage(1);
+            ...(metrics.maintenance > 0
+              ? [
+                  {
+                    id: 'maintenance',
+                    label: 'Maintenance',
+                    count: metrics.maintenance,
+                    tone: 'rose' as const,
+                    isActive: statusFilter === 'maintenance' && hamperFilter === 'all',
+                    onSelect: () => {
+                      setHamperFilter('all');
+                      setMaintenanceOnlyFilter(false);
+                      setStatusFilter((s) => (s === 'maintenance' ? 'all' : 'maintenance'));
+                      setCurrentPage(1);
+                    },
                   },
-                },
-              ]
-            : []),
-        ]}
-      />
+                ]
+              : []),
+          ]}
+        />
+      </div>
     </div>
   );
 
@@ -1902,6 +1920,25 @@ export function WeddingRoomsView({
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
               />
+              <SalonToolbarIconButton
+                icon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      isRefreshing || localRefreshing ? 'animate-spin' : ''
+                    }`}
+                  />
+                }
+                label="Refresh rooms"
+                title="Refresh rooms"
+                onClick={async () => {
+                  setLocalRefreshing(true);
+                  try {
+                    await Promise.resolve(onRefresh());
+                  } finally {
+                    setLocalRefreshing(false);
+                  }
+                }}
+              />
               {!isReadOnly && rooms.length >= 2 && (
                 <button
                   type="button"
@@ -1930,25 +1967,6 @@ export function WeddingRoomsView({
                   </span>
                 </button>
               )}
-              <SalonToolbarIconButton
-                icon={
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${
-                      isRefreshing || localRefreshing ? 'animate-spin' : ''
-                    }`}
-                  />
-                }
-                label="Refresh rooms"
-                title="Refresh rooms"
-                onClick={async () => {
-                  setLocalRefreshing(true);
-                  try {
-                    await Promise.resolve(onRefresh());
-                  } finally {
-                    setLocalRefreshing(false);
-                  }
-                }}
-              />
               <button
                 ref={sheetsMenuBtnRef}
                 type="button"
