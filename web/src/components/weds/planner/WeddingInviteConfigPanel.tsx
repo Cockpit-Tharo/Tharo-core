@@ -812,6 +812,9 @@ export function WeddingInviteConfigPanel({
         hotelCheckOutHour: co.hour,
         hotelCheckOutMinute: co.minute,
         hotelCheckoutNote: String(rsvpConfig?.hotelCheckoutNote || '').trim(),
+        askHotelStay: rsvpConfig?.askHotelStay !== false,
+        askPickupNeed: rsvpConfig?.askPickupNeed !== false,
+        allowTicketUploadInRsvp: rsvpConfig?.allowTicketUploadInRsvp !== false,
       };
 
       const clampedGroups = groups.map((t, idx) => ({
@@ -1630,6 +1633,43 @@ export function WeddingInviteConfigPanel({
                             : 'Optional polite note shown on the invite'
                         }
                         className={WEDDING_SLATE_INPUT_CLASS}
+                      />
+                    )}
+                  </div>
+                  <div className="py-3">
+                    <InsetSwitchRow
+                      disabled={isReadOnly}
+                      checked={rsvpConfig?.askHotelStay !== false}
+                      onChange={(v) =>
+                        setRsvpConfig((prev: any) => ({ ...prev, askHotelStay: v }))
+                      }
+                      label="Ask Hotel Stay Preference"
+                      description="Asks outstation & eligible families if they need hotel accommodation."
+                    />
+                  </div>
+
+                  <div className="py-3 space-y-2.5">
+                    <InsetSwitchRow
+                      disabled={isReadOnly}
+                      checked={rsvpConfig?.askPickupNeed !== false}
+                      onChange={(v) =>
+                        setRsvpConfig((prev: any) => ({ ...prev, askPickupNeed: v }))
+                      }
+                      label="Ask Airport / Station Pickup"
+                      description="Collects arrival pickup need & flight/train timings inside RSVP."
+                    />
+                    {rsvpConfig?.askPickupNeed !== false && (
+                      <InsetSwitchRow
+                        disabled={isReadOnly}
+                        checked={rsvpConfig?.allowTicketUploadInRsvp !== false}
+                        onChange={(v) =>
+                          setRsvpConfig((prev: any) => ({
+                            ...prev,
+                            allowTicketUploadInRsvp: v,
+                          }))
+                        }
+                        label="Allow Ticket Image / PDF Upload in Invite"
+                        description="Lets guests upload ticket PDFs/screenshots in the invitation for auto-fill OCR."
                       />
                     )}
                   </div>

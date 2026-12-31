@@ -2093,7 +2093,7 @@ export function WeddingContactsView({
                       onClick={() => void handleCommitImport()}
                       className="w-full min-h-[44px] sm:min-h-[36px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
-                      Save {pluralize(stagedImport.validRows, 'Contact')} to Phonebook
+                      Save {stagedImport.validRows} {pluralize(stagedImport.validRows, 'Contact')} to Phonebook
                     </button>
                   </div>
                 </div>
@@ -2107,7 +2107,11 @@ export function WeddingContactsView({
               blocks={promoteBlocks}
               onSubmit={handlePromoteSelected}
               onCancel={() => setDrawerMode(null)}
-              submitLabel={busy ? 'Promoting' : `Promote ${pluralize(selectedIds.length, 'Contact')}`}
+              submitLabel={
+                busy
+                  ? 'Promoting'
+                  : `Promote ${selectedIds.length} ${pluralize(selectedIds.length, 'Contact')}`
+              }
               isSubmitting={busy}
               bodyClassName="px-4 py-2"
               footerClassName="!bg-transparent !border-t-0 px-4 py-3"

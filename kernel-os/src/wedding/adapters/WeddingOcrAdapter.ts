@@ -619,7 +619,7 @@ function assertSupportedOcrInput(input: WeddingOcrClassifyInput): string {
     throw err;
   }
   if (mime === 'image/jpg') return 'image/jpeg';
-  if (['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(mime)) return mime;
+  if (['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain'].includes(mime)) return mime;
   const err: any = new Error(`Unsupported document type for OCR: ${mime || 'unknown'}`);
   err.status = 415;
   throw err;
@@ -686,12 +686,16 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
                 role: 'user',
                 parts: [
                   { text: promptText },
-                  {
-                    inlineData: {
-                      mimeType: normalizedMime,
-                      data: input.buffer.toString('base64'),
-                    },
-                  },
+                  normalizedMime === 'text/plain'
+                    ? {
+                        text: `GUEST WHATSAPP TRAVEL MESSAGE:\n${input.buffer.toString('utf8').slice(0, 2000)}`,
+                      }
+                    : {
+                        inlineData: {
+                          mimeType: normalizedMime,
+                          data: input.buffer.toString('base64'),
+                        },
+                      },
                 ],
               },
             ],

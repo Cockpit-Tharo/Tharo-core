@@ -298,6 +298,9 @@ export interface IWeddingRsvpConfig {
   requireIdProofForOutstation?: boolean;
   hidePrivateVenuesUntilRsvp?: boolean;
   functionGroupsConfigured?: boolean;
+  askHotelStay?: boolean;
+  askPickupNeed?: boolean;
+  allowTicketUploadInRsvp?: boolean;
   allowPlusOneRequests?: boolean;
   allowMaybeRsvp?: boolean;
   allowDanceOptIn?: boolean;

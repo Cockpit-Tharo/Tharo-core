@@ -15,7 +15,7 @@ export type TenantVertical =
   | 'general';
 export type TenantBillingStatus = 'active' | 'past_due' | 'cancelled';
 export type TenantSubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'cancelled' | 'paused';
-export type TenantSubscriptionProvider = 'cashfree' | 'razorpay' | 'stripe' | 'manual';
+export type TenantSubscriptionProvider = 'cashfree' | 'razorpay' | 'stripe' | 'manual' | 'coupon_comp';
 
 export type CoexHistorySyncStatus =
   | 'not_requested'
@@ -636,7 +636,7 @@ const TenantSchema = new Schema<ITenant>({
   },
   subscriptionProvider: {
     type: String,
-    enum: ['cashfree', 'razorpay', 'stripe', 'manual']
+    enum: ['cashfree', 'razorpay', 'stripe', 'manual', 'coupon_comp']
   },
   subscriptionExternalId: { type: String, trim: true },
   metaBusinessPortfolioId: { type: String, trim: true },

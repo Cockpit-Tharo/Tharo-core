@@ -811,30 +811,8 @@ async function main() {
         }),
       ]);
 
-      const briefRes = await httpJson(
-        baseUrl,
-        'POST',
-        `/planner/weddings/${weddingId}/crew-passes/${String(airportPassOut.pass._id)}/send-briefing`,
-        { Cookie: plannerCookie },
-        { pin: '2468' }
-      );
-      assert.equal(briefRes.status, 200);
-      assert.equal(briefRes.data.sent, true);
-      assert.ok(String(briefRes.data.waMeUrl).includes('wa.me/'));
-
-      const airToken = airportPassOut.pass.passToken;
-      const gateToken = gatePassOut.pass.passToken;
-
-      // [RETIRED-PHASE-1] crewOfflineRoutes unmounted in Phase 1 (backup/moments-future-scope)
-      const gateForbiddenPing = await httpJson(
-        baseUrl,
-        'POST',
-        `/crew/${gateToken}/arrivals/${String(hhBride._id)}/driver-waiting`,
-        {},
-        { pin: '1357', driverName: 'Denied Driver' }
-      );
-      assert.equal(gateForbiddenPing.status, 404, 'Retired crew driver-waiting route must remain 404');
-      console.log('[RETIRED-PHASE-1] Suite 21v Section 10 /crew/:token driver-waiting & sync skipped (crewOfflineRoutes retired).');
+      // [RETIRED-PHASE-1] Planner /crew-passes send-briefing & crewOfflineRoutes unmounted
+      console.log('[RETIRED-PHASE-1] Suite 21v Section 10 planner /crew-passes briefing & /crew/:token skipped.');
 
       // 11. Table QR Post-Upload Gallery Opt-In — [RETIRED-PHASE-1] unmounted in Phase 1
       const qrTokenRes = await httpJson(

@@ -38,7 +38,9 @@ export interface FrontendRsvpFieldPolicy {
   cribToggleEnabled: boolean;
   showAccessibility: boolean;
   showStayNeeded: boolean;
+  showPickupNeed: boolean;
   showTravelArrival: boolean;
+  allowTicketUploadInRsvp: boolean;
   requireIdProofForOutstation: boolean;
   maskSensitiveIds: boolean;
   hidePrivateVenuesUntilRsvp: boolean;
@@ -77,10 +79,18 @@ export function resolveFrontendRsvpFieldPolicy(
   const isLocal = String(household?.guestOrigin || 'outstation').toLowerCase() === 'local';
   const groupVis = matchedGroup?.questionVisibility || null;
 
+  const stayEnabledGlobally = cfg.askHotelStay !== false;
+  const pickupEnabledGlobally = cfg.askPickupNeed !== false;
+
   const showStayNeeded =
-    groupVis?.showStayNeeded !== undefined ? Boolean(groupVis.showStayNeeded) : !isLocal;
-  const showTravelArrival =
-    groupVis?.showTravelArrival !== undefined ? Boolean(groupVis.showTravelArrival) : !isLocal;
+    stayEnabledGlobally &&
+    (groupVis?.showStayNeeded !== undefined ? Boolean(groupVis.showStayNeeded) : !isLocal);
+  const showPickupNeed =
+    pickupEnabledGlobally &&
+    (groupVis?.showTravelArrival !== undefined ? Boolean(groupVis.showTravelArrival) : !isLocal);
+  const showTravelArrival = showPickupNeed;
+  const allowTicketUploadInRsvp =
+    cfg.allowTicketUploadInRsvp !== false && showPickupNeed;
   const showAccessibility =
     groupVis?.showAccessibility !== undefined ? Boolean(groupVis.showAccessibility) : true;
   const requireIdProofForOutstation = Boolean(cfg.requireIdProofForOutstation) && !isLocal;
@@ -136,7 +146,9 @@ export function resolveFrontendRsvpFieldPolicy(
     cribToggleEnabled: cfg.cribToggleEnabled !== false && showAccessibility,
     showAccessibility,
     showStayNeeded,
+    showPickupNeed,
     showTravelArrival,
+    allowTicketUploadInRsvp,
     requireIdProofForOutstation,
     maskSensitiveIds: wedding?.maskSensitiveIds !== false,
     hidePrivateVenuesUntilRsvp: Boolean(cfg.hidePrivateVenuesUntilRsvp),

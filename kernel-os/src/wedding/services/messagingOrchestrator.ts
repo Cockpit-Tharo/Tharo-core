@@ -991,6 +991,7 @@ export async function queueCustomGroupDispatch(input: {
   ceremonyId?: string;
   ceremonyGateMode?: CeremonyGateMode;
   scheduledFor?: Date;
+  autoStage?: MessageJobAutoStage;
 }) {
   const wedding = await getWeddingModelDef().findOne({
     _id: input.weddingId,
@@ -1026,7 +1027,7 @@ export async function queueCustomGroupDispatch(input: {
       recipientName: t.recipientName,
       idempotencyKey: `${input.weddingId}:${t.householdId}:${t.memberId || t.phoneE164}:${input.campaignId}`,
       triggerType: 'manual_custom',
-      autoStage: 'custom_group',
+      autoStage: input.autoStage || 'custom_group',
       templateCategory: t.isWithin24hWindow ? 'service_24h' : 'utility_template',
       templateName: t.isWithin24hWindow ? undefined : 'tharo_wedding_custom_utility_v1',
       resolvedBody: t.renderedMessage,
@@ -3338,4 +3339,242 @@ export async function triggerVendorSnapshotDispatch(input: {
 
   await dispatchDueWeddingMessageJobs(5, String(wedding._id)).catch(() => null);
   return { jobId: String(job._id), target: input.target, preview: bodyText, linkUrl };
+}
+
+/**
+ * Unified Wedding OS WABA Reminder & Driver Dispatch Preview / Send (`Pickups & Vehicles`).
+ * Dispatches strictly through the planner's configured Wedding OS WABA number with
+ * 24h free-window optimization, opt-out exclusion, declined exclusion, and honest fallback metadata.
+ */
+export async function previewOrDispatchPickupWaba(input: {
+  agencyId: string;
+  weddingId: string;
+  mode: 'travel_reminder' | 'driver_card';
+  direction?: 'arrival' | 'departure';
+  batchId?: string;
+  householdIds?: string[];
+  customMessage?: string;
+  send: boolean;
+}) {
+  const [Wedding, Agency, Household, TravelBatch] = [
+    getWeddingModelDef(),
+    getWeddingAgencyModel(),
+    getHouseholdModel(),
+    getTravelBatchModel(),
+  ];
+  const [wedding, agency] = await Promise.all([
+    Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId }).lean(),
+    Agency.findById(input.agencyId).lean(),
+  ]);
+  if (!wedding) {
+    const err: any = new Error('Wedding not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const effectiveWaba = resolveEffectiveWabaForWedding(agency, wedding);
+  const wabaConnected = Boolean(
+    effectiveWaba.connectionStatus === 'connected' &&
+      effectiveWaba.phoneNumberId &&
+      (effectiveWaba.accessToken || wedding.isDemo)
+  );
+  const venueTz = (wedding as any).venueTimezone || 'Asia/Kolkata';
+  const dirLabel = input.direction === 'departure' ? 'return airport/station drop-off' : 'airport/station pickup';
+
+  let targetHouseholdIds: string[] = [];
+  let messageTemplate = String(input.customMessage || '').trim();
+  let campaignTitle = 'Travel Details Reminder';
+  let autoStage: MessageJobAutoStage = 'travel_nudge';
+
+  if (input.mode === 'driver_card') {
+    if (!input.batchId || !Types.ObjectId.isValid(input.batchId)) {
+      const err: any = new Error('Valid vehicle ID is required.');
+      err.status = 400;
+      throw err;
+    }
+    const batch = await TravelBatch.findOne({
+      _id: input.batchId,
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+    }).lean();
+    if (!batch) {
+      const err: any = new Error('Vehicle not found.');
+      err.status = 404;
+      throw err;
+    }
+    const rawIds: string[] = Array.from(
+      new Set((batch.memberStops || []).map((s: any) => String(s.householdId)).filter(Boolean))
+    );
+    targetHouseholdIds =
+      Array.isArray(input.householdIds) && input.householdIds.length > 0
+        ? rawIds.filter((id) => input.householdIds!.map(String).includes(id))
+        : rawIds;
+
+    if (!messageTemplate) {
+      const driverStr =
+        batch.driverName && !/^unassigned/i.test(batch.driverName)
+          ? `${batch.driverName}${batch.driverPhoneE164 ? ` (${batch.driverPhoneE164})` : ''}`
+          : 'Chauffeur (to be confirmed)';
+      const vehicleDesc = [batch.vehicleLabel || batch.batchLabel, batch.vehiclePlate]
+        .filter(Boolean)
+        .join(' · ');
+      let timeText = '';
+      if (batch.windowStart) {
+        try {
+          timeText = new Intl.DateTimeFormat('en-IN', {
+            timeZone: venueTz,
+            day: '2-digit',
+            month: 'short',
+            hour: 'numeric',
+            minute: '2-digit',
+            hour12: true,
+          }).format(new Date(batch.windowStart));
+        } catch {
+          timeText = '';
+        }
+      }
+      messageTemplate = [
+        `{{greeting}} Here are your ${batch.direction === 'departure' ? 'drop-off' : 'pickup'} vehicle details:`,
+        `Vehicle: ${vehicleDesc}`,
+        `Driver: ${driverStr}`,
+        `Pickup Point: ${batch.pickupGate || 'Main Arrival Gate'}`,
+        timeText ? `Scheduled Time: ${timeText} (${venueTz})` : '',
+        `View stay & itinerary anytime: {{portal_link}}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
+    campaignTitle = `Driver Card · ${batch.vehicleLabel || batch.batchLabel}`;
+    autoStage = 'custom_group';
+  } else {
+    const queryFilter: Record<string, any> = {
+      weddingId: wedding._id,
+      agencyId: input.agencyId,
+    };
+    if (Array.isArray(input.householdIds) && input.householdIds.length > 0) {
+      queryFilter._id = {
+        $in: input.householdIds.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id)),
+      };
+    }
+    const candidates = await Household.find(queryFilter)
+      .select('_id rsvpStatus needsPickup whatsappOptOut members.travelLegs')
+      .lean();
+    const { normalizeNeedsPickup, normalizeRsvpStatus } = await import('../utils/weddingStatusCanonical');
+    const explicitSelection = Array.isArray(input.householdIds) && input.householdIds.length > 0;
+    const dirTarget = input.direction === 'departure' ? 'departure' : 'arrival';
+    targetHouseholdIds = candidates
+      .filter((hh: any) => {
+        if (normalizeRsvpStatus(hh.rsvpStatus) === 'declined') return false;
+        const np = normalizeNeedsPickup(hh.needsPickup);
+        if (!explicitSelection && (np === 'self_arranged' || np === 'not_needed')) return false;
+        if (explicitSelection) return true;
+        const hasDirLeg = (hh.members || []).some((m: any) =>
+          (m.travelLegs || []).some(
+            (l: any) => (l.direction || 'arrival') === dirTarget && Boolean(l.arrivalTime || l.departureTime)
+          )
+        );
+        return !hasDirLeg && np === 'yes';
+      })
+      .map((hh: any) => String(hh._id));
+
+    if (!messageTemplate) {
+      messageTemplate =
+        `{{greeting}} We are finalizing your ${dirLabel}. ` +
+        `Please share your flight or train timing (or simply reply here with your ticket PDF/photo): {{portal_link}}`;
+    }
+  }
+
+  if (targetHouseholdIds.length === 0) {
+    return {
+      wabaConnected,
+      isDemo: Boolean(wedding.isDemo),
+      senderLabel: effectiveWaba.label,
+      senderPhoneDisplay: effectiveWaba.displayPhoneNumber || '',
+      senderMode: effectiveWaba.senderMode,
+      totalRecipients: 0,
+      householdCount: 0,
+      free24hCount: 0,
+      utilityTemplateCount: 0,
+      skippedOptOutCount: 0,
+      queuedCount: 0,
+      dedupedCount: 0,
+      dispatched: false,
+      messagePreview: messageTemplate,
+      samplePreviews: [],
+      targets: [],
+    };
+  }
+
+  const preview = await previewCustomGroupDispatch({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    audienceMode: 'household',
+    messageTemplate,
+    householdIds: targetHouseholdIds,
+  });
+
+  if (!input.send) {
+    return {
+      wabaConnected,
+      isDemo: Boolean(wedding.isDemo),
+      senderLabel: effectiveWaba.label,
+      senderPhoneDisplay: effectiveWaba.displayPhoneNumber || '',
+      senderMode: effectiveWaba.senderMode,
+      totalRecipients: preview.totalRecipients,
+      householdCount: preview.householdCount,
+      free24hCount: preview.free24hCount,
+      utilityTemplateCount: preview.utilityTemplateCount,
+      skippedOptOutCount: preview.skippedCounts.gate0,
+      queuedCount: 0,
+      dedupedCount: 0,
+      dispatched: false,
+      messagePreview: messageTemplate,
+      samplePreviews: preview.samplePreviews,
+      targets: preview.targets,
+    };
+  }
+
+  if (!wabaConnected) {
+    const err: any = new Error(
+      'Wedding OS WhatsApp Business number is not connected. Connect WABA under Connectors or use Quick Copy / Personal WhatsApp fallback.'
+    );
+    err.status = 409;
+    err.code = 'WABA_NOT_CONNECTED';
+    throw err;
+  }
+
+  const campaignId = `pickup_${input.mode}_${Date.now().toString(36)}_${generateUrlToken(3)}`;
+  const queueRes = await queueCustomGroupDispatch({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    campaignId,
+    campaignTitle,
+    pricingCategory: 'UTILITY',
+    audienceMode: 'household',
+    messageTemplate,
+    householdIds: targetHouseholdIds,
+    autoStage,
+  });
+
+  await dispatchDueWeddingMessageJobs(50, String(wedding._id)).catch(() => null);
+
+  return {
+    wabaConnected: true,
+    isDemo: Boolean(wedding.isDemo),
+    senderLabel: effectiveWaba.label,
+    senderPhoneDisplay: effectiveWaba.displayPhoneNumber || '',
+    senderMode: effectiveWaba.senderMode,
+    campaignId,
+    totalRecipients: preview.totalRecipients,
+    householdCount: preview.householdCount,
+    free24hCount: preview.free24hCount,
+    utilityTemplateCount: preview.utilityTemplateCount,
+    skippedOptOutCount: preview.skippedCounts.gate0,
+    queuedCount: queueRes.queuedCount,
+    dedupedCount: queueRes.dedupedCount,
+    dispatched: true,
+    messagePreview: messageTemplate,
+    samplePreviews: preview.samplePreviews,
+    targets: preview.targets,
+  };
 }

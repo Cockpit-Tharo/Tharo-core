@@ -13,10 +13,11 @@ import {
   ShieldCheck,
   Star,
   CheckCircle2,
-  Lock
+  Lock,
+  Tag,
 } from 'lucide-react';
 import { useBranch } from '@/context/BranchContext';
-import { getAuthToken } from '@/lib/api';
+import { apiClient, getAuthToken } from '@/lib/api';
 import { runCashfreeAddonCheckout } from '@/lib/cashfreeClient';
 
 interface UpgradePlanModalProps {
@@ -40,7 +41,87 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [couponValidating, setCouponValidating] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [appliedCouponsByPlan, setAppliedCouponsByPlan] = useState<
+    Record<
+      string,
+      {
+        code: string;
+        originalAmountInr: number;
+        discountInr: number;
+        finalAmountInr: number;
+        isFreeCouponActivation: boolean;
+      }
+    >
+  >({});
+  const [activeCouponCode, setActiveCouponCode] = useState<string | null>(null);
+
   if (!isOpen) return null;
+
+  const handleApplyCoupon = async () => {
+    const clean = couponInput.trim().replace(/\s+/g, '').toUpperCase();
+    if (!clean) return;
+    setCouponValidating(true);
+    setCouponError(null);
+
+    const targets = ['BASIC', 'PRO', 'ULTRA', 'CUSTOM'].filter(
+      (id) => planTier !== id && !(id === 'BASIC' && planTier === 'STARTER') && !(id === 'ULTRA' && planTier === 'ENTERPRISE')
+    );
+    const nextMap: typeof appliedCouponsByPlan = {};
+    let firstErr: string | null = null;
+
+    await Promise.all(
+      targets.map(async (planId) => {
+        try {
+          const res = await apiClient<{
+            coupon?: {
+              code: string;
+              originalAmountInr: number;
+              discountInr: number;
+              finalAmountInr: number;
+              isFreeCouponActivation: boolean;
+            };
+          }>('/api/saas/coupons/validate', {
+            method: 'POST',
+            body: JSON.stringify({
+              code: clean,
+              orderType: 'plan_upgrade',
+              vertical: activeVertical || 'salon',
+              planTier: planId.toLowerCase(),
+            }),
+          });
+          if (res?.coupon) {
+            nextMap[planId] = res.coupon;
+          }
+        } catch (err: unknown) {
+          if (!firstErr) {
+            firstErr = err instanceof Error ? err.message : 'Coupon cannot be applied.';
+          }
+        }
+      })
+    );
+
+    if (Object.keys(nextMap).length === 0) {
+      setAppliedCouponsByPlan({});
+      setActiveCouponCode(null);
+      setCouponError(firstErr || 'Coupon is not eligible for these upgrade plans.');
+    } else {
+      setAppliedCouponsByPlan(nextMap);
+      setActiveCouponCode(clean);
+      setCouponInput(clean);
+    }
+    setCouponValidating(false);
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCouponsByPlan({});
+    setActiveCouponCode(null);
+    setCouponInput('');
+    setCouponError(null);
+  };
 
   const handleUpgrade = async (plan: 'BASIC' | 'PRO' | 'ULTRA' | 'CUSTOM') => {
     setErrorMessage(null);
@@ -58,13 +139,15 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
         return;
       }
 
+      const couponForPlan = appliedCouponsByPlan[plan]?.code;
       const result = await runCashfreeAddonCheckout({
         orderType: 'plan_upgrade',
         planTier: plan.toLowerCase() as 'basic' | 'pro' | 'ultra' | 'custom',
+        ...(couponForPlan ? { couponCode: couponForPlan } : {}),
       });
 
       if (result.status === 'cancelled') {
-        setErrorMessage('Checkout cancelled — your current plan remains unchanged.');
+        setErrorMessage('Checkout cancelled: your current plan remains unchanged.');
         return;
       }
       if (result.status === 'pending') {
@@ -241,11 +324,76 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
         )}
 
         {/* Modal Body: Plans Side-by-Side Grid */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {/* Promo Coupon Strip */}
+          <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-[#161922] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            {!couponOpen && !activeCouponCode ? (
+              <button
+                type="button"
+                onClick={() => setCouponOpen(true)}
+                className="inline-flex items-center gap-1.5 font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
+              >
+                <Tag className="w-3.5 h-3.5" />
+                <span>Have a promo coupon code?</span>
+              </button>
+            ) : activeCouponCode ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                <div className="flex items-center gap-2">
+                  <Tag className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                    {activeCouponCode}
+                  </span>
+                  <span className="text-slate-600 dark:text-slate-300">
+                    applied to eligible plans below (standard renewal applies after first cycle).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRemoveCoupon}
+                  className="font-semibold text-slate-600 dark:text-slate-300 hover:underline cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 w-full">
+                <input
+                  type="text"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  placeholder="ENTER PROMO CODE"
+                  className="h-8 w-44 px-2.5 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#0e1015] font-mono text-xs uppercase"
+                />
+                <button
+                  type="button"
+                  disabled={couponValidating || couponInput.trim().length < 2}
+                  onClick={() => void handleApplyCoupon()}
+                  className="h-8 px-3 rounded-lg bg-[#008069] hover:bg-[#006c58] text-white font-semibold disabled:opacity-45 cursor-pointer"
+                >
+                  {couponValidating ? 'Checking...' : 'Apply'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCouponOpen(false);
+                    setCouponError(null);
+                  }}
+                  className="h-8 px-2 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+                {couponError && (
+                  <span className="text-rose-600 dark:text-rose-400 font-medium">{couponError}</span>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {PLANS.map((plan) => {
               const isCurrent = planTier === plan.id || planTier === plan.legacyId;
               const isHighlight = plan.highlight;
+              const planCoupon = appliedCouponsByPlan[plan.id];
 
               return (
                 <div
@@ -280,13 +428,31 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
                     </p>
 
                     {/* Price */}
-                    <div className="flex items-baseline gap-1 mb-4 pb-4 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
-                        {plan.price}
-                      </span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                        {plan.billing}
-                      </span>
+                    <div className="mb-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+                      {planCoupon ? (
+                        <div>
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-2xl sm:text-3xl font-extrabold text-[#008069] dark:text-emerald-400">
+                              ₹{planCoupon.finalAmountInr.toLocaleString('en-IN')}
+                            </span>
+                            <span className="text-xs text-slate-400 line-through">
+                              {plan.price}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                            Total due today ({planCoupon.code} applied)
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-baseline gap-1">
+                          <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
+                            {plan.price}
+                          </span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                            {plan.billing}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Key Branch Quota */}
@@ -333,7 +499,13 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
                             : 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
                         }`}
                       >
-                        <span>Switch to {plan.name}</span>
+                        <span>
+                          {planCoupon
+                            ? planCoupon.isFreeCouponActivation
+                              ? `Activate ${plan.name} (₹0)`
+                              : `Pay ₹${planCoupon.finalAmountInr.toLocaleString('en-IN')} for ${plan.name}`
+                            : `Switch to ${plan.name}`}
+                        </span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     )}

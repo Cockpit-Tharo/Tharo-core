@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { hqFetch } from '@/lib/hqApi';
+import HqCouponsTab from '@/components/hq/HqCouponsTab';
 
 interface BillingOverviewResponse {
   success?: boolean;
@@ -77,6 +78,10 @@ interface HqOrderRow {
   packId: string | null;
   credits: number | null;
   amountInr: number;
+  originalAmountInr?: number;
+  discountInr?: number;
+  couponCode?: string | null;
+  provider?: string;
   currency: string;
   status: 'pending' | 'paid' | 'failed';
   cfPaymentId: string | null;
@@ -191,7 +196,7 @@ export default function HqBillingAndWalletsPanel({
 }: {
   onNotice?: (msg: string) => void;
 }) {
-  const [subTab, setSubTab] = useState<'orders' | 'transactions' | 'balances'>('orders');
+  const [subTab, setSubTab] = useState<'orders' | 'transactions' | 'balances' | 'coupons'>('orders');
   const [daysWindow, setDaysWindow] = useState<7 | 30 | 90>(30);
   const [overview, setOverview] = useState<BillingOverviewResponse | null>(null);
   const [orders, setOrders] = useState<HqOrderRow[]>([]);
@@ -218,9 +223,9 @@ export default function HqBillingAndWalletsPanel({
       if (txTypeFilter !== 'all') txQs.set('type', txTypeFilter);
 
       const [ovRes, ordRes, txRes] = await Promise.all([
-        hqFetch<BillingOverviewResponse>(`/api/hq/billing/overview?days=${daysWindow}`),
-        hqFetch<{ orders?: HqOrderRow[] }>(`/api/hq/billing/orders?${orderQs.toString()}`),
-        hqFetch<{ transactions?: HqTxRow[] }>(`/api/hq/billing/transactions?${txQs.toString()}`),
+        hqFetch<BillingOverviewResponse>(`/billing/overview?days=${daysWindow}`),
+        hqFetch<{ orders?: HqOrderRow[] }>(`/billing/orders?${orderQs.toString()}`),
+        hqFetch<{ transactions?: HqTxRow[] }>(`/billing/transactions?${txQs.toString()}`),
       ]);
 
       if (ovRes.ok && ovRes.data) setOverview(ovRes.data);
@@ -241,7 +246,7 @@ export default function HqBillingAndWalletsPanel({
     setDrilldownLoading(true);
     try {
       const res = await hqFetch<WorkspaceDrilldownData>(
-        `/api/hq/workspaces/${encodeURIComponent(tenantId)}/wallet-ledger`
+        `/workspaces/${encodeURIComponent(tenantId)}/wallet-ledger`
       );
       if (res.ok && res.data?.workspace) {
         setDrilldown(res.data);
@@ -257,7 +262,7 @@ export default function HqBillingAndWalletsPanel({
     const lines: string[] = [];
     if (subTab === 'orders') {
       lines.push(
-        ['Order ID', 'Workspace', 'Vertical', 'Type', 'Plan/Pack', 'Amount INR', 'Status', 'Cashfree Payment ID', 'Owner', 'Created At']
+        ['Order ID', 'Workspace', 'Vertical', 'Type', 'Plan/Pack', 'Original INR', 'Coupon', 'Discount INR', 'Paid INR', 'Status', 'Payment ID', 'Owner', 'Created At']
           .map(csvSafe)
           .join(',')
       );
@@ -269,6 +274,9 @@ export default function HqBillingAndWalletsPanel({
             o.vertical,
             labelOrderType(o.orderType),
             o.packId || o.planTier,
+            o.originalAmountInr ?? o.amountInr,
+            o.couponCode || '',
+            o.discountInr || 0,
             o.amountInr,
             o.status,
             o.cfPaymentId || '',
@@ -465,6 +473,7 @@ export default function HqBillingAndWalletsPanel({
               { id: 'orders', label: `Cashfree Orders (${orders.length})` },
               { id: 'transactions', label: `Wallet Ledger (${transactions.length})` },
               { id: 'balances', label: `Workspace Balances (${overview?.workspaceBalances.length || 0})` },
+              { id: 'coupons', label: 'Promo Coupons' },
             ] as const
           ).map((t) => (
             <button
@@ -531,6 +540,9 @@ export default function HqBillingAndWalletsPanel({
         )}
       </div>
 
+      {/* Sub-Tab 4: SaaS Promo Coupons */}
+      {subTab === 'coupons' && <HqCouponsTab onNotice={onNotice} />}
+
       {/* Table 1: Cashfree Checkout Orders */}
       {subTab === 'orders' && (
         <div className="rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 overflow-hidden">
@@ -541,6 +553,7 @@ export default function HqBillingAndWalletsPanel({
                   <th className="py-2.5 px-3 text-left font-semibold">Order</th>
                   <th className="py-2.5 px-3 text-left font-semibold">Workspace</th>
                   <th className="py-2.5 px-3 text-center font-semibold">Type</th>
+                  <th className="py-2.5 px-3 text-center font-semibold">Coupon</th>
                   <th className="py-2.5 px-3 text-right font-semibold">Amount</th>
                   <th className="py-2.5 px-3 text-center font-semibold">Status</th>
                   <th className="py-2.5 px-3 text-right font-semibold">Date</th>
@@ -549,7 +562,7 @@ export default function HqBillingAndWalletsPanel({
               <tbody className="divide-y divide-black/[0.06] dark:divide-white/[0.06]">
                 {orders.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-[#5c6670] dark:text-[#9ca3af]">
+                    <td colSpan={7} className="py-10 text-center text-[#5c6670] dark:text-[#9ca3af]">
                       {loading ? 'Loading Cashfree orders...' : 'No Cashfree orders recorded yet.'}
                     </td>
                   </tr>
@@ -579,6 +592,22 @@ export default function HqBillingAndWalletsPanel({
                         <span className="px-2 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.06] text-[11px] font-medium">
                           {labelOrderType(o.orderType)}
                         </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        {o.couponCode ? (
+                          <div>
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 font-mono text-[11px] font-semibold">
+                              {o.couponCode}
+                            </span>
+                            {o.discountInr ? (
+                              <div className="text-[10.5px] text-[#5c6670] dark:text-[#9ca3af] tabular-nums">
+                                -{formatInr(o.discountInr)}
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="text-[#9ca3af]">-</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-semibold tabular-nums">
                         {formatInr(o.amountInr)}
