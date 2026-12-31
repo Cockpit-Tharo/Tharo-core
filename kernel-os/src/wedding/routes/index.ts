@@ -998,7 +998,7 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
             _id: { $in: assignedIds.map((id) => new Types.ObjectId(id)) },
             weddingId: ctx.wedding._id,
           })
-          .select('householdName earlyArrivalRequested lateCheckoutRequested members._id members.fullName members.ageGroup members.age members.dateOfBirth members.gender members.idDateOfBirth members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.idNumberEncrypted members.travelLegs')
+          .select('householdName earlyArrivalRequested lateCheckoutRequested wheelchairNeeded cribNeeded importantNotes members._id members.fullName members.ageGroup members.age members.dateOfBirth members.gender members.idDateOfBirth members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.idNumberEncrypted members.travelLegs')
           .lean()
       : [];
     const hhMap = new Map<string, any>();
@@ -1027,6 +1027,9 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
         hamperUpdatedAt: r.hamperUpdatedAt || null,
         earlyArrivalReserved: Boolean(r.earlyArrivalReserved || hh?.earlyArrivalRequested),
         lateCheckoutReserved: Boolean(r.lateCheckoutReserved || hh?.lateCheckoutRequested),
+        wheelchairNeeded: Boolean(hh?.wheelchairNeeded),
+        cribNeeded: Boolean(hh?.cribNeeded),
+        careNotes: hh?.importantNotes || '',
         checkInDate: r.checkInDate || ctx.wedding.startDate,
         checkOutDate: r.checkOutDate || ctx.wedding.endDate,
         householdName: hh?.householdName || null,
@@ -1071,6 +1074,20 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
       coupleNames: ctx.wedding.coupleNames,
       hotelName: ctx.link.hotelName,
       venueTimezone: ctx.wedding.venueTimezone || 'Asia/Kolkata',
+      hotelCheckInHour: Number.isFinite(Number(ctx.wedding.rsvpConfig?.hotelCheckInHour))
+        ? Number(ctx.wedding.rsvpConfig?.hotelCheckInHour)
+        : 14,
+      hotelCheckInMinute: Number.isFinite(Number(ctx.wedding.rsvpConfig?.hotelCheckInMinute))
+        ? Number(ctx.wedding.rsvpConfig?.hotelCheckInMinute)
+        : 0,
+      hotelCheckOutHour: Number.isFinite(Number(ctx.wedding.rsvpConfig?.hotelCheckOutHour))
+        ? Number(ctx.wedding.rsvpConfig?.hotelCheckOutHour)
+        : 11,
+      hotelCheckOutMinute: Number.isFinite(Number(ctx.wedding.rsvpConfig?.hotelCheckOutMinute))
+        ? Number(ctx.wedding.rsvpConfig?.hotelCheckOutMinute)
+        : 0,
+      hotelCheckoutNote: ctx.wedding.rsvpConfig?.hotelCheckoutNote || '',
+      helpdeskContacts: (ctx.wedding.helpdeskContacts || []).filter((c: any) => c?.enabled !== false),
       generatedAt: new Date().toISOString(),
       stats: {
         assignedRooms: rows.filter((r) => Boolean(r.householdName)).length,

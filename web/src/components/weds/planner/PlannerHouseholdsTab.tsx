@@ -3325,8 +3325,30 @@ export function PlannerHouseholdsTab({
                     />
                     {(selectedHousehold.songRequest ||
                       selectedHousehold.sangeetPerformanceOptIn ||
-                      selectedHousehold.declineBlessingNote) && (
+                      selectedHousehold.declineBlessingNote ||
+                      selectedHousehold.importantNotes ||
+                      selectedHousehold.wheelchairNeeded ||
+                      selectedHousehold.cribNeeded ||
+                      (selectedHousehold.customQuestionAnswers &&
+                        Object.keys(selectedHousehold.customQuestionAnswers).length > 0)) && (
                       <div className="rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 p-2.5 space-y-1 text-[11px]">
+                        {selectedHousehold.importantNotes && (
+                          <p className="text-slate-700 dark:text-zinc-200">
+                            <span className="font-semibold">Food Allergies / Notes:</span>{' '}
+                            {selectedHousehold.importantNotes}
+                          </p>
+                        )}
+                        {(selectedHousehold.wheelchairNeeded || selectedHousehold.cribNeeded) && (
+                          <p className="text-slate-700 dark:text-zinc-200">
+                            <span className="font-semibold">Care Needs:</span>{' '}
+                            {[
+                              selectedHousehold.wheelchairNeeded ? 'Wheelchair / Elder Care' : '',
+                              selectedHousehold.cribNeeded ? 'Baby Crib / High Chair' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
                         {selectedHousehold.songRequest && (
                           <p className="text-slate-700 dark:text-zinc-200">
                             <span className="font-semibold">Sangeet Song Request:</span>{' '}
@@ -3345,6 +3367,27 @@ export function PlannerHouseholdsTab({
                             {selectedHousehold.declineBlessingNote}
                           </p>
                         )}
+                        {selectedHousehold.customQuestionAnswers &&
+                          Object.entries(selectedHousehold.customQuestionAnswers)
+                            .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+                            .map(([k, v]) => {
+                              const qLabel =
+                                (Array.isArray(wedding?.rsvpConfig?.questions)
+                                  ? wedding.rsvpConfig.questions.find((q: any) => q.key === k)?.label
+                                  : undefined) || k.replace(/_/g, ' ');
+                              const displayVal = Array.isArray(v)
+                                ? v.join(', ')
+                                : typeof v === 'boolean'
+                                ? v
+                                  ? 'Yes'
+                                  : 'No'
+                                : String(v);
+                              return (
+                                <p key={k} className="text-slate-700 dark:text-zinc-200">
+                                  <span className="font-semibold">{qLabel}:</span> {displayVal}
+                                </p>
+                              );
+                            })}
                       </div>
                     )}
                   </div>
@@ -4037,7 +4080,7 @@ export function PlannerHouseholdsTab({
                                       className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline"
                                     >
                                       <ShieldCheck className="w-3 h-3" />
-                                      {m.idNumber
+                                      {wedding?.maskSensitiveIds === false && m.idNumber
                                         ? `${
                                             m.idDocumentType === 'pan'
                                               ? 'PAN'

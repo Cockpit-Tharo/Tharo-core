@@ -3,7 +3,13 @@ import { findWeddingFunctionGroupById, readHouseholdFunctionGroupId } from './fu
 
 export interface RsvpFieldPolicy {
   rsvpDeadline: string | null;
+  lockRsvpAfterDeadline: boolean;
+  askMeals: boolean;
+  mealQuestionLabel: string;
+  askFoodAllergies: boolean;
   allowMaybeRsvp: boolean;
+  collectDeclineBlessings: boolean;
+  livestreamUrl: string;
   dietaryOptions: Array<{
     key: string;
     label: string;
@@ -26,6 +32,13 @@ export interface RsvpFieldPolicy {
   showStayNeeded: boolean;
   showTravelArrival: boolean;
   requireIdProofForOutstation: boolean;
+  maskSensitiveIds: boolean;
+  hidePrivateVenuesUntilRsvp: boolean;
+  hotelCheckInHour: number;
+  hotelCheckInMinute: number;
+  hotelCheckOutHour: number;
+  hotelCheckOutMinute: number;
+  hotelCheckoutNote: string;
   questions: Array<{
     key: string;
     label: string;
@@ -36,9 +49,11 @@ export interface RsvpFieldPolicy {
     pageGroup: 'attendance' | 'dietary' | 'travel_stay';
     ceremonyIds?: string[];
     helperText?: string;
+    groupHeading?: string;
   }>;
-  giftPolicy: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
+  giftPolicy: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'registry' | 'custom';
   giftPolicyNote: string;
+  giftRegistryUrl: string;
 }
 
 /**
@@ -67,7 +82,13 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
 
   return {
     rsvpDeadline: effective.rsvpDeadline ? new Date(effective.rsvpDeadline).toISOString() : null,
+    lockRsvpAfterDeadline: Boolean(effective.lockRsvpAfterDeadline),
+    askMeals: effective.askMeals !== false,
+    mealQuestionLabel: String(effective.mealQuestionLabel || 'Meal & Dietary Preference'),
+    askFoodAllergies: effective.askFoodAllergies !== false,
     allowMaybeRsvp: effective.allowMaybeRsvp !== false,
+    collectDeclineBlessings: effective.collectDeclineBlessings !== false,
+    livestreamUrl: String(effective.livestreamUrl || ''),
     dietaryOptions: (effective.dietaryOptions || [])
       .filter((d: any) => d && d.enabled !== false)
       .sort((a: any, b: any) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
@@ -99,6 +120,21 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
     showStayNeeded,
     showTravelArrival,
     requireIdProofForOutstation,
+    maskSensitiveIds: wedding?.maskSensitiveIds !== false,
+    hidePrivateVenuesUntilRsvp: Boolean(effective.hidePrivateVenuesUntilRsvp),
+    hotelCheckInHour: Number.isFinite(Number(effective.hotelCheckInHour))
+      ? Number(effective.hotelCheckInHour)
+      : 14,
+    hotelCheckInMinute: Number.isFinite(Number(effective.hotelCheckInMinute))
+      ? Number(effective.hotelCheckInMinute)
+      : 0,
+    hotelCheckOutHour: Number.isFinite(Number(effective.hotelCheckOutHour))
+      ? Number(effective.hotelCheckOutHour)
+      : 11,
+    hotelCheckOutMinute: Number.isFinite(Number(effective.hotelCheckOutMinute))
+      ? Number(effective.hotelCheckOutMinute)
+      : 0,
+    hotelCheckoutNote: String(effective.hotelCheckoutNote || ''),
     questions: (effective.questions || [])
       .filter((q: any) => q && q.enabled !== false)
       .sort((a: any, b: any) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
@@ -112,8 +148,10 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
         pageGroup: q.pageGroup || 'attendance',
         ...(Array.isArray(q.ceremonyIds) ? { ceremonyIds: q.ceremonyIds.map(String) } : {}),
         ...(q.helperText ? { helperText: String(q.helperText) } : {}),
+        ...(q.groupHeading ? { groupHeading: String(q.groupHeading) } : {}),
       })),
     giftPolicy: (effective.giftPolicy || 'none') as RsvpFieldPolicy['giftPolicy'],
     giftPolicyNote: String(effective.giftPolicyNote || ''),
+    giftRegistryUrl: String(effective.giftRegistryUrl || ''),
   };
 }

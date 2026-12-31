@@ -141,7 +141,13 @@ export function GuestMyInfoSheet({
   const isLocal = isLocalGuestOrigin(household);
   const showRoomSection = policy.showStayNeeded || publishedRooms.length > 0;
   const showTravelSection = policy.showTravelArrival;
-  const showIdProofControls = !isLocal || policy.requireIdProofForOutstation;
+  const showIdProofControls = !isLocal && policy.requireIdProofForOutstation;
+  const isDeadlineLocked = Boolean(
+    policy.lockRsvpAfterDeadline &&
+      policy.rsvpDeadline &&
+      !Number.isNaN(new Date(policy.rsvpDeadline).getTime()) &&
+      Date.now() > new Date(policy.rsvpDeadline).getTime()
+  );
 
   const hasExplicitDietaryPolicy = Array.isArray(wedding?.rsvpConfig?.dietaryOptions);
   const mealTagOptions: string[] = useMemo(() => {
@@ -163,6 +169,16 @@ export function GuestMyInfoSheet({
     Record<string, { status: 'attending' | 'pending' | 'declined'; mealTag: string; beverageChoice: string; ceremonyIds: string[] }>
   >({});
   const [danceOptIn, setDanceOptIn] = useState(false);
+  const [allergyNote, setAllergyNote] = useState<string>(() =>
+    String(household?.importantNotes || '')
+  );
+  const [songRequestText, setSongRequestText] = useState<string>(() =>
+    String(household?.songRequest || '')
+  );
+  const [wheelchairReq, setWheelchairReq] = useState<boolean>(() =>
+    Boolean(household?.wheelchairNeeded)
+  );
+  const [cribReq, setCribReq] = useState<boolean>(() => Boolean(household?.cribNeeded));
   const [savingRsvp, setSavingRsvp] = useState(false);
 
   // Request +1 extra seat inline state
@@ -352,6 +368,10 @@ export function GuestMyInfoSheet({
         body: JSON.stringify({
           mode: anyAttending ? 'attending' : anyPending ? 'preserve' : 'declined',
           sangeetPerformanceOptIn: allowDanceOptIn ? danceOptIn : undefined,
+          ...(policy.askFoodAllergies ? { importantNotes: allergyNote.trim() } : {}),
+          ...(policy.songRequestEnabled ? { songRequest: songRequestText.trim() } : {}),
+          ...(policy.wheelchairToggleEnabled ? { wheelchairNeeded: wheelchairReq } : {}),
+          ...(policy.cribToggleEnabled ? { cribNeeded: cribReq } : {}),
           memberUpdates: members.map((m) => {
             const mId = String(m._id);
             const draft = memberDraft[mId] || {
@@ -1246,7 +1266,105 @@ export function GuestMyInfoSheet({
             </button>
           )}
 
-          {!isReadOnlyPreview && members.length > 0 && (
+          {policy.askFoodAllergies && !isReadOnlyPreview && (
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                Food Allergies / Dietary Notes (Optional)
+              </span>
+              <textarea
+                rows={2}
+                value={allergyNote}
+                onChange={(e) => setAllergyNote(e.target.value)}
+                placeholder="e.g. Nut allergy, no garlic, lactose-free..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-base md:text-xs text-[color:var(--wed-ink)]"
+              />
+            </label>
+          )}
+
+          {(policy.wheelchairToggleEnabled || policy.cribToggleEnabled) && !isReadOnlyPreview && (
+            <div className="flex flex-wrap gap-2">
+              {policy.wheelchairToggleEnabled && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={wheelchairReq}
+                  onClick={() => setWheelchairReq((v) => !v)}
+                  className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
+                    wheelchairReq
+                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                      : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                  }`}
+                >
+                  Wheelchair Needed
+                </button>
+              )}
+              {policy.cribToggleEnabled && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={cribReq}
+                  onClick={() => setCribReq((v) => !v)}
+                  className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
+                    cribReq
+                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                      : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                  }`}
+                >
+                  Baby Crib Needed
+                </button>
+              )}
+            </div>
+          )}
+
+          {policy.songRequestEnabled && !isReadOnlyPreview && (
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                DJ Song Request (Optional)
+              </span>
+              <input
+                type="text"
+                value={songRequestText}
+                onChange={(e) => setSongRequestText(e.target.value)}
+                placeholder="Track or artist"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-base md:text-xs text-[color:var(--wed-ink)]"
+              />
+            </label>
+          )}
+
+          {isDeadlineLocked && (
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+              RSVP edits are locked after the deadline. Please reach out to the wedding helpdesk for changes.
+            </div>
+          )}
+
+          {policy.giftPolicy !== 'none' && (
+            <div className="rounded-2xl bg-[color:var(--wed-bg)]/80 border border-[color:var(--wed-accent)]/20 px-3.5 py-2.5 text-xs text-[color:var(--wed-ink)] space-y-1">
+              <p className="font-semibold">
+                {policy.giftPolicy === 'blessings_only'
+                  ? 'Your blessings are the greatest gift'
+                  : policy.giftPolicy === 'no_boxed_gifts'
+                  ? 'No boxed gifts, please'
+                  : policy.giftPolicy === 'registry'
+                  ? policy.giftPolicyNote || 'Gift Registry'
+                  : policy.giftPolicyNote || 'Gift Policy'}
+              </p>
+              {policy.giftPolicy !== 'custom' && policy.giftPolicy !== 'registry' && policy.giftPolicyNote && (
+                <p className="text-[color:var(--wed-muted-ink)]">{policy.giftPolicyNote}</p>
+              )}
+              {policy.giftPolicy === 'registry' && policy.giftRegistryUrl && (
+                <a
+                  href={policy.giftRegistryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block font-semibold text-[color:var(--wed-primary)] underline"
+                >
+                  Open Registry Link
+                </a>
+              )}
+            </div>
+          )}
+
+          {!isReadOnlyPreview && members.length > 0 && !isDeadlineLocked && (
             <button
               type="button"
               disabled={savingRsvp}
@@ -1451,6 +1569,11 @@ export function GuestMyInfoSheet({
                     {t('label_checkout_colon')}: {checkOutDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckOutHour ?? 11, wedding?.rsvpConfig?.hotelCheckOutMinute ?? 0)})
                   </span>
                 </div>
+                {policy.hotelCheckoutNote && (
+                  <p className="text-[11px] text-[color:var(--wed-muted-ink)] pt-0.5">
+                    {policy.hotelCheckoutNote}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 p-3.5 space-y-1.5">

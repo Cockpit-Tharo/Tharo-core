@@ -113,7 +113,7 @@ export function buildHospitalityEntries(
 
   const extraContacts: any[] = Array.isArray(wedding.helpdeskContacts) ? wedding.helpdeskContacts : [];
   for (const c of extraContacts) {
-    if (!c?.phoneE164) continue;
+    if (!c?.phoneE164 || c?.enabled === false) continue;
     const cat: HospitalityDirectoryEntry['category'] =
       c.category === 'hotel_desk'
         ? 'hotel'

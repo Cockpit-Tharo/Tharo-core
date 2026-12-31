@@ -226,7 +226,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
     const households = await getHouseholdModel()
       .find(householdSideQuery)
       .select(
-        'householdName salutation side guestOrigin city customTags isIndividualGuest needsRoom needsPickup whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest importantNotes wheelchairNeeded cribNeeded stayNeeded beverageSelections hamperStatus hamperTier hamperNotes hamperUpdatedAt functionGroupId inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag accessibilityNeeds gateCheckedInAt roomIds familyInviteCode ticketAttachments members._id members.fullName members.salutation members.isPrimary members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.invitedCeremonyIds members.dietaryTags members.accessibilityTags members.ceremonyRsvps members.travelLegs members.idDocKey'
+        'householdName salutation side guestOrigin city customTags isIndividualGuest needsRoom needsPickup whatsappOptOut sangeetPerformanceOptIn sangeetPerformanceNote earlyArrivalRequested lateCheckoutRequested songRequest importantNotes wheelchairNeeded cribNeeded stayNeeded beverageSelections customQuestionAnswers hamperStatus hamperTier hamperNotes hamperUpdatedAt functionGroupId inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag accessibilityNeeds gateCheckedInAt roomIds familyInviteCode ticketAttachments members._id members.fullName members.salutation members.isPrimary members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.invitedCeremonyIds members.dietaryTags members.beverageChoice members.rsvpAnswers members.accessibilityTags members.ceremonyRsvps members.travelLegs members.idDocKey'
       )
       .lean();
 
@@ -473,6 +473,11 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       kidsCount: catering.kidsCount,
       barGuestsCount: catering.barGuestsCount,
       dietaryTagCounts: catering.dietaryTotals,
+      drinkBreakdown: catering.beverageTotals || {},
+      allergyCount: Array.isArray(catering.allergySummary) ? catering.allergySummary.length : 0,
+      allergySummary: catering.allergySummary || [],
+      wheelchairCount: households.filter((h: any) => Boolean(h.wheelchairNeeded)).length,
+      cribCount: households.filter((h: any) => Boolean(h.cribNeeded)).length,
     };
 
     const elderArrivals = households.filter((h) => Boolean(h.elderlyFlag));
@@ -532,7 +537,8 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         functionGroups: readWeddingFunctionGroups(wedding),
         weddingGuideItems: wedding.weddingGuideItems || [],
         hospitalityDirectory: wedding.hospitalityDirectory || null,
-        helpdeskContacts: wedding.helpdeskContacts || [],
+        helpdeskContacts: (wedding.helpdeskContacts || []).filter((c: any) => c?.enabled !== false),
+        maskSensitiveIds: wedding.maskSensitiveIds !== false,
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
         hostDesignRequest: wedding.hostDesignRequest || null,
         status: wedding.status,

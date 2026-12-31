@@ -93,7 +93,12 @@ export function GuestHomeView({
     if (!household) return null;
     if (household.rsvpStatus === 'declined') return null;
     const rsvpPending = household.rsvpStatus === 'pending';
-    const needsId = !isLocal && members.length > 0 && !members.some((m) => Boolean(m.hasIdDoc));
+    const requireIdProof = Boolean(
+      data?.rsvpFieldPolicy?.requireIdProofForOutstation ??
+        (wedding?.rsvpConfig?.requireIdProofForOutstation && !isLocal)
+    );
+    const needsId =
+      requireIdProof && members.length > 0 && !members.some((m) => Boolean(m.hasIdDoc));
     if (!rsvpPending && !needsId) return null;
     if (rsvpPending && needsId) {
       return { label: t('msg_pending_rsvp_and_id'), section: 'rsvp' as GuestMyInfoFocusSection };
@@ -102,7 +107,7 @@ export function GuestHomeView({
       return { label: t('msg_pending_rsvp_meals'), section: 'rsvp' as GuestMyInfoFocusSection };
     }
     return { label: t('msg_pending_id_only'), section: 'rsvp' as GuestMyInfoFocusSection };
-  }, [household, members, isLocal, t]);
+  }, [household, members, isLocal, data?.rsvpFieldPolicy?.requireIdProofForOutstation, wedding?.rsvpConfig?.requireIdProofForOutstation, t]);
 
   const parentsLine = getWeddingParentsLine(wedding);
   const countdownLabel = getCountdownBadgeLabel(

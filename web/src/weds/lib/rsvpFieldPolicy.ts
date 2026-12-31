@@ -11,7 +11,13 @@ import {
 
 export interface FrontendRsvpFieldPolicy {
   rsvpDeadline: string | null;
+  lockRsvpAfterDeadline: boolean;
+  askMeals: boolean;
+  mealQuestionLabel: string;
+  askFoodAllergies: boolean;
   allowMaybeRsvp: boolean;
+  collectDeclineBlessings: boolean;
+  livestreamUrl: string;
   dietaryOptions: Array<{
     key: string;
     label: string;
@@ -34,6 +40,13 @@ export interface FrontendRsvpFieldPolicy {
   showStayNeeded: boolean;
   showTravelArrival: boolean;
   requireIdProofForOutstation: boolean;
+  maskSensitiveIds: boolean;
+  hidePrivateVenuesUntilRsvp: boolean;
+  hotelCheckInHour: number;
+  hotelCheckInMinute: number;
+  hotelCheckOutHour: number;
+  hotelCheckOutMinute: number;
+  hotelCheckoutNote: string;
   questions: Array<{
     key: string;
     label: string;
@@ -44,9 +57,11 @@ export interface FrontendRsvpFieldPolicy {
     pageGroup: 'attendance' | 'dietary' | 'travel_stay';
     ceremonyIds?: string[];
     helperText?: string;
+    groupHeading?: string;
   }>;
-  giftPolicy: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
+  giftPolicy: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'registry' | 'custom';
   giftPolicyNote: string;
+  giftRegistryUrl: string;
 }
 
 export function resolveFrontendRsvpFieldPolicy(
@@ -74,9 +89,20 @@ export function resolveFrontendRsvpFieldPolicy(
   const rsvpDeadline =
     rawDeadline && !Number.isNaN(rawDeadline.getTime()) ? rawDeadline.toISOString() : null;
 
+  const safeUrl = (raw: unknown): string => {
+    const t = String(raw || '').trim();
+    return /^https?:\/\//i.test(t) ? t : '';
+  };
+
   return {
     rsvpDeadline,
+    lockRsvpAfterDeadline: Boolean(cfg.lockRsvpAfterDeadline),
+    askMeals: cfg.askMeals !== false,
+    mealQuestionLabel: String(cfg.mealQuestionLabel || 'Meal & Dietary Preference'),
+    askFoodAllergies: cfg.askFoodAllergies !== false,
     allowMaybeRsvp: cfg.allowMaybeRsvp !== false,
+    collectDeclineBlessings: cfg.collectDeclineBlessings !== false,
+    livestreamUrl: safeUrl(cfg.livestreamUrl),
     dietaryOptions: Array.isArray(cfg.dietaryOptions)
       ? cfg.dietaryOptions
           .filter((d: any) => d && d.enabled !== false)
@@ -112,6 +138,21 @@ export function resolveFrontendRsvpFieldPolicy(
     showStayNeeded,
     showTravelArrival,
     requireIdProofForOutstation,
+    maskSensitiveIds: wedding?.maskSensitiveIds !== false,
+    hidePrivateVenuesUntilRsvp: Boolean(cfg.hidePrivateVenuesUntilRsvp),
+    hotelCheckInHour: Number.isFinite(Number(cfg.hotelCheckInHour))
+      ? Number(cfg.hotelCheckInHour)
+      : 14,
+    hotelCheckInMinute: Number.isFinite(Number(cfg.hotelCheckInMinute))
+      ? Number(cfg.hotelCheckInMinute)
+      : 0,
+    hotelCheckOutHour: Number.isFinite(Number(cfg.hotelCheckOutHour))
+      ? Number(cfg.hotelCheckOutHour)
+      : 11,
+    hotelCheckOutMinute: Number.isFinite(Number(cfg.hotelCheckOutMinute))
+      ? Number(cfg.hotelCheckOutMinute)
+      : 0,
+    hotelCheckoutNote: String(cfg.hotelCheckoutNote || ''),
     questions: Array.isArray(cfg.questions)
       ? cfg.questions
           .filter((q: any) => q && q.enabled !== false)
@@ -126,9 +167,15 @@ export function resolveFrontendRsvpFieldPolicy(
             pageGroup: q.pageGroup || 'attendance',
             ...(Array.isArray(q.ceremonyIds) ? { ceremonyIds: q.ceremonyIds.map(String) } : {}),
             ...(q.helperText ? { helperText: String(q.helperText) } : {}),
+            ...(q.groupHeading ? { groupHeading: String(q.groupHeading) } : {}),
           }))
       : [],
-    giftPolicy: (cfg.giftPolicy || 'none') as FrontendRsvpFieldPolicy['giftPolicy'],
+    giftPolicy: (['none', 'blessings_only', 'no_boxed_gifts', 'registry', 'custom'].includes(
+      String(cfg.giftPolicy)
+    )
+      ? cfg.giftPolicy
+      : 'none') as FrontendRsvpFieldPolicy['giftPolicy'],
     giftPolicyNote: String(cfg.giftPolicyNote || ''),
+    giftRegistryUrl: safeUrl(cfg.giftRegistryUrl),
   };
 }

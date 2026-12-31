@@ -388,8 +388,8 @@ const AgencySchema = new Schema<IWeddingAgency>(
         ],
         default: [
           { key: 'song_request', label: 'Sangeet Song / Performance Request', enabled: true },
-          { key: 'wheelchair_need', label: 'Elder Care / Wheelchair Assistance', enabled: true },
-          { key: 'crib_need', label: 'Baby Crib / Child Care Need', enabled: true },
+          { key: 'wheelchair_assist', label: 'Elder Care / Wheelchair Assistance', enabled: true },
+          { key: 'baby_crib', label: 'Baby Crib / Child Care Need', enabled: true },
         ],
       },
     },

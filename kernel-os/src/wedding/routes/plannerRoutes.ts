@@ -1948,7 +1948,42 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
           };
         })
       );
-      const starterGroups = buildStarterFunctionGroupsFromCeremonies(insertedCeremonies as any[]);
+      const rawAgencyGroups = Array.isArray(agencyDocForDefaults?.catalogs?.defaultFunctionGroups) &&
+        agencyDocForDefaults.catalogs.defaultFunctionGroups.length > 0
+          ? agencyDocForDefaults.catalogs.defaultFunctionGroups
+          : Array.isArray(agencyDocForDefaults?.catalogs?.defaultInviteTiers)
+            ? agencyDocForDefaults.catalogs.defaultInviteTiers
+            : [];
+      const insertedCerIds = (insertedCeremonies as any[]).map((c) => c._id);
+      const starterGroups =
+        rawAgencyGroups.length > 0
+          ? rawAgencyGroups.slice(0, 12).map((g: any, idx: number) => {
+              const scopeRaw = String(g?.defaultInviteScope || 'sahparivar');
+              const defaultInviteScope = ['individual', 'couple', 'sahparivar', 'named_only'].includes(scopeRaw)
+                ? scopeRaw
+                : 'sahparivar';
+              const rawCap = Number(g?.defaultSeatCap ?? (defaultInviteScope === 'individual' ? 1 : defaultInviteScope === 'couple' ? 2 : 6));
+              return {
+                groupId: String(g?.groupId || g?.tierId || `fg_${idx + 1}`).trim(),
+                label: String(g?.label || `Group ${idx + 1}`).trim().slice(0, 80),
+                ...(g?.description ? { description: String(g.description).trim().slice(0, 200) } : {}),
+                ceremonyIds: insertedCerIds,
+                defaultInviteScope,
+                defaultSeatCap:
+                  defaultInviteScope === 'individual'
+                    ? 1
+                    : defaultInviteScope === 'couple'
+                      ? 2
+                      : Math.max(1, Math.min(30, Number.isFinite(rawCap) ? Math.floor(rawCap) : 6)),
+                questionVisibility: {
+                  showStayNeeded: g?.questionVisibility?.showStayNeeded !== false,
+                  showTravelArrival: g?.questionVisibility?.showTravelArrival !== false,
+                  showAccessibility: g?.questionVisibility?.showAccessibility !== false,
+                },
+                sortOrder: idx + 1,
+              };
+            })
+          : buildStarterFunctionGroupsFromCeremonies(insertedCeremonies as any[]);
       await getWeddingModelDef().updateOne({ _id: wedding._id }, { $set: { functionGroups: starterGroups } });
     }
 
@@ -5082,16 +5117,140 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
         .map((d) => String(d.label || '').trim())
         .filter(Boolean);
 
+      const validateHttpUrl = (raw: unknown, fieldLabel: string): string | undefined => {
+        if (raw === undefined || raw === null) return undefined;
+        const trimmed = String(raw).trim().slice(0, 500);
+        if (!trimmed) return '';
+        let parsed: URL;
+        try {
+          parsed = new URL(trimmed);
+        } catch {
+          const err: any = new Error(`${fieldLabel} must be a valid http:// or https:// URL.`);
+          err.status = 400;
+          throw err;
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          const err: any = new Error(`${fieldLabel} must start with http:// or https://.`);
+          err.status = 400;
+          throw err;
+        }
+        return parsed.toString();
+      };
+
+      let parsedDeadline: Date | null = current.rsvpDeadline ?? null;
+      if (nextCfg.rsvpDeadline !== undefined) {
+        if (nextCfg.rsvpDeadline === null || nextCfg.rsvpDeadline === '') {
+          parsedDeadline = null;
+        } else {
+          const dt = new Date(nextCfg.rsvpDeadline);
+          if (Number.isNaN(dt.getTime())) {
+            return res.status(400).json({ error: 'Invalid RSVP deadline date.' });
+          }
+          parsedDeadline = dt;
+        }
+      }
+
+      const validGiftPolicies = new Set(['none', 'blessings_only', 'no_boxed_gifts', 'registry', 'custom']);
+      let nextGiftPolicy = current.giftPolicy || 'none';
+      if (nextCfg.giftPolicy !== undefined) {
+        const gp = String(nextCfg.giftPolicy || 'none').trim();
+        if (!validGiftPolicies.has(gp)) {
+          return res.status(400).json({ error: 'Invalid gift policy value.' });
+        }
+        nextGiftPolicy = gp as any;
+      }
+
+      const nextLivestreamUrl =
+        nextCfg.livestreamUrl !== undefined
+          ? validateHttpUrl(nextCfg.livestreamUrl, 'Livestream URL') ?? ''
+          : (current.livestreamUrl || '');
+      const nextGiftRegistryUrl =
+        nextCfg.giftRegistryUrl !== undefined
+          ? validateHttpUrl(nextCfg.giftRegistryUrl, 'Gift Registry URL') ?? ''
+          : (current.giftRegistryUrl || '');
+
+      const nextQuestions = Array.isArray(nextCfg.questions)
+        ? sanitizeHospQuestionsInput(nextCfg.questions)
+        : current.questions;
+      const hasQuestionKey = (key: string) =>
+        Array.isArray(nextQuestions) && nextQuestions.some((q) => q.key === key);
+      const isQuestionKeyEnabled = (key: string) =>
+        Array.isArray(nextQuestions) && nextQuestions.some((q) => q.key === key && q.enabled !== false);
+
+      const syncedSongRequest =
+        nextCfg.songRequestEnabled !== undefined
+          ? Boolean(nextCfg.songRequestEnabled)
+          : hasQuestionKey('song_request')
+            ? isQuestionKeyEnabled('song_request')
+            : Boolean(current.songRequestEnabled);
+      const syncedWheelchair =
+        nextCfg.wheelchairToggleEnabled !== undefined
+          ? Boolean(nextCfg.wheelchairToggleEnabled)
+          : hasQuestionKey('wheelchair_assist')
+            ? isQuestionKeyEnabled('wheelchair_assist')
+            : current.wheelchairToggleEnabled !== false;
+      const syncedCrib =
+        nextCfg.cribToggleEnabled !== undefined
+          ? Boolean(nextCfg.cribToggleEnabled)
+          : hasQuestionKey('baby_crib') || hasQuestionKey('high_chair')
+            ? isQuestionKeyEnabled('baby_crib') || isQuestionKeyEnabled('high_chair')
+            : Boolean(current.cribToggleEnabled);
+      const syncedDance =
+        nextCfg.allowDanceOptIn !== undefined
+          ? Boolean(nextCfg.allowDanceOptIn)
+          : hasQuestionKey('sangeet_dance')
+            ? isQuestionKeyEnabled('sangeet_dance')
+            : Boolean(current.allowDanceOptIn);
+
+      // Explicit allowlist coercion — zero raw unvalidated spread into Mixed `rsvpConfig`.
       wedding.rsvpConfig = {
-        ...current,
-        ...nextCfg,
-        rsvpDeadline: nextCfg.rsvpDeadline ? new Date(nextCfg.rsvpDeadline) : null,
+        presetSource:
+          nextCfg.presetSource !== undefined
+            ? String(nextCfg.presetSource || '').trim().slice(0, 64) || undefined
+            : current.presetSource,
+        rsvpDeadline: parsedDeadline,
+        lockRsvpAfterDeadline:
+          nextCfg.lockRsvpAfterDeadline !== undefined
+            ? Boolean(nextCfg.lockRsvpAfterDeadline)
+            : Boolean(current.lockRsvpAfterDeadline),
+        askMeals:
+          nextCfg.askMeals !== undefined ? Boolean(nextCfg.askMeals) : current.askMeals !== false,
+        mealQuestionLabel:
+          nextCfg.mealQuestionLabel !== undefined
+            ? normalizeMenuLabel(nextCfg.mealQuestionLabel, 'Meal & Dietary Preference')
+            : current.mealQuestionLabel || 'Meal & Dietary Preference',
+        askFoodAllergies:
+          nextCfg.askFoodAllergies !== undefined
+            ? Boolean(nextCfg.askFoodAllergies)
+            : current.askFoodAllergies !== false,
         dietaryOptions: cleanDietaryOptions,
         mealTags: syncedMealTags,
         beverageConfig: cleanBeverageConfig,
-        questions: Array.isArray(nextCfg.questions)
-          ? sanitizeHospQuestionsInput(nextCfg.questions)
-          : current.questions,
+        questions: nextQuestions,
+        songRequestEnabled: syncedSongRequest,
+        wheelchairToggleEnabled: syncedWheelchair,
+        cribToggleEnabled: syncedCrib,
+        allowDanceOptIn: syncedDance,
+        allowMaybeRsvp:
+          nextCfg.allowMaybeRsvp !== undefined
+            ? Boolean(nextCfg.allowMaybeRsvp)
+            : current.allowMaybeRsvp !== false,
+        collectDeclineBlessings:
+          nextCfg.collectDeclineBlessings !== undefined
+            ? Boolean(nextCfg.collectDeclineBlessings)
+            : current.collectDeclineBlessings !== false,
+        livestreamUrl: nextLivestreamUrl || undefined,
+        giftPolicy: nextGiftPolicy,
+        giftPolicyNote:
+          nextCfg.giftPolicyNote !== undefined
+            ? String(nextCfg.giftPolicyNote || '').trim().slice(0, 300)
+            : current.giftPolicyNote || '',
+        giftRegistryUrl: nextGiftRegistryUrl || undefined,
+        requireIdProofForOutstation:
+          nextCfg.requireIdProofForOutstation !== undefined
+            ? Boolean(nextCfg.requireIdProofForOutstation)
+            : Boolean(current.requireIdProofForOutstation),
+        functionGroupsConfigured: Boolean(current.functionGroupsConfigured),
         allowMomentsViewerSharing: Boolean(
           nextCfg.allowMomentsViewerSharing ?? current.allowMomentsViewerSharing
         ),
@@ -5245,6 +5404,7 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
             phoneE164: phone,
             deskLocation: c?.deskLocation ? String(c.deskLocation).trim().slice(0, 120) : undefined,
             notes: c?.notes ? String(c.notes).trim().slice(0, 240) : undefined,
+            enabled: c?.enabled !== false,
           };
         })
         .filter(Boolean);
@@ -5276,6 +5436,7 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
               contactName: ov.contactName || desk.contactName,
               ...(ov.deskLocation ? { deskLocation: ov.deskLocation } : {}),
               ...(ov.notes ? { notes: ov.notes } : {}),
+              enabled: ov.enabled !== false,
             }
           : desk;
       });

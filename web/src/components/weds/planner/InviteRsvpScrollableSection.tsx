@@ -215,6 +215,8 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
   const [ceremonyRsvp, setCeremonyRsvp] = useState<Record<string, RsvpChoice>>({});
   const [selectedDiet, setSelectedDiet] = useState<string>('');
   const [selectedBeverage, setSelectedBeverage] = useState<string>('');
+  const [allergyNote, setAllergyNote] = useState<string>('');
+  const [companionName, setCompanionName] = useState<string>('');
   const [answers, setAnswers] = useState<Record<string, string | boolean | string[]>>({});
   const [needStay, setNeedStay] = useState(false);
   const [arrivalNote, setArrivalNote] = useState('');
@@ -466,25 +468,26 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
       </section>
 
       {/* 2. Meals & Beverages */}
-      {(policy.dietaryOptions.length > 0 ||
+      {((policy.askMeals && policy.dietaryOptions.length > 0) ||
+        policy.askFoodAllergies ||
         (policy.beverageConfig.enabled && policy.beverageConfig.options.length > 0)) && (
         <section className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2.5">
-          {policy.dietaryOptions.length > 0 && (
+          {policy.askMeals && policy.dietaryOptions.length > 0 && (
             <div className="space-y-1.5">
               <h4 className="text-[11px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                 <Utensils className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                <span>Meals &amp; Dietary</span>
+                <span>{policy.mealQuestionLabel || 'Meals & Dietary'}</span>
               </h4>
               <div className="flex flex-wrap gap-1.5">
                 {policy.dietaryOptions.map((opt) => {
-                  const active = selectedDiet === opt.key;
+                  const active = selectedDiet === opt.label;
                   return (
                     <button
                       key={opt.key}
                       type="button"
                       onClick={() => {
                         setSummaryVisible(false);
-                        setSelectedDiet(active ? '' : opt.key);
+                        setSelectedDiet(active ? '' : opt.label);
                       }}
                       className={`min-h-[30px] px-2.5 py-1 rounded-full border text-[9.5px] font-semibold transition cursor-pointer inline-flex items-center gap-1 ${
                         active
@@ -503,6 +506,21 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
             </div>
           )}
 
+          {policy.askFoodAllergies && (
+            <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-white/10">
+              <label className="text-[10px] font-semibold text-slate-700 dark:text-zinc-300 block">
+                Food Allergies / Special Prep (Optional)
+              </label>
+              <input
+                type="text"
+                value={allergyNote}
+                onChange={(e) => setAllergyNote(e.target.value)}
+                placeholder="e.g. Nut allergy, no garlic..."
+                className="w-full h-7 rounded-lg bg-[#FAF6EE] dark:bg-[#131316] border border-slate-200 dark:border-white/12 px-2 text-[10px] text-slate-900 dark:text-white"
+              />
+            </div>
+          )}
+
           {policy.beverageConfig.enabled && policy.beverageConfig.options.length > 0 && (
             <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-white/10">
               <h4 className="text-[10.5px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
@@ -511,14 +529,14 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
               </h4>
               <div className="flex flex-wrap gap-1.5">
                 {policy.beverageConfig.options.map((opt) => {
-                  const active = selectedBeverage === opt.key;
+                  const active = selectedBeverage === opt.label;
                   return (
                     <button
                       key={opt.key}
                       type="button"
                       onClick={() => {
                         setSummaryVisible(false);
-                        setSelectedBeverage(active ? '' : opt.key);
+                        setSelectedBeverage(active ? '' : opt.label);
                       }}
                       className={`min-h-[28px] px-2.5 py-1 rounded-full border text-[9.5px] font-semibold transition cursor-pointer ${
                         active
@@ -742,7 +760,9 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                     {selectedOrigin === 'nri' ? 'Passport / OCI Required' : 'Govt. ID Proof Required'}
                   </span>
                   <span className="opacity-85">
-                    Collected securely after OTP — masked preview only.
+                    {policy.maskSensitiveIds
+                      ? 'Collected securely after OTP — masked preview only.'
+                      : 'Collected securely after OTP for hotel check-in desk.'}
                   </span>
                 </div>
               </div>
@@ -792,30 +812,41 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
             <span>Extras</span>
           </h4>
           {policy.allowPlusOneRequests && (
-            <div className="flex items-center justify-between gap-2 text-[10px]">
-              <span className="inline-flex items-center gap-1 text-slate-700 dark:text-zinc-200 font-medium">
-                <Users className="w-3 h-3 shrink-0" />
-                <span>Request +1 Guest</span>
-              </span>
-              <div className="inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  aria-label="Decrease extra guests"
-                  onClick={() => setPlusOneCount((n) => Math.max(0, n - 1))}
-                  className="w-6 h-6 rounded-lg border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-[#131316] text-xs font-semibold cursor-pointer"
-                >
-                  -
-                </button>
-                <span className="w-4 text-center tabular-nums font-semibold">{plusOneCount}</span>
-                <button
-                  type="button"
-                  aria-label="Increase extra guests"
-                  onClick={() => setPlusOneCount((n) => Math.min(2, n + 1))}
-                  className="w-6 h-6 rounded-lg border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-[#131316] text-xs font-semibold cursor-pointer"
-                >
-                  +
-                </button>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="inline-flex items-center gap-1 text-slate-700 dark:text-zinc-200 font-medium">
+                  <Users className="w-3 h-3 shrink-0" />
+                  <span>Request +1 Guest</span>
+                </span>
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Decrease extra guests"
+                    onClick={() => setPlusOneCount((n) => Math.max(0, n - 1))}
+                    className="w-6 h-6 rounded-lg border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-[#131316] text-xs font-semibold cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <span className="w-4 text-center tabular-nums font-semibold">{plusOneCount}</span>
+                  <button
+                    type="button"
+                    aria-label="Increase extra guests"
+                    onClick={() => setPlusOneCount((n) => Math.min(2, n + 1))}
+                    className="w-6 h-6 rounded-lg border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-[#131316] text-xs font-semibold cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
+              {plusOneCount > 0 && (
+                <input
+                  type="text"
+                  value={companionName}
+                  onChange={(e) => setCompanionName(e.target.value)}
+                  placeholder="Companion name (optional)"
+                  className="w-full h-7 rounded-lg bg-[#FAF6EE] dark:bg-[#131316] border border-slate-200 dark:border-white/12 px-2 text-[10px]"
+                />
+              )}
             </div>
           )}
           {policy.songRequestEnabled && (
@@ -858,8 +889,38 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                     {policy.giftPolicyNote}
                   </span>
                 )}
+                {policy.giftPolicy === 'registry' && policy.giftRegistryUrl && (
+                  <a
+                    href={policy.giftRegistryUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block mt-1 font-semibold text-teal-700 dark:text-teal-400 underline"
+                  >
+                    Open Gift Registry
+                  </a>
+                )}
               </div>
             </div>
+          )}
+          {policy.lockRsvpAfterDeadline && formattedDeadline && (
+            <div className="rounded-lg bg-slate-100 dark:bg-[#131316] border border-slate-200/80 dark:border-white/10 px-2 py-1 text-[9px] text-slate-600 dark:text-zinc-300">
+              Edits lock automatically after {formattedDeadline}.
+            </div>
+          )}
+          {policy.hotelCheckoutNote && (
+            <div className="text-[9px] text-slate-500 dark:text-zinc-400">
+              Check-out note: {policy.hotelCheckoutNote}
+            </div>
+          )}
+          {policy.livestreamUrl && (
+            <a
+              href={policy.livestreamUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block text-[9.5px] font-semibold text-teal-700 dark:text-teal-400 underline"
+            >
+              Join Livestream (for guests unable to attend)
+            </a>
           )}
 
           {helpdeskContacts.length > 0 && (

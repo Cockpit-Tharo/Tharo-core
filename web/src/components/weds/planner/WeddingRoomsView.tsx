@@ -2489,6 +2489,20 @@ export function WeddingRoomsView({
                     {siblingRooms.length > 1 && (
                       <SalonInspectorKvRow label="All Family Rooms" value={siblingRooms.map((s) => s.roomNumber).join(', ')} tabular />
                     )}
+                    {(hh?.wheelchairNeeded || hh?.cribNeeded || hh?.customQuestionAnswers?.welcome_hamper) && (
+                      <SalonInspectorKvRow
+                        label="Care & Hamper"
+                        value={[
+                          hh?.wheelchairNeeded ? 'Wheelchair / Elder Care' : '',
+                          hh?.cribNeeded ? 'Baby Crib' : '',
+                          hh?.customQuestionAnswers?.welcome_hamper
+                            ? `Hamper: ${String(hh.customQuestionAnswers.welcome_hamper)}`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      />
+                    )}
                   </SalonInspectorOverviewCard>
 
                   {!isReadOnly && hh && (

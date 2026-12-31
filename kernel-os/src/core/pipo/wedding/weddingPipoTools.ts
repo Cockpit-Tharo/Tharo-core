@@ -181,6 +181,9 @@ export async function toolGetRsvpAndCateringSummary(scope: WeddingPipoActorScope
     kidsCount: summary.kidsCount,
     barGuestsCount: summary.barGuestsCount,
     dietaryTotals: summary.dietaryTotals,
+    beverageTotals: summary.beverageTotals || {},
+    allergyCount: Array.isArray(summary.allergySummary) ? summary.allergySummary.length : 0,
+    allergySummary: summary.allergySummary || [],
     ageTotals: summary.ageTotals,
     functionGroups: functionGroupBreakdown,
     perCeremony: summary.perCeremony.map((c) => ({

@@ -1152,6 +1152,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       phoneE164: '+919820110001',
       deskLocation: 'Main Heritage Lobby — Counter 2',
       notes: 'Room keys, extra beds, early check-in lounge & hamper support',
+      enabled: true,
     },
     {
       contactId: 'hd_transport',
@@ -1161,6 +1162,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       phoneE164: '+919820110002',
       deskLocation: 'Palace Porch Dispatch Desk',
       notes: 'Flight/train transfers, Innovas & buggy shuttles',
+      enabled: true,
     },
     {
       contactId: 'hd_medical',
@@ -1170,6 +1172,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       phoneE164: '+919820110003',
       deskLocation: 'Ground Floor Courtyard Wellness Room',
       notes: '24x7 physician on call, wheelchair & golf-cart mobility support',
+      enabled: true,
     },
     {
       contactId: 'hd_planner',
@@ -1179,6 +1182,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       phoneE164: '+919820111222',
       deskLocation: 'Royal Events Control Room',
       notes: 'Ceremony timings, attire & family assistance',
+      enabled: true,
     },
   ];
   await Wedding.updateOne(
@@ -1195,6 +1199,11 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
         'rsvpConfig.hotelCheckInHour': 14,
         'rsvpConfig.hotelCheckOutHour': 11,
         'rsvpConfig.hotelCheckoutNote': 'Express bag-drop is available at the Royal Lobby Concierge from 9:30 AM.',
+        'rsvpConfig.askMeals': true,
+        'rsvpConfig.mealQuestionLabel': 'Meal & Dietary Preference',
+        'rsvpConfig.askFoodAllergies': true,
+        'rsvpConfig.collectDeclineBlessings': true,
+        'rsvpConfig.lockRsvpAfterDeadline': false,
       },
     }
   );
