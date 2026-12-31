@@ -1208,7 +1208,7 @@ export function PlannerThemeDesignTab({
                 setActiveEditorSection(sectionId);
               }
             }}
-            className="hidden md:flex md:-ml-3.5"
+            className="hidden md:flex"
           />
           <div
             ref={questionnaireScrollRef}

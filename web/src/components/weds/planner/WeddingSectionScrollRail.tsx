@@ -220,7 +220,7 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
         onMouseLeave={() => {
           if (!isScrubbing) setHoveredItem(null);
         }}
-        className={`hidden md:flex flex-col items-center justify-center w-3.5 shrink-0 select-none self-stretch py-1 ${className}`}
+        className={`hidden md:flex flex-col items-center justify-center w-4 shrink-0 select-none self-stretch py-1 ${className}`}
       >
         <div
           ref={listRef}
@@ -290,18 +290,18 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
                     jumpTo(last);
                   }
                 }}
-                className="group relative w-3.5 h-[18px] flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#80ef80] rounded-full"
+                className="group relative w-4 h-[18px] flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#80ef80] rounded-full"
               >
                 <span
                   aria-hidden="true"
                   className={`block rounded-full transition-all duration-150 ease-out motion-reduce:transition-none ${
                     isActive
-                      ? 'w-[7px] h-[7px] bg-[#80ef80] ring-2 ring-[#80ef80]/35 dark:ring-[#80ef80]/30 shadow-2xs'
+                      ? 'w-2 h-2 bg-[#80ef80] ring-2 ring-emerald-700/30 dark:ring-[#80ef80]/35 shadow-2xs'
                       : isHovered
-                      ? 'w-[7px] h-[7px] bg-[#80ef80]'
+                      ? 'w-2 h-2 bg-[#80ef80] ring-2 ring-emerald-700/20'
                       : isNearActive
-                      ? 'w-[5.5px] h-[5.5px] bg-slate-500/80 dark:bg-zinc-400/85 group-hover:w-[7px] group-hover:h-[7px] group-hover:bg-[#80ef80]'
-                      : 'w-[4.5px] h-[4.5px] bg-slate-400/65 dark:bg-zinc-600/90 group-hover:w-[7px] group-hover:h-[7px] group-hover:bg-[#80ef80]'
+                      ? 'w-1.5 h-1.5 bg-slate-500/85 dark:bg-zinc-400 group-hover:w-2 group-hover:h-2 group-hover:bg-[#80ef80]'
+                      : 'w-[5px] h-[5px] bg-slate-400/85 dark:bg-zinc-500 group-hover:w-2 group-hover:h-2 group-hover:bg-[#80ef80]'
                   }`}
                 />
               </button>
