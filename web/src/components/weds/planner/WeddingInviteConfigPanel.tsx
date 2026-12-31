@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Accessibility,
   Check,
   Clock,
   Copy,
   Gift,
   HeartHandshake,
+  Hotel,
+  ListChecks,
   Lock,
   Pencil,
   Phone,
@@ -33,13 +36,9 @@ import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
 import {
   PlannerRsvpQuestionsEditor,
   QUESTION_PRESET_LIBRARY,
+  STANDARD_CARE_ENGAGEMENT_KEYS,
   type HospQuestionDraft,
 } from './PlannerRsvpQuestionsEditor';
-import {
-  WeddingSectionScrollRail,
-  useSectionHighlightPulse,
-  type WeddingScrollRailSection,
-} from './WeddingSectionScrollRail';
 
 interface WeddingInviteConfigPanelProps {
   wedding: any;
@@ -51,6 +50,8 @@ interface WeddingInviteConfigPanelProps {
   onNavigateSubTab?: (subTab: string) => void;
   onSaved: () => Promise<void> | void;
 }
+
+type ConfigTabId = 'meals' | 'rsvp' | 'groups' | 'travel_privacy';
 
 interface DietaryOptionDraft {
   key: string;
@@ -77,6 +78,13 @@ interface HelpdeskContactDraft {
   enabled: boolean;
 }
 
+const CONFIG_TABS: Array<{ id: ConfigTabId; label: string }> = [
+  { id: 'meals', label: 'Meals & Drinks' },
+  { id: 'rsvp', label: 'RSVP & Questions' },
+  { id: 'groups', label: 'Function Groups' },
+  { id: 'travel_privacy', label: 'Travel, Support & Privacy' },
+];
+
 const DEFAULT_MEAL_TAGS: DietaryOptionDraft[] = [
   { key: 'vegetarian', label: 'Vegetarian', enabled: true, sortOrder: 1 },
   { key: 'non_vegetarian', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 2 },
@@ -96,7 +104,7 @@ const QUICK_DRINK_SUGGESTIONS = [
   'Mocktails / Zero-Proof',
   'Soft Drinks',
   'Chai & Filter Coffee',
-  'Beer & Wine',
+  'Wine Only',
   'Craft Cocktails',
   'Spirits / Hard Liquor',
 ] as const;
@@ -104,6 +112,7 @@ const QUICK_DRINK_SUGGESTIONS = [
 const UNIFIED_STARTER_PRESETS: Array<{
   key: string;
   label: string;
+  subtitle: string;
   dietaryPresetValue: 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom';
   beverageEnabled: boolean;
   dietaryOptions: DietaryOptionDraft[];
@@ -112,6 +121,7 @@ const UNIFIED_STARTER_PRESETS: Array<{
   {
     key: 'pure_veg',
     label: 'Pure Veg',
+    subtitle: 'Veg & Jain · No Bar',
     dietaryPresetValue: 'pure_veg',
     beverageEnabled: false,
     dietaryOptions: [
@@ -122,17 +132,19 @@ const UNIFIED_STARTER_PRESETS: Array<{
   {
     key: 'jain_satvik',
     label: 'Jain / Satvik',
+    subtitle: 'Jain, Swaminarayan & Veg · No Bar',
     dietaryPresetValue: 'jain',
     beverageEnabled: false,
     dietaryOptions: [
       { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 1 },
-      { key: 'satvik', label: 'Satvik Veg', enabled: true, sortOrder: 2 },
+      { key: 'swaminarayan', label: 'Swaminarayan', enabled: true, sortOrder: 2 },
       { key: 'veg', label: 'Regular Veg', enabled: true, sortOrder: 3 },
     ],
   },
   {
     key: 'classic_indian',
     label: 'Classic Indian',
+    subtitle: 'Veg, Jain & Non-Veg · No Bar',
     dietaryPresetValue: 'custom',
     beverageEnabled: false,
     dietaryOptions: [
@@ -144,6 +156,7 @@ const UNIFIED_STARTER_PRESETS: Array<{
   {
     key: 'halal_dry',
     label: 'Halal / Dry',
+    subtitle: '100% Halal & Veg · No Bar',
     dietaryPresetValue: 'custom',
     beverageEnabled: false,
     dietaryOptions: [
@@ -154,7 +167,8 @@ const UNIFIED_STARTER_PRESETS: Array<{
   },
   {
     key: 'cocktail_bar',
-    label: 'Cocktail & Full Bar',
+    label: 'Cocktail & Bar',
+    subtitle: 'Full Meals + Bar & Drinks',
     dietaryPresetValue: 'non_veg_bar',
     beverageEnabled: true,
     dietaryOptions: [
@@ -172,6 +186,7 @@ const UNIFIED_STARTER_PRESETS: Array<{
   {
     key: 'plated_global',
     label: 'Plated / Global',
+    subtitle: 'Veg, Vegan, GF & Non-Veg + Bar',
     dietaryPresetValue: 'custom',
     beverageEnabled: true,
     dietaryOptions: [
@@ -188,6 +203,38 @@ const UNIFIED_STARTER_PRESETS: Array<{
   },
 ];
 
+const STANDARD_CARE_TOGGLES: Array<{
+  presetKey: 'wheelchair_assist' | 'baby_crib' | 'sangeet_dance' | 'song_request';
+  matchKeys: string[];
+  label: string;
+  description: string;
+}> = [
+  {
+    presetKey: 'wheelchair_assist',
+    matchKeys: ['wheelchair_assist', 'wheelchair_need'],
+    label: 'Senior / Wheelchair Assistance',
+    description: 'Asks families if elders need wheelchair or lift-side room help.',
+  },
+  {
+    presetKey: 'baby_crib',
+    matchKeys: ['baby_crib', 'crib_need', 'high_chair'],
+    label: 'Baby Crib / High Chair Request',
+    description: 'Asks families travelling with infants for a crib or high chair.',
+  },
+  {
+    presetKey: 'sangeet_dance',
+    matchKeys: ['sangeet_dance'],
+    label: 'Sangeet Dance Opt-In',
+    description: 'Lets guests volunteer to perform at the Sangeet evening.',
+  },
+  {
+    presetKey: 'song_request',
+    matchKeys: ['song_request'],
+    label: 'DJ Song Request',
+    description: 'Collects favorite tracks for the DJ or live band.',
+  },
+];
+
 const DESK_CATEGORY_LABELS: Record<HelpdeskContactDraft['category'], string> = {
   hotel_desk: 'Hotel Desk',
   transport: 'Transport Desk',
@@ -196,12 +243,39 @@ const DESK_CATEGORY_LABELS: Record<HelpdeskContactDraft['category'], string> = {
   emergency: 'Emergency',
 };
 
-const STUDIO_SECTIONS: WeddingScrollRailSection[] = [
-  { id: 'section-meals-drinks', indexLabel: '01', title: 'Meals & Drinks', tier: 'major' },
-  { id: 'section-rsvp-questions', indexLabel: '02', title: 'RSVP & Questions', tier: 'major' },
-  { id: 'section-function-groups', indexLabel: '03', title: 'Function Groups', tier: 'major' },
-  { id: 'section-support-privacy', indexLabel: '04', title: 'Support & Privacy', tier: 'major' },
-];
+const BENTO_CARD_CLASS =
+  'rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:shadow-none';
+
+function getCanonicalDietTags(raw: string): string[] {
+  const s = raw.trim().toLowerCase();
+  const tags: string[] = [s];
+  if (/\bvegan\b/.test(s)) tags.push('canon:vegan');
+  if (/\bswaminarayan\b/.test(s)) tags.push('canon:swaminarayan');
+  if (/\bhalal\b/.test(s)) tags.push('canon:halal');
+  if (/\beggitarian\b|\begg\b/.test(s)) tags.push('canon:eggitarian');
+  if (/\bfasting\b|\bupvas\b|\bvrat\b/.test(s)) tags.push('canon:fasting');
+  if (/\bgluten[- ]?free\b|\bgf\b/.test(s)) tags.push('canon:gluten_free');
+  if (/\bkid/.test(s)) tags.push('canon:kids_meal');
+  return tags;
+}
+
+function getCanonicalDrinkTags(raw: string): string[] {
+  const s = raw.trim().toLowerCase();
+  const tags: string[] = [s];
+  if (/\bmocktail|\bzero[- ]?proof|\bnon[- ]?alcoholic/.test(s)) tags.push('canon:mocktails');
+  if (/\bsoft drink|\bsoda\b/.test(s)) tags.push('canon:soft_drinks');
+  if (/\bchai\b|\bfilter coffee\b|\bcoffee\b|\btea\b/.test(s)) tags.push('canon:chai_coffee');
+  if (/\bwine\b/.test(s)) tags.push('canon:wine');
+  if (/\bcocktail/.test(s)) tags.push('canon:cocktails');
+  if (/\bspirit|\bhard liquor|\bwhisk|\bvodka|\bgin\b/.test(s)) tags.push('canon:spirits');
+  return tags;
+}
+
+function isSafeHttpUrlOrEmpty(raw: unknown): boolean {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return true;
+  return /^https?:\/\/\S+/i.test(trimmed);
+}
 
 function normalizeMenuOptionLabel(raw: string): string {
   const clean = String(raw || '').trim().slice(0, 64);
@@ -252,13 +326,13 @@ function hydrateUnifiedQuestions(cfg: any): HospQuestionDraft[] {
   // Losslessly hydrate legacy boolean flags into the unified question list when absent.
   const ensurePreset = (presetKey: string, enabledFlag: boolean | undefined) => {
     if (!enabledFlag) return;
-    const altKey =
+    const altKeys =
       presetKey === 'wheelchair_assist'
-        ? 'wheelchair_need'
+        ? ['wheelchair_need']
         : presetKey === 'baby_crib'
-        ? 'crib_need'
-        : presetKey;
-    if (rawList.some((q) => q.key === presetKey || q.key === altKey)) return;
+        ? ['crib_need', 'high_chair']
+        : [];
+    if (rawList.some((q) => q.key === presetKey || altKeys.includes(q.key))) return;
     const preset = QUESTION_PRESET_LIBRARY.find((p) => p.key === presetKey);
     if (!preset) return;
     rawList.push({
@@ -381,7 +455,7 @@ function CompactSwitch({
       onClick={() => {
         if (!disabled) onChange(!checked);
       }}
-      className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+      className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors motion-reduce:transition-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
         checked ? 'bg-teal-600 dark:bg-teal-500' : 'bg-slate-300 dark:bg-[#2a2d36]'
       }`}
     >
@@ -401,12 +475,14 @@ function InsetSwitchRow({
   label,
   description,
   disabled = false,
+  badge,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
   description?: string;
   disabled?: boolean;
+  badge?: string;
 }) {
   return (
     <div
@@ -418,9 +494,16 @@ function InsetSwitchRow({
       }`}
     >
       <div className="min-w-0 flex-1">
-        <span className="block text-xs font-medium text-slate-900 dark:text-white leading-snug">
-          {label}
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-medium text-slate-900 dark:text-white leading-snug">
+            {label}
+          </span>
+          {badge && (
+            <span className="h-5 px-1.5 rounded-md bg-slate-100 dark:bg-[#23252c] border border-slate-200/75 dark:border-white/10 text-[10px] font-medium text-slate-500 dark:text-zinc-400 inline-flex items-center whitespace-nowrap">
+              {badge}
+            </span>
+          )}
+        </div>
         {description && (
           <span className="block text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
             {description}
@@ -439,6 +522,30 @@ function InsetSwitchRow({
   );
 }
 
+function resolvePendingTab(): ConfigTabId | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const pending = window.sessionStorage.getItem(WEDDING_PENDING_CONFIG_TAB_STORAGE_KEY);
+    if (!pending) return null;
+    window.sessionStorage.removeItem(WEDDING_PENDING_CONFIG_TAB_STORAGE_KEY);
+    const map: Record<string, ConfigTabId> = {
+      tiers: 'groups',
+      groups: 'groups',
+      function_groups: 'groups',
+      rsvp_meals: 'meals',
+      meals: 'meals',
+      rsvp: 'rsvp',
+      questions: 'rsvp',
+      support_privacy: 'travel_privacy',
+      travel: 'travel_privacy',
+      privacy: 'travel_privacy',
+    };
+    return map[pending] || null;
+  } catch {
+    return null;
+  }
+}
+
 export function WeddingInviteConfigPanel({
   wedding,
   ceremonies,
@@ -448,8 +555,8 @@ export function WeddingInviteConfigPanel({
   onNavigateSubTab,
   onSaved,
 }: WeddingInviteConfigPanelProps) {
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const { pulsedId, pulseSection } = useSectionHighlightPulse();
+  const [activeTab, setActiveTab] = useState<ConfigTabId>(() => resolvePendingTab() || 'meals');
+  const [customComposerOpen, setCustomComposerOpen] = useState(false);
   const [localRefreshing, setLocalRefreshing] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -457,6 +564,7 @@ export function WeddingInviteConfigPanel({
     null
   );
   const hydratedWeddingIdRef = useRef<string | null>(null);
+  const scrollPaneRef = useRef<HTMLDivElement | null>(null);
 
   const [deleteGroupTarget, setDeleteGroupTarget] = useState<{
     groupId: string;
@@ -477,6 +585,9 @@ export function WeddingInviteConfigPanel({
     giftRegistryUrl: String(wed?.rsvpConfig?.giftRegistryUrl || ''),
     allowMaybeRsvp: wed?.rsvpConfig?.allowMaybeRsvp !== false,
     allowPlusOneRequests: wed?.rsvpConfig?.allowPlusOneRequests !== false,
+    askHotelStay: wed?.rsvpConfig?.askHotelStay !== false,
+    askPickupNeed: wed?.rsvpConfig?.askPickupNeed !== false,
+    allowTicketUploadInRsvp: wed?.rsvpConfig?.allowTicketUploadInRsvp !== false,
     requireIdProofForOutstation: Boolean(wed?.rsvpConfig?.requireIdProofForOutstation),
     hidePrivateVenuesUntilRsvp: Boolean(wed?.rsvpConfig?.hidePrivateVenuesUntilRsvp),
     hotelCheckoutNote: String(wed?.rsvpConfig?.hotelCheckoutNote || ''),
@@ -588,49 +699,37 @@ export function WeddingInviteConfigPanel({
       )
     );
     setMaskSensitiveIdsRaw(wedding?.maskSensitiveIds !== false);
-    if (switchedWedding) setNotice(null);
+    if (switchedWedding) {
+      setNotice(null);
+      setCustomComposerOpen(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalSyncKey]);
 
-  const jumpToSection = useCallback(
-    (sectionId: string) => {
-      pulseSection(sectionId);
-      const target = document.getElementById(sectionId);
-      const container = scrollContainerRef.current;
-      if (target && container && container.scrollHeight > container.clientHeight + 8) {
-        const elRect = target.getBoundingClientRect();
-        const cRect = container.getBoundingClientRect();
-        const top = Math.max(0, elRect.top - cRect.top + container.scrollTop - 10);
-        container.scrollTo({ top, behavior: 'smooth' });
-      } else {
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    },
-    [pulseSection]
-  );
-
-  // Support deep-link `Manage groups` from Households / Broadcast / Automate
+  // Honor deep-link storage if updated while component stays mounted
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const pending = window.sessionStorage.getItem(WEDDING_PENDING_CONFIG_TAB_STORAGE_KEY);
-      if (pending) {
-        window.sessionStorage.removeItem(WEDDING_PENDING_CONFIG_TAB_STORAGE_KEY);
-        const map: Record<string, string> = {
-          tiers: 'section-function-groups',
-          rsvp_meals: 'section-meals-drinks',
-          support_privacy: 'section-support-privacy',
-        };
-        const targetId = map[pending];
-        if (targetId) {
-          const timer = window.setTimeout(() => jumpToSection(targetId), 120);
-          return () => window.clearTimeout(timer);
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, [jumpToSection]);
+    const pending = resolvePendingTab();
+    if (pending) setActiveTab(pending);
+  }, [externalSyncKey]);
+
+  const handleSelectTab = (tabId: ConfigTabId) => {
+    setActiveTab(tabId);
+    scrollPaneRef.current?.scrollTo({ top: 0 });
+  };
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let targetIdx: number | null = null;
+    if (e.key === 'ArrowRight') targetIdx = (idx + 1) % CONFIG_TABS.length;
+    else if (e.key === 'ArrowLeft') targetIdx = (idx - 1 + CONFIG_TABS.length) % CONFIG_TABS.length;
+    else if (e.key === 'Home') targetIdx = 0;
+    else if (e.key === 'End') targetIdx = CONFIG_TABS.length - 1;
+    if (targetIdx === null) return;
+    e.preventDefault();
+    const nextTab = CONFIG_TABS[targetIdx];
+    handleSelectTab(nextTab.id);
+    const el = document.getElementById(`rsvp-tab-${nextTab.id}`);
+    el?.focus();
+  };
 
   const applyStarterPreset = (preset: (typeof UNIFIED_STARTER_PRESETS)[number]) => {
     setDietaryPreset(preset.dietaryPresetValue);
@@ -699,6 +798,40 @@ export function WeddingInviteConfigPanel({
     setNewBeverageLabel('');
   };
 
+  const isStandardCareEnabled = (matchKeys: string[]) => {
+    const qList: HospQuestionDraft[] = Array.isArray(rsvpConfig?.questions)
+      ? rsvpConfig.questions
+      : [];
+    return qList.some((q) => matchKeys.includes(q.key) && q.enabled !== false);
+  };
+
+  const toggleStandardCare = (
+    presetKey: 'wheelchair_assist' | 'baby_crib' | 'sangeet_dance' | 'song_request',
+    matchKeys: string[],
+    nextEnabled: boolean
+  ) => {
+    setRsvpConfig((prev: any) => {
+      const qList: HospQuestionDraft[] = Array.isArray(prev?.questions) ? [...prev.questions] : [];
+      const foundIdx = qList.findIndex((q) => matchKeys.includes(q.key));
+      if (foundIdx >= 0) {
+        qList[foundIdx] = { ...qList[foundIdx], enabled: nextEnabled };
+      } else if (nextEnabled) {
+        const preset = QUESTION_PRESET_LIBRARY.find((p) => p.key === presetKey);
+        if (preset) {
+          qList.push({
+            ...preset.question,
+            enabled: true,
+            sortOrder: qList.length + 1,
+          });
+        }
+      }
+      return {
+        ...prev,
+        questions: qList,
+      };
+    });
+  };
+
   const addFunctionGroup = () => {
     const allCeremonyIds = (ceremonies || []).map((c: any) => String(c._id));
     setGroups((prev) => [
@@ -759,8 +892,29 @@ export function WeddingInviteConfigPanel({
     setAddingDesk(false);
   };
 
+  const livestreamUrlValid = isSafeHttpUrlOrEmpty(rsvpConfig?.livestreamUrl);
+  const giftRegistryUrlValid =
+    rsvpConfig?.giftPolicy !== 'registry' || isSafeHttpUrlOrEmpty(rsvpConfig?.giftRegistryUrl);
+
   const handleSaveAll = async () => {
     if (isReadOnly) return;
+    if (!livestreamUrlValid) {
+      setActiveTab('rsvp');
+      setNotice({
+        text: 'Livestream URL must start with https:// or http://.',
+        tone: 'error',
+      });
+      return;
+    }
+    if (!giftRegistryUrlValid) {
+      setActiveTab('rsvp');
+      setNotice({
+        text: 'Gift registry URL must start with https:// or http://.',
+        tone: 'error',
+      });
+      return;
+    }
+
     setSaving(true);
     setNotice(null);
     try {
@@ -907,15 +1061,31 @@ export function WeddingInviteConfigPanel({
   const beverageOptions = hydrateBeverageOptions(rsvpConfig?.beverageConfig?.options);
   const beverageEnabled = Boolean(rsvpConfig?.beverageConfig?.enabled);
   const askMealsEnabled = rsvpConfig?.askMeals !== false;
+  const askHotelStayEnabled = rsvpConfig?.askHotelStay !== false;
+  const askPickupEnabled = rsvpConfig?.askPickupNeed !== false;
   const idProofEnabled = Boolean(rsvpConfig?.requireIdProofForOutstation);
+  const hasDeadline = Boolean(String(rsvpConfig?.rsvpDeadline || '').trim());
 
-  const presentDietLabels = new Set(dietaryList.map((d) => d.label.trim().toLowerCase()));
+  const customQuestionCount = useMemo(() => {
+    const qList: HospQuestionDraft[] = Array.isArray(rsvpConfig?.questions)
+      ? rsvpConfig.questions
+      : [];
+    return qList.filter(
+      (q) =>
+        q.key !== 'stay_needed' &&
+        q.key !== 'arrival_travel' &&
+        !STANDARD_CARE_ENGAGEMENT_KEYS.has(q.key)
+    ).length;
+  }, [rsvpConfig?.questions]);
+
+  // Semantic canonical deduplication for quick-add meal & drink chips
+  const presentDietTags = new Set(dietaryList.flatMap((d) => getCanonicalDietTags(d.label)));
   const visibleDietQuickChips = QUICK_DIET_SUGGESTIONS.filter(
-    (s) => !presentDietLabels.has(s.label.toLowerCase())
+    (s) => !getCanonicalDietTags(s.label).some((tag) => presentDietTags.has(tag))
   );
-  const presentDrinkLabels = new Set(beverageOptions.map((d) => d.label.trim().toLowerCase()));
+  const presentDrinkTags = new Set(beverageOptions.flatMap((d) => getCanonicalDrinkTags(d.label)));
   const visibleDrinkQuickChips = QUICK_DRINK_SUGGESTIONS.filter(
-    (label) => !presentDrinkLabels.has(label.toLowerCase())
+    (label) => !getCanonicalDrinkTags(label).some((tag) => presentDrinkTags.has(tag))
   );
 
   const isPresetActive = (preset: (typeof UNIFIED_STARTER_PRESETS)[number]) => {
@@ -929,32 +1099,53 @@ export function WeddingInviteConfigPanel({
     );
   };
 
-  const sectionCardClass = (id: string) =>
-    `scroll-mt-4 rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 transition-shadow ${
-      pulsedId === id ? 'ring-2 ring-teal-500/45' : ''
-    }`;
-
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
 
-      {/* Sticky Studio Header — Zero Dots, Single Save Action */}
-      <div className="shrink-0 mb-2.5 ml-3.5 rounded-2xl bg-white/90 dark:bg-[#14151a]/95 backdrop-blur-md border border-slate-200/80 dark:border-white/10 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight truncate">
-            RSVP &amp; Rules
-          </h2>
+      {/* Clean Top Toolbar — 4-Tab Apple Segmented Switcher + Save Controls (Zero Duplicate Title) */}
+      <div className="shrink-0 mb-4 rounded-2xl bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-md border border-slate-200/80 dark:border-white/10 px-2.5 sm:px-3 py-2 flex flex-wrap items-center justify-between gap-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:shadow-none">
+        <div
+          role="tablist"
+          aria-label="RSVP and rules sections"
+          className="flex items-center gap-1 rounded-xl bg-slate-100/90 dark:bg-[#1c1e24] p-1 border border-slate-200/70 dark:border-white/[0.08] overflow-x-auto scrollbar-none max-w-full min-w-0"
+        >
+          {CONFIG_TABS.map((tab, idx) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                id={`rsvp-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls={`rsvp-panel-${tab.id}`}
+                tabIndex={active ? 0 : -1}
+                onClick={() => handleSelectTab(tab.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                className={`min-h-[44px] md:min-h-0 md:h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border transition-colors motion-reduce:transition-none ${
+                  active
+                    ? 'bg-white dark:bg-[#14151a] text-slate-950 dark:text-white border-slate-200/80 dark:border-white/12 shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:shadow-none'
+                    : 'bg-transparent text-slate-600 dark:text-zinc-400 border-transparent hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 ml-auto">
           {isDirty && (
-            <span className="h-6 px-2 rounded-lg bg-amber-500/12 border border-amber-500/25 text-[11px] font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center whitespace-nowrap">
+            <span className="h-7 px-2.5 rounded-lg bg-amber-500/12 border border-amber-500/25 text-[11px] font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center whitespace-nowrap">
               Unsaved changes
             </span>
           )}
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
           {onRefresh && (
             <button
               type="button"
-              aria-label="Refresh RSVP and rules"
+              aria-label="Reload configuration"
+              data-tahoe-tooltip="Refresh"
               onClick={async () => {
                 setLocalRefreshing(true);
                 try {
@@ -963,10 +1154,12 @@ export function WeddingInviteConfigPanel({
                   setLocalRefreshing(false);
                 }
               }}
-              className="tahoe-touch-target relative h-9 w-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
+              className="tahoe-touch-target relative h-9 w-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#22242c] text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors motion-reduce:transition-none"
             >
               <RefreshCw
-                className={`w-3.5 h-3.5 ${isRefreshing || localRefreshing ? 'animate-spin' : ''}`}
+                className={`w-3.5 h-3.5 ${
+                  isRefreshing || localRefreshing ? 'animate-spin motion-reduce:animate-none' : ''
+                }`}
                 strokeWidth={1.75}
               />
             </button>
@@ -974,8 +1167,9 @@ export function WeddingInviteConfigPanel({
           <button
             type="button"
             disabled={isReadOnly || saving}
+            data-wedding-mutating="true"
             onClick={() => void handleSaveAll()}
-            className="tahoe-touch-target relative h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 whitespace-nowrap"
+            className="tahoe-touch-target relative h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap transition-colors motion-reduce:transition-none"
           >
             <Save className="w-3.5 h-3.5" strokeWidth={1.75} />
             <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
@@ -983,31 +1177,32 @@ export function WeddingInviteConfigPanel({
         </div>
       </div>
 
-      {/* Scrollable 4-Section Studio with WeddingSectionScrollRail */}
-      <div className="flex-1 min-h-0 flex items-stretch gap-0.5 overflow-hidden">
-        <WeddingSectionScrollRail
-          sections={STUDIO_SECTIONS}
-          scrollContainerRef={scrollContainerRef}
-          externalActiveId={pulsedId}
-          onJumpToSection={jumpToSection}
-        />
-
-        <div
-          ref={scrollContainerRef}
-          data-testid="rsvp-rules-scroll-pane"
-          className="flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none space-y-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 pr-0.5"
-        >
-          {/* ── SECTION 1: MEALS & DRINKS ── */}
-          <section id="section-meals-drinks" className={sectionCardClass('section-meals-drinks')}>
-            <div className="space-y-4">
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Utensils className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" strokeWidth={1.75} />
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                    Meals &amp; Drinks
+      {/* Active Tab Content resting directly on the dotted canvas */}
+      <div
+        ref={scrollPaneRef}
+        data-testid="rsvp-rules-scroll-pane"
+        className="@container flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8 pr-0.5"
+      >
+        {/* ── TAB 1: MEALS & DRINKS (3 Distinct White Bento Cards) ── */}
+        {activeTab === 'meals' && (
+          <div
+            id="rsvp-panel-meals"
+            role="tabpanel"
+            aria-labelledby="rsvp-tab-meals"
+            className="space-y-5"
+          >
+            {/* Card 1A: Quick Menu Templates */}
+            <section className={BENTO_CARD_CLASS}>
+              <div className="space-y-3.5">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Quick Menu Templates
                   </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Quick-fill meal &amp; drink options below in one click — you can still edit or delete any option afterward.
+                  </p>
                 </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+                <div className="grid grid-cols-2 @[560px]:grid-cols-3 @[960px]:grid-cols-6 gap-2.5">
                   {UNIFIED_STARTER_PRESETS.map((preset) => {
                     const active = isPresetActive(preset);
                     return (
@@ -1015,37 +1210,69 @@ export function WeddingInviteConfigPanel({
                         key={preset.key}
                         type="button"
                         disabled={isReadOnly}
+                        aria-pressed={active}
                         onClick={() => applyStarterPreset(preset)}
-                        className={`tahoe-touch-target relative h-7 px-2.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-40 ${
+                        className={`min-h-[60px] rounded-xl p-3 text-left border flex flex-col justify-start gap-1 cursor-pointer transition-colors motion-reduce:transition-none disabled:opacity-45 disabled:cursor-not-allowed ${
                           active
                             ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600'
-                            : 'bg-slate-50 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200 border-slate-200/85 dark:border-white/12 hover:bg-slate-100 dark:hover:bg-[#22242c]'
+                            : 'bg-slate-50/75 dark:bg-[#17181b] text-slate-900 dark:text-white border-slate-200/85 dark:border-white/10 hover:bg-slate-100/90 dark:hover:bg-[#22242c]'
                         }`}
                       >
-                        {preset.label}
+                        <span className="text-xs font-semibold leading-tight">
+                          {preset.label}
+                        </span>
+                        <span
+                          className={`text-[10.5px] leading-snug ${
+                            active ? 'text-teal-50/90' : 'text-slate-500 dark:text-zinc-400'
+                          }`}
+                        >
+                          {preset.subtitle}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
               </div>
+            </section>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                {/* Left Column: Meals */}
-                <div className="space-y-3 min-w-0">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/75 dark:border-white/[0.08]">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                      Meal &amp; Dietary Options
+            {/* Cards 1B & 1C: Separate Side-by-Side Bento Cards */}
+            <div className="grid grid-cols-1 @[780px]:grid-cols-2 gap-5 items-start">
+              {/* Card 1B: Meal & Dietary Options */}
+              <section className={`${BENTO_CARD_CLASS} space-y-4 min-w-0`}>
+                <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200/75 dark:border-white/[0.08] min-h-[48px]">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Utensils
+                        className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        Meal &amp; Dietary Options
+                      </h3>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 pl-6">
+                      Shown on RSVP and synced to the Caterer Sheet.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                      Ask guests
                     </span>
                     <CompactSwitch
                       disabled={isReadOnly}
                       checked={askMealsEnabled}
                       onChange={(v) => setRsvpConfig((prev: any) => ({ ...prev, askMeals: v }))}
-                      ariaLabel="Ask meal and dietary options"
+                      ariaLabel="Ask guests for meal and dietary options"
                     />
                   </div>
+                </div>
 
-                  {askMealsEnabled && (
-                    <div className="space-y-2.5">
+                {askMealsEnabled ? (
+                  <div className="space-y-3.5">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        Question shown to guests
+                      </span>
                       <input
                         type="text"
                         disabled={isReadOnly}
@@ -1056,193 +1283,218 @@ export function WeddingInviteConfigPanel({
                             mealQuestionLabel: e.target.value,
                           }))
                         }
-                        placeholder="Meal question title (e.g. Meal & Dietary Preference)"
+                        placeholder="Meal & Dietary Preference"
                         className={WEDDING_SLATE_INPUT_CLASS}
                       />
+                    </label>
 
-                      <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08] border-y border-slate-200/75 dark:border-white/[0.08]">
-                        {dietaryList.map((opt) => (
-                          <div key={opt.key} className="flex items-center gap-2 py-2">
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={opt.enabled}
-                              aria-label={`Toggle ${opt.label}`}
-                              disabled={isReadOnly}
-                              onClick={() =>
-                                setRsvpConfig((prev: any) => ({
-                                  ...prev,
-                                  dietaryOptions: dietaryList.map((d) =>
-                                    d.key === opt.key ? { ...d, enabled: !d.enabled } : d
-                                  ),
-                                }))
-                              }
-                              className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
-                                opt.enabled
-                                  ? 'bg-teal-600 dark:bg-teal-500'
-                                  : 'bg-slate-300 dark:bg-[#2a2d36]'
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
-                                  opt.enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
-                                }`}
-                              />
-                            </button>
+                    <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08] border-y border-slate-200/75 dark:border-white/[0.08]">
+                      {dietaryList.map((opt) => (
+                        <div key={opt.key} className="flex items-center gap-2.5 py-2.5">
+                          <CompactSwitch
+                            checked={opt.enabled}
+                            disabled={isReadOnly}
+                            ariaLabel={`Toggle ${opt.label}`}
+                            onChange={(next) =>
+                              setRsvpConfig((prev: any) => ({
+                                ...prev,
+                                presetSource: 'custom',
+                                dietaryOptions: dietaryList.map((d) =>
+                                  d.key === opt.key ? { ...d, enabled: next } : d
+                                ),
+                              }))
+                            }
+                          />
 
-                            {editingDietKey === opt.key ? (
-                              <div className="flex-1 flex items-center gap-1.5 min-w-0">
-                                <input
-                                  type="text"
-                                  value={editingDietLabel}
-                                  onChange={(e) => setEditingDietLabel(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      const nextLbl = normalizeMenuOptionLabel(editingDietLabel);
-                                      if (nextLbl) {
-                                        setRsvpConfig((prev: any) => ({
-                                          ...prev,
-                                          dietaryOptions: dietaryList.map((d) =>
-                                            d.key === opt.key ? { ...d, label: nextLbl } : d
-                                          ),
-                                        }));
-                                      }
-                                      setEditingDietKey(null);
-                                    }
-                                  }}
-                                  className="flex-1 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs"
-                                />
-                                <button
-                                  type="button"
-                                  aria-label="Save option"
-                                  onClick={() => {
+                          {editingDietKey === opt.key ? (
+                            <div className="flex-1 flex items-center gap-1.5 min-w-0">
+                              <input
+                                type="text"
+                                value={editingDietLabel}
+                                onChange={(e) => setEditingDietLabel(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
                                     const nextLbl = normalizeMenuOptionLabel(editingDietLabel);
                                     if (nextLbl) {
                                       setRsvpConfig((prev: any) => ({
                                         ...prev,
+                                        presetSource: 'custom',
                                         dietaryOptions: dietaryList.map((d) =>
                                           d.key === opt.key ? { ...d, label: nextLbl } : d
                                         ),
                                       }));
                                     }
                                     setEditingDietKey(null);
-                                  }}
-                                  className="w-7 h-7 rounded-lg text-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/30 inline-flex items-center justify-center cursor-pointer"
-                                >
-                                  <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                </button>
-                              </div>
-                            ) : (
-                              <span
-                                className={`flex-1 min-w-0 text-xs font-medium truncate ${
-                                  opt.enabled
-                                    ? 'text-slate-900 dark:text-white'
-                                    : 'text-slate-500 dark:text-zinc-500'
-                                }`}
-                              >
-                                {opt.label}
-                              </span>
-                            )}
-
-                            {!isReadOnly && editingDietKey !== opt.key && (
-                              <div className="flex items-center gap-0.5 shrink-0">
-                                <button
-                                  type="button"
-                                  aria-label={`Edit ${opt.label}`}
-                                  onClick={() => {
-                                    setEditingDietKey(opt.key);
-                                    setEditingDietLabel(opt.label);
-                                  }}
-                                  className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Delete ${opt.label}`}
-                                  onClick={() =>
+                                  } else if (e.key === 'Escape') {
+                                    setEditingDietKey(null);
+                                  }
+                                }}
+                                className="flex-1 min-w-0 h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                              />
+                              <button
+                                type="button"
+                                aria-label="Save meal option"
+                                onClick={() => {
+                                  const nextLbl = normalizeMenuOptionLabel(editingDietLabel);
+                                  if (nextLbl) {
                                     setRsvpConfig((prev: any) => ({
                                       ...prev,
-                                      dietaryOptions: dietaryList.filter((d) => d.key !== opt.key),
-                                    }))
+                                      presetSource: 'custom',
+                                      dietaryOptions: dietaryList.map((d) =>
+                                        d.key === opt.key ? { ...d, label: nextLbl } : d
+                                      ),
+                                    }));
                                   }
-                                  className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
+                                  setEditingDietKey(null);
+                                }}
+                                className="tahoe-touch-target w-8 h-8 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/30 inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Cancel editing meal option"
+                                onClick={() => setEditingDietKey(null)}
+                                className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              </button>
+                            </div>
+                          ) : (
+                            <span
+                              className={`flex-1 min-w-0 text-xs font-medium truncate ${
+                                opt.enabled
+                                  ? 'text-slate-900 dark:text-white'
+                                  : 'text-slate-500 dark:text-zinc-500'
+                              }`}
+                            >
+                              {opt.label}
+                            </span>
+                          )}
 
-                      {!isReadOnly && (
-                        <>
-                          {visibleDietQuickChips.length > 0 && (
+                          {!isReadOnly && editingDietKey !== opt.key && (
+                            <div className="flex items-center gap-1.5 sm:gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                aria-label={`Edit ${opt.label}`}
+                                onClick={() => {
+                                  setEditingDietKey(opt.key);
+                                  setEditingDietLabel(opt.label);
+                                }}
+                                className="tahoe-touch-target w-7 h-7 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete ${opt.label}`}
+                                onClick={() =>
+                                  setRsvpConfig((prev: any) => ({
+                                    ...prev,
+                                    presetSource: 'custom',
+                                    dietaryOptions: dietaryList.filter((d) => d.key !== opt.key),
+                                  }))
+                                }
+                                className="tahoe-touch-target w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {!isReadOnly && (
+                      <>
+                        {visibleDietQuickChips.length > 0 && (
+                          <div className="space-y-1.5">
+                            <span className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                              Quick add:
+                            </span>
                             <div className="flex flex-wrap gap-1.5">
                               {visibleDietQuickChips.map((chip) => (
                                 <button
                                   key={chip.label}
                                   type="button"
                                   onClick={() => addDietaryOption(chip.label, chip.isNonVeg)}
-                                  className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#22242c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[30px] md:min-h-0 md:h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#22242c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors motion-reduce:transition-none"
                                 >
-                                  <Plus className="w-3 h-3" strokeWidth={1.75} />
+                                  <Plus className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                                   <span>{chip.label}</span>
                                 </button>
                               ))}
                             </div>
-                          )}
-
-                          <div className="flex gap-1.5">
-                            <input
-                              type="text"
-                              value={newDietLabel}
-                              onChange={(e) => setNewDietLabel(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  addDietaryOption(newDietLabel);
-                                }
-                              }}
-                              placeholder="Add custom meal option..."
-                              className="flex-1 h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs"
-                            />
-                            <button
-                              type="button"
-                              disabled={!newDietLabel.trim()}
-                              onClick={() => addDietaryOption(newDietLabel)}
-                              className="tahoe-touch-target h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                            >
-                              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-                              <span>Add</span>
-                            </button>
                           </div>
-                        </>
-                      )}
-                    </div>
-                  )}
+                        )}
 
-                  <div className="pt-2 border-t border-slate-200/75 dark:border-white/[0.08]">
-                    <InsetSwitchRow
-                      disabled={isReadOnly}
-                      checked={rsvpConfig?.askFoodAllergies !== false}
-                      onChange={(v) =>
-                        setRsvpConfig((prev: any) => ({ ...prev, askFoodAllergies: v }))
-                      }
-                      label="Ask for Food Allergies"
-                      description="Adds an optional allergy note saved to Caterer Sheet & exports."
-                    />
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={newDietLabel}
+                            onChange={(e) => setNewDietLabel(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                addDietaryOption(newDietLabel);
+                              }
+                            }}
+                            placeholder="Add meal option (e.g. Pescatarian)"
+                            className="flex-1 min-w-0 h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={!newDietLabel.trim()}
+                            onClick={() => addDietaryOption(newDietLabel)}
+                            className="tahoe-touch-target h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#22242c] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <span>Add</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
-                </div>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl bg-slate-50/70 dark:bg-[#17181b] border border-dashed border-slate-200 dark:border-white/10 px-3.5 py-3">
+                    Meal selection hidden on guest invite.
+                  </p>
+                )}
 
-                {/* Right Column: Drinks & Bar */}
-                <div className="space-y-3 min-w-0">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/75 dark:border-white/[0.08]">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                      <Wine className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" strokeWidth={1.75} />
-                      <span>Drinks &amp; Bar Options</span>
+                <div className="pt-3 border-t border-slate-200/75 dark:border-white/[0.08]">
+                  <InsetSwitchRow
+                    disabled={isReadOnly}
+                    checked={rsvpConfig?.askFoodAllergies !== false}
+                    onChange={(v) =>
+                      setRsvpConfig((prev: any) => ({ ...prev, askFoodAllergies: v }))
+                    }
+                    label="Ask for Food Allergies"
+                    description="Adds a dedicated allergy note box synced to the Caterer Sheet & exports."
+                  />
+                </div>
+              </section>
+
+              {/* Card 1C: Drinks & Bar Options */}
+              <section className={`${BENTO_CARD_CLASS} space-y-4 min-w-0`}>
+                <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200/75 dark:border-white/[0.08] min-h-[48px]">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Wine
+                        className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        Drinks &amp; Bar Options
+                      </h3>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 pl-6">
+                      Turn off for dry celebrations.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                      Ask guests
                     </span>
                     <CompactSwitch
                       disabled={isReadOnly}
@@ -1259,12 +1511,17 @@ export function WeddingInviteConfigPanel({
                           },
                         }))
                       }
-                      ariaLabel="Ask drinks and bar options"
+                      ariaLabel="Ask guests for drinks and bar options"
                     />
                   </div>
+                </div>
 
-                  {beverageEnabled ? (
-                    <div className="space-y-2.5">
+                {beverageEnabled ? (
+                  <div className="space-y-3.5">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        Question shown to guests
+                      </span>
                       <input
                         type="text"
                         disabled={isReadOnly}
@@ -1278,78 +1535,47 @@ export function WeddingInviteConfigPanel({
                             },
                           }))
                         }
-                        placeholder="Drinks question title"
+                        placeholder="Drinks & Bar Preference"
                         className={WEDDING_SLATE_INPUT_CLASS}
                       />
+                    </label>
 
-                      {beverageOptions.length > 0 && (
-                        <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08] border-y border-slate-200/75 dark:border-white/[0.08]">
-                          {beverageOptions.map((opt) => (
-                            <div key={opt.key} className="flex items-center gap-2 py-2">
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={opt.enabled}
-                                aria-label={`Toggle ${opt.label}`}
-                                disabled={isReadOnly}
-                                onClick={() =>
-                                  setRsvpConfig((prev: any) => ({
-                                    ...prev,
-                                    beverageConfig: {
-                                      ...prev.beverageConfig,
-                                      options: beverageOptions.map((d) =>
-                                        d.key === opt.key ? { ...d, enabled: !d.enabled } : d
-                                      ),
-                                    },
-                                  }))
-                                }
-                                className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
-                                  opt.enabled
-                                    ? 'bg-teal-600 dark:bg-teal-500'
-                                    : 'bg-slate-300 dark:bg-[#2a2d36]'
-                                }`}
-                              >
-                                <span
-                                  className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
-                                    opt.enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
-                                  }`}
-                                />
-                              </button>
+                    {beverageOptions.length > 0 && (
+                      <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08] border-y border-slate-200/75 dark:border-white/[0.08]">
+                        {beverageOptions.map((opt) => (
+                          <div key={opt.key} className="flex items-center gap-2.5 py-2.5">
+                            <CompactSwitch
+                              checked={opt.enabled}
+                              disabled={isReadOnly}
+                              ariaLabel={`Toggle ${opt.label}`}
+                              onChange={(next) =>
+                                setRsvpConfig((prev: any) => ({
+                                  ...prev,
+                                  presetSource: 'custom',
+                                  beverageConfig: {
+                                    ...prev.beverageConfig,
+                                    options: beverageOptions.map((d) =>
+                                      d.key === opt.key ? { ...d, enabled: next } : d
+                                    ),
+                                  },
+                                }))
+                              }
+                            />
 
-                              {editingBeverageKey === opt.key ? (
-                                <div className="flex-1 flex items-center gap-1.5 min-w-0">
-                                  <input
-                                    type="text"
-                                    value={editingBeverageLabel}
-                                    onChange={(e) => setEditingBeverageLabel(e.target.value)}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        const nextLbl = normalizeMenuOptionLabel(editingBeverageLabel);
-                                        if (nextLbl) {
-                                          setRsvpConfig((prev: any) => ({
-                                            ...prev,
-                                            beverageConfig: {
-                                              ...prev.beverageConfig,
-                                              options: beverageOptions.map((d) =>
-                                                d.key === opt.key ? { ...d, label: nextLbl } : d
-                                              ),
-                                            },
-                                          }));
-                                        }
-                                        setEditingBeverageKey(null);
-                                      }
-                                    }}
-                                    className="flex-1 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs"
-                                  />
-                                  <button
-                                    type="button"
-                                    aria-label="Save drink option"
-                                    onClick={() => {
+                            {editingBeverageKey === opt.key ? (
+                              <div className="flex-1 flex items-center gap-1.5 min-w-0">
+                                <input
+                                  type="text"
+                                  value={editingBeverageLabel}
+                                  onChange={(e) => setEditingBeverageLabel(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
                                       const nextLbl = normalizeMenuOptionLabel(editingBeverageLabel);
                                       if (nextLbl) {
                                         setRsvpConfig((prev: any) => ({
                                           ...prev,
+                                          presetSource: 'custom',
                                           beverageConfig: {
                                             ...prev.beverageConfig,
                                             options: beverageOptions.map((d) =>
@@ -1359,129 +1585,178 @@ export function WeddingInviteConfigPanel({
                                         }));
                                       }
                                       setEditingBeverageKey(null);
-                                    }}
-                                    className="w-7 h-7 rounded-lg text-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/30 inline-flex items-center justify-center cursor-pointer"
-                                  >
-                                    <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                  </button>
-                                </div>
-                              ) : (
-                                <span
-                                  className={`flex-1 min-w-0 text-xs font-medium truncate ${
-                                    opt.enabled
-                                      ? 'text-slate-900 dark:text-white'
-                                      : 'text-slate-500 dark:text-zinc-500'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </span>
-                              )}
-
-                              {!isReadOnly && editingBeverageKey !== opt.key && (
-                                <div className="flex items-center gap-0.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    aria-label={`Edit ${opt.label}`}
-                                    onClick={() => {
-                                      setEditingBeverageKey(opt.key);
-                                      setEditingBeverageLabel(opt.label);
-                                    }}
-                                    className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Delete ${opt.label}`}
-                                    onClick={() =>
+                                    } else if (e.key === 'Escape') {
+                                      setEditingBeverageKey(null);
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label="Save drink option"
+                                  onClick={() => {
+                                    const nextLbl = normalizeMenuOptionLabel(editingBeverageLabel);
+                                    if (nextLbl) {
                                       setRsvpConfig((prev: any) => ({
                                         ...prev,
+                                        presetSource: 'custom',
                                         beverageConfig: {
                                           ...prev.beverageConfig,
-                                          options: beverageOptions.filter((d) => d.key !== opt.key),
+                                          options: beverageOptions.map((d) =>
+                                            d.key === opt.key ? { ...d, label: nextLbl } : d
+                                          ),
                                         },
-                                      }))
+                                      }));
                                     }
-                                    className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                                    setEditingBeverageKey(null);
+                                  }}
+                                  className="tahoe-touch-target w-8 h-8 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/30 inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Cancel editing drink option"
+                                  onClick={() => setEditingBeverageKey(null)}
+                                  className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                </button>
+                              </div>
+                            ) : (
+                              <span
+                                className={`flex-1 min-w-0 text-xs font-medium truncate ${
+                                  opt.enabled
+                                    ? 'text-slate-900 dark:text-white'
+                                    : 'text-slate-500 dark:text-zinc-500'
+                                }`}
+                              >
+                                {opt.label}
+                              </span>
+                            )}
 
-                      {!isReadOnly && (
-                        <>
-                          {visibleDrinkQuickChips.length > 0 && (
+                            {!isReadOnly && editingBeverageKey !== opt.key && (
+                              <div className="flex items-center gap-1.5 sm:gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Edit ${opt.label}`}
+                                  onClick={() => {
+                                    setEditingBeverageKey(opt.key);
+                                    setEditingBeverageLabel(opt.label);
+                                  }}
+                                  className="tahoe-touch-target w-7 h-7 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${opt.label}`}
+                                  onClick={() =>
+                                    setRsvpConfig((prev: any) => ({
+                                      ...prev,
+                                      presetSource: 'custom',
+                                      beverageConfig: {
+                                        ...prev.beverageConfig,
+                                        options: beverageOptions.filter((d) => d.key !== opt.key),
+                                      },
+                                    }))
+                                  }
+                                  className="tahoe-touch-target w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {!isReadOnly && (
+                      <>
+                        {visibleDrinkQuickChips.length > 0 && (
+                          <div className="space-y-1.5">
+                            <span className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                              Quick add:
+                            </span>
                             <div className="flex flex-wrap gap-1.5">
                               {visibleDrinkQuickChips.map((chip) => (
                                 <button
                                   key={chip}
                                   type="button"
                                   onClick={() => addBeverageOption(chip)}
-                                  className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#22242c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[30px] md:min-h-0 md:h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#22242c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors motion-reduce:transition-none"
                                 >
-                                  <Plus className="w-3 h-3" strokeWidth={1.75} />
+                                  <Plus className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                                   <span>{chip}</span>
                                 </button>
                               ))}
                             </div>
-                          )}
-
-                          <div className="flex gap-1.5">
-                            <input
-                              type="text"
-                              value={newBeverageLabel}
-                              onChange={(e) => setNewBeverageLabel(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  addBeverageOption(newBeverageLabel);
-                                }
-                              }}
-                              placeholder="Add custom drink option..."
-                              className="flex-1 h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs"
-                            />
-                            <button
-                              type="button"
-                              disabled={!newBeverageLabel.trim()}
-                              onClick={() => addBeverageOption(newBeverageLabel)}
-                              className="tahoe-touch-target h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                            >
-                              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-                              <span>Add</span>
-                            </button>
                           </div>
-                        </>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-slate-500 dark:text-zinc-400">
-                      Turn on to collect per-guest beverage preferences on the RSVP form and Caterer Sheet.
-                    </p>
-                  )}
-                </div>
-              </div>
+                        )}
+
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={newBeverageLabel}
+                            onChange={(e) => setNewBeverageLabel(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                addBeverageOption(newBeverageLabel);
+                              }
+                            }}
+                            placeholder="Add drink option (e.g. Fresh Juices)"
+                            className="flex-1 min-w-0 h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={!newBeverageLabel.trim()}
+                            onClick={() => addBeverageOption(newBeverageLabel)}
+                            className="tahoe-touch-target h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#22242c] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <span>Add</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl bg-slate-50/70 dark:bg-[#17181b] border border-dashed border-slate-200 dark:border-white/10 px-3.5 py-3">
+                    Drinks &amp; bar preferences are hidden on the guest invite and Caterer Sheet.
+                  </p>
+                )}
+              </section>
             </div>
-          </section>
+          </div>
+        )}
 
-          {/* ── SECTION 2: RSVP POLICY & GUEST QUESTIONS ── */}
-          <section id="section-rsvp-questions" className={sectionCardClass('section-rsvp-questions')}>
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                <HeartHandshake className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" strokeWidth={1.75} />
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  RSVP Policy &amp; Guest Questions
-                </h3>
-              </div>
+        {/* ── TAB 2: RSVP & QUESTIONS (3 Distinct White Bento Cards) ── */}
+        {activeTab === 'rsvp' && (
+          <div
+            id="rsvp-panel-rsvp"
+            role="tabpanel"
+            aria-labelledby="rsvp-tab-rsvp"
+            className="grid grid-cols-1 @[860px]:grid-cols-12 gap-5 items-start"
+          >
+            {/* Left Column: 2 Stacked Separate White Bento Cards */}
+            <div className="@[860px]:col-span-5 space-y-5 min-w-0">
+              {/* Card 2A: RSVP Rules & Etiquette */}
+              <section className={`${BENTO_CARD_CLASS} space-y-3`}>
+                <div className="flex items-center gap-2 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08]">
+                  <HeartHandshake
+                    className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    RSVP Rules &amp; Etiquette
+                  </h3>
+                </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                {/* Left Column: Hairline-divided RSVP Policy & Etiquette */}
-                <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08] border-y border-slate-200/75 dark:border-white/[0.08]">
-                  <div className="py-3 space-y-2.5">
+                <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08]">
+                  {/* Deadline + Visually Nested Lock Row */}
+                  <div className="pb-3.5 space-y-2.5">
                     <label className="flex flex-col gap-1">
                       <span className="text-xs font-medium text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
@@ -1498,18 +1773,24 @@ export function WeddingInviteConfigPanel({
                         className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs"
                       />
                     </label>
-                    <InsetSwitchRow
-                      disabled={isReadOnly || !rsvpConfig?.rsvpDeadline}
-                      checked={Boolean(rsvpConfig?.lockRsvpAfterDeadline)}
-                      onChange={(v) =>
-                        setRsvpConfig((prev: any) => ({
-                          ...prev,
-                          lockRsvpAfterDeadline: v,
-                        }))
-                      }
-                      label="Lock RSVP edits after deadline"
-                      description="Guests see your helpdesk contacts once closed."
-                    />
+                    <div
+                      className={`ml-3 pl-3.5 border-l-2 border-slate-200 dark:border-white/12 transition-opacity motion-reduce:transition-none ${
+                        hasDeadline ? 'opacity-100' : 'opacity-45'
+                      }`}
+                    >
+                      <InsetSwitchRow
+                        disabled={isReadOnly || !hasDeadline}
+                        checked={Boolean(rsvpConfig?.lockRsvpAfterDeadline)}
+                        onChange={(v) =>
+                          setRsvpConfig((prev: any) => ({
+                            ...prev,
+                            lockRsvpAfterDeadline: v,
+                          }))
+                        }
+                        label="Lock RSVP edits after deadline"
+                        description="Blocks late edits and shows Helpdesk contact instead."
+                      />
+                    </div>
                   </div>
 
                   <div className="py-3">
@@ -1519,8 +1800,8 @@ export function WeddingInviteConfigPanel({
                       onChange={(v) =>
                         setRsvpConfig((prev: any) => ({ ...prev, allowMaybeRsvp: v }))
                       }
-                      label='Allow "Maybe" Response'
-                      description="Let undecided families reply tentatively."
+                      label='Allow "Maybe" RSVP Option'
+                      description="Lets undecided families respond honestly before finalizing."
                     />
                   </div>
 
@@ -1532,7 +1813,7 @@ export function WeddingInviteConfigPanel({
                         setRsvpConfig((prev: any) => ({ ...prev, allowPlusOneRequests: v }))
                       }
                       label="Allow +1 Seat Requests"
-                      description="Verified families can request an extra seat for approval."
+                      description="Guests can request an extra seat (+ companion name) for planner approval."
                     />
                   </div>
 
@@ -1547,13 +1828,13 @@ export function WeddingInviteConfigPanel({
                         }))
                       }
                       label="Collect Blessings Note on Decline"
-                      description="Show a warm wishes box when a family cannot attend."
+                      description="Shows a warm wishes box when a guest selects Unable to Attend."
                     />
                     {(rsvpConfig?.collectDeclineBlessings !== false ||
                       Boolean(rsvpConfig?.livestreamUrl)) && (
                       <label className="flex flex-col gap-1">
                         <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                          Livestream URL (optional)
+                          Optional Livestream Link
                         </span>
                         <input
                           type="url"
@@ -1568,11 +1849,16 @@ export function WeddingInviteConfigPanel({
                           placeholder="https://youtube.com/live/..."
                           className={WEDDING_SLATE_INPUT_CLASS}
                         />
+                        {!livestreamUrlValid && (
+                          <span className="text-[11px] text-rose-600 dark:text-rose-400">
+                            Enter a valid URL starting with https:// or http://.
+                          </span>
+                        )}
                       </label>
                     )}
                   </div>
 
-                  <div className="py-3 space-y-2.5">
+                  <div className="pt-3 space-y-2.5">
                     <label className="flex flex-col gap-1">
                       <span className="text-xs font-medium text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                         <Gift className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
@@ -1598,19 +1884,26 @@ export function WeddingInviteConfigPanel({
                     </label>
 
                     {rsvpConfig?.giftPolicy === 'registry' && (
-                      <input
-                        type="url"
-                        disabled={isReadOnly}
-                        value={rsvpConfig?.giftRegistryUrl || ''}
-                        onChange={(e) =>
-                          setRsvpConfig((prev: any) => ({
-                            ...prev,
-                            giftRegistryUrl: e.target.value,
-                          }))
-                        }
-                        placeholder="https://registry.example.com/..."
-                        className={WEDDING_SLATE_INPUT_CLASS}
-                      />
+                      <div className="space-y-1">
+                        <input
+                          type="url"
+                          disabled={isReadOnly}
+                          value={rsvpConfig?.giftRegistryUrl || ''}
+                          onChange={(e) =>
+                            setRsvpConfig((prev: any) => ({
+                              ...prev,
+                              giftRegistryUrl: e.target.value,
+                            }))
+                          }
+                          placeholder="https://registry.example.com/..."
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                        {!giftRegistryUrlValid && (
+                          <span className="block text-[11px] text-rose-600 dark:text-rose-400">
+                            Enter a valid URL starting with https:// or http://.
+                          </span>
+                        )}
+                      </div>
                     )}
                     {(rsvpConfig?.giftPolicy === 'custom' ||
                       rsvpConfig?.giftPolicy === 'registry' ||
@@ -1636,228 +1929,260 @@ export function WeddingInviteConfigPanel({
                       />
                     )}
                   </div>
-                  <div className="py-3">
-                    <InsetSwitchRow
-                      disabled={isReadOnly}
-                      checked={rsvpConfig?.askHotelStay !== false}
-                      onChange={(v) =>
-                        setRsvpConfig((prev: any) => ({ ...prev, askHotelStay: v }))
-                      }
-                      label="Ask Hotel Stay Preference"
-                      description="Asks outstation & eligible families if they need hotel accommodation."
-                    />
-                  </div>
+                </div>
+              </section>
 
-                  <div className="py-3 space-y-2.5">
-                    <InsetSwitchRow
-                      disabled={isReadOnly}
-                      checked={rsvpConfig?.askPickupNeed !== false}
-                      onChange={(v) =>
-                        setRsvpConfig((prev: any) => ({ ...prev, askPickupNeed: v }))
-                      }
-                      label="Ask Airport / Station Pickup"
-                      description="Collects arrival pickup need & flight/train timings inside RSVP."
-                    />
-                    {rsvpConfig?.askPickupNeed !== false && (
+              {/* Card 2B: Standard Guest Care & Engagement */}
+              <section className={`${BENTO_CARD_CLASS} space-y-3`}>
+                <div className="flex items-center gap-2 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08]">
+                  <Accessibility
+                    className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Standard Guest Care &amp; Engagement
+                  </h3>
+                </div>
+                <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08]">
+                  {STANDARD_CARE_TOGGLES.map((item) => (
+                    <div key={item.presetKey} className="py-2.5 first:pt-0 last:pb-0">
                       <InsetSwitchRow
                         disabled={isReadOnly}
-                        checked={rsvpConfig?.allowTicketUploadInRsvp !== false}
-                        onChange={(v) =>
-                          setRsvpConfig((prev: any) => ({
-                            ...prev,
-                            allowTicketUploadInRsvp: v,
-                          }))
+                        checked={isStandardCareEnabled(item.matchKeys)}
+                        onChange={(next) =>
+                          toggleStandardCare(item.presetKey, item.matchKeys, next)
                         }
-                        label="Allow Ticket Image / PDF Upload in Invite"
-                        description="Lets guests upload ticket PDFs/screenshots in the invitation for auto-fill OCR."
+                        label={item.label}
+                        description={item.description}
                       />
-                    )}
-                  </div>
+                    </div>
+                  ))}
                 </div>
-
-                {/* Right Column: Unified Guest Questions CRUD */}
-                <div className="space-y-2.5 min-w-0">
-                  <div className="pb-2 border-b border-slate-200/75 dark:border-white/[0.08]">
-                    <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                      Guest Questions
-                    </h4>
-                  </div>
-                  <PlannerRsvpQuestionsEditor
-                    questions={Array.isArray(rsvpConfig?.questions) ? rsvpConfig.questions : []}
-                    ceremonies={(ceremonies || []).map((c: any) => ({
-                      _id: String(c._id),
-                      title: String(c.title || 'Ceremony'),
-                    }))}
-                    onChange={(nextQuestions) =>
-                      setRsvpConfig((prev: any) => ({ ...prev, questions: nextQuestions }))
-                    }
-                    disabled={isReadOnly}
-                  />
-                </div>
-              </div>
+              </section>
             </div>
-          </section>
 
-          {/* ── SECTION 3: FUNCTION GROUPS (2-Column Bento Grid) ── */}
-          <section id="section-function-groups" className={sectionCardClass('section-function-groups')}>
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" strokeWidth={1.75} />
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Function Groups
+            {/* Right Column: Card 2C — Custom Questions */}
+            <section className={`${BENTO_CARD_CLASS} @[860px]:col-span-7 space-y-4 min-w-0`}>
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200/75 dark:border-white/[0.08]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ListChecks
+                    className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    Custom Questions
                   </h3>
+                  <span className="h-5 px-2 rounded-md bg-slate-100 dark:bg-[#23252c] text-[11px] font-medium text-slate-600 dark:text-zinc-300 inline-flex items-center tabular-nums whitespace-nowrap shrink-0">
+                    {customQuestionCount} added
+                  </span>
                 </div>
                 {!isReadOnly && (
                   <button
                     type="button"
-                    onClick={addFunctionGroup}
-                    className="tahoe-touch-target relative h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#22242c] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                    aria-expanded={customComposerOpen}
+                    onClick={() => setCustomComposerOpen((v) => !v)}
+                    className="tahoe-touch-target relative h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#22242c] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors motion-reduce:transition-none"
                   >
                     <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    <span>Add Group</span>
+                    <span>Add Question</span>
                   </button>
                 )}
               </div>
 
-              {groups.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-zinc-400 py-2">
+              <PlannerRsvpQuestionsEditor
+                questions={Array.isArray(rsvpConfig?.questions) ? rsvpConfig.questions : []}
+                ceremonies={(ceremonies || []).map((c: any) => ({
+                  _id: String(c._id),
+                  title: String(c.title || 'Ceremony'),
+                }))}
+                onChange={(nextQuestions) =>
+                  setRsvpConfig((prev: any) => ({ ...prev, questions: nextQuestions }))
+                }
+                disabled={isReadOnly}
+                excludeStandardCare
+                composerOpen={customComposerOpen}
+                onComposerOpenChange={setCustomComposerOpen}
+              />
+            </section>
+          </div>
+        )}
+
+        {/* ── TAB 3: FUNCTION GROUPS (Header Strip + 2-Col Distinct White Bento Cards) ── */}
+        {activeTab === 'groups' && (
+          <div
+            id="rsvp-panel-groups"
+            role="tabpanel"
+            aria-labelledby="rsvp-tab-groups"
+            className="space-y-5"
+          >
+            <section className={`${BENTO_CARD_CLASS} flex flex-wrap items-center justify-between gap-3`}>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Users
+                    className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Function Groups
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Control invited ceremonies, seat caps, and stay/travel prompts. Changes sync automatically to assigned families.
+                </p>
+              </div>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={addFunctionGroup}
+                  className="tahoe-touch-target relative h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#22242c] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors motion-reduce:transition-none"
+                >
+                  <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Add Group</span>
+                </button>
+              )}
+            </section>
+
+            {groups.length === 0 ? (
+              <section className={`${BENTO_CARD_CLASS} text-center py-8`}>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
                   No function groups yet. Add a group to control default ceremonies, seat caps, and stay/travel questions.
                 </p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {groups.map((g, gIdx) => {
-                    const gid = String(g.groupId || g.tierId || `fg_${gIdx}`);
-                    const familyCount = Number(g.householdCount ?? 0);
-                    const gCerIds = new Set((g.ceremonyIds || []).map(String));
-                    const qVis = g.questionVisibility || {};
-                    return (
-                      <div
-                        key={gid}
-                        className="rounded-2xl bg-slate-50/70 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3.5 space-y-3"
-                      >
-                        {/* Top row: name + N families plain pill + duplicate + delete */}
-                        <div className="flex items-center gap-2">
+              </section>
+            ) : (
+              <div className="grid grid-cols-1 @[760px]:grid-cols-2 gap-5">
+                {groups.map((g, gIdx) => {
+                  const gid = String(g.groupId || g.tierId || `fg_${gIdx}`);
+                  const familyCount = Number(g.householdCount ?? 0);
+                  const gCerIds = new Set((g.ceremonyIds || []).map(String));
+                  const qVis = g.questionVisibility || {};
+                  return (
+                    <section key={gid} className={`${BENTO_CARD_CLASS} space-y-3.5 min-w-0`}>
+                      {/* Header Row */}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="text"
+                          disabled={isReadOnly}
+                          value={g.label || ''}
+                          onChange={(e) =>
+                            setGroups((prev) =>
+                              prev.map((row, idx) =>
+                                idx === gIdx ? { ...row, label: e.target.value } : row
+                              )
+                            )
+                          }
+                          aria-label="Function group name"
+                          className="flex-1 min-w-0 h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs font-semibold text-slate-900 dark:text-white"
+                        />
+                        <span className="h-6 px-2 rounded-lg bg-slate-100 dark:bg-[#23252c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center tabular-nums whitespace-nowrap shrink-0">
+                          {familyCount} {familyCount === 1 ? 'family' : 'families'}
+                        </span>
+                        {!isReadOnly && (
+                          <div className="flex items-center gap-1.5 sm:gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`Duplicate ${g.label || 'group'}`}
+                              onClick={() => duplicateFunctionGroup(g)}
+                              className="tahoe-touch-target relative w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22242c] inline-flex items-center justify-center cursor-pointer shrink-0"
+                            >
+                              <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${g.label || 'group'}`}
+                              onClick={(e) =>
+                                setDeleteGroupTarget({
+                                  groupId: gid,
+                                  label: g.label || 'Function Group',
+                                  anchor: e.currentTarget,
+                                })
+                              }
+                              className="tahoe-touch-target relative w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center justify-center cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Capacity Row */}
+                      <div className="grid grid-cols-1 sm:grid-cols-[110px_1fr] gap-3">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                            Seat Cap
+                          </span>
                           <input
-                            type="text"
-                            disabled={isReadOnly}
-                            value={g.label || ''}
+                            type="number"
+                            min={1}
+                            max={30}
+                            disabled={
+                              isReadOnly ||
+                              g.defaultInviteScope === 'individual' ||
+                              g.defaultInviteScope === 'couple'
+                            }
+                            value={
+                              g.defaultInviteScope === 'individual'
+                                ? 1
+                                : g.defaultInviteScope === 'couple'
+                                ? 2
+                                : g.defaultSeatCap ?? 6
+                            }
                             onChange={(e) =>
                               setGroups((prev) =>
                                 prev.map((row, idx) =>
-                                  idx === gIdx ? { ...row, label: e.target.value } : row
+                                  idx === gIdx
+                                    ? {
+                                        ...row,
+                                        defaultSeatCap: Math.max(
+                                          1,
+                                          Math.min(30, Number(e.target.value) || 1)
+                                        ),
+                                      }
+                                    : row
                                 )
                               )
                             }
-                            aria-label="Function group name"
-                            className="flex-1 min-w-0 h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs font-semibold text-slate-900 dark:text-white"
+                            className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs tabular-nums disabled:opacity-55"
                           />
-                          <span className="h-6 px-2 rounded-lg bg-slate-200/70 dark:bg-[#23252c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center tabular-nums whitespace-nowrap shrink-0">
-                            {familyCount} {familyCount === 1 ? 'family' : 'families'}
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                            Family Scope
                           </span>
-                          {!isReadOnly && (
-                            <>
-                              <button
-                                type="button"
-                                aria-label={`Duplicate ${g.label || 'group'}`}
-                                onClick={() => duplicateFunctionGroup(g)}
-                                className="tahoe-touch-target relative w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#22242c] inline-flex items-center justify-center cursor-pointer shrink-0"
-                              >
-                                <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Delete ${g.label || 'group'}`}
-                                onClick={(e) =>
-                                  setDeleteGroupTarget({
-                                    groupId: gid,
-                                    label: g.label || 'Function Group',
-                                    anchor: e.currentTarget,
-                                  })
-                                }
-                                className="tahoe-touch-target relative w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center justify-center cursor-pointer shrink-0"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                              </button>
-                            </>
-                          )}
-                        </div>
-
-                        {/* Row 2: Seat Cap + Family Scope */}
-                        <div className="grid grid-cols-1 sm:grid-cols-[110px_1fr] gap-2.5">
-                          <label className="flex flex-col gap-1">
-                            <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                              Seat Cap
-                            </span>
-                            <input
-                              type="number"
-                              min={1}
-                              max={30}
-                              disabled={
-                                isReadOnly ||
-                                g.defaultInviteScope === 'individual' ||
-                                g.defaultInviteScope === 'couple'
-                              }
-                              value={
-                                g.defaultInviteScope === 'individual'
-                                  ? 1
-                                  : g.defaultInviteScope === 'couple'
-                                  ? 2
-                                  : g.defaultSeatCap ?? 6
-                              }
-                              onChange={(e) =>
-                                setGroups((prev) =>
-                                  prev.map((row, idx) =>
-                                    idx === gIdx
-                                      ? {
-                                          ...row,
-                                          defaultSeatCap: Math.max(
-                                            1,
-                                            Math.min(30, Number(e.target.value) || 1)
-                                          ),
-                                        }
-                                      : row
-                                  )
+                          <SalonSelect
+                            disabled={isReadOnly}
+                            value={g.defaultInviteScope || 'sahparivar'}
+                            onChange={(e) => {
+                              const scope = e.target.value;
+                              const autoCap =
+                                scope === 'individual' ? 1 : scope === 'couple' ? 2 : 6;
+                              setGroups((prev) =>
+                                prev.map((row, idx) =>
+                                  idx === gIdx
+                                    ? {
+                                        ...row,
+                                        defaultInviteScope: scope,
+                                        defaultSeatCap: autoCap,
+                                      }
+                                    : row
                                 )
-                              }
-                              className="h-9 w-full rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs tabular-nums disabled:opacity-55"
-                            />
-                          </label>
-                          <label className="flex flex-col gap-1">
-                            <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                              Family Scope
-                            </span>
-                            <SalonSelect
-                              disabled={isReadOnly}
-                              value={g.defaultInviteScope || 'sahparivar'}
-                              onChange={(e) => {
-                                const scope = e.target.value;
-                                const autoCap =
-                                  scope === 'individual' ? 1 : scope === 'couple' ? 2 : 6;
-                                setGroups((prev) =>
-                                  prev.map((row, idx) =>
-                                    idx === gIdx
-                                      ? {
-                                          ...row,
-                                          defaultInviteScope: scope,
-                                          defaultSeatCap: autoCap,
-                                        }
-                                      : row
-                                  )
-                                );
-                              }}
-                              className="h-9 w-full rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
-                            >
-                              <option value="sahparivar">Entire Family (Sahparivar)</option>
-                              <option value="named_only">Named Members Only</option>
-                              <option value="couple">Couple (2 Seats)</option>
-                              <option value="individual">Individual (1 Seat)</option>
-                            </SalonSelect>
-                          </label>
-                        </div>
+                              );
+                            }}
+                            className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
+                          >
+                            <option value="sahparivar">Entire Family (Sahparivar)</option>
+                            <option value="named_only">Named Members Only</option>
+                            <option value="couple">Couple (2 Seats)</option>
+                            <option value="individual">Individual (1 Seat)</option>
+                          </SalonSelect>
+                        </label>
+                      </div>
 
-                        {/* Row 3: Default Invited Ceremonies chips */}
-                        {ceremonies.length > 0 && (
+                      {/* Default Invited Ceremonies */}
+                      {ceremonies.length > 0 && (
+                        <div className="space-y-1.5">
+                          <span className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                            Default Invited Ceremonies
+                          </span>
                           <div className="flex flex-wrap gap-1.5">
                             {ceremonies.map((cer: any) => {
                               const cid = String(cer._id);
@@ -1866,6 +2191,7 @@ export function WeddingInviteConfigPanel({
                                 <button
                                   key={cid}
                                   type="button"
+                                  aria-pressed={active}
                                   disabled={isReadOnly}
                                   onClick={() => {
                                     const nextIds = active
@@ -1877,10 +2203,10 @@ export function WeddingInviteConfigPanel({
                                       )
                                     );
                                   }}
-                                  className={`h-7 px-2.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer disabled:opacity-40 ${
+                                  className={`min-h-[30px] md:min-h-0 md:h-7 px-2.5 rounded-lg text-[11px] font-medium border transition-colors motion-reduce:transition-none cursor-pointer disabled:opacity-40 ${
                                     active
                                       ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600'
-                                      : 'bg-white dark:bg-[#14151a] text-slate-600 dark:text-zinc-300 border-slate-200/85 dark:border-white/12'
+                                      : 'bg-slate-50 dark:bg-[#17181b] text-slate-600 dark:text-zinc-300 border-slate-200/85 dark:border-white/12'
                                   }`}
                                 >
                                   {cer.title}
@@ -1888,13 +2214,16 @@ export function WeddingInviteConfigPanel({
                               );
                             })}
                           </div>
-                        )}
+                        </div>
+                      )}
 
-                        {/* Row 4: 3-toggle visibility strip (includes showAccessibility!) */}
-                        <div className="pt-2.5 border-t border-slate-200/75 dark:border-white/[0.08] divide-y divide-slate-200/60 dark:divide-white/[0.06]">
+                      {/* Per-Group Prompt Overrides Footer */}
+                      <div className="pt-3 border-t border-slate-200/75 dark:border-white/[0.08] divide-y divide-slate-200/60 dark:divide-white/[0.06]">
+                        <div className={askHotelStayEnabled ? 'py-1.5' : 'py-1.5 opacity-60'}>
                           <InsetSwitchRow
                             disabled={isReadOnly}
                             checked={qVis.showStayNeeded !== false}
+                            badge={!askHotelStayEnabled ? 'Off globally' : undefined}
                             onChange={(v) =>
                               setGroups((prev) =>
                                 prev.map((row, idx) =>
@@ -1909,9 +2238,12 @@ export function WeddingInviteConfigPanel({
                             }
                             label="Ask Hotel Stay"
                           />
+                        </div>
+                        <div className={askPickupEnabled ? 'py-1.5' : 'py-1.5 opacity-60'}>
                           <InsetSwitchRow
                             disabled={isReadOnly}
                             checked={qVis.showTravelArrival !== false}
+                            badge={!askPickupEnabled ? 'Off globally' : undefined}
                             onChange={(v) =>
                               setGroups((prev) =>
                                 prev.map((row, idx) =>
@@ -1926,6 +2258,8 @@ export function WeddingInviteConfigPanel({
                             }
                             label="Ask Travel & Pickup"
                           />
+                        </div>
+                        <div className="py-1.5">
                           <InsetSwitchRow
                             disabled={isReadOnly}
                             checked={qVis.showAccessibility !== false}
@@ -1945,307 +2279,119 @@ export function WeddingInviteConfigPanel({
                           />
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* ── SECTION 4: SUPPORT, CHECK-IN & PRIVACY ── */}
-          <section id="section-support-privacy" className={sectionCardClass('section-support-privacy')}>
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" strokeWidth={1.75} />
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Support, Check-In &amp; Privacy
-                </h3>
+                    </section>
+                  );
+                })}
               </div>
+            )}
+          </div>
+        )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                {/* Left Column: Unified Helpdesk Contacts CRUD + Standard Hotel Check-In/Out */}
-                <div className="space-y-4 min-w-0">
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/75 dark:border-white/[0.08]">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                        <Phone className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
-                        <span>Guest Helpdesk Contacts</span>
-                      </span>
-                      {!isReadOnly && (
-                        <button
-                          type="button"
-                          onClick={() => setAddingDesk((v) => !v)}
-                          className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" strokeWidth={1.75} />
-                          <span>Add Desk Contact</span>
-                        </button>
-                      )}
-                    </div>
+        {/* ── TAB 4: TRAVEL, SUPPORT & PRIVACY (3 Distinct White Bento Cards) ── */}
+        {activeTab === 'travel_privacy' && (
+          <div
+            id="rsvp-panel-travel-privacy"
+            role="tabpanel"
+            aria-labelledby="rsvp-tab-travel-privacy"
+            className="grid grid-cols-1 @[780px]:grid-cols-2 gap-5 items-start"
+          >
+            {/* Left Column: 2 Stacked Separate White Bento Cards */}
+            <div className="space-y-5 min-w-0">
+              {/* Card 4A: Travel, Stay & Check-In */}
+              <section className={`${BENTO_CARD_CLASS} space-y-3.5`}>
+                <div className="pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08]">
+                  <div className="flex items-center gap-2">
+                    <Hotel
+                      className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0"
+                      strokeWidth={1.75}
+                    />
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Travel, Stay &amp; Check-In
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 pl-6">
+                    Wedding-wide hospitality rules. Turning a master switch off overrides all Function Groups.
+                  </p>
+                </div>
 
-                    {addingDesk && !isReadOnly && (
-                      <div className="pb-3 border-b border-slate-200/75 dark:border-white/[0.08] space-y-2">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <SalonSelect
-                            aria-label="Desk role"
-                            value={newDeskCategory}
-                            onChange={(e) =>
-                              setNewDeskCategory(
-                                e.target.value as HelpdeskContactDraft['category']
-                              )
-                            }
-                            className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
-                          >
-                            <option value="hotel_desk">Hotel Desk</option>
-                            <option value="transport">Transport Desk</option>
-                            <option value="medical_wheelchair">Medical / Care</option>
-                            <option value="planner_desk">Concierge</option>
-                            <option value="emergency">Emergency</option>
-                          </SalonSelect>
-                          <input
-                            type="text"
-                            value={newDeskLabel}
-                            onChange={(e) => setNewDeskLabel(e.target.value)}
-                            placeholder="Label (e.g. Lobby Desk)"
-                            className={WEDDING_SLATE_INPUT_CLASS}
-                          />
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <input
-                            type="text"
-                            value={newDeskCoordinator}
-                            onChange={(e) => setNewDeskCoordinator(e.target.value)}
-                            placeholder="Coordinator name"
-                            className={WEDDING_SLATE_INPUT_CLASS}
-                          />
-                          <input
-                            type="tel"
-                            value={newDeskPhone}
-                            onChange={(e) => setNewDeskPhone(e.target.value)}
-                            placeholder="+91 98200 11223"
-                            className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                          />
-                        </div>
-                        <div className="flex justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setAddingDesk(false)}
-                            className="h-8 px-3 rounded-lg border border-slate-200/85 dark:border-white/12 text-xs font-medium cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!newDeskPhone.trim()}
-                            onClick={addHelpdeskRow}
-                            className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-45"
-                          >
-                            Add Contact
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {helpdeskContacts.length === 0 ? (
-                      <p className="text-xs text-slate-500 dark:text-zinc-400 py-1">
-                        No helpdesk numbers added yet.
-                      </p>
-                    ) : (
-                      <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08] border-b border-slate-200/75 dark:border-white/[0.08]">
-                        {helpdeskContacts.map((desk) => {
-                          const isEditing = editingDeskId === desk.contactId;
-                          return (
-                            <div key={desk.contactId} className="py-2.5 space-y-2">
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <button
-                                  type="button"
-                                  role="switch"
-                                  aria-checked={desk.enabled !== false}
-                                  aria-label={`Show ${desk.label}`}
-                                  disabled={isReadOnly}
-                                  onClick={() =>
-                                    setHelpdeskContacts((prev) =>
-                                      prev.map((d) =>
-                                        d.contactId === desk.contactId
-                                          ? { ...d, enabled: !(d.enabled !== false) }
-                                          : d
-                                      )
-                                    )
-                                  }
-                                  className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
-                                    desk.enabled !== false
-                                      ? 'bg-teal-600 dark:bg-teal-500'
-                                      : 'bg-slate-300 dark:bg-[#2a2d36]'
-                                  }`}
-                                >
-                                  <span
-                                    className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
-                                      desk.enabled !== false
-                                        ? 'translate-x-[18px]'
-                                        : 'translate-x-[2px]'
-                                    }`}
-                                  />
-                                </button>
-                                <div className="min-w-0 flex-1">
-                                  <p
-                                    className={`text-xs font-medium truncate ${
-                                      desk.enabled !== false
-                                        ? 'text-slate-900 dark:text-white'
-                                        : 'text-slate-500 dark:text-zinc-500'
-                                    }`}
-                                  >
-                                    {desk.label}
-                                    {desk.contactName && desk.contactName !== desk.label
-                                      ? ` · ${desk.contactName}`
-                                      : ''}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
-                                    {DESK_CATEGORY_LABELS[desk.category]} · {desk.phoneE164}
-                                  </p>
-                                </div>
-                                {!isReadOnly && (
-                                  <div className="flex items-center gap-0.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      aria-label={`Edit ${desk.label}`}
-                                      onClick={() =>
-                                        setEditingDeskId(isEditing ? null : desk.contactId)
-                                      }
-                                      className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
-                                    >
-                                      {isEditing ? (
-                                        <X className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                      ) : (
-                                        <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                      )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-label={`Delete ${desk.label}`}
-                                      onClick={() =>
-                                        setHelpdeskContacts((prev) =>
-                                          prev.filter((d) => d.contactId !== desk.contactId)
-                                        )
-                                      }
-                                      className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-
-                              {isEditing && (
-                                <div className="pl-11 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                  <SalonSelect
-                                    aria-label="Edit desk role"
-                                    value={desk.category}
-                                    onChange={(e) =>
-                                      setHelpdeskContacts((prev) =>
-                                        prev.map((d) =>
-                                          d.contactId === desk.contactId
-                                            ? {
-                                                ...d,
-                                                category: e.target
-                                                  .value as HelpdeskContactDraft['category'],
-                                              }
-                                            : d
-                                        )
-                                      )
-                                    }
-                                    className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
-                                  >
-                                    <option value="hotel_desk">Hotel Desk</option>
-                                    <option value="transport">Transport Desk</option>
-                                    <option value="medical_wheelchair">Medical / Care</option>
-                                    <option value="planner_desk">Concierge</option>
-                                    <option value="emergency">Emergency</option>
-                                  </SalonSelect>
-                                  <input
-                                    type="text"
-                                    value={desk.label}
-                                    onChange={(e) =>
-                                      setHelpdeskContacts((prev) =>
-                                        prev.map((d) =>
-                                          d.contactId === desk.contactId
-                                            ? { ...d, label: e.target.value }
-                                            : d
-                                        )
-                                      )
-                                    }
-                                    placeholder="Desk label"
-                                    className={WEDDING_SLATE_INPUT_CLASS}
-                                  />
-                                  <input
-                                    type="text"
-                                    value={desk.contactName}
-                                    onChange={(e) =>
-                                      setHelpdeskContacts((prev) =>
-                                        prev.map((d) =>
-                                          d.contactId === desk.contactId
-                                            ? { ...d, contactName: e.target.value }
-                                            : d
-                                        )
-                                      )
-                                    }
-                                    placeholder="Coordinator name"
-                                    className={WEDDING_SLATE_INPUT_CLASS}
-                                  />
-                                  <input
-                                    type="tel"
-                                    value={desk.phoneE164}
-                                    onChange={(e) =>
-                                      setHelpdeskContacts((prev) =>
-                                        prev.map((d) =>
-                                          d.contactId === desk.contactId
-                                            ? { ...d, phoneE164: e.target.value }
-                                            : d
-                                        )
-                                      )
-                                    }
-                                    placeholder="+91..."
-                                    className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                                  />
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08]">
+                  <div className="pb-3">
+                    <InsetSwitchRow
+                      disabled={isReadOnly}
+                      checked={askHotelStayEnabled}
+                      onChange={(v) =>
+                        setRsvpConfig((prev: any) => ({ ...prev, askHotelStay: v }))
+                      }
+                      label="Ask Hotel Stay"
+                      description="Prompts Domestic & NRI guests for hotel accommodation needs."
+                    />
                   </div>
 
-                  {/* Standard Hotel Check-In & Check-Out */}
-                  <div className="space-y-2.5 pt-1">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-white block">
-                      Standard Hotel Check-In &amp; Check-Out
-                    </span>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                          Check-In Time
-                        </span>
-                        <input
-                          type="time"
-                          disabled={isReadOnly}
-                          value={checkInTime}
-                          onChange={(e) => setCheckInTime(e.target.value)}
-                          className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                          Check-Out Time
-                        </span>
-                        <input
-                          type="time"
-                          disabled={isReadOnly}
-                          value={checkOutTime}
-                          onChange={(e) => setCheckOutTime(e.target.value)}
-                          className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                        />
-                      </label>
+                  <div className="py-3 space-y-3">
+                    <InsetSwitchRow
+                      disabled={isReadOnly}
+                      checked={askPickupEnabled}
+                      onChange={(v) =>
+                        setRsvpConfig((prev: any) => ({ ...prev, askPickupNeed: v }))
+                      }
+                      label="Ask Airport / Station Pickup"
+                      description="Collects arrival & departure pickup details for Domestic & NRI guests."
+                    />
+                    <div
+                      className={`ml-3 pl-3.5 border-l-2 border-slate-200 dark:border-white/12 transition-opacity motion-reduce:transition-none ${
+                        askPickupEnabled ? 'opacity-100' : 'opacity-45'
+                      }`}
+                    >
+                      <InsetSwitchRow
+                        disabled={isReadOnly || !askPickupEnabled}
+                        checked={rsvpConfig?.allowTicketUploadInRsvp !== false}
+                        onChange={(v) =>
+                          setRsvpConfig((prev: any) => ({
+                            ...prev,
+                            allowTicketUploadInRsvp: v,
+                          }))
+                        }
+                        label="Allow Ticket Upload (Image/PDF) in Invite"
+                        description="Lets guests attach flight or train tickets right inside RSVP."
+                      />
                     </div>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-slate-200/75 dark:border-white/[0.08] space-y-3">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white block">
+                    Standard Hotel Check-In &amp; Check-Out
+                  </span>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        Check-In Time
+                      </span>
+                      <input
+                        type="time"
+                        disabled={isReadOnly}
+                        value={checkInTime}
+                        onChange={(e) => setCheckInTime(e.target.value)}
+                        className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        Check-Out Time
+                      </span>
+                      <input
+                        type="time"
+                        disabled={isReadOnly}
+                        value={checkOutTime}
+                        onChange={(e) => setCheckOutTime(e.target.value)}
+                        className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                      />
+                    </label>
+                  </div>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                      Hotel Check-Out Note (optional)
+                    </span>
                     <input
                       type="text"
                       disabled={isReadOnly}
@@ -2257,81 +2403,350 @@ export function WeddingInviteConfigPanel({
                           hotelCheckoutNote: e.target.value,
                         }))
                       }
-                      placeholder="Optional check-out note (e.g. Express bag drop at lobby from 9:30 AM)"
+                      placeholder="e.g. Early check-in subject to hotel availability"
                       className={WEDDING_SLATE_INPUT_CLASS}
                     />
+                  </label>
+                </div>
+              </section>
+
+              {/* Card 4B: Guest Helpdesk Contacts */}
+              <section className={`${BENTO_CARD_CLASS} space-y-3.5`}>
+                <div className="flex flex-wrap items-start justify-between gap-2.5 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08]">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Phone
+                        className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        Guest Helpdesk Contacts
+                      </h3>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 pl-6">
+                      Shown inside Guest Portal Helpdesk. Toggle off any desk you don&apos;t need.
+                    </p>
                   </div>
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={() => setAddingDesk((v) => !v)}
+                      className="tahoe-touch-target relative h-8 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#22242c] text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3 h-3" strokeWidth={1.75} />
+                      <span>Add Contact</span>
+                    </button>
+                  )}
                 </div>
 
-                {/* Right Column: Guest ID & Venue Privacy */}
-                <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08] border-y border-slate-200/75 dark:border-white/[0.08]">
-                  <div className="py-3 space-y-3">
-                    <InsetSwitchRow
-                      disabled={isReadOnly}
-                      checked={idProofEnabled}
-                      onChange={(v) =>
-                        setRsvpConfig((prev: any) => ({
-                          ...prev,
-                          requireIdProofForOutstation: v,
-                        }))
-                      }
-                      label="Ask for Guest ID Proof"
-                      description="Requests government ID upload from Domestic & NRI guests for hotel check-in."
-                    />
-
-                    {/* Nested Auto-Mask control — visually indented & disabled when ID Proof is OFF */}
-                    <div
-                      className={`ml-3 pl-3.5 border-l-2 border-slate-200 dark:border-white/12 transition-opacity ${
-                        idProofEnabled ? 'opacity-100' : 'opacity-45'
-                      }`}
-                    >
-                      <InsetSwitchRow
-                        disabled={isReadOnly || !idProofEnabled}
-                        checked={maskSensitiveIds}
-                        onChange={(v) => setMaskSensitiveIds(v)}
-                        label="Auto-Mask Sensitive ID Digits"
-                        description="Masks Aadhaar/Passport numbers server-side except last 4 digits."
+                {addingDesk && !isReadOnly && (
+                  <div className="rounded-xl bg-slate-50/80 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <SalonSelect
+                        aria-label="Desk role"
+                        value={newDeskCategory}
+                        onChange={(e) =>
+                          setNewDeskCategory(
+                            e.target.value as HelpdeskContactDraft['category']
+                          )
+                        }
+                        className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
+                      >
+                        <option value="hotel_desk">Hotel Desk</option>
+                        <option value="transport">Transport Desk</option>
+                        <option value="medical_wheelchair">Medical / Care</option>
+                        <option value="planner_desk">Concierge</option>
+                        <option value="emergency">Emergency</option>
+                      </SalonSelect>
+                      <input
+                        type="text"
+                        value={newDeskLabel}
+                        onChange={(e) => setNewDeskLabel(e.target.value)}
+                        placeholder="Label (e.g. Lobby Desk)"
+                        className={WEDDING_SLATE_INPUT_CLASS}
                       />
                     </div>
-                  </div>
-
-                  <div className="py-3">
-                    <InsetSwitchRow
-                      disabled={isReadOnly}
-                      checked={Boolean(rsvpConfig?.hidePrivateVenuesUntilRsvp)}
-                      onChange={(v) =>
-                        setRsvpConfig((prev: any) => ({
-                          ...prev,
-                          hidePrivateVenuesUntilRsvp: v,
-                        }))
-                      }
-                      label="Hide Private Ceremony Venues Until RSVP Confirmed"
-                      description="Applies to both invite links and verified guest sessions/calendar files."
-                    />
-                  </div>
-
-                  <div className="py-3 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
-                    <span className="inline-flex items-center gap-1.5 min-w-0">
-                      <Lock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                      <span className="truncate">
-                        ID &amp; gallery purge schedules live in Agency Settings.
-                      </span>
-                    </span>
-                    {onNavigateSubTab && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={newDeskCoordinator}
+                        onChange={(e) => setNewDeskCoordinator(e.target.value)}
+                        placeholder="Coordinator name"
+                        className={WEDDING_SLATE_INPUT_CLASS}
+                      />
+                      <input
+                        type="tel"
+                        value={newDeskPhone}
+                        onChange={(e) => setNewDeskPhone(e.target.value)}
+                        placeholder="+91 98200 11223"
+                        className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2">
                       <button
                         type="button"
-                        onClick={() => onNavigateSubTab('settings')}
-                        className="text-teal-700 dark:text-teal-400 font-semibold hover:underline shrink-0 cursor-pointer"
+                        onClick={() => setAddingDesk(false)}
+                        className="tahoe-touch-target h-8 px-3 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#14151a] text-xs font-medium text-slate-600 dark:text-zinc-300 cursor-pointer"
                       >
-                        Settings
+                        Cancel
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        disabled={!newDeskPhone.trim()}
+                        onClick={addHelpdeskRow}
+                        className="tahoe-touch-target h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-45"
+                      >
+                        Save Contact
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {helpdeskContacts.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl border border-dashed border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#17181b]/60 px-3.5 py-3 text-center">
+                    No helpdesk numbers added yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08]">
+                    {helpdeskContacts.map((desk) => {
+                      const isEditing = editingDeskId === desk.contactId;
+                      return (
+                        <div key={desk.contactId} className="py-2.5 first:pt-0 last:pb-0 space-y-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <CompactSwitch
+                              checked={desk.enabled !== false}
+                              disabled={isReadOnly}
+                              ariaLabel={`Show ${desk.label}`}
+                              onChange={(next) =>
+                                setHelpdeskContacts((prev) =>
+                                  prev.map((d) =>
+                                    d.contactId === desk.contactId ? { ...d, enabled: next } : d
+                                  )
+                                )
+                              }
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p
+                                className={`text-xs font-medium truncate ${
+                                  desk.enabled !== false
+                                    ? 'text-slate-900 dark:text-white'
+                                    : 'text-slate-500 dark:text-zinc-500'
+                                }`}
+                              >
+                                {desk.label}
+                                {desk.contactName && desk.contactName !== desk.label
+                                  ? ` · ${desk.contactName}`
+                                  : ''}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                                {DESK_CATEGORY_LABELS[desk.category]} · {desk.phoneE164}
+                              </p>
+                            </div>
+                            {!isReadOnly && (
+                              <div className="flex items-center gap-1.5 sm:gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Edit ${desk.label}`}
+                                  onClick={() =>
+                                    setEditingDeskId(isEditing ? null : desk.contactId)
+                                  }
+                                  className="tahoe-touch-target w-7 h-7 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  {isEditing ? (
+                                    <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                  ) : (
+                                    <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${desk.label}`}
+                                  onClick={() =>
+                                    setHelpdeskContacts((prev) =>
+                                      prev.filter((d) => d.contactId !== desk.contactId)
+                                    )
+                                  }
+                                  className="tahoe-touch-target w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {isEditing && (
+                            <div className="pl-11 space-y-2">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <SalonSelect
+                                  aria-label="Edit desk role"
+                                  value={desk.category}
+                                  onChange={(e) =>
+                                    setHelpdeskContacts((prev) =>
+                                      prev.map((d) =>
+                                        d.contactId === desk.contactId
+                                          ? {
+                                              ...d,
+                                              category: e.target
+                                                .value as HelpdeskContactDraft['category'],
+                                            }
+                                          : d
+                                      )
+                                    )
+                                  }
+                                  className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
+                                >
+                                  <option value="hotel_desk">Hotel Desk</option>
+                                  <option value="transport">Transport Desk</option>
+                                  <option value="medical_wheelchair">Medical / Care</option>
+                                  <option value="planner_desk">Concierge</option>
+                                  <option value="emergency">Emergency</option>
+                                </SalonSelect>
+                                <input
+                                  type="text"
+                                  value={desk.label}
+                                  onChange={(e) =>
+                                    setHelpdeskContacts((prev) =>
+                                      prev.map((d) =>
+                                        d.contactId === desk.contactId
+                                          ? { ...d, label: e.target.value }
+                                          : d
+                                      )
+                                    )
+                                  }
+                                  placeholder="Desk label"
+                                  className={WEDDING_SLATE_INPUT_CLASS}
+                                />
+                                <input
+                                  type="text"
+                                  value={desk.contactName}
+                                  onChange={(e) =>
+                                    setHelpdeskContacts((prev) =>
+                                      prev.map((d) =>
+                                        d.contactId === desk.contactId
+                                          ? { ...d, contactName: e.target.value }
+                                          : d
+                                      )
+                                    )
+                                  }
+                                  placeholder="Coordinator name"
+                                  className={WEDDING_SLATE_INPUT_CLASS}
+                                />
+                                <input
+                                  type="tel"
+                                  value={desk.phoneE164}
+                                  onChange={(e) =>
+                                    setHelpdeskContacts((prev) =>
+                                      prev.map((d) =>
+                                        d.contactId === desk.contactId
+                                          ? { ...d, phoneE164: e.target.value }
+                                          : d
+                                      )
+                                    )
+                                  }
+                                  placeholder="+91..."
+                                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                                />
+                              </div>
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingDeskId(null)}
+                                  className="tahoe-touch-target h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Done
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
+
+            {/* Right Column: Card 4C — Guest ID & Venue Privacy */}
+            <section className={`${BENTO_CARD_CLASS} space-y-3.5 min-w-0`}>
+              <div className="pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08]">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck
+                    className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Guest ID &amp; Venue Privacy
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 pl-6">
+                  Control ID collection, automatic masking, and private venue visibility.
+                </p>
+              </div>
+
+              <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08]">
+                <div className="pb-3.5 space-y-3">
+                  <InsetSwitchRow
+                    disabled={isReadOnly}
+                    checked={idProofEnabled}
+                    onChange={(v) =>
+                      setRsvpConfig((prev: any) => ({
+                        ...prev,
+                        requireIdProofForOutstation: v,
+                      }))
+                    }
+                    label="Ask for Guest ID Proof"
+                    description="Requests photo ID proof from Domestic & NRI guests for hotel check-in."
+                  />
+
+                  <div
+                    className={`ml-3 pl-3.5 border-l-2 border-slate-200 dark:border-white/12 transition-opacity motion-reduce:transition-none ${
+                      idProofEnabled ? 'opacity-100' : 'opacity-45'
+                    }`}
+                  >
+                    <InsetSwitchRow
+                      disabled={isReadOnly || !idProofEnabled}
+                      checked={maskSensitiveIds}
+                      onChange={(v) => setMaskSensitiveIds(v)}
+                      label="Auto-Mask Sensitive ID Digits"
+                      description="Protects national ID numbers automatically by storing masked images only."
+                    />
                   </div>
                 </div>
+
+                <div className="py-3.5">
+                  <InsetSwitchRow
+                    disabled={isReadOnly}
+                    checked={Boolean(rsvpConfig?.hidePrivateVenuesUntilRsvp)}
+                    onChange={(v) =>
+                      setRsvpConfig((prev: any) => ({
+                        ...prev,
+                        hidePrivateVenuesUntilRsvp: v,
+                      }))
+                    }
+                    label="Hide Private Ceremony Venues Until RSVP Confirmed"
+                    description="Shows private ceremony location details only after the family confirms."
+                  />
+                </div>
+
+                <div className="pt-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <Lock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                    <span>Retention &amp; auto-delete schedules are configured under Settings.</span>
+                  </span>
+                  {onNavigateSubTab && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSubTab('settings')}
+                      className="text-teal-700 dark:text-teal-400 font-semibold hover:underline shrink-0 cursor-pointer"
+                    >
+                      Settings → Privacy, ID Auto-Delete &amp; Permits
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          </section>
-        </div>
+            </section>
+          </div>
+        )}
       </div>
 
       {/* Confirm Delete Function Group */}

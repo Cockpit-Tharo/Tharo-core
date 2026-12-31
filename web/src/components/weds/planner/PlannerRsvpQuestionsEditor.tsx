@@ -4,7 +4,6 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  ChevronDown,
   ChevronUp,
   Pencil,
   Plus,
@@ -28,11 +27,26 @@ export interface HospQuestionDraft {
   groupHeading?: string;
 }
 
+export const STANDARD_CARE_ENGAGEMENT_KEYS = new Set<string>([
+  'wheelchair_assist',
+  'wheelchair_need',
+  'baby_crib',
+  'crib_need',
+  'high_chair',
+  'sangeet_dance',
+  'song_request',
+]);
+
 interface PlannerRsvpQuestionsEditorProps {
   questions: HospQuestionDraft[];
   ceremonies: Array<{ _id: string; title: string }>;
   onChange: (nextQuestions: HospQuestionDraft[]) => void;
   disabled?: boolean;
+  /** Hides the 4 standard care & engagement toggles (shown in Card 2B) to prevent duplication. */
+  excludeStandardCare?: boolean;
+  /** Controlled open state for the Add Custom Question composer (triggered from Card 2C header). */
+  composerOpen?: boolean;
+  onComposerOpenChange?: (open: boolean) => void;
 }
 
 const INFRA_ONLY_KEYS = new Set(['stay_needed', 'arrival_travel']);
@@ -45,9 +59,9 @@ const PLACEMENT_LABELS: Record<HospQuestionDraft['pageGroup'], string> = {
 
 const TYPE_LABELS: Record<HospQuestionDraft['type'], string> = {
   boolean: 'Yes / No',
-  text: 'Short text',
-  single_choice: 'Single choice',
-  multi_choice: 'Multi choice',
+  text: 'Short Text',
+  single_choice: 'Single Choice',
+  multi_choice: 'Multi Choice',
 };
 
 export const QUESTION_PRESET_LIBRARY: Array<{
@@ -80,18 +94,6 @@ export const QUESTION_PRESET_LIBRARY: Array<{
     },
   },
   {
-    key: 'kids_zone',
-    chipLabel: 'Kids Zone / Babysitting',
-    question: {
-      key: 'kids_zone',
-      label: 'Will you need Kids Zone or babysitting?',
-      type: 'boolean',
-      enabled: true,
-      pageGroup: 'attendance',
-      groupHeading: 'Family Comfort',
-    },
-  },
-  {
     key: 'welcome_hamper',
     chipLabel: 'Welcome Hamper Preference',
     question: {
@@ -106,11 +108,11 @@ export const QUESTION_PRESET_LIBRARY: Array<{
   },
   {
     key: 'baraat_safa',
-    chipLabel: 'Baraat Safa / Turban',
+    chipLabel: 'Baraat Safa / Turban Count',
     question: {
       key: 'baraat_safa',
-      label: 'Need a Baraat safa / turban tied?',
-      type: 'boolean',
+      label: 'How many Baraat safas / turbans needed?',
+      type: 'text',
       enabled: true,
       pageGroup: 'attendance',
       groupHeading: 'Celebration Details',
@@ -127,6 +129,18 @@ export const QUESTION_PRESET_LIBRARY: Array<{
       enabled: true,
       pageGroup: 'attendance',
       groupHeading: 'Celebration Details',
+    },
+  },
+  {
+    key: 'kids_zone',
+    chipLabel: 'Kids Zone / Babysitting',
+    question: {
+      key: 'kids_zone',
+      label: 'Will you need Kids Zone or babysitting?',
+      type: 'boolean',
+      enabled: true,
+      pageGroup: 'attendance',
+      groupHeading: 'Family Comfort',
     },
   },
   {
@@ -167,7 +181,7 @@ export const QUESTION_PRESET_LIBRARY: Array<{
   },
   {
     key: 'elders_seating',
-    chipLabel: 'Family / Elders Seating',
+    chipLabel: 'Elders / Family Seating',
     question: {
       key: 'elders_seating',
       label: 'Need ground-floor or front-row seating for elders?',
@@ -184,8 +198,22 @@ export function PlannerRsvpQuestionsEditor({
   ceremonies,
   onChange,
   disabled = false,
+  excludeStandardCare = false,
+  composerOpen: controlledComposerOpen,
+  onComposerOpenChange,
 }: PlannerRsvpQuestionsEditorProps) {
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [internalComposerOpen, setInternalComposerOpen] = useState(false);
+  const isControlled = typeof controlledComposerOpen === 'boolean';
+  const composerOpen = isControlled ? controlledComposerOpen : internalComposerOpen;
+  const setComposerOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(composerOpen) : next;
+    if (isControlled) {
+      onComposerOpenChange?.(resolved);
+    } else {
+      setInternalComposerOpen(resolved);
+    }
+  };
+
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [newLabel, setNewLabel] = useState('');
   const [newType, setNewType] = useState<HospQuestionDraft['type']>('boolean');
@@ -197,35 +225,45 @@ export function PlannerRsvpQuestionsEditor({
   const [newCeremonyIds, setNewCeremonyIds] = useState<string[]>([]);
   const [optionInputByKey, setOptionInputByKey] = useState<Record<string, string>>({});
 
+  const isHiddenKey = (key: string) =>
+    INFRA_ONLY_KEYS.has(key) || (excludeStandardCare && STANDARD_CARE_ENGAGEMENT_KEYS.has(key));
+
   const visibleQuestions = useMemo(
     () =>
       questions
-        .filter((q) => !INFRA_ONLY_KEYS.has(q.key))
+        .filter((q) => !INFRA_ONLY_KEYS.has(q.key) && !(excludeStandardCare && STANDARD_CARE_ENGAGEMENT_KEYS.has(q.key)))
         .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0)),
-    [questions]
+    [questions, excludeStandardCare]
   );
 
   const presentKeys = useMemo(
     () =>
       new Set(
-        visibleQuestions.map((q) => {
-          if (q.key === 'wheelchair_need') return 'wheelchair_assist';
-          if (q.key === 'crib_need') return 'baby_crib';
-          return q.key;
-        })
+        questions
+          .filter((q) => !INFRA_ONLY_KEYS.has(q.key))
+          .map((q) => {
+            if (q.key === 'wheelchair_need') return 'wheelchair_assist';
+            if (q.key === 'crib_need' || q.key === 'high_chair') return 'baby_crib';
+            return q.key;
+          })
       ),
-    [visibleQuestions]
+    [questions]
   );
 
   const availablePresetChips = useMemo(
-    () => QUESTION_PRESET_LIBRARY.filter((p) => !presentKeys.has(p.key)),
-    [presentKeys]
+    () =>
+      QUESTION_PRESET_LIBRARY.filter(
+        (p) =>
+          !presentKeys.has(p.key) &&
+          !(excludeStandardCare && STANDARD_CARE_ENGAGEMENT_KEYS.has(p.key))
+      ),
+    [presentKeys, excludeStandardCare]
   );
 
   const updateList = (nextVisible: HospQuestionDraft[]) => {
-    const infra = questions.filter((q) => INFRA_ONLY_KEYS.has(q.key));
+    const preserved = questions.filter((q) => isHiddenKey(q.key));
     const reindexed = nextVisible.map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
-    onChange([...infra, ...reindexed]);
+    onChange([...preserved, ...reindexed]);
   };
 
   const patchQuestion = (key: string, patch: Partial<HospQuestionDraft>) => {
@@ -251,6 +289,18 @@ export function PlannerRsvpQuestionsEditor({
         sortOrder: visibleQuestions.length + 1,
       },
     ]);
+  };
+
+  const resetComposer = () => {
+    setNewLabel('');
+    setNewType('boolean');
+    setNewPageGroup('attendance');
+    setNewGroupHeading('');
+    setNewHelperText('');
+    setNewOptionsText('');
+    setNewCeremonyIds([]);
+    setNewRequired(false);
+    setComposerOpen(false);
   };
 
   const addQuestion = () => {
@@ -296,13 +346,7 @@ export function PlannerRsvpQuestionsEditor({
       },
     ]);
 
-    setNewLabel('');
-    setNewGroupHeading('');
-    setNewHelperText('');
-    setNewOptionsText('');
-    setNewCeremonyIds([]);
-    setNewRequired(false);
-    setComposerOpen(false);
+    resetComposer();
   };
 
   const addChipOption = (q: HospQuestionDraft) => {
@@ -314,11 +358,218 @@ export function PlannerRsvpQuestionsEditor({
   };
 
   return (
-    <div className="space-y-3">
-      {/* Hairline-divided unified question list */}
+    <div className="space-y-4">
+      {/* Suggested Questions Strip */}
+      {!disabled && availablePresetChips.length > 0 && (
+        <div className="space-y-1.5">
+          <span className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+            Suggested questions:
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {availablePresetChips.map((preset) => (
+              <button
+                key={preset.key}
+                type="button"
+                onClick={() => addPreset(preset)}
+                className="tahoe-touch-target relative min-h-[30px] md:min-h-0 md:h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#22242c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors motion-reduce:transition-none"
+              >
+                <Plus className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                <span>{preset.chipLabel}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible Add Question Composer (starts collapsed by default) */}
+      {!disabled && composerOpen && (
+        <div className="rounded-xl bg-slate-50/80 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-900 dark:text-white">
+              New Custom Question
+            </span>
+            <button
+              type="button"
+              onClick={resetComposer}
+              aria-label="Close new question form"
+              className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
+          </div>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+              Question
+            </span>
+            <input
+              type="text"
+              value={newLabel}
+              onChange={(e) => setNewLabel(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addQuestion();
+                }
+              }}
+              placeholder="e.g. Need valet parking pass?"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                Helper Text (optional)
+              </span>
+              <input
+                type="text"
+                value={newHelperText}
+                onChange={(e) => setNewHelperText(e.target.value)}
+                placeholder="Shown subtly beneath the question"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                Group Heading (optional)
+              </span>
+              <input
+                type="text"
+                value={newGroupHeading}
+                onChange={(e) => setNewGroupHeading(e.target.value)}
+                placeholder="e.g. Transport"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                Answer Type
+              </span>
+              <SalonSelect
+                aria-label="New question answer type"
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as HospQuestionDraft['type'])}
+                className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
+              >
+                <option value="boolean">Yes / No</option>
+                <option value="single_choice">Single Choice</option>
+                <option value="multi_choice">Multi Choice</option>
+                <option value="text">Short Text</option>
+              </SalonSelect>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                Placement on Invite
+              </span>
+              <SalonSelect
+                aria-label="New question placement"
+                value={newPageGroup}
+                onChange={(e) =>
+                  setNewPageGroup(e.target.value as HospQuestionDraft['pageGroup'])
+                }
+                className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
+              >
+                <option value="attendance">With Ceremonies</option>
+                <option value="dietary">With Meals &amp; Preferences</option>
+                <option value="travel_stay">With Stay &amp; Travel</option>
+              </SalonSelect>
+            </label>
+          </div>
+          {(newType === 'single_choice' || newType === 'multi_choice') && (
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                Choices (comma-separated)
+              </span>
+              <input
+                type="text"
+                value={newOptionsText}
+                onChange={(e) => setNewOptionsText(e.target.value)}
+                placeholder="e.g. Morning, Afternoon, Evening"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+          )}
+          {ceremonies.length > 0 && (
+            <div className="space-y-1">
+              <span className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                Show for: (leave empty for all ceremonies)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {ceremonies.map((cer) => {
+                  const cid = String(cer._id);
+                  const active = newCeremonyIds.includes(cid);
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setNewCeremonyIds((prev) =>
+                          active ? prev.filter((x) => x !== cid) : [...prev, cid]
+                        )
+                      }
+                      className={`min-h-[30px] md:min-h-0 md:h-7 px-2.5 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors motion-reduce:transition-none ${
+                        active
+                          ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600'
+                          : 'bg-white dark:bg-[#14151a] text-slate-600 dark:text-zinc-300 border-slate-200/85 dark:border-white/12'
+                      }`}
+                    >
+                      {cer.title}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 cursor-pointer">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={newRequired}
+                aria-label="Required answer"
+                onClick={() => setNewRequired((v) => !v)}
+                className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors motion-reduce:transition-none cursor-pointer ${
+                  newRequired
+                    ? 'bg-teal-600 dark:bg-teal-500'
+                    : 'bg-slate-300 dark:bg-[#2a2d36]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
+                    newRequired ? 'translate-x-[18px]' : 'translate-x-[2px]'
+                  }`}
+                />
+              </button>
+              <span>Required answer</span>
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={resetComposer}
+                className="tahoe-touch-target h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#14151a] text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!newLabel.trim()}
+                onClick={addQuestion}
+                className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-45"
+              >
+                Save Question
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Active Custom Questions List */}
       {visibleQuestions.length === 0 ? (
-        <p className="text-xs text-slate-500 dark:text-zinc-400 py-2">
-          No extra questions enabled. Add a preset below or create a custom question.
+        <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl border border-dashed border-slate-200/90 dark:border-white/12 bg-slate-50/50 dark:bg-[#17181b]/60 px-3.5 py-4 text-center">
+          No custom questions yet — pick a suggestion above or click + Add Question
         </p>
       ) : (
         <div className="divide-y divide-slate-200/75 dark:divide-white/[0.08] border-y border-slate-200/75 dark:border-white/[0.08]">
@@ -327,8 +578,8 @@ export function PlannerRsvpQuestionsEditor({
             const hasChoices = q.type === 'single_choice' || q.type === 'multi_choice';
             const scopedIds = q.ceremonyIds || [];
             return (
-              <div key={q.key} className="py-2.5 space-y-2">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div key={q.key} className="py-2.5 space-y-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
                   <button
                     type="button"
                     role="switch"
@@ -336,42 +587,51 @@ export function PlannerRsvpQuestionsEditor({
                     aria-label={`Ask "${q.label || idx + 1}"`}
                     disabled={disabled}
                     onClick={() => patchQuestion(q.key, { enabled: !q.enabled })}
-                    className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
+                    className={`tahoe-touch-target relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors motion-reduce:transition-none cursor-pointer disabled:opacity-40 ${
                       q.enabled
                         ? 'bg-teal-600 dark:bg-teal-500'
                         : 'bg-slate-300 dark:bg-[#2a2d36]'
                     }`}
                   >
                     <span
+                      aria-hidden="true"
                       className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
                         q.enabled ? 'translate-x-[18px]' : 'translate-x-[2px]'
                       }`}
                     />
                   </button>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className={`text-xs font-medium truncate ${
-                          q.enabled
-                            ? 'text-slate-900 dark:text-white'
-                            : 'text-slate-500 dark:text-zinc-500'
-                        }`}
-                      >
-                        {q.label}
-                        {q.required ? (
-                          <span className="text-rose-600 dark:text-rose-400 ml-0.5">*</span>
-                        ) : null}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span
+                      className={`block text-xs font-medium leading-snug ${
+                        q.enabled
+                          ? 'text-slate-900 dark:text-white'
+                          : 'text-slate-500 dark:text-zinc-500'
+                      }`}
+                    >
+                      {q.label}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="h-5 px-1.5 rounded-md bg-slate-100 dark:bg-[#23252c] text-[10.5px] font-medium text-slate-600 dark:text-zinc-300 inline-flex items-center">
+                        {TYPE_LABELS[q.type]}
                       </span>
+                      {q.required && (
+                        <span className="h-5 px-1.5 rounded-md bg-rose-500/10 text-[10.5px] font-medium text-rose-700 dark:text-rose-300 inline-flex items-center">
+                          Required
+                        </span>
+                      )}
+                      <span className="h-5 px-1.5 rounded-md bg-slate-100 dark:bg-[#23252c] text-[10.5px] font-medium text-slate-600 dark:text-zinc-300 inline-flex items-center">
+                        {scopedIds.length > 0 ? `${scopedIds.length} ceremonies` : 'All ceremonies'}
+                      </span>
+                      {q.groupHeading && (
+                        <span className="h-5 px-1.5 rounded-md bg-slate-100 dark:bg-[#23252c] text-[10.5px] font-medium text-slate-600 dark:text-zinc-300 inline-flex items-center">
+                          {q.groupHeading}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                      {TYPE_LABELS[q.type]} · {PLACEMENT_LABELS[q.pageGroup || 'attendance']}
-                      {q.groupHeading ? ` · ${q.groupHeading}` : ''}
-                      {scopedIds.length > 0 ? ` · ${scopedIds.length} events` : ''}
-                    </p>
                   </div>
 
-                  <div className="flex items-center gap-0.5 shrink-0">
+                  <div className="flex items-center gap-1.5 sm:gap-0.5 shrink-0">
                     <button
                       type="button"
                       disabled={disabled || idx === 0}
@@ -420,65 +680,90 @@ export function PlannerRsvpQuestionsEditor({
 
                 {isExpanded && (
                   <div className="pl-11 pr-1 pb-1 space-y-2.5">
-                    <input
-                      type="text"
-                      disabled={disabled}
-                      value={q.label}
-                      onChange={(e) => patchQuestion(q.key, { label: e.target.value })}
-                      className={WEDDING_SLATE_INPUT_CLASS}
-                      aria-label="Question label"
-                      placeholder="Enter question text"
-                    />
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        Question
+                      </span>
+                      <input
+                        type="text"
+                        disabled={disabled}
+                        value={q.label}
+                        onChange={(e) => patchQuestion(q.key, { label: e.target.value })}
+                        className={WEDDING_SLATE_INPUT_CLASS}
+                        aria-label="Question label"
+                        placeholder="Enter question text"
+                      />
+                    </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <SalonSelect
-                        aria-label="Question type"
-                        disabled={disabled}
-                        value={q.type}
-                        onChange={(e) =>
-                          patchQuestion(q.key, {
-                            type: e.target.value as HospQuestionDraft['type'],
-                          })
-                        }
-                        className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
-                      >
-                        <option value="boolean">Yes / No</option>
-                        <option value="text">Short text</option>
-                        <option value="single_choice">Single choice</option>
-                        <option value="multi_choice">Multi choice</option>
-                      </SalonSelect>
-                      <SalonSelect
-                        aria-label="Where shown to guests"
-                        disabled={disabled}
-                        value={q.pageGroup || 'attendance'}
-                        onChange={(e) =>
-                          patchQuestion(q.key, {
-                            pageGroup: e.target.value as HospQuestionDraft['pageGroup'],
-                          })
-                        }
-                        className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
-                      >
-                        <option value="attendance">With Ceremonies</option>
-                        <option value="dietary">With Meals &amp; Preferences</option>
-                        <option value="travel_stay">With Stay &amp; Travel</option>
-                      </SalonSelect>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                          Answer Type
+                        </span>
+                        <SalonSelect
+                          aria-label="Question type"
+                          disabled={disabled}
+                          value={q.type}
+                          onChange={(e) =>
+                            patchQuestion(q.key, {
+                              type: e.target.value as HospQuestionDraft['type'],
+                            })
+                          }
+                          className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
+                        >
+                          <option value="boolean">Yes / No</option>
+                          <option value="single_choice">Single Choice</option>
+                          <option value="multi_choice">Multi Choice</option>
+                          <option value="text">Short Text</option>
+                        </SalonSelect>
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                          Placement on Invite
+                        </span>
+                        <SalonSelect
+                          aria-label="Where shown to guests"
+                          disabled={disabled}
+                          value={q.pageGroup || 'attendance'}
+                          onChange={(e) =>
+                            patchQuestion(q.key, {
+                              pageGroup: e.target.value as HospQuestionDraft['pageGroup'],
+                            })
+                          }
+                          className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
+                        >
+                          <option value="attendance">With Ceremonies</option>
+                          <option value="dietary">With Meals &amp; Preferences</option>
+                          <option value="travel_stay">With Stay &amp; Travel</option>
+                        </SalonSelect>
+                      </label>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        disabled={disabled}
-                        value={q.groupHeading || ''}
-                        onChange={(e) => patchQuestion(q.key, { groupHeading: e.target.value })}
-                        placeholder="Optional sub-heading (e.g. Hospitality)"
-                        className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
-                      />
-                      <input
-                        type="text"
-                        disabled={disabled}
-                        value={q.helperText || ''}
-                        onChange={(e) => patchQuestion(q.key, { helperText: e.target.value })}
-                        placeholder="Optional helper note"
-                        className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
-                      />
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                          Group Heading (optional)
+                        </span>
+                        <input
+                          type="text"
+                          disabled={disabled}
+                          value={q.groupHeading || ''}
+                          onChange={(e) => patchQuestion(q.key, { groupHeading: e.target.value })}
+                          placeholder="e.g. Hospitality"
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                          Helper Text (optional)
+                        </span>
+                        <input
+                          type="text"
+                          disabled={disabled}
+                          value={q.helperText || ''}
+                          onChange={(e) => patchQuestion(q.key, { helperText: e.target.value })}
+                          placeholder="Optional helper note"
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
                     </div>
                     <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 cursor-pointer">
                       <button
@@ -488,13 +773,14 @@ export function PlannerRsvpQuestionsEditor({
                         aria-label="Required answer"
                         disabled={disabled}
                         onClick={() => patchQuestion(q.key, { required: !q.required })}
-                        className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
+                        className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors motion-reduce:transition-none cursor-pointer disabled:opacity-40 ${
                           q.required
                             ? 'bg-teal-600 dark:bg-teal-500'
                             : 'bg-slate-300 dark:bg-[#2a2d36]'
                         }`}
                       >
                         <span
+                          aria-hidden="true"
                           className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
                             q.required ? 'translate-x-[18px]' : 'translate-x-[2px]'
                           }`}
@@ -564,7 +850,7 @@ export function PlannerRsvpQuestionsEditor({
                     {ceremonies.length > 0 && (
                       <div className="space-y-1">
                         <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                          Limit to specific events (leave empty for all)
+                          Show for: (leave empty for all ceremonies)
                         </span>
                         <div className="flex flex-wrap gap-1.5">
                           {ceremonies.map((cer) => {
@@ -574,6 +860,7 @@ export function PlannerRsvpQuestionsEditor({
                               <button
                                 key={cid}
                                 type="button"
+                                aria-pressed={active}
                                 disabled={disabled}
                                 onClick={() => {
                                   const next = active
@@ -581,7 +868,7 @@ export function PlannerRsvpQuestionsEditor({
                                     : [...scopedIds, cid];
                                   patchQuestion(q.key, { ceremonyIds: next });
                                 }}
-                                className={`h-7 px-2.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer disabled:opacity-40 ${
+                                className={`min-h-[30px] md:min-h-0 md:h-7 px-2.5 rounded-lg text-[11px] font-medium border transition-colors motion-reduce:transition-none cursor-pointer disabled:opacity-40 ${
                                   active
                                     ? 'bg-teal-700 text-white border-teal-700 dark:bg-teal-600 dark:border-teal-600'
                                     : 'bg-white dark:bg-[#17181b] text-slate-600 dark:text-zinc-300 border-slate-200/85 dark:border-white/12'
@@ -594,6 +881,16 @@ export function PlannerRsvpQuestionsEditor({
                         </div>
                       </div>
                     )}
+
+                    <div className="flex justify-end pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedKey(null)}
+                        className="tahoe-touch-target h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Done
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -602,174 +899,16 @@ export function PlannerRsvpQuestionsEditor({
         </div>
       )}
 
-      {/* Auto-hiding 1-click preset chips */}
-      {!disabled && availablePresetChips.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {availablePresetChips.map((preset) => (
-            <button
-              key={preset.key}
-              type="button"
-              onClick={() => addPreset(preset)}
-              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#22242c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
-            >
-              <Plus className="w-3 h-3 shrink-0" strokeWidth={1.75} />
-              <span>{preset.chipLabel}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Collapsible custom question composer (collapsed by default) */}
-      {!disabled && (
-        <div className="pt-1">
-          <button
-            type="button"
-            onClick={() => setComposerOpen((v) => !v)}
-            aria-expanded={composerOpen}
-            className="tahoe-touch-target relative h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#22242c] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            {composerOpen ? (
-              <ChevronUp className="w-3.5 h-3.5" strokeWidth={1.75} />
-            ) : (
-              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-            )}
-            <span>Add Custom Question</span>
-          </button>
-
-          {composerOpen && (
-            <div className="mt-2.5 pt-3 border-t border-slate-200/75 dark:border-white/[0.08] space-y-2.5">
-              <input
-                type="text"
-                value={newLabel}
-                onChange={(e) => setNewLabel(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addQuestion();
-                  }
-                }}
-                placeholder="e.g. Need valet parking pass?"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <SalonSelect
-                  aria-label="New question type"
-                  value={newType}
-                  onChange={(e) => setNewType(e.target.value as HospQuestionDraft['type'])}
-                  className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
-                >
-                  <option value="boolean">Yes / No</option>
-                  <option value="text">Short text</option>
-                  <option value="single_choice">Single choice</option>
-                  <option value="multi_choice">Multi choice</option>
-                </SalonSelect>
-                <SalonSelect
-                  aria-label="New question placement"
-                  value={newPageGroup}
-                  onChange={(e) =>
-                    setNewPageGroup(e.target.value as HospQuestionDraft['pageGroup'])
-                  }
-                  className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
-                >
-                  <option value="attendance">With Ceremonies</option>
-                  <option value="dietary">With Meals &amp; Preferences</option>
-                  <option value="travel_stay">With Stay &amp; Travel</option>
-                </SalonSelect>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={newGroupHeading}
-                  onChange={(e) => setNewGroupHeading(e.target.value)}
-                  placeholder="Optional sub-heading (e.g. Transport)"
-                  className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={newHelperText}
-                  onChange={(e) => setNewHelperText(e.target.value)}
-                  placeholder="Optional helper note"
-                  className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-              {(newType === 'single_choice' || newType === 'multi_choice') && (
-                <input
-                  type="text"
-                  value={newOptionsText}
-                  onChange={(e) => setNewOptionsText(e.target.value)}
-                  placeholder="Comma-separated options (e.g. Morning, Afternoon, Evening)"
-                  className={WEDDING_SLATE_INPUT_CLASS}
-                />
-              )}
-              {ceremonies.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {ceremonies.map((cer) => {
-                    const cid = String(cer._id);
-                    const active = newCeremonyIds.includes(cid);
-                    return (
-                      <button
-                        key={cid}
-                        type="button"
-                        onClick={() =>
-                          setNewCeremonyIds((prev) =>
-                            active ? prev.filter((x) => x !== cid) : [...prev, cid]
-                          )
-                        }
-                        className={`h-7 px-2.5 rounded-lg text-[11px] font-medium border cursor-pointer ${
-                          active
-                            ? 'bg-teal-700 text-white border-teal-700'
-                            : 'bg-white dark:bg-[#17181b] text-slate-600 dark:text-zinc-300 border-slate-200/85 dark:border-white/12'
-                        }`}
-                      >
-                        {cer.title}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 cursor-pointer">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={newRequired}
-                    aria-label="Required answer"
-                    onClick={() => setNewRequired((v) => !v)}
-                    className={`tahoe-touch-target relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                      newRequired
-                        ? 'bg-teal-600 dark:bg-teal-500'
-                        : 'bg-slate-300 dark:bg-[#2a2d36]'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
-                        newRequired ? 'translate-x-[18px]' : 'translate-x-[2px]'
-                      }`}
-                    />
-                  </button>
-                  <span>Required answer</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setComposerOpen(false)}
-                    className="h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 text-xs font-medium text-slate-600 dark:text-zinc-300 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!newLabel.trim()}
-                    onClick={addQuestion}
-                    className="h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-45"
-                  >
-                    Add Question
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+      {/* Fallback Add trigger when rendered standalone without controlled header button */}
+      {!disabled && !isControlled && !composerOpen && (
+        <button
+          type="button"
+          onClick={() => setComposerOpen(true)}
+          className="tahoe-touch-target relative h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#22242c] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer transition-colors motion-reduce:transition-none"
+        >
+          <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+          <span>Add Question</span>
+        </button>
       )}
     </div>
   );

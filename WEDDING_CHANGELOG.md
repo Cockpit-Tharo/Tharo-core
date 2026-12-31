@@ -2675,3 +2675,27 @@
   - Locale parity: `en.json` (`722`) ↔ `hi.json` (`722`), `0` missing keys.
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
+
+
+---
+
+## Entry 087 — 2026-12-31 — 4-Tab Compartmentalized `RSVP & Rules` Bento Redesign & Ticket-Upload Preview Parity
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Frontend-only strictly inside Wedding OS (`web/src/components/weds/planner/WeddingInviteConfigPanel.tsx`, `PlannerRsvpQuestionsEditor.tsx`, `InviteRsvpScrollableSection.tsx`, `WEDDING_CHANGELOG.md`). **0 edits** to `kernel-os/**`, Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`, `Salon*`), frozen Zone 1B (`themes/**`, `IPhone18ProFrame.tsx`, `RoyalHaveli*`, `WeddingEnvelopeSeal.tsx`), or `.agents/rules/**`.
+- **Changes Delivered:**
+  - **4 Clean Top Tabs (`WeddingInviteConfigPanel.tsx`):** Replaced the merged single-scroll layout and `WeddingSectionScrollRail` with an Apple segmented 4-tab switcher (`Meals & Drinks` · `RSVP & Questions` · `Function Groups` · `Travel, Support & Privacy`) with `role="tablist"`, keyboard Left/Right/Home/End navigation, deep-link tab activation (`Manage groups ↗` → `Function Groups`), zero duplicate `RSVP & Rules` toolbar title, plain `Unsaved changes` pill (zero dots), Refresh, and Save Configuration.
+  - **Distinct White Bento Cards & `@container` Responsiveness:** Separated every subsection onto its own white/`#14151a` bento card over the dotted canvas with `@container` breakpoints (`@[560px]:grid-cols-3 @[960px]:grid-cols-6`, `@[780px]:grid-cols-2`, `@[860px]:grid-cols-12`) so opening `Pipo AI` or `WhatsApp Split Drawer` never crushes cards.
+  - **Tab 1 (`Meals & Drinks`):** Added 1-line subtitles to all 6 `Quick Menu Templates` (fixing `Cocktail & Bar` label/active tracking and `Jain / Satvik` options, reverting `presetSource` to `'custom'` on manual edit/toggle/delete), separated `Meal & Dietary Options` and `Drinks & Bar Options` cards with aligned header dividers, and added canonical semantic deduplication for meal/drink quick-add chips (`Mocktails / Non-Alcoholic` hides `Mocktails / Zero-Proof`, `Beer & Wine` hides `Wine Only`, `Cocktails & Spirits` hides both `Craft Cocktails` and `Spirits / Hard Liquor`).
+  - **Tab 2 (`RSVP & Questions`) & `PlannerRsvpQuestionsEditor.tsx`:** Split into `RSVP Rules & Etiquette` (nested/disabled `Lock RSVP edits after deadline`, `http(s)://` inline URL validation), `Standard Guest Care & Engagement` (4 instant toggles synced cleanly to `questions[]` & legacy booleans), and `Custom Questions` (controlled header `+ Add Question`, collapsible composer, `N added` badge, plain metadata pills, strictly excluding the 4 standard care/engagement keys to eliminate duplication).
+  - **Tab 3 (`Function Groups`):** Dedicated header strip + 2-column grid of distinct bento cards with `N families` plain pill, `Duplicate` / `Delete` (`TahoeConfirmPopover`), `Seat Cap` + `Family Scope`, ceremony chips, and `Off globally` indicator when Tab 4 master switches (`askHotelStay` / `askPickupNeed`) are OFF.
+  - **Tab 4 (`Travel, Support & Privacy`):** Moved `Ask Hotel Stay`, `Ask Airport / Station Pickup`, and nested/disabled `Allow Ticket Upload (Image/PDF) in Invite` into `Travel, Stay & Check-In` alongside check-in/out times and note; paired with `Guest Helpdesk Contacts` full CRUD and `Guest ID & Venue Privacy` (nested/disabled `Auto-Mask Sensitive ID Digits`, private venue lock, Settings link).
+  - **Preview Parity & Zero Slop (`InviteRsvpScrollableSection.tsx`):** Added read-only `"Upload Flight / Train Ticket (Image / PDF)"` preview card when `policy.allowTicketUploadInRsvp && policy.showPickupNeed`, global-off explanation copy, and removed the decorative `Sparkles` icon.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` → **PASS (`EXIT=0`)**.
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - Canonical quick-add deduplication assertions: **PASS (`DEDUP_OK`)**.
+  - Anti-AI-slop diff scan (`Sparkles`, `Wand2`, `Bot`, `Stars`, `Add Custom Section`, `animate-pulse`/`ping`/`bounce`, `bg-gradient-to-`): **0 matches (`ZERO_SLOP_IN_DIFF`)**.
+  - Locale parity: `en.json` (`707`) ↔ `hi.json` (`707`), `0` missing keys.
+  - `git diff --check`: **PASS (`EXIT=0`)**.

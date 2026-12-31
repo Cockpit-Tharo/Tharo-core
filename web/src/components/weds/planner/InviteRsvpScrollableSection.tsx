@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  FileUp,
   Gift,
   HeartHandshake,
   Hotel,
@@ -17,7 +18,6 @@ import {
   Music,
   Phone,
   ShieldCheck,
-  Sparkles,
   Users,
   Utensils,
   Wine,
@@ -317,9 +317,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
       {/* Branded Transition Header (Hero -> RSVP & Info) */}
       <div className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-[#C69749]/35 dark:border-white/10 p-3 text-center space-y-1 shadow-2xs">
         <div className="flex items-center justify-center gap-2 text-[#8B1E24] dark:text-teal-400">
-          <span className="h-px w-6 bg-current opacity-35" />
-          <Sparkles className="w-3 h-3 shrink-0" />
-          <span className="h-px w-6 bg-current opacity-35" />
+          <span className="h-px w-10 bg-current opacity-30" />
         </div>
         {sacredCrest && (
           <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[#8B1E24] dark:text-teal-300">
@@ -700,14 +698,21 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
           })}
         </div>
 
-        {!policy.showStayNeeded && !policy.showTravelArrival ? (
+        {!policy.showStayNeeded && !policy.showPickupNeed && !policy.showTravelArrival ? (
           <p className="rounded-xl bg-slate-50 dark:bg-[#131316] border border-dashed border-slate-200 dark:border-white/10 px-2.5 py-2 text-[9.5px] text-slate-500 dark:text-zinc-400 leading-snug">
-            Stay &amp; pickup fields are hidden for{' '}
-            <strong className="text-slate-700 dark:text-zinc-200">
-              {GUEST_GEOGRAPHY_OPTIONS.find((g) => g.value === selectedOrigin)?.label || 'Native'}
-            </strong>{' '}
-            guests
-            {activeGroup ? ` in ${activeGroup.label}` : ''} under the active rule.
+            {wedding?.rsvpConfig?.askHotelStay === false &&
+            wedding?.rsvpConfig?.askPickupNeed === false
+              ? 'Stay & pickup prompts are turned off wedding-wide under Travel, Support & Privacy.'
+              : (
+                <>
+                  Stay &amp; pickup fields are hidden for{' '}
+                  <strong className="text-slate-700 dark:text-zinc-200">
+                    {GUEST_GEOGRAPHY_OPTIONS.find((g) => g.value === selectedOrigin)?.label || 'Native'}
+                  </strong>{' '}
+                  guests
+                  {activeGroup ? ` in ${activeGroup.label}` : ''} under the active rule.
+                </>
+              )}
             {selectedOrigin === 'local' ? ' ID proof is also skipped.' : ''}
           </p>
         ) : (
@@ -736,10 +741,10 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
               </div>
             )}
 
-            {policy.showTravelArrival && (
-              <div className="rounded-xl bg-[#FAF6EE]/85 dark:bg-[#131316] border border-[#C69749]/25 dark:border-white/10 p-2 space-y-1">
+            {(policy.showPickupNeed || policy.showTravelArrival) && (
+              <div className="rounded-xl bg-[#FAF6EE]/85 dark:bg-[#131316] border border-[#C69749]/25 dark:border-white/10 p-2 space-y-1.5">
                 <label className="text-[10px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1">
-                  <Car className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <Car className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" strokeWidth={1.75} />
                   <span>Arrival Flight / Train</span>
                 </label>
                 <input
@@ -749,6 +754,25 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                   placeholder="e.g. AI-471 arriving 11:30 AM"
                   className="w-full h-7 rounded-lg bg-white dark:bg-[#1a1c22] border border-slate-200 dark:border-white/12 px-2 text-[10px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-teal-500/60"
                 />
+                {policy.allowTicketUploadInRsvp && policy.showPickupNeed && (
+                  <div
+                    data-testid="preview-ticket-upload-card"
+                    className="rounded-lg bg-white/90 dark:bg-[#17181b] border border-dashed border-slate-300 dark:border-white/15 px-2.5 py-2 flex items-center gap-2"
+                  >
+                    <FileUp
+                      className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0"
+                      strokeWidth={1.75}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[9.5px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
+                        Upload Flight / Train Ticket (Image / PDF)
+                      </p>
+                      <p className="text-[8.5px] text-slate-500 dark:text-zinc-400 leading-tight truncate">
+                        Read-only preview — guests can attach tickets in RSVP
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
