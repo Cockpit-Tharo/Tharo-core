@@ -2,6 +2,104 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useAdaptiveWorkspaceLayout, type WorkspaceId } from '@/hooks/useAdaptiveWorkspaceLayout';
+
+/**
+ * Enables the vertical circle section rail strictly when horizontal space is
+ * constrained (Pipo AI, WhatsApp Split View, Issues drawer, tablet, foldable,
+ * or mobile viewport) AND the container actually overflows vertically (`> 28px`).
+ * Keeps full spacious desktop screens completely un-cluttered.
+ */
+export function useConditionalSectionScrollRail(
+  scrollContainerRef: React.RefObject<HTMLElement | null>,
+  workspaceId: WorkspaceId = 'wedding-os-workspace',
+  recalculateKey?: string | number | boolean
+): {
+  shouldShowRail: boolean;
+  isConstrained: boolean;
+  hasScrollOverflow: boolean;
+} {
+  const layout = useAdaptiveWorkspaceLayout(workspaceId);
+  const isConstrained = Boolean(
+    layout.isPipoOpen || !layout.isDesktopViewport || layout.workspaceWidth < 1040
+  );
+  const [hasScrollOverflow, setHasScrollOverflow] = useState(false);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    let rafId = 0;
+    const measure = () => {
+      const next = el.scrollHeight > el.clientHeight + 28;
+      setHasScrollOverflow((prev) => (prev === next ? prev : next));
+    };
+    const schedule = () => {
+      if (rafId && typeof window !== 'undefined') window.cancelAnimationFrame(rafId);
+      if (typeof window !== 'undefined') {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          measure();
+        });
+      }
+    };
+
+    measure();
+    schedule();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+
+    const mo =
+      typeof MutationObserver !== 'undefined' ? new MutationObserver(schedule) : null;
+    mo?.observe(el, { childList: true, subtree: true });
+
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      if (rafId && typeof window !== 'undefined') window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      mo?.disconnect();
+      window.removeEventListener('resize', schedule);
+    };
+  }, [scrollContainerRef, recalculateKey, isConstrained, layout.workspaceWidth]);
+
+  return {
+    shouldShowRail: isConstrained && hasScrollOverflow,
+    isConstrained,
+    hasScrollOverflow,
+  };
+}
+
+/**
+ * Brief subtle highlight pulse when jumping via the left section circle rail.
+ */
+export function useSectionHighlightPulse(durationMs = 1400) {
+  const [pulsedId, setPulsedId] = useState<string | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current && typeof window !== 'undefined') {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const pulseSection = useCallback(
+    (sectionId: string) => {
+      setPulsedId(sectionId);
+      if (typeof window !== 'undefined') {
+        if (timerRef.current) window.clearTimeout(timerRef.current);
+        timerRef.current = window.setTimeout(() => {
+          setPulsedId((prev) => (prev === sectionId ? null : prev));
+        }, durationMs);
+      }
+    },
+    [durationMs]
+  );
+
+  return { pulsedId, pulseSection };
+}
 
 export interface WeddingScrollRailSection {
   id: string;
@@ -61,6 +159,16 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
   const listRef = useRef<HTMLDivElement | null>(null);
   const markerRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const manualLockUntilRef = useRef<number>(0);
+  const touchPillTimerRef = useRef<number | null>(null);
+  const lastPointerTypeRef = useRef<string>('mouse');
+
+  useEffect(() => {
+    return () => {
+      if (touchPillTimerRef.current && typeof window !== 'undefined') {
+        window.clearTimeout(touchPillTimerRef.current);
+      }
+    };
+  }, []);
 
   const visibleSections = useMemo(() => sections.filter((s) => Boolean(s.id)), [sections]);
 
@@ -128,8 +236,12 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
   }, [computeActiveFromScroll, scrollContainerRef]);
 
   const showHoverLabelForButton = useCallback(
-    (section: WeddingScrollRailSection, btn: HTMLButtonElement | null) => {
+    (section: WeddingScrollRailSection, btn: HTMLButtonElement | null, autoDismissMs = 0) => {
       if (!btn || typeof window === 'undefined') return;
+      if (touchPillTimerRef.current) {
+        window.clearTimeout(touchPillTimerRef.current);
+        touchPillTimerRef.current = null;
+      }
       const rect = btn.getBoundingClientRect();
       const isDark = Boolean(
         btn.closest('.dark') || document.documentElement.classList.contains('dark')
@@ -138,12 +250,20 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
         16,
         Math.min(window.innerHeight - 28, rect.top + rect.height / 2)
       );
+      const maxLeft = Math.max(16, window.innerWidth - 224);
+      const clampedLeft = Math.min(rect.right + 8, maxLeft);
       setHoveredItem({
         section,
         top: clampedTop,
-        left: rect.right + 10,
+        left: clampedLeft,
         isDark,
       });
+      if (autoDismissMs > 0) {
+        touchPillTimerRef.current = window.setTimeout(() => {
+          setHoveredItem(null);
+          touchPillTimerRef.current = null;
+        }, autoDismissMs);
+      }
     },
     []
   );
@@ -194,6 +314,9 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
     };
     const onUp = () => {
       setIsScrubbing(false);
+      if (lastPointerTypeRef.current !== 'mouse') {
+        setHoveredItem(null);
+      }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -211,16 +334,16 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
 
   return (
     <>
-      {/* Desktop / Tablet: Ultra-Slim Antigravity Single-Line Circle Scrubber Rail */}
+      {/* Single-Line Antigravity Circle Scrubber Rail (visible on mobile, tablet & desktop) */}
       <nav
         ref={railRef}
-        aria-label="Theme and invite card sections"
+        aria-label="Section quick navigation"
         data-testid="theme-section-scroll-rail"
         data-no-tahoe-pill="true"
         onMouseLeave={() => {
           if (!isScrubbing) setHoveredItem(null);
         }}
-        className={`hidden md:flex flex-col items-center justify-center w-3 shrink-0 select-none self-stretch py-1 ${className}`}
+        className={`flex flex-col items-center justify-center w-3 shrink-0 select-none self-stretch py-1 ${className}`}
       >
         <div
           ref={listRef}
@@ -230,7 +353,8 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
           }}
           className="flex flex-col items-center gap-0.5 py-1"
           onPointerDown={(e) => {
-            if (e.button !== 0) return;
+            lastPointerTypeRef.current = e.pointerType || 'mouse';
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
             setIsScrubbing(true);
             const sec = pickSectionAtPointerY(e.clientY);
             if (sec) {
@@ -261,7 +385,12 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
                 onMouseEnter={(e) => showHoverLabelForButton(sec, e.currentTarget)}
                 onFocus={(e) => showHoverLabelForButton(sec, e.currentTarget)}
                 onBlur={() => setHoveredItem(null)}
-                onClick={() => jumpTo(sec)}
+                onClick={(e) => {
+                  jumpTo(sec);
+                  if (lastPointerTypeRef.current !== 'mouse') {
+                    showHoverLabelForButton(sec, e.currentTarget, 950);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
                     e.preventDefault();

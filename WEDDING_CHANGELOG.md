@@ -2516,3 +2516,19 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 078 — 2026-12-31 — Enable Circle Scroll Rail on Mobile Theme Studio & Conditionally in Squeezed Configure / Host Portal Views
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingSectionScrollRail.tsx`, `web/src/components/weds/planner/WeddingPlannerHubView.tsx`, `web/src/components/weds/planner/PlannerThemeDesignTab.tsx`, `web/src/components/weds/planner/WeddingInviteConfigPanel.tsx`, `web/src/components/weds/planner/WeddingHostPortalTab.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, Zone 1B, `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Upgraded [`WeddingSectionScrollRail.tsx`](web/src/components/weds/planner/WeddingSectionScrollRail.tsx) so the single-line circle scrubber stays visible across all viewports (including touch phones with brief auto-fading `#80ef80` tap pills and viewport-clamped popover coordinates), and added shared `useConditionalSectionScrollRail` (`(isPipoOpen || !isDesktopViewport || workspaceWidth < 1040) && scrollHeight > clientHeight + 28`) plus `useSectionHighlightPulse`.
+  - Updated [`WeddingPlannerHubView.tsx`](web/src/components/weds/planner/WeddingPlannerHubView.tsx) and [`PlannerThemeDesignTab.tsx`](web/src/components/weds/planner/PlannerThemeDesignTab.tsx) so `Theme & Invite Card` keeps the left-edge circle scrubber enabled everywhere (desktop, Pipo/WhatsApp/Issues split, iPad, foldable, and mobile viewports, with inline section 13 `Live Preview` jump on stacked widths) replacing the mobile horizontal chip bar.
+  - Wired `useConditionalSectionScrollRail` + section IDs + container-aware `@[880px]`/`@[640px]` stacking into [`WeddingInviteConfigPanel.tsx`](web/src/components/weds/planner/WeddingInviteConfigPanel.tsx) (`Configure` across `RSVP & Meals`, dynamic `Guest Tiers`, and `Support & ID Privacy`) and [`WeddingHostPortalTab.tsx`](web/src/components/weds/planner/WeddingHostPortalTab.tsx) (`Host Portal` across 7 sections) — remaining hidden on spacious desktop and appearing automatically whenever Pipo AI, WhatsApp Split View, Guest Issues, or narrow/mobile viewports squeeze content and introduce vertical scroll.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --cached --check`: **PASS (`EXIT=0`)**.

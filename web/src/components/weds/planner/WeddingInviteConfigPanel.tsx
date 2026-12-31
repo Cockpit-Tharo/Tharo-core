@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Clock,
@@ -28,6 +28,12 @@ import {
   PlannerRsvpQuestionsEditor,
   type HospQuestionDraft,
 } from './PlannerRsvpQuestionsEditor';
+import {
+  WeddingSectionScrollRail,
+  useConditionalSectionScrollRail,
+  useSectionHighlightPulse,
+  type WeddingScrollRailSection,
+} from './WeddingSectionScrollRail';
 
 interface WeddingInviteConfigPanelProps {
   wedding: any;
@@ -254,7 +260,9 @@ export function WeddingInviteConfigPanel({
     null
   );
   const configBarRef = useRef<HTMLDivElement | null>(null);
+  const configScrollRef = useRef<HTMLDivElement | null>(null);
   const [isConfigBarCompact, setIsConfigBarCompact] = useState(false);
+  const { pulsedId, pulseSection } = useSectionHighlightPulse();
 
   useEffect(() => {
     const el = configBarRef.current;
@@ -568,12 +576,53 @@ export function WeddingInviteConfigPanel({
       )
   );
 
+  const configureSections = useMemo<WeddingScrollRailSection[]>(() => {
+    if (activeTab === 'rsvp_meals') {
+      return [
+        { id: 'cfg-sec-preset', indexLabel: '01', title: 'Menu Starter Preset', tier: 'major' },
+        { id: 'cfg-sec-meals', indexLabel: '02', title: 'Meal & Dietary Options', tier: 'major' },
+        { id: 'cfg-sec-drinks', indexLabel: '03', title: 'Drinks & Bar Options' },
+        { id: 'cfg-sec-deadline', indexLabel: '04', title: 'RSVP Deadline & Gift Note' },
+        { id: 'cfg-sec-care', indexLabel: '05', title: 'Guest Questions & Care', tier: 'major' },
+        { id: 'cfg-sec-custom-q', indexLabel: '06', title: 'Custom Questions' },
+      ];
+    }
+    if (activeTab === 'tiers') {
+      return [
+        { id: 'cfg-sec-tiers', indexLabel: '01', title: 'Guest Invite Tiers', tier: 'major' },
+        ...tiers.map((tier, idx) => ({
+          id: `cfg-tier-${tier.tierId || idx}`,
+          indexLabel: String(idx + 2).padStart(2, '0'),
+          title: String(tier?.label || '').trim() || `Tier ${idx + 1}`,
+        })),
+      ];
+    }
+    return [
+      { id: 'cfg-sec-helpdesk', indexLabel: '01', title: 'Guest Helpdesk Contacts', tier: 'major' },
+      { id: 'cfg-sec-checkin', indexLabel: '02', title: 'Check-In & Check-Out Times' },
+      { id: 'cfg-sec-id-privacy', indexLabel: '03', title: 'Guest ID & Venue Privacy', tier: 'major' },
+    ];
+  }, [activeTab, tiers]);
+
+  const { shouldShowRail } = useConditionalSectionScrollRail(
+    configScrollRef,
+    'wedding-os-workspace',
+    `${activeTab}:${tiers.length}:${beverageEnabled}:${extraHelpdeskRows.length}:${rsvpConfig?.questions?.length || 0}`
+  );
+
+  const highlightCard = (sectionId: string) =>
+    pulsedId === sectionId
+      ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-[#172322]'
+      : '';
+
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-4 lg:pb-6 space-y-3">
-      {/* Clean 3-Tab Segmented Bar + Primary Save */}
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Pinned 3-Tab Segmented Bar + Primary Save */}
       <div
         ref={configBarRef}
-        className="salon-tahoe-grid-card rounded-2xl p-2 flex items-center justify-between gap-2 min-w-0"
+        className={`shrink-0 mb-2.5 salon-tahoe-grid-card rounded-2xl p-2 flex items-center justify-between gap-2 min-w-0 ${
+          shouldShowRail ? 'ml-3.5' : 'ml-3.5 sm:ml-4'
+        }`}
       >
         <div className="min-w-0 shrink-0">
           <SalonSegmentedControl
@@ -636,11 +685,30 @@ export function WeddingInviteConfigPanel({
         </div>
       </div>
 
+      <div className="flex-1 min-h-0 flex items-stretch gap-0.5 overflow-hidden">
+        {shouldShowRail && (
+          <WeddingSectionScrollRail
+            sections={configureSections}
+            scrollContainerRef={configScrollRef}
+            externalActiveId={pulsedId}
+            onJumpToSection={pulseSection}
+          />
+        )}
+        <div
+          ref={configScrollRef}
+          data-testid="configure-scroll-pane"
+          className={`flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-3 ${
+            shouldShowRail ? '' : 'pl-3.5 sm:pl-4'
+          }`}
+        >
       <fieldset disabled={isReadOnly} className="space-y-3 min-w-0">
         {activeTab === 'rsvp_meals' && (
           <>
             {/* Unified Starter Preset Strip */}
-            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-2.5">
+            <section
+              id="cfg-sec-preset"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-2.5 transition-shadow ${highlightCard('cfg-sec-preset')}`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
@@ -677,11 +745,14 @@ export function WeddingInviteConfigPanel({
               </div>
             </section>
 
-            {/* Equal-Height 2-Column Desktop Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+            {/* Equal-Height 2-Column Desktop Grid (auto-stacks cleanly below @[880px] when Pipo/Split squeezes) */}
+            <div className="grid grid-cols-1 @[880px]:grid-cols-2 gap-3 items-stretch">
               {/* Left Column: Meals, Beverages, Deadline & Gift Note */}
               <div className="flex flex-col gap-3">
-                <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+                <section
+                  id="cfg-sec-meals"
+                  className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightCard('cfg-sec-meals')}`}
+                >
                   <div className="flex items-center gap-2">
                     <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -835,7 +906,10 @@ export function WeddingInviteConfigPanel({
                   </div>
                 </section>
 
-                <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+                <section
+                  id="cfg-sec-drinks"
+                  className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightCard('cfg-sec-drinks')}`}
+                >
                   <div className="flex items-center gap-2">
                     <Wine className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1054,7 +1128,10 @@ export function WeddingInviteConfigPanel({
                   )}
                 </section>
 
-                <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3 flex-1">
+                <section
+                  id="cfg-sec-deadline"
+                  className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 flex-1 transition-shadow ${highlightCard('cfg-sec-deadline')}`}
+                >
                   <div className="flex items-center gap-2">
                     <Gift className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1123,7 +1200,10 @@ export function WeddingInviteConfigPanel({
 
               {/* Right Column: Guest Questions, Care & Custom Questions */}
               <div className="flex flex-col gap-3">
-                <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-2.5">
+                <section
+                  id="cfg-sec-care"
+                  className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-2.5 transition-shadow ${highlightCard('cfg-sec-care')}`}
+                >
                   <div className="flex items-center gap-2">
                     <HeartHandshake className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1189,7 +1269,10 @@ export function WeddingInviteConfigPanel({
                   </div>
                 </section>
 
-                <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-2.5 flex-1">
+                <section
+                  id="cfg-sec-custom-q"
+                  className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-2.5 flex-1 transition-shadow ${highlightCard('cfg-sec-custom-q')}`}
+                >
                   <div>
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                       Custom Questions
@@ -1213,7 +1296,10 @@ export function WeddingInviteConfigPanel({
         )}
 
         {activeTab === 'tiers' && (
-          <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+          <section
+            id="cfg-sec-tiers"
+            className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightCard('cfg-sec-tiers')}`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -1239,7 +1325,7 @@ export function WeddingInviteConfigPanel({
                 No invite tiers configured yet. Click <strong>Add Tier</strong> to define ceremony access and stay/travel prompts.
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 @[640px]:grid-cols-2 @[1080px]:grid-cols-3 gap-3">
                 {tiers.map((tier, idx) => {
                   const selectedIds: string[] = Array.isArray(tier.ceremonyIds)
                     ? tier.ceremonyIds.map(String)
@@ -1248,7 +1334,8 @@ export function WeddingInviteConfigPanel({
                   return (
                     <div
                       key={tier.tierId || idx}
-                      className="rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] p-3.5 space-y-3 flex flex-col justify-between"
+                      id={`cfg-tier-${tier.tierId || idx}`}
+                      className={`rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] p-3.5 space-y-3 flex flex-col justify-between transition-shadow ${highlightCard(`cfg-tier-${tier.tierId || idx}`)}`}
                     >
                       <div className="space-y-2.5">
                         <div className="flex items-start gap-2">
@@ -1422,10 +1509,13 @@ export function WeddingInviteConfigPanel({
         )}
 
         {activeTab === 'support_privacy' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+          <div className="grid grid-cols-1 @[880px]:grid-cols-2 gap-3 items-stretch">
             {/* Left Column: Guest Helpdesk Contacts & Standard Hotel Times */}
             <div className="flex flex-col gap-3">
-              <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+              <section
+                id="cfg-sec-helpdesk"
+                className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightCard('cfg-sec-helpdesk')}`}
+              >
                 <div className="flex items-center gap-2">
                   <Phone className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1570,7 +1660,10 @@ export function WeddingInviteConfigPanel({
                 </div>
               </section>
 
-              <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3 flex-1">
+              <section
+                id="cfg-sec-checkin"
+                className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 flex-1 transition-shadow ${highlightCard('cfg-sec-checkin')}`}
+              >
                 <div className="flex items-center gap-2">
                   <Clock className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1605,7 +1698,10 @@ export function WeddingInviteConfigPanel({
             </div>
 
             {/* Right Column: Guest ID Privacy */}
-            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+            <section
+              id="cfg-sec-id-privacy"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightCard('cfg-sec-id-privacy')}`}
+            >
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1652,6 +1748,8 @@ export function WeddingInviteConfigPanel({
           </div>
         )}
       </fieldset>
+        </div>
+      </div>
       <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );

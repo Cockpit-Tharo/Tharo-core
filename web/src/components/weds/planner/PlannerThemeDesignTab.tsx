@@ -53,7 +53,6 @@ import {
 } from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
-  WeddingSectionMobileChips,
   WeddingSectionScrollRail,
   type WeddingScrollRailSection,
 } from './WeddingSectionScrollRail';
@@ -1049,8 +1048,26 @@ export function PlannerThemeDesignTab({
     </aside>
   );
 
+  const isSplitInlineDesktop = !useFullHeightExternalSlot && isSplitDesktop;
+  const railSections = useMemo(
+    () =>
+      useFullHeightExternalSlot || isSplitDesktop
+        ? THEME_QUESTIONNAIRE_SECTIONS
+        : [
+            ...THEME_QUESTIONNAIRE_SECTIONS,
+            {
+              id: 'theme-sec-preview',
+              indexLabel: '13',
+              title: 'Live Preview',
+              shortLabel: 'Preview',
+              tier: 'major' as const,
+            },
+          ],
+    [useFullHeightExternalSlot, isSplitDesktop]
+  );
+
   return (
-    <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       <WeddingNoticeToast
         notice={
           error
@@ -1075,7 +1092,7 @@ export function PlannerThemeDesignTab({
         compact={themeToolbar.isCompact}
         nowrap={themeToolbar.useSingleRow}
         onWidthChange={themeToolbar.setToolbarWidth}
-        className="shrink-0 mb-2.5 md:ml-3.5"
+        className="shrink-0 mb-2.5 ml-3.5"
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <span className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap truncate">
@@ -1164,35 +1181,24 @@ export function PlannerThemeDesignTab({
         </div>
       </SalonToolbarBar>
 
-      <WeddingSectionMobileChips
-        sections={THEME_QUESTIONNAIRE_SECTIONS}
-        scrollContainerRef={questionnaireScrollRef}
-        externalActiveId={jumpedSectionId || activeEditorSection}
-        onJumpToSection={pulseSectionHighlight}
-      />
-
       <div
         ref={splitGridRef}
         data-testid="theme-studio-split-grid"
         className={
-          useFullHeightExternalSlot
-            ? 'flex-1 min-h-0 flex items-stretch gap-1 overflow-hidden'
-            : isSplitDesktop
+          isSplitInlineDesktop
             ? 'flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_clamp(272px,33%,380px)] grid-rows-[minmax(0,1fr)] gap-3 items-stretch overflow-hidden'
-            : 'flex-1 min-h-0 grid grid-cols-1 gap-3 items-start overflow-y-auto scrollbar-none pb-4'
+            : 'flex-1 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
         }
       >
         <div
           className={
-            useFullHeightExternalSlot
-              ? 'flex-1 min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
-              : isSplitDesktop
+            isSplitInlineDesktop
               ? 'min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
-              : 'min-w-0 flex items-start gap-1'
+              : 'flex-1 min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
           }
         >
           <WeddingSectionScrollRail
-            sections={THEME_QUESTIONNAIRE_SECTIONS}
+            sections={railSections}
             scrollContainerRef={questionnaireScrollRef}
             externalActiveId={jumpedSectionId || activeEditorSection}
             onJumpToSection={(sectionId) => {
@@ -1208,16 +1214,11 @@ export function PlannerThemeDesignTab({
                 setActiveEditorSection(sectionId);
               }
             }}
-            className="hidden md:flex"
           />
           <div
             ref={questionnaireScrollRef}
             data-testid="theme-questionnaire-scroll-pane"
-            className={
-              useFullHeightExternalSlot || isSplitDesktop
-                ? 'flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-6 pr-0.5'
-                : 'flex-1 min-w-0 space-y-3'
-            }
+            className="flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 pr-0.5"
           >
           {wedding?.customInviteMedia?.status === 'host_draft' && (
             <div className="rounded-2xl border border-teal-500/30 bg-teal-50/80 dark:bg-[#132220] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2427,11 +2428,20 @@ export function PlannerThemeDesignTab({
                 </p>
               )}
             </section>
+
+            {!useFullHeightExternalSlot && !isSplitDesktop && (
+              <div
+                id="theme-sec-preview"
+                className={`rounded-2xl transition-shadow ${highlightSection('theme-sec-preview')}`}
+              >
+                {renderPreviewPanel()}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Inline Fallback Right Preview Panel (used only when not mounted in full-height WeddingPlannerHubView split slot) */}
-        {!useFullHeightExternalSlot && renderPreviewPanel()}
+        {/* Inline Right Preview Panel (shown beside form when standalone desktop without external portal) */}
+        {isSplitInlineDesktop && renderPreviewPanel()}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -34,6 +34,22 @@ import {
   WEDDING_SLATE_INPUT_CLASS,
   WeddingTahoeToggle,
 } from './WeddingFormControls';
+import {
+  WeddingSectionScrollRail,
+  useConditionalSectionScrollRail,
+  useSectionHighlightPulse,
+  type WeddingScrollRailSection,
+} from './WeddingSectionScrollRail';
+
+const HOST_PORTAL_SECTIONS: WeddingScrollRailSection[] = [
+  { id: 'host-sec-authorized', indexLabel: '01', title: 'Authorized Family Hosts', tier: 'major' },
+  { id: 'host-vis-dashboard', indexLabel: '02', title: 'Visibility · Dashboard' },
+  { id: 'host-vis-guests', indexLabel: '03', title: 'Visibility · Guests' },
+  { id: 'host-vis-sojourn', indexLabel: '04', title: 'Visibility · Sojourn' },
+  { id: 'host-vis-events', indexLabel: '05', title: 'Visibility · Events' },
+  { id: 'host-vis-support', indexLabel: '06', title: 'Visibility · Support' },
+  { id: 'host-sec-directory', indexLabel: '07', title: 'Host Support Directory', tier: 'major' },
+];
 
 export interface HostViewVisibilityPermissions {
   showDashboardRsvpKpis: boolean;
@@ -218,6 +234,9 @@ export function WeddingHostPortalTab({
     message: string;
     tone?: 'info' | 'success' | 'error';
   } | null>(null);
+
+  const hostScrollRef = useRef<HTMLDivElement | null>(null);
+  const { pulsedId, pulseSection } = useSectionHighlightPulse();
 
   // Portal access toggles
   const [hostPortalEnabled, setHostPortalEnabled] = useState<boolean>(
@@ -559,34 +578,31 @@ export function WeddingHostPortalTab({
   const sideBadgeLabel = (side?: string) =>
     side === 'bride' ? 'Bride Side' : side === 'groom' ? 'Groom Side' : 'Both Sides';
 
-  return (
-    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-4">
-      {isSetupReadOnly && (
-        <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-            <span className="font-semibold">View-only mode.</span>{' '}
-            Only the studio owner or assigned lead planner can invite hosts, change visibility rules, or update support contacts.
-          </div>
-          {onRequestLeadControl && (
-            <button
-              type="button"
-              onClick={() => void onRequestLeadControl()}
-              className="tahoe-touch-target min-h-[36px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shrink-0"
-            >
-              Request Edit Access
-            </button>
-          )}
-        </div>
-      )}
+  const { shouldShowRail } = useConditionalSectionScrollRail(
+    hostScrollRef,
+    'wedding-os-workspace',
+    `${hosts.length}:${directoryEntries.length}:${showAddHost}:${isSetupReadOnly}`
+  );
 
-      {/* Top Action Bar */}
-      <div className="rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 flex flex-wrap items-center justify-between gap-3">
+  const highlightCard = (sectionId: string) =>
+    pulsedId === sectionId
+      ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-[#172322]'
+      : '';
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Pinned Top Action Bar */}
+      <div
+        className={`shrink-0 mb-2.5 rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2.5 ${
+          shouldShowRail ? 'ml-3.5' : 'ml-3.5 sm:ml-4'
+        }`}
+      >
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>Family Host Portal</span>
           </h2>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+          <p className="hidden sm:block text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
             Authorize family hosts, control which view-only tabs appear, and publish key support contacts.
           </p>
         </div>
@@ -634,8 +650,45 @@ export function WeddingHostPortalTab({
         </div>
       </div>
 
+      <div className="flex-1 min-h-0 flex items-stretch gap-0.5 overflow-hidden">
+        {shouldShowRail && (
+          <WeddingSectionScrollRail
+            sections={HOST_PORTAL_SECTIONS}
+            scrollContainerRef={hostScrollRef}
+            externalActiveId={pulsedId}
+            onJumpToSection={pulseSection}
+          />
+        )}
+        <div
+          ref={hostScrollRef}
+          data-testid="host-portal-scroll-pane"
+          className={`flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-4 ${
+            shouldShowRail ? '' : 'pl-3.5 sm:pl-4'
+          }`}
+        >
+      {isSetupReadOnly && (
+        <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+            <span className="font-semibold">View-only mode.</span>{' '}
+            Only the studio owner or assigned lead planner can invite hosts, change visibility rules, or update support contacts.
+          </div>
+          {onRequestLeadControl && (
+            <button
+              type="button"
+              onClick={() => void onRequestLeadControl()}
+              className="tahoe-touch-target min-h-[36px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+            >
+              Request Edit Access
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Section 1: Portal Access & Authorized Family Hosts */}
-      <section className="rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4">
+      <section
+        id="host-sec-authorized"
+        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-authorized')}`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1007,11 +1060,12 @@ export function WeddingHostPortalTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 @[880px]:grid-cols-2 gap-4">
           {VISIBILITY_GROUPS.map((group) => (
             <div
               key={group.id}
-              className="rounded-2xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5"
+              id={`host-vis-${group.id}`}
+              className={`rounded-2xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5 transition-shadow ${highlightCard(`host-vis-${group.id}`)}`}
             >
               <div className="flex items-center gap-2.5 pb-2 border-b border-slate-200/70 dark:border-white/10">
                 <div className="w-8 h-8 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 flex items-center justify-center shrink-0">
@@ -1046,7 +1100,10 @@ export function WeddingHostPortalTab({
       </section>
 
       {/* Section 3: Host Support Directory */}
-      <section className="rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4">
+      <section
+        id="host-sec-directory"
+        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-directory')}`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1193,6 +1250,8 @@ export function WeddingHostPortalTab({
           </div>
         )}
       </section>
+        </div>
+      </div>
 
       <TahoeConfirmPopover
         open={Boolean(revokeTarget)}
