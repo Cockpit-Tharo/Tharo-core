@@ -1219,7 +1219,7 @@ export function PlannerHouseholdsTab({
           id: String(h._id),
           index,
           title: `${h.salutation ? `${h.salutation} ` : ''}${h.householdName}`,
-          subtitle: `${pluralize((h.members || []).length, 'member')} · ${formatGuestOriginLabel(h.guestOrigin)} · ${h.side}`,
+          subtitle: `${(h.members || []).length} ${pluralize((h.members || []).length, 'member')} · ${formatGuestOriginLabel(h.guestOrigin)} · ${h.side}`,
           metric: h.familyInviteCode || undefined,
           statusLabel: getRsvpStatusLabel(st),
           statusBadgeClass: getWeddingStatusClass(getRsvpStatusTone(st)),
@@ -1493,23 +1493,21 @@ export function PlannerHouseholdsTab({
                   checked={newHhNotifyAllPhones}
                   onChange={setNewHhNotifyAllPhones}
                   label="Notify all members with phone (max 8)"
-                  description={`Billable WhatsApp recipients: ${pluralize(
-                    (() => {
-                      const phones = new Set<string>();
-                      if (newHhPhone.trim()) phones.add(newHhPhone.trim());
-                      newHhMembers.forEach((m, idx) => {
-                        if (
-                          idx > 0 &&
-                          m.phoneE164.trim() &&
-                          (newHhNotifyAllPhones || m.whatsappRecipient)
-                        ) {
-                          phones.add(m.phoneE164.trim());
-                        }
-                      });
-                      return Math.min(8, Math.max(1, phones.size));
-                    })(),
-                    'phone'
-                  )}`}
+                  description={(() => {
+                    const phones = new Set<string>();
+                    if (newHhPhone.trim()) phones.add(newHhPhone.trim());
+                    newHhMembers.forEach((m, idx) => {
+                      if (
+                        idx > 0 &&
+                        m.phoneE164.trim() &&
+                        (newHhNotifyAllPhones || m.whatsappRecipient)
+                      ) {
+                        phones.add(m.phoneE164.trim());
+                      }
+                    });
+                    const count = Math.min(8, Math.max(1, phones.size));
+                    return `Billable WhatsApp recipients: ${count} ${pluralize(count, 'phone')}`;
+                  })()}
                 />
               </div>
             ),
@@ -2261,8 +2259,8 @@ export function PlannerHouseholdsTab({
                                     ))}
                                   </div>
                                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                    {pluralize((hh.members || []).length, 'member')} ·{' '}
-                                    {pluralize(computeBillablePhoneCount(hh), 'phone')} · {hh.primaryPhoneE164}
+                                    {(hh.members || []).length} {pluralize((hh.members || []).length, 'member')} ·{' '}
+                                    {computeBillablePhoneCount(hh)} {pluralize(computeBillablePhoneCount(hh), 'phone')} · {hh.primaryPhoneE164}
                                   </p>
                                   <div className="@[720px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 capitalize">
                                     Side: {hh.side}
@@ -2407,7 +2405,7 @@ export function PlannerHouseholdsTab({
 
                           <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
                             <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {pluralize(computeBillablePhoneCount(hh), 'phone')} · {pluralize((hh.roomIds || []).length, 'room')} allotted
+                              {computeBillablePhoneCount(hh)} {pluralize(computeBillablePhoneCount(hh), 'phone')} · {(hh.roomIds || []).length} {pluralize((hh.roomIds || []).length, 'room')} allotted
                             </span>
                             <SalonViewActionButton
                               onClick={(e) => {
@@ -3051,7 +3049,7 @@ export function PlannerHouseholdsTab({
                       <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold capitalize">
                         {selectedHousehold.inviteStatus || 'pending'}
                         {selectedHousehold.inviteLinkClicks
-                          ? ` · ${pluralize(selectedHousehold.inviteLinkClicks, 'open')}`
+                          ? ` · ${selectedHousehold.inviteLinkClicks} ${pluralize(selectedHousehold.inviteLinkClicks, 'open')}`
                           : ''}
                       </span>
                     }
@@ -3100,7 +3098,7 @@ export function PlannerHouseholdsTab({
                   />
                   <SalonInspectorKvRow
                     label="Seat Cap & WA Phones"
-                    value={`${(selectedHousehold.members || []).length} / ${selectedHousehold.maxMembersCap || 6} · ${pluralize(computeBillablePhoneCount(selectedHousehold), 'phone')}`}
+                    value={`${(selectedHousehold.members || []).length} / ${selectedHousehold.maxMembersCap || 6} · ${computeBillablePhoneCount(selectedHousehold)} ${pluralize(computeBillablePhoneCount(selectedHousehold), 'phone')}`}
                   />
                   <SalonInspectorKvRow
                     label="Family Invite Code"
@@ -3528,7 +3526,7 @@ export function PlannerHouseholdsTab({
                         Sub-Tags &amp; WhatsApp Recipients
                       </span>
                       <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold tabular-nums">
-                        {pluralize(computeBillablePhoneCount(selectedHousehold), 'phone')}
+                        {computeBillablePhoneCount(selectedHousehold)} {pluralize(computeBillablePhoneCount(selectedHousehold), 'phone')}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -3598,14 +3596,17 @@ export function PlannerHouseholdsTab({
                             : 'Switched to selected WhatsApp recipients'
                         )
                       }
-                      label={`Notify all members with phone (max 8) · ${pluralize(
+                      label={`Notify all members with phone (max 8) · ${computeBillablePhoneCount({
+                        ...selectedHousehold,
+                        notifyAllMemberPhones: true,
+                      })} ${pluralize(
                         computeBillablePhoneCount({
                           ...selectedHousehold,
                           notifyAllMemberPhones: true,
                         }),
                         'phone'
                       )}`}
-                      description={`Currently sending to ${pluralize(
+                      description={`Currently sending to ${computeBillablePhoneCount(selectedHousehold)} ${pluralize(
                         computeBillablePhoneCount(selectedHousehold),
                         'phone'
                       )} via 1:1 WhatsApp`}

@@ -311,7 +311,7 @@ export function WeddingTemplatesView({
           index,
           title: tpl.title,
           subtitle: tpl.name,
-          metric: `${tpl.language.toUpperCase()} · ${pluralize(extractTemplateVars(tpl.body).length, 'field')}`,
+          metric: `${tpl.language.toUpperCase()} · ${extractTemplateVars(tpl.body).length} ${pluralize(extractTemplateVars(tpl.body).length, 'field')}`,
           statusLabel: tpl.status.replace(/_/g, ' ').toLowerCase(),
           statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
           domainGroup: catLabel,
@@ -972,7 +972,7 @@ export function WeddingTemplatesView({
                                   </span>
                                 </td>
                                 <td className="hidden @[980px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-slate-600 dark:text-zinc-300">
-                                  {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Link' : ''}
+                                  {vars.length} {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Link' : ''}
                                 </td>
                                 <td className="py-2.5 px-3 align-middle text-center">
                                   <div className="inline-flex items-center justify-center gap-1">
@@ -1117,7 +1117,7 @@ export function WeddingTemplatesView({
                                 </p>
                                 {(tpl.buttons?.length || 0) > 0 && (
                                   <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
-                                    {pluralize(tpl.buttons?.length || 0, 'button')}
+                                    {tpl.buttons?.length || 0} {pluralize(tpl.buttons?.length || 0, 'button')}
                                   </span>
                                 )}
                               </div>
@@ -1140,7 +1140,7 @@ export function WeddingTemplatesView({
                           <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
                             <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
                               <span className="whitespace-normal break-words">
-                                {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
+                                {vars.length} {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
                               </span>
                               <span className="font-semibold text-slate-700 dark:text-zinc-300 capitalize shrink-0">
                                 {tpl.status.replace(/_/g, ' ').toLowerCase()}

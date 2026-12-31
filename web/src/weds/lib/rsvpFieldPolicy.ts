@@ -27,7 +27,9 @@ export interface FrontendRsvpFieldPolicy {
   cribToggleEnabled: boolean;
   showAccessibility: boolean;
   showStayNeeded: boolean;
+  showPickupNeed: boolean;
   showTravelArrival: boolean;
+  allowTicketUploadInRsvp: boolean;
   requireIdProofForOutstation: boolean;
   questions: Array<{
     key: string;
@@ -60,10 +62,18 @@ export function resolveFrontendRsvpFieldPolicy(
   const isLocal = String(household?.guestOrigin || 'outstation').toLowerCase() === 'local';
   const tierVis = matchedTier?.questionVisibility || null;
 
+  const stayEnabledGlobally = cfg.askHotelStay !== false;
+  const pickupEnabledGlobally = cfg.askPickupNeed !== false;
+
   const showStayNeeded =
-    tierVis?.showStayNeeded !== undefined ? Boolean(tierVis.showStayNeeded) : !isLocal;
-  const showTravelArrival =
-    tierVis?.showTravelArrival !== undefined ? Boolean(tierVis.showTravelArrival) : !isLocal;
+    stayEnabledGlobally &&
+    (tierVis?.showStayNeeded !== undefined ? Boolean(tierVis.showStayNeeded) : !isLocal);
+  const showPickupNeed =
+    pickupEnabledGlobally &&
+    (tierVis?.showTravelArrival !== undefined ? Boolean(tierVis.showTravelArrival) : !isLocal);
+  const showTravelArrival = showPickupNeed;
+  const allowTicketUploadInRsvp =
+    cfg.allowTicketUploadInRsvp !== false && showPickupNeed;
   const showAccessibility =
     tierVis?.showAccessibility !== undefined ? Boolean(tierVis.showAccessibility) : true;
   const requireIdProofForOutstation = Boolean(cfg.requireIdProofForOutstation) && !isLocal;
@@ -108,7 +118,9 @@ export function resolveFrontendRsvpFieldPolicy(
     cribToggleEnabled: cfg.cribToggleEnabled !== false && showAccessibility,
     showAccessibility,
     showStayNeeded,
+    showPickupNeed,
     showTravelArrival,
+    allowTicketUploadInRsvp,
     requireIdProofForOutstation,
     questions: Array.isArray(cfg.questions)
       ? cfg.questions

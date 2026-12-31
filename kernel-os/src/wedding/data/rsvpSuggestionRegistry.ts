@@ -390,6 +390,9 @@ export function buildDefaultRsvpConfig(tonePackKey?: string): IWeddingRsvpConfig
     allowDeclinedGuestMomentsAccess: src.allowDeclinedGuestMomentsAccess,
     allowMaybeRsvp: (src as any).allowMaybeRsvp !== undefined ? Boolean((src as any).allowMaybeRsvp) : true,
     allowDanceOptIn: (src as any).allowDanceOptIn !== undefined ? Boolean((src as any).allowDanceOptIn) : false,
+    askHotelStay: true,
+    askPickupNeed: true,
+    allowTicketUploadInRsvp: true,
     allowPlusOneRequests: (src as any).allowPlusOneRequests !== undefined ? Boolean((src as any).allowPlusOneRequests) : true,
     autoRsvpNudgeEnabled:
       (src as any).autoRsvpNudgeEnabled !== undefined ? Boolean((src as any).autoRsvpNudgeEnabled) : true,
@@ -518,6 +521,10 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
         ? Boolean(cfg.requireIdProofForOutstation)
         : Boolean(fallback.requireIdProofForOutstation),
     hidePrivateVenuesUntilRsvp: Boolean(cfg.hidePrivateVenuesUntilRsvp),
+    askHotelStay: cfg.askHotelStay !== undefined ? Boolean(cfg.askHotelStay) : true,
+    askPickupNeed: cfg.askPickupNeed !== undefined ? Boolean(cfg.askPickupNeed) : true,
+    allowTicketUploadInRsvp:
+      cfg.allowTicketUploadInRsvp !== undefined ? Boolean(cfg.allowTicketUploadInRsvp) : true,
     autoRsvpNudgeEnabled:
       cfg.autoRsvpNudgeEnabled !== undefined
         ? Boolean(cfg.autoRsvpNudgeEnabled)

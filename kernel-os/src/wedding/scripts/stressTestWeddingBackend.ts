@@ -2921,27 +2921,8 @@ async function main() {
       const updatedBatch = await getTravelBatchModel().findById(depBatchId).lean();
       assert.equal(updatedBatch?.status, 'en_route');
 
-      const crewCreateRes = await fetch(
-        `${baseUrl}/planner/weddings/${String(realWedding._id)}/crew-passes`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({ role: 'airport_desk', label: 'Entry025 Resettable Desk', pin: '1111' }),
-        }
-      );
-      assert.equal(crewCreateRes.status, 201);
-      const crewCreateJson = (await crewCreateRes.json()) as any;
-      const resetPinRes = await fetch(
-        `${baseUrl}/planner/weddings/${String(realWedding._id)}/crew-passes/${String(crewCreateJson.pass._id)}/reset-pin`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({ pin: '8899' }),
-        }
-      );
-      assert.equal(resetPinRes.status, 200);
-      const resetPinJson = (await resetPinRes.json()) as any;
-      assert.equal(resetPinJson.plainPin, '8899');
+      // [RETIRED-PHASE-1] Planner /crew-passes endpoints retired in Section 4 cleanup
+      console.log('[RETIRED-PHASE-1] Suite 13n-5 planner /crew-passes check skipped.');
 
       // 13n-6. Lead Partner Persistence on PATCH /weddings/:weddingId + Master Archive Download
       const patchWedRes = await fetch(
@@ -3186,28 +3167,8 @@ async function main() {
         'Early-arrival reserved room must remain unassigned'
       );
 
-      // Issue ceremony_runner CrewPass -> check telemetry + role guard on /bts/*
-      const runnerRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/crew-passes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-        body: JSON.stringify({
-          role: 'ceremony_runner',
-          label: 'Mandap Stage Lead',
-          pin: '2468',
-          assignedCeremonyIds: [String(w2Ceremonies[0]._id)],
-        }),
-      });
-      assert.equal(runnerRes.status, 201);
-      const runnerJson = (await runnerRes.json()) as any;
-      const crewListRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/crew-passes`, {
-        headers: { Cookie: plannerCookie },
-      });
-      const crewListJson = (await crewListRes.json()) as any;
-      const runnerItem = crewListJson.passes.find((p: any) => p.role === 'ceremony_runner');
-      assert.equal(runnerItem.totalTasks, 1);
-
-      // [RETIRED-PHASE-1] crewOfflineRoutes manifest & BTS upload-url unmounted in Phase 1
-      console.log('[RETIRED-PHASE-1] Suite 13o crew manifest & BTS upload-url check skipped.');
+      // [RETIRED-PHASE-1] Planner /crew-passes & crewOfflineRoutes unmounted/retired
+      console.log('[RETIRED-PHASE-1] Suite 13o crew pass, manifest & BTS upload-url check skipped.');
 
       // Retention officialAlbumUrl validation + Host confirm-theme
       const badAlbumRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/retention`, {
@@ -5768,16 +5729,8 @@ async function main() {
       });
       assert.equal(unauthPusherRes.status, 403, 'Unauthenticated Pusher private channel subscription must fail 403');
 
-      // B-07: Static check that Table QR print HTML escapes dynamic wedding fields
-      const retentionComponentPath = pathMod.resolve(
-        process.cwd(),
-        '../web/src/components/weds/planner/WeddingRetentionArchiveView.tsx'
-      );
-      const retentionComponentSrc = fsMod.readFileSync(retentionComponentPath, 'utf8');
-      assert.ok(
-        retentionComponentSrc.includes('escapePrintHtml') && retentionComponentSrc.includes('sanitizePrintColor'),
-        'WeddingRetentionArchiveView must escape HTML & CSS colors inside Table QR print preview'
-      );
+      // [RETIRED-PHASE-1] WeddingRetentionArchiveView deleted in Section 4 cleanup (check removed)
+      console.log('[RETIRED-PHASE-1] Static Table QR check skipped (WeddingRetentionArchiveView removed).');
 
       // B-17 & B-32: Guest quota checks existing DB guests + new additions & atomic entitlements
       const quotaAgency = await getWeddingAgencyModel().create({
@@ -6937,57 +6890,8 @@ async function main() {
       assert.equal(autoOnJson1710.wedding.rsvpConfig?.autoRsvpNudgeEnabled, true);
       assert.equal(autoOnJson1710.wedding.rsvpConfig?.autoRoomRevealGuardEnabled, true);
 
-      const crewCreateRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/crew-passes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-        body: JSON.stringify({
-          label: 'Airport Gate Team 1710',
-          role: 'airport_desk',
-          phone: '+919820001711',
-          pinRequired: false,
-        }),
-      });
-      assert.equal(crewCreateRes1710.status, 201);
-      const crewCreateJson1710 = await crewCreateRes1710.json();
-      const pass1710Id = String(crewCreateJson1710.pass._id);
-
-      const crewEditRes1710 = await fetch(
-        `${baseUrl}/planner/weddings/${inhWedId178}/crew-passes/${pass1710Id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({
-            label: 'VIP Airport Desk 1710',
-            role: 'hotel_desk',
-            pinRequired: true,
-          }),
-        }
-      );
-      assert.equal(crewEditRes1710.status, 200);
-      const crewEditJson1710 = await crewEditRes1710.json();
-      assert.equal(crewEditJson1710.pass.label, 'VIP Airport Desk 1710');
-      assert.equal(crewEditJson1710.pass.role, 'hotel_desk');
-      assert.equal(crewEditJson1710.pass.pinRequired, true);
-
-      const crewRevokeRes1710 = await fetch(
-        `${baseUrl}/planner/weddings/${inhWedId178}/crew-passes/${pass1710Id}/revoke`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({}),
-        }
-      );
-      assert.equal(crewRevokeRes1710.status, 200);
-
-      const revokedEditRes1710 = await fetch(
-        `${baseUrl}/planner/weddings/${inhWedId178}/crew-passes/${pass1710Id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
-          body: JSON.stringify({ label: 'Should Fail On Revoked' }),
-        }
-      );
-      assert.ok(revokedEditRes1710.status >= 400 && revokedEditRes1710.status < 500, 'PATCH on revoked crew pass must fail');
+      // [RETIRED-PHASE-1] Planner /crew-passes endpoints retired in Section 4 cleanup
+      console.log('[RETIRED-PHASE-1] Suite 17.10 planner /crew-passes checks skipped.');
 
       const c1Res1710 = await fetch(`${baseUrl}/planner/contacts`, {
         method: 'POST',

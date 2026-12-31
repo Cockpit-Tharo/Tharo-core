@@ -140,13 +140,13 @@ import {
 } from '../services/roomAllocatorService';
 import {
   assignHouseholdsToTravelBatch,
-  computeCrewPassTelemetryForPass,
-  createCrewPass,
   createManualTravelBatch,
   deleteTravelBatch,
+  generateTravelBatchSampleCsv,
   getPickupQueuesForWedding,
-  resetCrewPassPin,
-  updateCrewPass,
+  getUnifiedGuestTravelManifest,
+  importTravelBatchesFromFileBuffer,
+  updateHouseholdTravelByPlanner,
   updateTravelBatchStatus,
 } from '../services/pickupClusterService';
 import {
@@ -164,6 +164,7 @@ import {
   markWeddingHouseholdRepliesRead,
   parsePortfolioTierNumericLimit,
   previewCustomGroupDispatch,
+  previewOrDispatchPickupWaba,
   queueCustomGroupDispatch,
   queueWeddingInviteCampaign,
   resolveEffectiveWabaForWedding,
@@ -3620,43 +3621,7 @@ router.get('/weddings/:weddingId/groups', async (req: Request, res: Response) =>
   }
 });
 
-router.get('/weddings/:weddingId/crew-passes', async (req: Request, res: Response) => {
-  try {
-    const wedding = await loadPlannerScopedWedding(req);
-    const activeOnly = req.query.activeOnly === '1';
-    const passFilter: Record<string, any> = activeOnly
-      ? { weddingId: wedding._id, revokedAt: null }
-      : { weddingId: wedding._id };
-    const [passes, activeCount, batches, rooms, ceremonies, publishedBtsCount] = await Promise.all([
-      getCrewPassModel()
-        .find(passFilter)
-        .select('role label passToken pinRequired phoneE164 email expiresAt revokedAt availabilityStatus availabilityUpdatedAt createdByRole createdAt assignedBatchIds assignedHotelNames assignedRoomIds assignedCeremonyIds lastSyncedAt')
-        .sort({ createdAt: -1 })
-        .lean(),
-      getCrewPassModel().countDocuments({
-        weddingId: wedding._id,
-        revokedAt: null,
-        expiresAt: { $gt: new Date() },
-      }),
-      getTravelBatchModel().find({ weddingId: wedding._id }).select('_id status').lean(),
-      getRoomModel().find({ weddingId: wedding._id }).select('_id hotelName assignedHouseholdId visibility hamperPlaced').lean(),
-      getCeremonyModel().find({ weddingId: wedding._id }).select('_id title state').lean(),
-      getMediaPostModel().countDocuments({
-        weddingId: wedding._id,
-        authorType: 'content_creator',
-        moderationStatus: 'published',
-      }),
-    ]);
-
-    const enrichedPasses = passes.map((p: any) => ({
-      ...p,
-      ...computeCrewPassTelemetryForPass(p, { batches, rooms, ceremonies, publishedBtsCount }),
-    }));
-    return res.json({ passes: enrichedPasses, activeCount });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
+// [RETIRED-PHASE-1] Unused planner /crew-passes route removed cleanly in Section 4 cleanup.
 
 router.get('/weddings/:weddingId/hosts', async (req: Request, res: Response) => {
   try {
@@ -5005,6 +4970,18 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
           nextCfg.hidePrivateVenuesUntilRsvp !== undefined
             ? Boolean(nextCfg.hidePrivateVenuesUntilRsvp)
             : Boolean(current.hidePrivateVenuesUntilRsvp),
+        askHotelStay:
+          nextCfg.askHotelStay !== undefined
+            ? Boolean(nextCfg.askHotelStay)
+            : current.askHotelStay !== false,
+        askPickupNeed:
+          nextCfg.askPickupNeed !== undefined
+            ? Boolean(nextCfg.askPickupNeed)
+            : current.askPickupNeed !== false,
+        allowTicketUploadInRsvp:
+          nextCfg.allowTicketUploadInRsvp !== undefined
+            ? Boolean(nextCfg.allowTicketUploadInRsvp)
+            : current.allowTicketUploadInRsvp !== false,
       };
       wedding.markModified('rsvpConfig');
     }
@@ -6549,52 +6526,41 @@ router.patch('/weddings/:weddingId/pickups/:batchId/status', async (req: Request
   }
 });
 
-router.patch('/weddings/:weddingId/crew-passes/:passId', async (req: Request, res: Response) => {
+router.get('/weddings/:weddingId/pickups/travel-manifest', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
-    const out = await updateCrewPass({
-      agencyId: req.weddingUser!.agencyId,
-      weddingId: String(req.params.weddingId),
-      passId: String(req.params.passId),
-      role: req.body?.role,
-      label: req.body?.label,
-      phone: req.body?.phone,
-      email: req.body?.email,
-      pinRequired: req.body?.pinRequired,
-      assignedBatchIds: req.body?.assignedBatchIds,
-      assignedHotelNames: req.body?.assignedHotelNames,
-      assignedRoomIds: req.body?.assignedRoomIds,
-      assignedCeremonyIds: req.body?.assignedCeremonyIds,
-    });
-    return res.json(out);
+    const direction = req.query.direction === 'departure' ? 'departure' : 'arrival';
+    const [manifest, batches] = await Promise.all([
+      getUnifiedGuestTravelManifest({
+        agencyId: req.weddingUser!.agencyId,
+        weddingId: String(req.params.weddingId),
+        direction,
+      }),
+      getTravelBatchModel()
+        .find({
+          agencyId: req.weddingUser!.agencyId,
+          weddingId: String(req.params.weddingId),
+          direction,
+        })
+        .sort({ windowStart: 1 })
+        .lean(),
+    ]);
+    return res.json({ ...manifest, batches });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
-router.post('/weddings/:weddingId/crew-passes/:passId/revoke', async (req: Request, res: Response) => {
-  try {
-    const wedding = await loadPlannerScopedWedding(req);
-    const pass = await getCrewPassModel().findOneAndUpdate(
-      { _id: req.params.passId, weddingId: wedding._id, agencyId: wedding.agencyId },
-      { $set: { revokedAt: new Date() } },
-      { new: true }
-    );
-    if (!pass) return res.status(404).json({ error: 'Crew pass not found.' });
-    return res.json({ ok: true, revokedAt: pass.revokedAt });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
-
-router.post('/weddings/:weddingId/crew-passes/:passId/reset-pin', async (req: Request, res: Response) => {
+router.patch('/weddings/:weddingId/households/:householdId/travel', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
-    const out = await resetCrewPassPin({
+    const out = await updateHouseholdTravelByPlanner({
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
-      passId: String(req.params.passId),
-      pin: req.body?.pin,
+      householdId: String(req.params.householdId),
+      needsPickup: req.body?.needsPickup,
+      arrivalLeg: req.body?.arrivalLeg,
+      departureLeg: req.body?.departureLeg,
       actorName: req.weddingUser!.name || 'Planner',
     });
     return res.json(out);
@@ -6603,30 +6569,95 @@ router.post('/weddings/:weddingId/crew-passes/:passId/reset-pin', async (req: Re
   }
 });
 
-router.post('/weddings/:weddingId/crew-passes', async (req: Request, res: Response) => {
+router.get('/weddings/:weddingId/pickups/import-sample', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const csv = generateTravelBatchSampleCsv();
+    const safeSlug = String(wedding?.subdomainSlug || 'wedding').replace(/[^a-zA-Z0-9_-]/g, '-');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeSlug}-vehicles-sample.csv"`);
+    return res.send(`\uFEFF${csv}`);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/pickups/import-file', upload.single('file'), async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
-    const out = await createCrewPass({
+    if (!req.file?.buffer) {
+      return res.status(400).json({ error: 'Upload an .xlsx or .csv vehicle sheet file.' });
+    }
+    const defaultDirection = req.body?.defaultDirection === 'departure' ? 'departure' : 'arrival';
+    const out = await importTravelBatchesFromFileBuffer({
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
-      role: req.body.role,
-      label: req.body.label,
-      phone: req.body.phone,
-      email: req.body.email,
-      pin: req.body.pin,
-      pinRequired: req.body.pinRequired,
-      assignedBatchIds: req.body.assignedBatchIds,
-      assignedHotelNames: req.body.assignedHotelNames,
-      assignedRoomIds: req.body.assignedRoomIds,
-      assignedCeremonyIds: req.body.assignedCeremonyIds,
-      createdByRole: 'planner',
-      createdByUserId: req.weddingUser!.userId,
+      fileBuffer: req.file.buffer,
+      fileName: req.file.originalname || 'vehicles.csv',
+      defaultDirection,
+      actorName: req.weddingUser!.name || 'Planner',
     });
     return res.status(201).json(out);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
+
+router.post('/weddings/:weddingId/pickups/reminders/preview', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await previewOrDispatchPickupWaba({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      mode: 'travel_reminder',
+      direction: req.body?.direction === 'departure' ? 'departure' : 'arrival',
+      householdIds: Array.isArray(req.body?.householdIds) ? req.body.householdIds.map(String) : undefined,
+      customMessage: req.body?.customMessage,
+      send: false,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/pickups/reminders/send', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await previewOrDispatchPickupWaba({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      mode: 'travel_reminder',
+      direction: req.body?.direction === 'departure' ? 'departure' : 'arrival',
+      householdIds: Array.isArray(req.body?.householdIds) ? req.body.householdIds.map(String) : undefined,
+      customMessage: req.body?.customMessage,
+      send: true,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/pickups/:batchId/send-driver-card', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await previewOrDispatchPickupWaba({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      mode: 'driver_card',
+      batchId: String(req.params.batchId),
+      householdIds: Array.isArray(req.body?.householdIds) ? req.body.householdIds.map(String) : undefined,
+      customMessage: req.body?.customMessage,
+      send: Boolean(req.body?.send),
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+// [RETIRED-PHASE-1] Unused planner /crew-passes write endpoints removed in Section 4 cleanup.
 
 router.post('/weddings/:weddingId/groups', async (req: Request, res: Response) => {
   try {
@@ -10692,64 +10723,6 @@ router.post('/weddings/:weddingId/vendor-snapshots/send', async (req: Request, r
       hotelName: req.body?.hotelName,
     });
     return res.json(out);
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
-
-router.post('/weddings/:weddingId/crew-passes/:passId/send-briefing', async (req: Request, res: Response) => {
-  try {
-    const wedding = await loadPlannerScopedWedding(req);
-    const pass = await getCrewPassModel()
-      .findOne({ _id: req.params.passId, weddingId: wedding._id, agencyId: wedding.agencyId })
-      .lean();
-    if (!pass) return res.status(404).json({ error: 'Crew pass not found.' });
-
-    const baseDomain = process.env.WEDDING_BASE_DOMAIN || 'tharo.tech';
-    const passUrl = wedding.customDomain
-      ? `https://${wedding.customDomain}/crew/${encodeURIComponent(pass.passToken)}`
-      : `https://weds.${baseDomain}/${wedding.subdomainSlug}/crew/${encodeURIComponent(pass.passToken)}`;
-    const scopeParts: string[] = [];
-    if (Array.isArray(pass.assignedHotelNames) && pass.assignedHotelNames.length > 0) {
-      scopeParts.push(`Hotels: ${pass.assignedHotelNames.join(', ')}`);
-    }
-    if (Array.isArray(pass.assignedBatchIds) && pass.assignedBatchIds.length > 0) {
-      scopeParts.push(`${pass.assignedBatchIds.length} Transfer Batch(es)`);
-    }
-    const scopeText = scopeParts.length > 0 ? scopeParts.join(' | ') : 'Full Event Desk';
-    const pinLine = req.body?.pin ? ` | 4-Digit PIN: ${String(req.body.pin).trim()}` : '';
-    const briefingText = `[Ground Crew Briefing — ${wedding.title}] Role: ${String(pass.role || 'crew').replace(/_/g, ' ').toUpperCase()} (${pass.label}) | Scope: ${scopeText}${pinLine} | Offline Pass Link: ${passUrl}`;
-    const waMeUrl = `https://wa.me/${pass.phoneE164 ? pass.phoneE164.replace('+', '') : ''}?text=${encodeURIComponent(briefingText)}`;
-
-    const targetPhone = req.body?.phone
-      ? normalizeToE164(String(req.body.phone), resolveCountryIso2(wedding.venueCountry)) || pass.phoneE164
-      : pass.phoneE164;
-
-    let queued = false;
-    if (targetPhone && req.body?.sendWhatsApp !== false) {
-      await getMessageJobModel().create({
-        agencyId: wedding.agencyId,
-        weddingId: wedding._id,
-        recipientPhoneE164: targetPhone,
-        recipientName: pass.label,
-        idempotencyKey: `crew_brief:${String(pass._id)}:${Date.now()}:${generateUrlToken(3)}`,
-        triggerType: 'manual_custom',
-        autoStage: 'crew_pass_briefing',
-        templateCategory: 'utility_template',
-        templateName: 'tharo_wedding_utility_v1',
-        resolvedBody: briefingText,
-        templateVariables: [briefingText],
-        portalLink: passUrl,
-        scheduledFor: new Date(),
-        priority: 2,
-        status: 'queued',
-        isDemoSimulated: Boolean(wedding.isDemo),
-      });
-      await dispatchDueWeddingMessageJobs(5, String(wedding._id)).catch(() => null);
-      queued = true;
-    }
-
-    return res.json({ sent: queued, briefingText, passUrl, waMeUrl, scopeText });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

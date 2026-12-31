@@ -483,6 +483,9 @@ export function WeddingInviteConfigPanel({
         giftPolicy: rsvpConfig.giftPolicy || 'none',
         giftPolicyNote: String(rsvpConfig.giftPolicyNote || '').trim(),
         hidePrivateVenuesUntilRsvp: Boolean(rsvpConfig?.hidePrivateVenuesUntilRsvp),
+        askHotelStay: rsvpConfig?.askHotelStay !== false,
+        askPickupNeed: rsvpConfig?.askPickupNeed !== false,
+        allowTicketUploadInRsvp: rsvpConfig?.allowTicketUploadInRsvp !== false,
       };
 
       const clampedTiers = tiers.map((t, idx) => ({
@@ -1212,6 +1215,35 @@ export function WeddingInviteConfigPanel({
                   </div>
 
                   <div className="space-y-2">
+                    <WeddingTahoeToggle
+                      checked={rsvpConfig?.askHotelStay !== false}
+                      onChange={(checked) =>
+                        setRsvpConfig((prev: any) => ({ ...prev, askHotelStay: checked }))
+                      }
+                      label="Ask Hotel Stay Preference"
+                      description="Asks outstation & eligible families if they need hotel accommodation."
+                    />
+                    <WeddingTahoeToggle
+                      checked={rsvpConfig?.askPickupNeed !== false}
+                      onChange={(checked) =>
+                        setRsvpConfig((prev: any) => ({ ...prev, askPickupNeed: checked }))
+                      }
+                      label="Ask Airport / Station Pickup"
+                      description="Collects arrival pickup need & flight/train timings inside RSVP."
+                    />
+                    {rsvpConfig?.askPickupNeed !== false && (
+                      <WeddingTahoeToggle
+                        checked={rsvpConfig?.allowTicketUploadInRsvp !== false}
+                        onChange={(checked) =>
+                          setRsvpConfig((prev: any) => ({
+                            ...prev,
+                            allowTicketUploadInRsvp: checked,
+                          }))
+                        }
+                        label="Allow Ticket Image / PDF Upload in Invite"
+                        description="Lets guests upload ticket PDFs/screenshots in the invitation for auto-fill OCR."
+                      />
+                    )}
                     <WeddingTahoeToggle
                       checked={rsvpConfig?.allowMaybeRsvp !== false}
                       onChange={(checked) =>

@@ -1,4 +1,6 @@
 import { Types } from 'mongoose';
+import ExcelJS from 'exceljs';
+import { parse as parseCsvSync } from 'csv-parse/sync';
 import getHouseholdModel from '../models/Household';
 import getTravelBatchModel, { TravelVehicleType } from '../models/TravelBatch';
 import getCrewPassModel, { CrewRole } from '../models/CrewPass';
@@ -9,6 +11,7 @@ import getCeremonyModel from '../models/Ceremony';
 import getMessageJobModel from '../models/MessageJob';
 import { generateUrlToken, hashWeddingSecret, verifyWeddingSecret } from '../utils/cryptoUtils';
 import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
+import { normalizeNeedsPickup, normalizeRsvpStatus } from '../utils/weddingStatusCanonical';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import {
   dispatchDueWeddingMessageJobs,
@@ -69,6 +72,7 @@ export async function getPickupQueuesForWedding(input: {
     if (hh.needsPickup === 'self_arranged' || hh.needsPickup === 'not_needed') continue;
     let hasAnyLegForDirection = false;
     let hasUnbatchedTimestamp = false;
+    const seenLegSignatures = new Set<string>();
     for (const m of hh.members || []) {
       for (const leg of m.travelLegs || []) {
         if (leg.direction !== direction) continue;
@@ -80,6 +84,10 @@ export async function getPickupQueuesForWedding(input: {
           hasAnyLegForDirection = true;
           if (!leg.batchId) {
             hasUnbatchedTimestamp = true;
+            const iso = new Date(targetTime).toISOString();
+            const sig = `${leg.mode || 'flight'}:${String(leg.carrierCode || '').trim().toLowerCase()}:${iso.slice(0, 16)}`;
+            if (seenLegSignatures.has(sig)) continue;
+            seenLegSignatures.add(sig);
             readyToCluster.push({
               householdId: String(hh._id),
               householdName: hh.householdName,
@@ -92,7 +100,7 @@ export async function getPickupQueuesForWedding(input: {
               travelLegId: String(leg._id),
               mode: leg.mode || 'flight',
               carrierCode: leg.carrierCode,
-              scheduledTime: new Date(targetTime).toISOString(),
+              scheduledTime: iso,
               terminalOrStation: leg.terminalOrStation,
               originCity: leg.originCity,
             });
@@ -182,7 +190,7 @@ export async function createManualTravelBatch(input: {
     vehicleType,
     vehicleLabel,
     vehiclePlate: input.vehiclePlate ? String(input.vehiclePlate).trim().toUpperCase() : undefined,
-    capacity: Math.max(1, Math.min(60, Number(input.capacity || (vehicleType === 'tempo_traveller' ? 12 : vehicleType === 'bus' || vehicleType === 'coach' ? 32 : 4)))),
+    capacity: Math.max(1, Math.min(100, Number(input.capacity || (vehicleType === 'tempo_traveller' ? 12 : vehicleType === 'bus' || vehicleType === 'coach' ? 32 : 4)))),
     driverName: String(input.driverName || '').trim() || 'Unassigned Driver',
     driverPhoneE164: driverPhoneClean,
     pickupGate: String(input.pickupGate || '').trim() || (direction === 'departure' ? 'Hotel Main Porch' : 'Airport Arrival Gate'),
@@ -193,6 +201,7 @@ export async function createManualTravelBatch(input: {
     status: 'scheduled',
   });
 
+  let finalBatch: any = batch;
   if (Array.isArray(input.householdIds) && input.householdIds.length > 0) {
     await assignHouseholdsToTravelBatch({
       agencyId: input.agencyId,
@@ -200,9 +209,10 @@ export async function createManualTravelBatch(input: {
       batchId: String(batch._id),
       addHouseholdIds: input.householdIds,
       actorName: input.actorName,
+      skipVersionIncrement: true,
     });
     const refreshed = await TravelBatch.findById(batch._id);
-    if (refreshed) return { batch: refreshed };
+    if (refreshed) finalBatch = refreshed;
   }
 
   await emitWeddingDomainEvent({
@@ -221,7 +231,7 @@ export async function createManualTravelBatch(input: {
     },
   });
 
-  return { batch };
+  return { batch: finalBatch };
 }
 
 /**
@@ -246,6 +256,7 @@ export async function assignHouseholdsToTravelBatch(input: {
   addHouseholdIds?: string[];
   removeHouseholdIds?: string[];
   actorName: string;
+  skipVersionIncrement?: boolean;
 }) {
   const TravelBatch = getTravelBatchModel();
   const Household = getHouseholdModel();
@@ -267,7 +278,7 @@ export async function assignHouseholdsToTravelBatch(input: {
   if (input.vehicleLabel !== undefined && String(input.vehicleLabel).trim()) batch.vehicleLabel = String(input.vehicleLabel).trim();
   if (input.vehiclePlate !== undefined) batch.vehiclePlate = String(input.vehiclePlate).trim().toUpperCase() || undefined;
   if (input.capacity !== undefined && Number.isFinite(Number(input.capacity))) {
-    batch.capacity = Math.max(1, Math.min(60, Number(input.capacity)));
+    batch.capacity = Math.max(1, Math.min(100, Number(input.capacity)));
   }
   if (input.driverName !== undefined) batch.driverName = String(input.driverName).trim() || 'Unassigned Driver';
   if (input.driverPhoneE164 !== undefined) {
@@ -380,7 +391,9 @@ export async function assignHouseholdsToTravelBatch(input: {
     }
   }
 
-  batch.version += 1;
+  if (!input.skipVersionIncrement) {
+    batch.version += 1;
+  }
   await batch.save();
 
   const totalPax = (batch.memberStops || []).reduce(
@@ -533,6 +546,688 @@ export async function updateTravelBatchStatus(input: {
   });
 
   return { batch };
+}
+
+export interface GuestTravelManifestRow {
+  rowKey: string;
+  householdId: string;
+  householdName: string;
+  salutation: string;
+  primaryPhoneE164: string;
+  side: string;
+  guestOrigin: string;
+  rsvpStatus: 'confirmed' | 'pending' | 'declined';
+  needsPickup: 'unknown' | 'yes' | 'self_arranged' | 'not_needed';
+  pickupBucket: 'confirmed' | 'pending' | 'declined';
+  bucketReason:
+    | 'assigned'
+    | 'ready_to_assign'
+    | 'flight_details_pending'
+    | 'pickup_intent_pending'
+    | 'rsvp_pending'
+    | 'self_arranged'
+    | 'not_needed'
+    | 'rsvp_declined';
+  direction: 'arrival' | 'departure';
+  partyCount: number;
+  memberId?: string;
+  memberName?: string;
+  isSplitMemberLeg: boolean;
+  travelLegId?: string;
+  hasTravelTiming: boolean;
+  mode?: string;
+  carrierCode?: string;
+  scheduledTime?: string;
+  originCity?: string;
+  destinationCity?: string;
+  terminalOrStation?: string;
+  pnrOrBookingRef?: string;
+  pickupStatus?: string;
+  assignedBatchId?: string | null;
+  assignedVehicleLabel?: string | null;
+  assignedDriverName?: string | null;
+  assignedDriverPhoneE164?: string | null;
+  assignedBatchStatus?: string | null;
+  ticketAttachmentsCount: number;
+  ocrPendingCount: number;
+  whatsappOptOut: boolean;
+  oppositeDirectionSummary?: {
+    hasTiming: boolean;
+    carrierCode?: string;
+    scheduledTime?: string;
+  };
+  members: Array<{ _id: string; fullName: string }>;
+  allLegs: Array<{
+    _id: string;
+    memberId: string;
+    memberName: string;
+    direction: 'arrival' | 'departure';
+    mode: string;
+    carrierCode?: string;
+    arrivalTime?: string;
+    departureTime?: string;
+    originCity?: string;
+    destinationCity?: string;
+    terminalOrStation?: string;
+    batchId?: string | null;
+    pickupStatus?: string;
+  }>;
+}
+
+/**
+ * Unified Guest Travel Manifest for `Pickups & Vehicles -> Guest Travel Details`.
+ * Surfaces ALL families (travel updated + timing pending + self-arranged + declined)
+ * in normalized 3-state RSVP + 3-bucket Pickup readiness, ordered earliest arrival/departure first.
+ */
+export async function getUnifiedGuestTravelManifest(input: {
+  agencyId: string;
+  weddingId: string;
+  direction?: 'arrival' | 'departure';
+}): Promise<{
+  direction: 'arrival' | 'departure';
+  rows: GuestTravelManifestRow[];
+  counts: {
+    total: number;
+    confirmed: number;
+    pending: number;
+    declined: number;
+    readyToAssign: number;
+    assigned: number;
+    detailsMissing: number;
+  };
+}> {
+  const direction: 'arrival' | 'departure' = input.direction === 'departure' ? 'departure' : 'arrival';
+  const oppositeDir: 'arrival' | 'departure' = direction === 'departure' ? 'arrival' : 'departure';
+
+  const [households, batches] = await Promise.all([
+    getHouseholdModel()
+      .find({ agencyId: input.agencyId, weddingId: input.weddingId })
+      .select(
+        'householdName salutation primaryPhoneE164 side guestOrigin rsvpStatus needsPickup whatsappOptOut ticketAttachments ocrReviewQueue members'
+      )
+      .lean(),
+    getTravelBatchModel()
+      .find({ agencyId: input.agencyId, weddingId: input.weddingId, direction })
+      .select('_id vehicleLabel batchLabel driverName driverPhoneE164 status')
+      .lean(),
+  ]);
+
+  const batchById = new Map<string, any>(batches.map((b: any) => [String(b._id), b]));
+  const rows: GuestTravelManifestRow[] = [];
+
+  for (const hh of households as any[]) {
+    const rsvpStatus = normalizeRsvpStatus(hh.rsvpStatus);
+    const needsPickup = normalizeNeedsPickup(hh.needsPickup);
+    const members = Array.isArray(hh.members) ? hh.members : [];
+    const partyCount = Math.max(1, members.length);
+    const ticketAttachmentsCount = Array.isArray(hh.ticketAttachments) ? hh.ticketAttachments.length : 0;
+    const ocrPendingCount = Array.isArray(hh.ocrReviewQueue)
+      ? hh.ocrReviewQueue.filter((q: any) => q?.kind === 'travel_ticket' && q?.status === 'needs_review').length
+      : 0;
+
+    const allLegs: GuestTravelManifestRow['allLegs'] = [];
+    const dirLegs: Array<{ member: any; leg: any; targetTime?: string }> = [];
+    let oppLegSummary: { hasTiming: boolean; carrierCode?: string; scheduledTime?: string } | undefined;
+
+    for (const m of members) {
+      for (const leg of m.travelLegs || []) {
+        const legDir = leg.direction === 'departure' ? 'departure' : 'arrival';
+        const arrIso = leg.arrivalTime && !Number.isNaN(new Date(leg.arrivalTime).getTime())
+          ? new Date(leg.arrivalTime).toISOString()
+          : undefined;
+        const depIso = leg.departureTime && !Number.isNaN(new Date(leg.departureTime).getTime())
+          ? new Date(leg.departureTime).toISOString()
+          : undefined;
+        allLegs.push({
+          _id: String(leg._id),
+          memberId: String(m._id),
+          memberName: m.fullName,
+          direction: legDir,
+          mode: leg.mode || 'flight',
+          carrierCode: leg.carrierCode || undefined,
+          arrivalTime: arrIso,
+          departureTime: depIso,
+          originCity: leg.originCity || undefined,
+          destinationCity: leg.destinationCity || undefined,
+          terminalOrStation: leg.terminalOrStation || undefined,
+          batchId: leg.batchId ? String(leg.batchId) : null,
+          pickupStatus: leg.pickupStatus || 'pending',
+        });
+        const targetIso = legDir === 'departure' ? depIso || arrIso : arrIso || depIso;
+        if (legDir === direction && (targetIso || leg.batchId || leg.carrierCode)) {
+          dirLegs.push({ member: m, leg, targetTime: targetIso });
+        } else if (legDir === oppositeDir && !oppLegSummary && (targetIso || leg.carrierCode)) {
+          oppLegSummary = {
+            hasTiming: Boolean(targetIso),
+            carrierCode: leg.carrierCode || undefined,
+            scheduledTime: targetIso,
+          };
+        }
+      }
+    }
+
+    // Deduplicate identical shared family flights; emit split sub-rows only for genuinely different member legs
+    const uniqueDirEntries: Array<{ member: any; leg: any; targetTime?: string; countInGroup: number }> = [];
+    const sigIdx = new Map<string, number>();
+    for (const entry of dirLegs) {
+      const sig = `${entry.leg.mode || 'flight'}:${String(entry.leg.carrierCode || '').trim().toLowerCase()}:${String(entry.targetTime || '').slice(0, 16)}:${String(entry.leg.batchId || '')}`;
+      const existingPos = sigIdx.get(sig);
+      if (existingPos === undefined) {
+        sigIdx.set(sig, uniqueDirEntries.length);
+        uniqueDirEntries.push({ ...entry, countInGroup: 1 });
+      } else {
+        uniqueDirEntries[existingPos].countInGroup += 1;
+      }
+    }
+
+    const resolveBucket = (
+      hasTiming: boolean,
+      hasAssignedBatch: boolean
+    ): {
+      pickupBucket: GuestTravelManifestRow['pickupBucket'];
+      bucketReason: GuestTravelManifestRow['bucketReason'];
+    } => {
+      if (rsvpStatus === 'declined') {
+        return { pickupBucket: 'declined', bucketReason: 'rsvp_declined' };
+      }
+      if (needsPickup === 'self_arranged') {
+        return { pickupBucket: 'declined', bucketReason: 'self_arranged' };
+      }
+      if (needsPickup === 'not_needed') {
+        return { pickupBucket: 'declined', bucketReason: 'not_needed' };
+      }
+      if (hasAssignedBatch) {
+        return { pickupBucket: 'confirmed', bucketReason: 'assigned' };
+      }
+      if (rsvpStatus === 'confirmed' && hasTiming) {
+        return { pickupBucket: 'confirmed', bucketReason: 'ready_to_assign' };
+      }
+      if (rsvpStatus === 'pending') {
+        return { pickupBucket: 'pending', bucketReason: 'rsvp_pending' };
+      }
+      if (needsPickup === 'yes') {
+        return { pickupBucket: 'pending', bucketReason: 'flight_details_pending' };
+      }
+      return { pickupBucket: 'pending', bucketReason: 'pickup_intent_pending' };
+    };
+
+    const baseRow = {
+      householdId: String(hh._id),
+      householdName: hh.householdName,
+      salutation: hh.salutation || '',
+      primaryPhoneE164: hh.primaryPhoneE164 || '',
+      side: hh.side || 'common',
+      guestOrigin: hh.guestOrigin || 'outstation',
+      rsvpStatus,
+      needsPickup,
+      direction,
+      ticketAttachmentsCount,
+      ocrPendingCount,
+      whatsappOptOut: Boolean(hh.whatsappOptOut),
+      oppositeDirectionSummary: oppLegSummary,
+      members: members.map((m: any) => ({ _id: String(m._id), fullName: m.fullName })),
+      allLegs,
+    };
+
+    if (uniqueDirEntries.length === 0) {
+      const statusPair = resolveBucket(false, false);
+      rows.push({
+        ...baseRow,
+        ...statusPair,
+        rowKey: String(hh._id),
+        partyCount,
+        isSplitMemberLeg: false,
+        hasTravelTiming: false,
+        assignedBatchId: null,
+      });
+    } else {
+      const isSplit = uniqueDirEntries.length > 1;
+      uniqueDirEntries.forEach((entry, idx) => {
+        const leg = entry.leg;
+        const batch = leg.batchId ? batchById.get(String(leg.batchId)) : null;
+        const hasTiming = Boolean(entry.targetTime);
+        const hasAssigned = Boolean(batch);
+        const statusPair = resolveBucket(hasTiming, hasAssigned);
+        rows.push({
+          ...baseRow,
+          ...statusPair,
+          rowKey: isSplit ? `${String(hh._id)}:${String(leg._id)}` : String(hh._id),
+          partyCount: isSplit ? entry.countInGroup : partyCount,
+          memberId: isSplit ? String(entry.member._id) : undefined,
+          memberName: isSplit ? entry.member.fullName : undefined,
+          isSplitMemberLeg: isSplit,
+          travelLegId: String(leg._id),
+          hasTravelTiming: hasTiming,
+          mode: leg.mode || 'flight',
+          carrierCode: leg.carrierCode || undefined,
+          scheduledTime: entry.targetTime,
+          originCity: leg.originCity || undefined,
+          destinationCity: leg.destinationCity || undefined,
+          terminalOrStation: leg.terminalOrStation || undefined,
+          pnrOrBookingRef: leg.pnrOrBookingRef || undefined,
+          pickupStatus: leg.pickupStatus || 'pending',
+          assignedBatchId: batch ? String(batch._id) : null,
+          assignedVehicleLabel: batch ? batch.vehicleLabel || batch.batchLabel : null,
+          assignedDriverName: batch ? batch.driverName : null,
+          assignedDriverPhoneE164: batch ? batch.driverPhoneE164 : null,
+          assignedBatchStatus: batch ? batch.status : null,
+        });
+      });
+    }
+  }
+
+  const bucketRank: Record<GuestTravelManifestRow['pickupBucket'], number> = {
+    confirmed: 0,
+    pending: 1,
+    declined: 2,
+  };
+  rows.sort((a, b) => {
+    if (a.hasTravelTiming && b.hasTravelTiming && a.scheduledTime && b.scheduledTime) {
+      const diff = new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime();
+      if (diff !== 0) return diff;
+    } else if (a.hasTravelTiming !== b.hasTravelTiming) {
+      return a.hasTravelTiming ? -1 : 1;
+    }
+    const br = bucketRank[a.pickupBucket] - bucketRank[b.pickupBucket];
+    if (br !== 0) return br;
+    return a.householdName.localeCompare(b.householdName);
+  });
+
+  const counts = {
+    total: rows.length,
+    confirmed: rows.filter((r) => r.pickupBucket === 'confirmed').length,
+    pending: rows.filter((r) => r.pickupBucket === 'pending').length,
+    declined: rows.filter((r) => r.pickupBucket === 'declined').length,
+    readyToAssign: rows.filter((r) => r.bucketReason === 'ready_to_assign').length,
+    assigned: rows.filter((r) => r.bucketReason === 'assigned').length,
+    detailsMissing: rows.filter((r) => r.pickupBucket === 'pending' && r.rsvpStatus !== 'declined').length,
+  };
+
+  return { direction, rows, counts };
+}
+
+/**
+ * Planner manual travel edit (`PATCH /pickups` or `/households/:householdId/travel`).
+ * Preserves assigned `batchId` when updating an existing leg cleanly.
+ */
+export async function updateHouseholdTravelByPlanner(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+  needsPickup?: 'unknown' | 'yes' | 'self_arranged' | 'not_needed';
+  arrivalLeg?: {
+    mode?: 'flight' | 'train' | 'bus' | 'road';
+    carrierCode?: string;
+    arrivalTime?: string | null;
+    originCity?: string;
+    terminalOrStation?: string;
+  } | null;
+  departureLeg?: {
+    mode?: 'flight' | 'train' | 'bus' | 'road';
+    carrierCode?: string;
+    departureTime?: string | null;
+    destinationCity?: string;
+    terminalOrStation?: string;
+  } | null;
+  actorName: string;
+}) {
+  const Household = getHouseholdModel();
+  const hh = await Household.findOne({
+    _id: input.householdId,
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+  });
+  if (!hh) {
+    const err: any = new Error('Household not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  if (input.needsPickup && ['unknown', 'yes', 'self_arranged', 'not_needed'].includes(input.needsPickup)) {
+    hh.needsPickup = input.needsPickup;
+  }
+
+  const members = Array.isArray(hh.members) ? hh.members : [];
+  if (members.length > 0) {
+    const primary = members.find((m: any) => m.isPrimary) || members[0];
+    if (!Array.isArray(primary.travelLegs)) primary.travelLegs = [];
+
+    const parseDateOpt = (raw?: string | null): Date | undefined => {
+      if (!raw) return undefined;
+      const d = new Date(raw);
+      return Number.isNaN(d.getTime()) ? undefined : d;
+    };
+
+    if (input.arrivalLeg !== undefined) {
+      if (input.arrivalLeg === null) {
+        for (const m of members) {
+          m.travelLegs = (m.travelLegs || []).filter((l: any) => l.direction !== 'arrival');
+        }
+      } else {
+        const existingArr = primary.travelLegs.find((l: any) => l.direction === 'arrival');
+        const nextMode = (['flight', 'train', 'bus', 'road'].includes(String(input.arrivalLeg.mode || ''))
+          ? input.arrivalLeg.mode
+          : existingArr?.mode || 'flight') as 'flight' | 'train' | 'bus' | 'road';
+        const nextTime = parseDateOpt(input.arrivalLeg.arrivalTime);
+        if (existingArr) {
+          existingArr.mode = nextMode;
+          existingArr.carrierCode = input.arrivalLeg.carrierCode?.trim() || undefined;
+          existingArr.arrivalTime = nextTime;
+          existingArr.originCity = input.arrivalLeg.originCity?.trim() || undefined;
+          existingArr.terminalOrStation = input.arrivalLeg.terminalOrStation?.trim() || undefined;
+        } else {
+          primary.travelLegs.push({
+            _id: new Types.ObjectId(),
+            direction: 'arrival',
+            mode: nextMode,
+            carrierCode: input.arrivalLeg.carrierCode?.trim() || undefined,
+            arrivalTime: nextTime,
+            originCity: input.arrivalLeg.originCity?.trim() || undefined,
+            terminalOrStation: input.arrivalLeg.terminalOrStation?.trim() || undefined,
+            pickupStatus: 'pending',
+          });
+        }
+      }
+    }
+
+    if (input.departureLeg !== undefined) {
+      if (input.departureLeg === null) {
+        for (const m of members) {
+          m.travelLegs = (m.travelLegs || []).filter((l: any) => l.direction !== 'departure');
+        }
+      } else {
+        const existingDep = primary.travelLegs.find((l: any) => l.direction === 'departure');
+        const nextMode = (['flight', 'train', 'bus', 'road'].includes(String(input.departureLeg.mode || ''))
+          ? input.departureLeg.mode
+          : existingDep?.mode || 'flight') as 'flight' | 'train' | 'bus' | 'road';
+        const nextTime = parseDateOpt(input.departureLeg.departureTime);
+        if (existingDep) {
+          existingDep.mode = nextMode;
+          existingDep.carrierCode = input.departureLeg.carrierCode?.trim() || undefined;
+          existingDep.departureTime = nextTime;
+          existingDep.destinationCity = input.departureLeg.destinationCity?.trim() || undefined;
+          existingDep.terminalOrStation = input.departureLeg.terminalOrStation?.trim() || undefined;
+        } else {
+          primary.travelLegs.push({
+            _id: new Types.ObjectId(),
+            direction: 'departure',
+            mode: nextMode,
+            carrierCode: input.departureLeg.carrierCode?.trim() || undefined,
+            departureTime: nextTime,
+            destinationCity: input.departureLeg.destinationCity?.trim() || undefined,
+            terminalOrStation: input.departureLeg.terminalOrStation?.trim() || undefined,
+            pickupStatus: 'pending',
+          });
+        }
+      }
+    }
+    hh.markModified('members');
+  }
+
+  await hh.save();
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'pickup.updated',
+    audience: 'all',
+    data: { householdId: String(hh._id), action: 'manual_travel_updated' },
+    activity: {
+      actorRole: 'planner',
+      actorName: input.actorName,
+      summary: `Updated travel & pickup preferences for ${hh.householdName}`,
+      entityType: 'household',
+      entityId: String(hh._id),
+      hostVisible: true,
+    },
+  }).catch(() => null);
+
+  return { household: hh };
+}
+
+function localTimestampInZoneToDate(raw: string, tz = 'Asia/Kolkata'): Date | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
+    const parsed = new Date(s);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const isoMatch = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s](\d{1,2}):(\d{2}))?/);
+  const dmyMatch = !isoMatch
+    ? s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s](\d{1,2}):(\d{2}))?/)
+    : null;
+  let y = 0;
+  let mo = 0;
+  let d = 0;
+  let h = 10;
+  let mi = 0;
+  if (isoMatch) {
+    y = Number(isoMatch[1]);
+    mo = Number(isoMatch[2]);
+    d = Number(isoMatch[3]);
+    if (isoMatch[4] !== undefined) h = Number(isoMatch[4]);
+    if (isoMatch[5] !== undefined) mi = Number(isoMatch[5]);
+  } else if (dmyMatch) {
+    d = Number(dmyMatch[1]);
+    mo = Number(dmyMatch[2]);
+    y = Number(dmyMatch[3]);
+    if (dmyMatch[4] !== undefined) h = Number(dmyMatch[4]);
+    if (dmyMatch[5] !== undefined) mi = Number(dmyMatch[5]);
+  } else {
+    const fallback = new Date(s);
+    return Number.isNaN(fallback.getTime()) ? null : fallback;
+  }
+  if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const utcGuess = Date.UTC(y, mo - 1, d, h, mi, 0);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(new Date(utcGuess));
+    const map = new Map(parts.map((p) => [p.type, p.value]));
+    const tzAsUtc = Date.UTC(
+      Number(map.get('year')),
+      Number(map.get('month')) - 1,
+      Number(map.get('day')),
+      map.get('hour') === '24' ? 0 : Number(map.get('hour')),
+      Number(map.get('minute')),
+      Number(map.get('second'))
+    );
+    return new Date(utcGuess - (tzAsUtc - utcGuess));
+  } catch {
+    return new Date(utcGuess);
+  }
+}
+
+export function generateTravelBatchSampleCsv(): string {
+  return [
+    'direction,vehicleType,vehicleLabel,vehiclePlate,capacity,driverName,driverPhone,pickupGate,scheduledTime,notes',
+    'arrival,suv,Innova Crysta #1,RJ-27-TA-4010,6,Mahendra Singh,+919829001100,UDR Arrival Gate 2,2027-02-10 09:30,Family VIP arrival',
+    'arrival,tempo_traveller,Tempo Traveller #1,RJ-27-TA-4012,12,Kishan Lal,+919829001102,UDZ Railway Junction PF-1,2027-02-10 11:30,Luggage rack included',
+    'arrival,bus,Luxury Coach #1,RJ-27-PB-9001,45,Suresh Rathore,+919829001109,UDR Airport Coach Bay,2027-02-10 14:00,Baraat group bus',
+    'departure,tempo_traveller,Drop-Off Shuttle #1,RJ-27-TA-4021,12,Pratap Singh,+919829001200,Hotel Main Porch,2027-02-13 09:30,Morning airport drop',
+  ].join('\n');
+}
+
+/**
+ * Bulk-imports Vehicles & Drivers cleanly from `.xlsx` or `.csv`.
+ */
+export async function importTravelBatchesFromFileBuffer(input: {
+  agencyId: string;
+  weddingId: string;
+  fileBuffer: Buffer;
+  fileName: string;
+  defaultDirection?: 'arrival' | 'departure';
+  actorName: string;
+}) {
+  const Wedding = getWeddingModelDef();
+  const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId })
+    .select('startDate venueTimezone venueCountry')
+    .lean();
+  if (!wedding) {
+    const err: any = new Error('Wedding not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const tz = (wedding as any).venueTimezone || 'Asia/Kolkata';
+  const defaultCountry = resolveCountryIso2((wedding as any).venueCountry);
+  const lower = String(input.fileName || '').toLowerCase();
+  const rawRows: Record<string, string>[] = [];
+
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(input.fileBuffer as any);
+    const sheet = wb.worksheets[0];
+    if (sheet) {
+      const headers: string[] = [];
+      sheet.eachRow((row, rowNum) => {
+        const vals = row.values as any[];
+        if (rowNum === 1) {
+          for (let i = 1; i < vals.length; i++) headers[i] = String(vals[i] ?? '').trim();
+        } else {
+          const obj: Record<string, string> = {};
+          for (let i = 1; i < headers.length; i++) {
+            if (!headers[i]) continue;
+            const cellVal = vals[i];
+            obj[headers[i]] =
+              cellVal instanceof Date
+                ? cellVal.toISOString()
+                : typeof cellVal === 'object' && cellVal !== null && 'text' in cellVal
+                ? String((cellVal as any).text || '').trim()
+                : String(cellVal ?? '').trim();
+          }
+          if (Object.values(obj).some((v) => v !== '')) rawRows.push(obj);
+        }
+      });
+    }
+  } else {
+    const csvText = input.fileBuffer.toString('utf8').replace(/^\uFEFF/, '');
+    const parsed = parseCsvSync(csvText, {
+      columns: true,
+      skip_empty_lines: true,
+      trim: true,
+    }) as Record<string, string>[];
+    for (const r of parsed) rawRows.push(r);
+  }
+
+  const pickField = (row: Record<string, string>, ...keys: string[]) => {
+    for (const k of keys) {
+      const hit = Object.keys(row).find(
+        (rk) => rk.toLowerCase().replace(/[^a-z0-9]/g, '') === k.toLowerCase().replace(/[^a-z0-9]/g, '')
+      );
+      if (hit && row[hit]) return String(row[hit]).trim();
+    }
+    return '';
+  };
+
+  const normalizeVehicleType = (rawType: string): TravelVehicleType => {
+    const s = rawType.toLowerCase().trim();
+    if (s.includes('sedan') || s.includes('dzire') || s.includes('etios')) return 'sedan';
+    if (s.includes('tempo') || s.includes('traveller')) return 'tempo_traveller';
+    if (s.includes('coach') || s.includes('volvo')) return 'coach';
+    if (s.includes('bus')) return 'bus';
+    if (s.includes('suv') || s.includes('innova') || s.includes('crysta') || s.includes('hycross') || s.includes('ertiga')) return 'suv';
+    return s ? 'other' : 'suv';
+  };
+
+  const TravelBatch = getTravelBatchModel();
+  const createdIds: string[] = [];
+  const errors: Array<{ rowNumber: number; reason: string }> = [];
+  const fallbackStart =
+    (wedding as any).startDate && !Number.isNaN(new Date((wedding as any).startDate).getTime())
+      ? new Date((wedding as any).startDate)
+      : new Date();
+
+  const docsToCreate: any[] = [];
+  rawRows.slice(0, 250).forEach((row, idx) => {
+    const label = pickField(row, 'vehicleLabel', 'vehicleName', 'vehicle', 'label', 'name');
+    if (!label) {
+      errors.push({ rowNumber: idx + 2, reason: 'Missing Vehicle Name / Label.' });
+      return;
+    }
+    const rawDir = pickField(row, 'direction', 'tripType', 'type').toLowerCase();
+    const direction: 'arrival' | 'departure' =
+      rawDir.includes('dep') || rawDir.includes('drop') || rawDir.includes('return')
+        ? 'departure'
+        : rawDir.includes('arr') || rawDir.includes('pick')
+        ? 'arrival'
+        : input.defaultDirection || 'arrival';
+
+    const vType = normalizeVehicleType(pickField(row, 'vehicleType', 'category', 'kind'));
+    const defaultCap =
+      vType === 'sedan' ? 4 : vType === 'suv' ? 6 : vType === 'tempo_traveller' ? 12 : vType === 'bus' ? 32 : vType === 'coach' ? 40 : 6;
+    const rawCap = Number(pickField(row, 'capacity', 'seats', 'seatCapacity'));
+    const capacity = Math.max(1, Math.min(100, Number.isFinite(rawCap) && rawCap > 0 ? Math.floor(rawCap) : defaultCap));
+
+    const plate = pickField(row, 'vehiclePlate', 'plate', 'numberPlate', 'regNo').toUpperCase() || undefined;
+    const driverName = pickField(row, 'driverName', 'driver', 'chauffeur') || 'Unassigned Driver';
+    const rawPhone = pickField(row, 'driverPhone', 'driverPhoneE164', 'phone', 'mobile');
+    const driverPhoneE164 = rawPhone
+      ? normalizeToE164(rawPhone, defaultCountry) || rawPhone.slice(0, 20)
+      : '';
+    const pickupGate =
+      pickField(row, 'pickupGate', 'gate', 'pickupPoint', 'location') ||
+      (direction === 'departure' ? 'Hotel Main Porch' : 'Arrival Gate 1');
+    const parsedTime = localTimestampInZoneToDate(
+      pickField(row, 'scheduledTime', 'windowStart', 'time', 'dateTime'),
+      tz
+    );
+    const windowStart = parsedTime || fallbackStart;
+    const windowEnd = new Date(windowStart.getTime() + 45 * 60 * 1000);
+    const notes = pickField(row, 'notes', 'note', 'luggageNote').slice(0, 300) || undefined;
+
+    docsToCreate.push({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      batchLabel: `${label} · ${direction === 'departure' ? 'Drop-Off' : 'Pickup'}`,
+      direction,
+      mode: 'flight',
+      vehicleType: vType,
+      vehicleLabel: label.slice(0, 120),
+      ...(plate ? { vehiclePlate: plate } : {}),
+      capacity,
+      driverName: driverName.slice(0, 100),
+      driverPhoneE164,
+      pickupGate: pickupGate.slice(0, 140),
+      ...(notes ? { notes } : {}),
+      windowStart,
+      windowEnd,
+      memberStops: [],
+      status: 'scheduled',
+    });
+  });
+
+  if (docsToCreate.length > 0) {
+    const created = await TravelBatch.insertMany(docsToCreate);
+    for (const doc of created) createdIds.push(String(doc._id));
+    await emitWeddingDomainEvent({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      eventName: 'pickup.updated',
+      audience: 'all',
+      data: { action: 'bulk_imported', count: created.length },
+      activity: {
+        actorRole: 'planner',
+        actorName: input.actorName,
+        summary: `Imported ${created.length} vehicles from ${input.fileName}`,
+        entityType: 'travel_batch',
+        hostVisible: true,
+      },
+    }).catch(() => null);
+  }
+
+  return {
+    parsedRows: rawRows.length,
+    createdCount: createdIds.length,
+    skippedCount: errors.length,
+    errors: errors.slice(0, 25),
+  };
 }
 
 /**

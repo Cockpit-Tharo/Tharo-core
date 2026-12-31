@@ -20,10 +20,33 @@ import {
 import { WeddingApiError } from '@/weds/lib/apiClient';
 import { GuestIdMaskingModal } from '../GuestIdMaskingModal';
 import {
+  uploadAndScanRoyalHaveliTicket,
   uploadRoyalHaveliGuestIdDoc,
   type RoyalHaveliRsvpQuestion,
   type RoyalHaveliStoryModel,
 } from './RoyalHaveliAdapter';
+
+function formatIsoToDatetimeLocalInTz(iso: string | null | undefined, tz = 'Asia/Kolkata'): string {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(dt);
+    const map = new Map(parts.map((p) => [p.type, p.value]));
+    const hh = map.get('hour') === '24' ? '00' : map.get('hour') || '00';
+    return `${map.get('year')}-${map.get('month')}-${map.get('day')}T${hh}:${map.get('minute')}`;
+  } catch {
+    return String(iso).slice(0, 16);
+  }
+}
 
 interface RoyalHaveliRsvpWizardProps {
   model: RoyalHaveliStoryModel;
@@ -41,6 +64,12 @@ interface RoyalHaveliRsvpWizardProps {
     earlyArrivalRequested?: boolean;
     lateCheckoutRequested?: boolean;
     applyFirstTravelToAllMembers?: boolean;
+    pendingTickets?: Array<{
+      storageKey: string;
+      fileName?: string;
+      mimeType?: string;
+      direction?: 'arrival' | 'departure' | 'roundtrip';
+    }>;
     memberUpdates: Array<{
       memberId: string;
       ceremonyRsvps: Array<{ ceremonyId: string; status: 'attending' | 'maybe' | 'declined' }>;
@@ -53,6 +82,7 @@ interface RoyalHaveliRsvpWizardProps {
         mode: 'flight' | 'train' | 'bus' | 'road';
         carrierCode?: string;
         arrivalTime?: string;
+        departureTime?: string;
         originCity?: string;
       }>;
     }>;
@@ -196,8 +226,24 @@ export function RoyalHaveliRsvpWizard({
   );
   const [arrivalTimeInput, setArrivalTimeInput] = useState(() => {
     const raw = primaryMember?.travelLegs?.find((l) => l.direction === 'arrival')?.arrivalTime;
-    return raw ? String(raw).slice(0, 16) : '';
+    return raw ? formatIsoToDatetimeLocalInTz(raw, model.venueTimezone) : '';
   });
+  const [departureMode, setDepartureMode] = useState<'flight' | 'train' | 'bus' | 'road'>(() => {
+    const leg = primaryMember?.travelLegs?.find((l) => l.direction === 'departure');
+    return (leg?.mode as 'flight' | 'train' | 'bus' | 'road') || 'flight';
+  });
+  const [departureCarrierCode, setDepartureCarrierCode] = useState(
+    () => primaryMember?.travelLegs?.find((l) => l.direction === 'departure')?.carrierCode || ''
+  );
+  const [departureTimeInput, setDepartureTimeInput] = useState(() => {
+    const raw = primaryMember?.travelLegs?.find((l) => l.direction === 'departure')?.departureTime;
+    return raw ? formatIsoToDatetimeLocalInTz(raw, model.venueTimezone) : '';
+  });
+  const [pendingTicketUploads, setPendingTicketUploads] = useState<
+    Array<{ storageKey: string; fileName: string; mimeType: string; direction: 'arrival' | 'departure' | 'roundtrip' }>
+  >([]);
+  const [uploadingTicket, setUploadingTicket] = useState(false);
+  const [ticketScanNotice, setTicketScanNotice] = useState<string | null>(null);
   const [songRequest, setSongRequest] = useState(model.songRequest);
   const [danceOptIn, setDanceOptIn] = useState(model.sangeetPerformanceOptIn);
   const [danceNote, setDanceNote] = useState(model.sangeetPerformanceNote);
@@ -315,7 +361,8 @@ export function RoyalHaveliRsvpWizard({
         });
 
         const showStaySection =
-          model.guestOrigin !== 'local' ||
+          model.rsvpFieldPolicy.showStayNeeded ||
+          model.rsvpFieldPolicy.showTravelArrival ||
           travelQuestions.length > 0 ||
           attendingSangeet ||
           model.rsvpConfig.songRequestEnabled ||
@@ -519,18 +566,34 @@ export function RoyalHaveliRsvpWizard({
               ? 'attending'
               : 'declined';
 
-      const hasTravel = Boolean(carrierCode.trim() || originCity.trim() || arrivalTimeInput);
-      const arrivalLeg = hasTravel
-        ? [
-            {
-              direction: 'arrival' as const,
-              mode: travelMode,
-              ...(carrierCode.trim() ? { carrierCode: carrierCode.trim() } : {}),
-              ...(originCity.trim() ? { originCity: originCity.trim() } : {}),
-              ...(arrivalTimeInput ? { arrivalTime: new Date(arrivalTimeInput).toISOString() } : {}),
-            },
-          ]
-        : undefined;
+      const hasArrivalTravel = Boolean(carrierCode.trim() || originCity.trim() || arrivalTimeInput);
+      const hasDepartureTravel = Boolean(departureCarrierCode.trim() || departureTimeInput);
+      const collectedLegs: Array<{
+        direction: 'arrival' | 'departure';
+        mode: 'flight' | 'train' | 'bus' | 'road';
+        carrierCode?: string;
+        arrivalTime?: string;
+        departureTime?: string;
+        originCity?: string;
+      }> = [];
+      if (hasArrivalTravel) {
+        collectedLegs.push({
+          direction: 'arrival',
+          mode: travelMode,
+          ...(carrierCode.trim() ? { carrierCode: carrierCode.trim() } : {}),
+          ...(originCity.trim() ? { originCity: originCity.trim() } : {}),
+          ...(arrivalTimeInput ? { arrivalTime: new Date(arrivalTimeInput).toISOString() } : {}),
+        });
+      }
+      if (hasDepartureTravel) {
+        collectedLegs.push({
+          direction: 'departure',
+          mode: departureMode,
+          ...(departureCarrierCode.trim() ? { carrierCode: departureCarrierCode.trim() } : {}),
+          ...(departureTimeInput ? { departureTime: new Date(departureTimeInput).toISOString() } : {}),
+        });
+      }
+      const travelLegsToSave = collectedLegs.length > 0 ? collectedLegs : undefined;
 
       const memberUpdates = model.members.map((m, idx) => {
         const d = memberDrafts[m.memberId];
@@ -560,7 +623,7 @@ export function RoyalHaveliRsvpWizard({
           accessibilityTags: accTags,
           ...(d?.beverage ? { beverageChoice: d.beverage } : {}),
           rsvpAnswers: idx === 0 ? answers : m.rsvpAnswers,
-          ...(idx === 0 && arrivalLeg ? { travelLegs: arrivalLeg } : {}),
+          ...(idx === 0 && travelLegsToSave ? { travelLegs: travelLegsToSave } : {}),
         };
       });
 
@@ -596,7 +659,8 @@ export function RoyalHaveliRsvpWizard({
               needsPickup,
               earlyArrivalRequested: earlyArrival,
               lateCheckoutRequested: lateCheckout,
-              applyFirstTravelToAllMembers: Boolean(arrivalLeg),
+              applyFirstTravelToAllMembers: Boolean(travelLegsToSave),
+              ...(pendingTicketUploads.length > 0 ? { pendingTickets: pendingTicketUploads } : {}),
             }
           : {}),
         memberUpdates,
@@ -1012,8 +1076,9 @@ export function RoyalHaveliRsvpWizard({
       {/* STEP 3 — TRAVEL, STAY & SANGEET */}
       {currentStep.id === 'travel_stay' && (
         <div className="space-y-4">
-          {model.guestOrigin !== 'local' && (
+          {(model.rsvpFieldPolicy.showStayNeeded || model.rsvpFieldPolicy.showTravelArrival) && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {model.rsvpFieldPolicy.showStayNeeded && (
               <div className="rounded-2xl p-4 bg-[#FAF5EB] border border-[#C69749]/35 space-y-2.5">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#8B1E24]">
                   Hospitality Accommodation
@@ -1065,7 +1130,9 @@ export function RoyalHaveliRsvpWizard({
                   </button>
                 </div>
               </div>
+              )}
 
+              {model.rsvpFieldPolicy.showTravelArrival && (
               <div className="rounded-2xl p-4 bg-[#FAF5EB] border border-[#C69749]/35 space-y-2.5">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#8B1E24] inline-flex items-center gap-1.5">
                   <Plane className="w-3.5 h-3.5" />
@@ -1094,41 +1161,166 @@ export function RoyalHaveliRsvpWizard({
                   ))}
                 </div>
                 {needsPickup === 'yes' && (
-                  <div className="grid grid-cols-3 gap-1.5 pt-1">
-                    <select
-                      value={travelMode}
-                      onChange={(e) =>
-                        setTravelMode(e.target.value as 'flight' | 'train' | 'road')
-                      }
-                      className="h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2 text-xs"
-                    >
-                      <option value="flight">Flight</option>
-                      <option value="train">Train</option>
-                      <option value="road">Road</option>
-                    </select>
-                    <input
-                      type="text"
-                      value={carrierCode}
-                      onChange={(e) => setCarrierCode(e.target.value)}
-                      placeholder="6E-512"
-                      className="h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2.5 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={originCity}
-                      onChange={(e) => setOriginCity(e.target.value)}
-                      placeholder="Origin City"
-                      className="h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2.5 text-xs"
-                    />
-                    <input
-                      type="datetime-local"
-                      value={arrivalTimeInput}
-                      onChange={(e) => setArrivalTimeInput(e.target.value)}
-                      className="col-span-3 h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2.5 text-xs"
-                    />
+                  <div className="space-y-2.5 pt-1">
+                    {model.rsvpFieldPolicy.allowTicketUploadInRsvp && (
+                      <div className="rounded-xl bg-[#FFFDF9] border border-dashed border-[#C69749]/60 p-2.5 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[#2E1402]">
+                            Upload Ticket Photo or PDF
+                          </span>
+                          <label className="min-h-[34px] px-3 rounded-full bg-[#8B1E24] text-[#FFFDF7] text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#70161B]">
+                            <Upload className="w-3 h-3" />
+                            <span>{uploadingTicket ? 'Scanning…' : 'Upload & Auto-Fill'}</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,application/pdf"
+                              disabled={uploadingTicket}
+                              className="sr-only"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                setUploadingTicket(true);
+                                setTicketScanNotice(null);
+                                try {
+                                  const res = await uploadAndScanRoyalHaveliTicket({
+                                    slug: model.slug,
+                                    accessToken: model.accessToken,
+                                    isVerified: model.isVerified,
+                                    aiOcrEnabled: model.aiOcrEnabled,
+                                    file,
+                                  });
+                                  const dir: 'arrival' | 'departure' | 'roundtrip' =
+                                    res.tickets.length > 1
+                                      ? 'roundtrip'
+                                      : res.tickets[0]?.direction === 'departure'
+                                      ? 'departure'
+                                      : 'arrival';
+                                  setPendingTicketUploads((prev) => [
+                                    ...prev.slice(-3),
+                                    {
+                                      storageKey: res.storageKey,
+                                      fileName: res.fileName,
+                                      mimeType: res.mimeType,
+                                      direction: dir,
+                                    },
+                                  ]);
+                                  const arr = res.tickets.find((tk) => tk.direction !== 'departure');
+                                  const dep = res.tickets.find((tk) => tk.direction === 'departure');
+                                  if (arr) {
+                                    if (arr.mode === 'train') setTravelMode('train');
+                                    else if (arr.mode === 'bus' || arr.mode === 'road') setTravelMode('road');
+                                    else setTravelMode('flight');
+                                    if (arr.carrierCode) setCarrierCode(arr.carrierCode);
+                                    if (arr.originCity) setOriginCity(arr.originCity);
+                                    if (arr.arrivalAtUtc) {
+                                      setArrivalTimeInput(
+                                        formatIsoToDatetimeLocalInTz(arr.arrivalAtUtc, model.venueTimezone)
+                                      );
+                                    }
+                                  }
+                                  if (dep) {
+                                    if (dep.mode) setDepartureMode(dep.mode);
+                                    if (dep.carrierCode) setDepartureCarrierCode(dep.carrierCode);
+                                    if (dep.departureAtUtc) {
+                                      setDepartureTimeInput(
+                                        formatIsoToDatetimeLocalInTz(dep.departureAtUtc, model.venueTimezone)
+                                      );
+                                    }
+                                  }
+                                  setTicketScanNotice(
+                                    res.detected
+                                      ? `Auto-filled from "${res.fileName}". Review or edit below.`
+                                      : `Attached "${res.fileName}". Enter flight timing below if needed.`
+                                  );
+                                } catch (uploadErr: any) {
+                                  setTicketScanNotice(
+                                    uploadErr?.message || 'Ticket uploaded failed; please type timing below.'
+                                  );
+                                } finally {
+                                  setUploadingTicket(false);
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                        {ticketScanNotice && (
+                          <p className="text-[11px] font-medium text-[#065F46]">{ticketScanNotice}</p>
+                        )}
+                        <p className="text-[10.5px] text-[#6B4E4F]">
+                          Or share your ticket photo/PDF directly on our wedding WhatsApp anytime.
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <select
+                        value={travelMode}
+                        onChange={(e) =>
+                          setTravelMode(e.target.value as 'flight' | 'train' | 'road')
+                        }
+                        className="h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2 text-xs"
+                      >
+                        <option value="flight">Flight</option>
+                        <option value="train">Train</option>
+                        <option value="road">Bus / Road</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={carrierCode}
+                        onChange={(e) => setCarrierCode(e.target.value)}
+                        placeholder="6E-512"
+                        className="h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={originCity}
+                        onChange={(e) => setOriginCity(e.target.value)}
+                        placeholder="Origin City"
+                        className="h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2.5 text-xs"
+                      />
+                      <input
+                        type="datetime-local"
+                        value={arrivalTimeInput}
+                        onChange={(e) => setArrivalTimeInput(e.target.value)}
+                        className="col-span-3 h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2.5 text-xs"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-[#C69749]/25">
+                      <span className="col-span-3 text-[10.5px] font-semibold text-[#5E4229]">
+                        Return / Departure (Optional)
+                      </span>
+                      <select
+                        value={departureMode}
+                        onChange={(e) =>
+                          setDepartureMode(e.target.value as 'flight' | 'train' | 'bus' | 'road')
+                        }
+                        className="h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2 text-xs"
+                      >
+                        <option value="flight">Flight</option>
+                        <option value="train">Train</option>
+                        <option value="bus">Bus</option>
+                        <option value="road">Road</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={departureCarrierCode}
+                        onChange={(e) => setDepartureCarrierCode(e.target.value)}
+                        placeholder="Return e.g. AI-472"
+                        className="col-span-2 h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2.5 text-xs"
+                      />
+                      <input
+                        type="datetime-local"
+                        value={departureTimeInput}
+                        onChange={(e) => setDepartureTimeInput(e.target.value)}
+                        className="col-span-3 h-9 rounded-xl bg-[#FFFDF9] border border-[#C69749]/40 px-2.5 text-xs"
+                      />
+                    </div>
                   </div>
                 )}
               </div>
+              )}
             </div>
           )}
 

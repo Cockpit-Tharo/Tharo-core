@@ -23,7 +23,9 @@ export interface RsvpFieldPolicy {
   cribToggleEnabled: boolean;
   showAccessibility: boolean;
   showStayNeeded: boolean;
+  showPickupNeed: boolean;
   showTravelArrival: boolean;
+  allowTicketUploadInRsvp: boolean;
   requireIdProofForOutstation: boolean;
   questions: Array<{
     key: string;
@@ -55,12 +57,20 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
   const isLocalHousehold = String(household?.guestOrigin || 'outstation').toLowerCase() === 'local';
   const tierVis = matchedTier?.questionVisibility || null;
 
+  const stayEnabledGlobally = effective.askHotelStay !== false;
+  const pickupEnabledGlobally = effective.askPickupNeed !== false;
+
   const showStayNeeded =
-    tierVis?.showStayNeeded !== undefined ? Boolean(tierVis.showStayNeeded) : !isLocalHousehold;
-  const showTravelArrival =
-    tierVis?.showTravelArrival !== undefined
+    stayEnabledGlobally &&
+    (tierVis?.showStayNeeded !== undefined ? Boolean(tierVis.showStayNeeded) : !isLocalHousehold);
+  const showPickupNeed =
+    pickupEnabledGlobally &&
+    (tierVis?.showTravelArrival !== undefined
       ? Boolean(tierVis.showTravelArrival)
-      : !isLocalHousehold;
+      : !isLocalHousehold);
+  const showTravelArrival = showPickupNeed;
+  const allowTicketUploadInRsvp =
+    effective.allowTicketUploadInRsvp !== false && showPickupNeed;
   const showAccessibility =
     tierVis?.showAccessibility !== undefined ? Boolean(tierVis.showAccessibility) : true;
 
@@ -99,7 +109,9 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
     cribToggleEnabled: effective.cribToggleEnabled !== false && showAccessibility,
     showAccessibility,
     showStayNeeded,
+    showPickupNeed,
     showTravelArrival,
+    allowTicketUploadInRsvp,
     requireIdProofForOutstation,
     questions: (effective.questions || [])
       .filter((q: any) => q && q.enabled !== false)

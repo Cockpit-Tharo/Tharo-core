@@ -862,7 +862,7 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
           pnrOrBookingRef: ticket.pnrOrBookingRef || undefined,
           bookingStatus,
           bookingStatusDetail: ticket.bookingStatusDetail || undefined,
-          ticketStorageKey: storageKey,
+          ...(storageKey ? { ticketStorageKey: storageKey } : {}),
           batchId: null,
           pickupStatus: 'pending',
           ocrMeta: {
@@ -889,9 +889,9 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
         status: 'auto_applied',
         confidence: legConf,
         sourceChannel,
-        storageKey,
         fileName,
         mimeType,
+        ...(storageKey ? { storageKey } : {}),
         matchedMemberIds: matchedMemberIds.map((id) => new Types.ObjectId(id)),
         appliedLegIds,
         previousLegsSnapshot,
@@ -910,7 +910,7 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
           status: 'needs_review',
           confidence: legConf,
           sourceChannel,
-          storageKey,
+          ...(storageKey ? { storageKey } : {}),
           fileName,
           mimeType,
           matchedMemberIds: [],
@@ -933,9 +933,9 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
         status: 'needs_review',
         confidence: legConf,
         sourceChannel,
-        storageKey,
         fileName,
         mimeType,
+        ...(storageKey ? { storageKey } : {}),
         matchedMemberIds: matchedMemberIds.map((id) => new Types.ObjectId(id)),
         appliedLegIds: [],
         extractedTicket,
@@ -958,7 +958,7 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
       status: 'needs_review',
       confidence: ocr.confidence,
       sourceChannel,
-      storageKey,
+      ...(storageKey ? { storageKey } : {}),
       fileName,
       mimeType,
       matchedMemberIds: [],
@@ -1700,6 +1700,134 @@ export async function processWhatsAppInboundMediaOcr(input: {
     return { status: 'failed' };
   } finally {
     if (rawBuffer) rawBuffer.fill(0);
+  }
+}
+
+const TRAVEL_TEXT_HINT_REGEX =
+  /\b(flight|train|indigo|6e[-\s]?\d+|air india|ai[-\s]?\d+|akasa|qp[-\s]?\d+|vistara|uk[-\s]?\d+|spicejet|sg[-\s]?\d+|emirates|ek[-\s]?\d+|irctc|shatabdi|rajdhani|express|volvo|redbus|intrcity|landing|arriving|arrival|departure|departing|returning|return flight|airport pickup|station pickup|terminal\s*\d+|pnr)\b/i;
+
+export function looksLikeTravelWhatsAppText(text?: string | null): boolean {
+  const clean = String(text || '').trim();
+  if (clean.length < 6) return false;
+  return TRAVEL_TEXT_HINT_REGEX.test(clean);
+}
+
+/**
+ * Automatically extracts travel ticket / arrival-departure legs from plain-text
+ * WhatsApp replies and feeds them into `travelLegs` / `ocrReviewQueue` (`Needs Review`)
+ * alongside ticket PDF/image OCR — while preserving manual entry/editing.
+ */
+export async function processWhatsAppInboundTravelText(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+  replyId: string;
+  textBody: string;
+}): Promise<{
+  status: 'auto_applied' | 'needs_review' | 'ignored' | 'failed';
+  reviewItemId?: string;
+}> {
+  const cleanText = String(input.textBody || '').trim();
+  if (!looksLikeTravelWhatsAppText(cleanText)) {
+    return { status: 'ignored' };
+  }
+
+  const Wedding = getWeddingModelDef();
+  const Household = getHouseholdModel();
+  const InboundReply = getInboundReplyModel();
+
+  const [wedding, household] = await Promise.all([
+    Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId }),
+    Household.findOne({ _id: input.householdId, weddingId: input.weddingId }),
+  ]);
+  if (!wedding || !household || wedding.aiOcrEnabled === false) {
+    return { status: 'ignored' };
+  }
+
+  try {
+    const ocr = await getOcrAdapter().classifyAndExtract({
+      buffer: Buffer.from(cleanText, 'utf8'),
+      mimeType: 'text/plain',
+      fileName: 'whatsapp-travel-note.txt',
+      caption: cleanText,
+      venueCity: wedding.venueCity,
+      venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
+    });
+
+    const ocrTickets =
+      Array.isArray(ocr.tickets) && ocr.tickets.length > 0
+        ? ocr.tickets
+        : ocr.ticket
+        ? [ocr.ticket]
+        : [];
+    if ((ocr.documentClass !== 'travel_ticket' && ocr.documentClass !== 'mixed') || ocrTickets.length === 0) {
+      return { status: 'ignored' };
+    }
+
+    const applyRes = applyOrStageMultiTicketOcrOnHousehold({
+      household,
+      wedding,
+      ocr,
+      storageKey: '',
+      fileName: `WhatsApp: ${cleanText.slice(0, 120)}`,
+      mimeType: 'text/plain',
+      sourceChannel: 'whatsapp',
+      sourceAttachmentId: null,
+    });
+
+    if (household.needsPickup === 'unknown' || !household.needsPickup) {
+      household.needsPickup = 'yes';
+    }
+    household.markModified('members');
+    household.markModified('ocrReviewQueue');
+    await household.save();
+
+    await InboundReply.updateOne(
+      { _id: input.replyId },
+      {
+        $set: {
+          ocrSummary: {
+            status: applyRes.status,
+            classification: 'travel_ticket',
+            confidence: ocr.confidence,
+            summaryText: applyRes.summaryText,
+            reviewItemId: applyRes.reviewItem._id,
+          },
+        },
+      }
+    );
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'household.updated',
+      audience: 'planner',
+      data: {
+        householdId: String(household._id),
+        action: applyRes.status === 'auto_applied' ? 'ocr_ticket_auto_applied' : 'ocr_needs_review',
+        reviewItemId: String(applyRes.reviewItem._id),
+      },
+    }).catch(() => null);
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'chat.message_updated',
+      audience: 'planner',
+      data: {
+        householdId: String(household._id),
+        direction: 'inbound',
+        source: 'whatsapp_text_travel_extract',
+      },
+    }).catch(() => null);
+
+    return {
+      status: applyRes.status,
+      reviewItemId: String(applyRes.reviewItem._id),
+    };
+  } catch (err: any) {
+    console.warn('[Wedding Travel Text Extract Error]', String(err?.message || err).slice(0, 200));
+    return { status: 'failed' };
   }
 }
 

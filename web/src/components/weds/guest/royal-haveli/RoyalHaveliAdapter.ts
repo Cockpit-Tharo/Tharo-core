@@ -3,6 +3,10 @@
 import type { PublicInviteCoverData } from '../../themes/types';
 import { weddingApiFetch, WeddingApiError } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
+import {
+  resolveFrontendRsvpFieldPolicy,
+  type FrontendRsvpFieldPolicy,
+} from '@/weds/lib/rsvpFieldPolicy';
 import { ROYAL_HAVELI_ASSETS } from './assets';
 import { getWeddingParentsLine } from '../../shared/consumerHelpers';
 import {
@@ -328,6 +332,7 @@ export interface RoyalHaveliPortalPayload {
   recipientMember?: { memberId: string; fullName: string; salutation?: string } | null;
   pendingMembers?: RawPendingMemberRecord[];
   hasPrivateCeremoniesCount?: number;
+  rsvpFieldPolicy?: FrontendRsvpFieldPolicy | null;
   wedding?: {
     venueTimezone?: string;
     venueName?: string;
@@ -349,6 +354,7 @@ export interface RoyalHaveliPortalPayload {
       transportDeskPhone?: string;
     };
     rsvpConfig?: Partial<RoyalHaveliRsvpConfig> & { mealOptions?: string[] };
+    aiOcrEnabled?: boolean;
     customGalleries?: CustomGallerySlotConfig[];
     coupleStory?: PublicInviteCoverData['coupleStory'];
     royalHaveliMedia?: PublicInviteCoverData['royalHaveliMedia'];
@@ -422,6 +428,8 @@ export interface RoyalHaveliStoryModel {
   lateCheckoutRequested: boolean;
   mealTagOptions: string[];
   rsvpConfig: RoyalHaveliRsvpConfig;
+  rsvpFieldPolicy: FrontendRsvpFieldPolicy;
+  aiOcrEnabled: boolean;
   etiquette: RoyalHaveliEtiquetteModel;
   triviaGame: RoyalHaveliGameModel | null;
 
@@ -1700,6 +1708,8 @@ export function buildRoyalHaveliModel(params: {
       allowDanceOptIn: weddingObj.rsvpConfig?.allowDanceOptIn !== false,
       mealTags: weddingObj.rsvpConfig?.mealTags,
     },
+    rsvpFieldPolicy: resolveFrontendRsvpFieldPolicy(weddingObj, hhObj, portalData?.rsvpFieldPolicy),
+    aiOcrEnabled: weddingObj.aiOcrEnabled !== false,
     etiquette: (() => {
       const rawEtiq =
         weddingObj.royalHaveliEtiquette ||
@@ -1804,6 +1814,12 @@ export async function submitRoyalHaveliRsvpMutation(params: {
   earlyArrivalRequested?: boolean;
   lateCheckoutRequested?: boolean;
   applyFirstTravelToAllMembers?: boolean;
+  pendingTickets?: Array<{
+    storageKey: string;
+    fileName?: string;
+    mimeType?: string;
+    direction?: 'arrival' | 'departure' | 'roundtrip';
+  }>;
   memberUpdates?: Array<{
     memberId: string;
     ceremonyRsvps?: Array<{ ceremonyId: string; status: 'attending' | 'maybe' | 'declined' }>;
@@ -1858,6 +1874,9 @@ export async function submitRoyalHaveliRsvpMutation(params: {
       : {}),
     ...(params.applyFirstTravelToAllMembers !== undefined
       ? { applyFirstTravelToAllMembers: params.applyFirstTravelToAllMembers }
+      : {}),
+    ...(params.pendingTickets && params.pendingTickets.length > 0
+      ? { pendingTickets: params.pendingTickets }
       : {}),
     ...(params.memberUpdates ? { memberUpdates: params.memberUpdates } : {}),
   };
@@ -2012,6 +2031,105 @@ export async function uploadRoyalHaveliGuestIdDoc(params: {
     }
   );
   return { memberId: committed.memberId, hasIdDoc: Boolean(committed.hasIdDoc) };
+}
+
+export interface RoyalHaveliUploadedTicketPreview {
+  storageKey: string;
+  fileName: string;
+  mimeType: string;
+  detected: boolean;
+  tickets: Array<{
+    mode?: 'flight' | 'train' | 'bus' | 'road';
+    direction?: 'arrival' | 'departure' | 'roundtrip';
+    carrierCode?: string;
+    originCity?: string;
+    arrivalAtUtc?: string | null;
+    departureAtUtc?: string | null;
+  }>;
+}
+
+export async function uploadAndScanRoyalHaveliTicket(params: {
+  slug: string;
+  accessToken?: string;
+  isVerified: boolean;
+  aiOcrEnabled: boolean;
+  file: File;
+}): Promise<RoyalHaveliUploadedTicketPreview> {
+  const mimeType = params.file.type || 'application/pdf';
+  const signEndpoint =
+    params.isVerified || !params.accessToken
+      ? `/guest/portal/${encodeURIComponent(params.slug)}/me/upload-url`
+      : `/guest/portal/${encodeURIComponent(params.slug)}/g/${encodeURIComponent(params.accessToken)}/pending-ticket-upload-url`;
+
+  const signed = await weddingApiFetch<{
+    uploadUrl: string;
+    storageKey: string;
+    headers?: Record<string, string>;
+  }>(signEndpoint, {
+    method: 'POST',
+    body: JSON.stringify({
+      category: 'travel_ticket',
+      fileName: params.file.name || 'travel-ticket.pdf',
+      mimeType,
+      fileSizeBytes: params.file.size,
+    }),
+  });
+
+  if (signed.uploadUrl) {
+    const putHeaders: Record<string, string> = {
+      ...(signed.headers || {}),
+      'Content-Type': mimeType,
+    };
+    const putRes = await fetch(signed.uploadUrl, {
+      method: 'PUT',
+      headers: putHeaders,
+      body: params.file,
+    });
+    if (!putRes.ok) {
+      throw new Error('Could not upload travel ticket. You can still enter flight details manually.');
+    }
+  }
+
+  let detected = false;
+  let tickets: RoyalHaveliUploadedTicketPreview['tickets'] = [];
+  if (params.aiOcrEnabled) {
+    const previewEndpoint =
+      params.isVerified || !params.accessToken
+        ? `/guest/portal/${encodeURIComponent(params.slug)}/me/tickets/ocr-preview`
+        : `/guest/portal/${encodeURIComponent(params.slug)}/g/${encodeURIComponent(params.accessToken)}/pending-ticket-ocr-preview`;
+    try {
+      const res = await weddingApiFetch<{
+        detected?: boolean;
+        ticket?: any;
+        tickets?: any[];
+      }>(previewEndpoint, {
+        method: 'POST',
+        body: JSON.stringify({
+          storageKey: signed.storageKey,
+          fileName: params.file.name,
+          mimeType,
+        }),
+      });
+      const list =
+        Array.isArray(res?.tickets) && res.tickets.length > 0
+          ? res.tickets
+          : res?.ticket
+          ? [res.ticket]
+          : [];
+      detected = Boolean(res?.detected && list.length > 0);
+      tickets = list;
+    } catch {
+      detected = false;
+    }
+  }
+
+  return {
+    storageKey: signed.storageKey,
+    fileName: params.file.name || 'travel-ticket.pdf',
+    mimeType,
+    detected,
+    tickets,
+  };
 }
 
 export function downloadCeremonyIcs(ceremony: RoyalHaveliCeremonyItem, partner1: string, partner2: string) {
