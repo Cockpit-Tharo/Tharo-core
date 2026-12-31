@@ -2345,3 +2345,20 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 067 — 2026-12-31 — Move Export Trigger Left of List/Grid Switcher Across All Event Planner OS Toolbars
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside writable Wedding OS scope (`PlannerHouseholdsTab.tsx`, `WeddingRoomsView.tsx`, `WeddingPickupsView.tsx`, `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A, Zone 1B, `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Enforced the exact trailing toolbar order `[Refresh] -> [Export / CSV & Export / Sheets & Exports ▾] -> [List | Grid | Atlas] -> [+ Add ...]` wherever a toolbar export trigger exists:
+    1. `PlannerHouseholdsTab.tsx`: `[↻] -> [CSV & Export ▾] -> [List | Grid | Atlas] -> [+ Add Household | ▾]`
+    2. `WeddingRoomsView.tsx`: `[Swap Rooms] -> [↻] -> [Sheets & Exports ▾] -> [List | Grid | Atlas] -> [+ Add Room Range]`
+    3. `WeddingPickupsView.tsx`: `[↻] -> [Export ▾] -> [List | Grid | Atlas] -> [+ Add Vehicle]`
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.

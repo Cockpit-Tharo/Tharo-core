@@ -2041,20 +2041,6 @@ export function PlannerHouseholdsTab({
                   }
                 }}
               />
-              <SalonToolbarOverflowMenu
-                compact={false}
-                viewToggle={{
-                  layoutId: 'wedding-households-view',
-                  ariaLabel: 'Households layout',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ]),
-                }}
-                items={[]}
-              />
               <button
                 ref={csvMenuBtnRef}
                 type="button"
@@ -2096,6 +2082,20 @@ export function PlannerHouseholdsTab({
                   }`}
                 />
               </button>
+              <SalonToolbarOverflowMenu
+                compact={false}
+                viewToggle={{
+                  layoutId: 'wedding-households-view',
+                  ariaLabel: 'Households layout',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ]),
+                }}
+                items={[]}
+              />
               {!isReadOnly && activeDrawer !== 'add_household' && (
                 <div
                   data-testid="households-add-split-btn"

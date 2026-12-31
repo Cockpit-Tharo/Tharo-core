@@ -1567,7 +1567,7 @@ export function WeddingPickupsView({
                     )}
                   </div>
 
-                  {/* Trailing Group: Pagination -> Refresh -> List | Grid -> Export -> + Add Vehicle */}
+                  {/* Trailing Group: Pagination -> Refresh -> Export -> List | Grid -> + Add Vehicle */}
                   <div
                     className={`w-full ${rightGroupWidthCls} flex flex-wrap items-center justify-between gap-1.5 min-w-0 shrink-0 ml-auto`}
                   >
@@ -1597,21 +1597,6 @@ export function WeddingPickupsView({
                             setLocalRefreshing(false);
                           }
                         }}
-                      />
-                      <SalonToolbarOverflowMenu
-                        compact={false}
-                        label="Pickups layout"
-                        viewToggle={{
-                          layoutId: 'wedding-pickups-view',
-                          ariaLabel: 'Pickups layout',
-                          value: viewMode,
-                          onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                          options: appendAtlasViewOption([
-                            { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                            { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                          ]),
-                        }}
-                        items={[]}
                       />
                       <button
                         ref={exportMenuBtnRef}
@@ -1647,6 +1632,21 @@ export function WeddingPickupsView({
                           }`}
                         />
                       </button>
+                      <SalonToolbarOverflowMenu
+                        compact={false}
+                        label="Pickups layout"
+                        viewToggle={{
+                          layoutId: 'wedding-pickups-view',
+                          ariaLabel: 'Pickups layout',
+                          value: viewMode,
+                          onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                          options: appendAtlasViewOption([
+                            { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                            { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                          ]),
+                        }}
+                        items={[]}
+                      />
                       {!isReadOnly && inspectorMode !== 'create_batch' && (
                         <SalonToolbarPrimaryButton
                           label="Add Vehicle"

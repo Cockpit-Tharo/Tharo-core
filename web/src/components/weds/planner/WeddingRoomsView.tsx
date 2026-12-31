@@ -1949,21 +1949,6 @@ export function WeddingRoomsView({
                   }
                 }}
               />
-              <SalonToolbarOverflowMenu
-                compact={false}
-                label="Rooms layout"
-                viewToggle={{
-                  value: viewMode,
-                  layoutId: 'wedding-rooms-view',
-                  ariaLabel: 'Switch rooms layout',
-                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5" /> },
-                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
-                  ]),
-                }}
-                items={[]}
-              />
               <button
                 ref={sheetsMenuBtnRef}
                 type="button"
@@ -2005,6 +1990,21 @@ export function WeddingRoomsView({
                   }`}
                 />
               </button>
+              <SalonToolbarOverflowMenu
+                compact={false}
+                label="Rooms layout"
+                viewToggle={{
+                  value: viewMode,
+                  layoutId: 'wedding-rooms-view',
+                  ariaLabel: 'Switch rooms layout',
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
+                  ]),
+                }}
+                items={[]}
+              />
               {!isReadOnly && drawerMode !== 'add_range' && (
                 <SalonToolbarPrimaryButton
                   label="Add Room Range"
