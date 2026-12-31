@@ -8,6 +8,7 @@ import getMessageJobModel, { MessageJobAutoStage } from '../models/MessageJob';
 import getRoomModel from '../models/Room';
 import getWeddingAgencyModel from '../models/Agency';
 import getInboundReplyModel from '../models/InboundReply';
+import getWeddingChatSnippetModel from '../models/WeddingChatSnippet';
 import getWeddingTemplateModel, { WeddingTemplateStatus } from '../models/WeddingTemplate';
 import getPendingMediaUploadModel from '../models/PendingMediaUpload';
 import getWeddingUserModel from '../models/WeddingUser';
@@ -1375,7 +1376,7 @@ export async function dispatchDueWeddingMessageJobs(limit = 50, scopedWeddingId?
               accessToken,
               toPhoneE164: locked.recipientPhoneE164,
               templateName: locked.templateName || 'tharo_wedding_utility_v1',
-              languageCode: 'en',
+              languageCode: (locked as any).templateLanguage || 'en',
               bodyParams: locked.templateVariables,
             });
 
@@ -1405,6 +1406,10 @@ export async function dispatchDueWeddingMessageJobs(limit = 50, scopedWeddingId?
           audience: 'planner',
           data: {
             jobId: String(locked._id),
+            wamid: locked.wamid,
+            status: locked.status,
+            deliveryStatus: locked.deliveryStatus,
+            resolvedBody: locked.resolvedBody,
             householdId: locked.householdId ? String(locked.householdId) : null,
             autoStage: locked.autoStage,
           },
@@ -1968,20 +1973,23 @@ export async function getWeddingChatTimeline(input: {
     MessageJob.find({
       weddingId: input.weddingId,
       agencyId: input.agencyId,
+      hiddenInCrm: { $ne: true },
       ...(scopedHouseholdId ? { householdId: scopedHouseholdId } : {}),
       $or: [
         { status: { $in: ['sent', 'simulated'] } },
-        { triggerType: 'manual_custom', status: 'queued' },
+        { triggerType: 'manual_custom', status: { $in: ['queued', 'failed'] } },
       ],
     })
       .sort({ createdAt: -1 })
       .limit(scopedHouseholdId ? 200 : 450)
       .select(
-        '_id householdId memberId recipientPhoneE164 recipientName triggerType autoStage ceremonyId templateCategory templateName resolvedBody scheduledFor status deliveryStatus lastError wamid replyToWamid quotedText quotedSender plannerReaction sentAt isDemoSimulated createdAt'
+        '_id householdId memberId recipientPhoneE164 recipientName triggerType autoStage ceremonyId templateCategory templateName templateLanguage clientMessageId pricingCategory resolvedBody scheduledFor status deliveryStatus lastError wamid replyToWamid quotedText quotedSender plannerReaction guestReaction sentAt deliveredAt readAt isDemoSimulated createdAt'
       )
       .lean(),
     InboundReply.find({
       agencyId: input.agencyId,
+      hiddenInCrm: { $ne: true },
+      replyType: { $ne: 'reaction' },
       ...(scopedHouseholdId
         ? { weddingId: input.weddingId, householdId: scopedHouseholdId }
         : { $or: [{ weddingId: input.weddingId }, { householdId: null, weddingId: null }] }),
@@ -1994,7 +2002,7 @@ export async function getWeddingChatTimeline(input: {
       agencyId: input.agencyId,
       ...(scopedHouseholdId ? { _id: scopedHouseholdId } : {}),
     })
-      .select('_id primaryPhoneE164 chatDeskTag chatResolved internalChatNotes internalNotes pipoChatMode pipoHandedOffReason pipoHandedOffAt')
+      .select('_id primaryPhoneE164 chatDeskTag chatResolved chatPinned chatSnoozedUntil internalChatNotes internalNotes pipoChatMode pipoHandedOffReason pipoHandedOffAt')
       .lean(),
   ]);
 
@@ -2003,6 +2011,8 @@ export async function getWeddingChatTimeline(input: {
     {
       deskTag?: string;
       resolved?: boolean;
+      chatPinned?: boolean;
+      chatSnoozedUntil?: string | null;
       notes?: string;
       pipoChatMode?: 'pipo' | 'human';
       pipoHandedOffReason?: string;
@@ -2015,6 +2025,10 @@ export async function getWeddingChatTimeline(input: {
     threadMeta[String(h._id)] = {
       deskTag: h.chatDeskTag || undefined,
       resolved: Boolean(h.chatResolved),
+      chatPinned: Boolean((h as any).chatPinned),
+      chatSnoozedUntil: (h as any).chatSnoozedUntil
+        ? new Date((h as any).chatSnoozedUntil).toISOString()
+        : null,
       notes: h.internalNotes || '',
       pipoChatMode: h.pipoChatMode === 'human' ? 'human' : 'pipo',
       pipoHandedOffReason: h.pipoHandedOffReason || undefined,
@@ -2200,6 +2214,7 @@ export async function sendWeddingDirectChatMessage(input: {
   householdId?: string;
   toPhoneE164?: string;
   text: string;
+  clientMessageId?: string;
   senderName?: string;
   isInternalNote?: boolean;
   scheduledFor?: Date;
@@ -2242,7 +2257,11 @@ export async function sendWeddingDirectChatMessage(input: {
       weddingId: String(wedding._id),
       eventName: 'chat.message_updated',
       audience: 'planner',
-      data: { householdId: String(household._id), direction: 'internal' },
+      data: {
+        householdId: String(household._id),
+        direction: 'internal',
+        clientMessageId: input.clientMessageId || undefined,
+      },
     }).catch(() => null);
 
     return {
@@ -2259,14 +2278,57 @@ export async function sendWeddingDirectChatMessage(input: {
     : recipientPhoneE164;
 
   const portalLink = household ? buildGuestPortalUrl(wedding, household.accessToken) : '';
+  const needsCeremonyLookup =
+    trimmed.includes('{{ceremony_name}}') ||
+    trimmed.includes('{{ceremony_time}}') ||
+    Boolean(input.templateName);
+  const firstCeremony = needsCeremonyLookup
+    ? await getCeremonyModel()
+        .findOne({ weddingId: wedding._id, isPrivate: { $ne: true } })
+        .sort({ sortOrder: 1, startTime: 1 })
+        .select('title startTime')
+        .lean()
+    : null;
+  const ceremonyTimeFormatted = firstCeremony?.startTime
+    ? new Date(firstCeremony.startTime).toLocaleString('en-IN', {
+        timeZone: (wedding as any).venueTimezone || 'Asia/Kolkata',
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      })
+    : '';
+
   const renderedBody = trimmed
     .replaceAll('{{salutation}}', household?.salutation || 'Dear')
     .replaceAll('{{household_name}}', household?.householdName || recipientName)
     .replaceAll('{{member_name}}', household?.members?.[0]?.fullName || recipientName)
-    .replaceAll('{{portal_link}}', portalLink);
+    .replaceAll('{{portal_link}}', portalLink)
+    .replaceAll('{{wedding_title}}', wedding.title || 'Wedding Celebration')
+    .replaceAll('{{invite_code}}', household?.familyInviteCode || '')
+    .replaceAll('{{venue_city}}', (wedding as any).venueCity || '')
+    .replaceAll('{{ceremony_name}}', firstCeremony?.title || 'Wedding Ceremony')
+    .replaceAll('{{ceremony_time}}', ceremonyTimeFormatted);
 
   const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
-  const is24h = Boolean(household?.lastInboundAt && new Date(household.lastInboundAt).getTime() >= cutoff24h);
+  let is24h = Boolean(household?.lastInboundAt && new Date(household.lastInboundAt).getTime() >= cutoff24h);
+  if (!is24h && !household && recipientPhoneE164) {
+    const last10 = recipientPhoneE164.replace(/\D/g, '').slice(-10);
+    const recentUnlinkedInbound = await getInboundReplyModel().exists({
+      agencyId: input.agencyId,
+      receivedAt: { $gte: new Date(cutoff24h) },
+      ...(last10
+        ? {
+            $or: [
+              { fromPhoneE164: recipientPhoneE164 },
+              { fromPhoneE164: { $regex: `${last10}$` } },
+            ],
+          }
+        : { fromPhoneE164: recipientPhoneE164 }),
+    });
+    is24h = Boolean(recentUnlinkedInbound);
+  }
 
   const agency = await getWeddingAgencyModel().findById(input.agencyId).lean();
   const effectiveWaba = resolveEffectiveWabaForWedding(agency, wedding);
@@ -2279,10 +2341,39 @@ export async function sendWeddingDirectChatMessage(input: {
   const requestedTemplateName = String(input.templateName || '').trim() || undefined;
   const effectiveTemplateName = requestedTemplateName || 'tharo_wedding_custom_utility_v1';
   const useTemplateDispatch = !is24h || Boolean(requestedTemplateName);
-  const templateVars =
+
+  const templateDoc = useTemplateDispatch
+    ? await getWeddingTemplateModel()
+        .findOne({ agencyId: wedding.agencyId, name: effectiveTemplateName.toLowerCase() })
+        .select('language body category')
+        .lean()
+    : null;
+  const templateLanguage = String(templateDoc?.language || 'en').trim() || 'en';
+  const templateMatches = templateDoc?.body ? Array.from(String(templateDoc.body).matchAll(/\{\{(\d+)\}\}/g)) : [];
+  const declaredParamCount = templateMatches.reduce((max, m) => Math.max(max, Number(m[1] || 0)), 0);
+
+  const rawDefaultVars = [
+    wedding.title || 'Wedding Celebration',
+    renderedBody,
+    portalLink || recipientName,
+    household?.householdName || recipientName,
+    household?.familyInviteCode || '',
+    (wedding as any).venueCity || '',
+    firstCeremony?.title || '',
+    ceremonyTimeFormatted,
+    recipientName,
+  ];
+  const baseVars =
     Array.isArray(input.templateVariables) && input.templateVariables.length > 0
       ? input.templateVariables.map((v) => String(v || ''))
-      : [wedding.title, renderedBody, portalLink || recipientName];
+      : rawDefaultVars;
+  const templateVars =
+    declaredParamCount > 0
+      ? Array.from({ length: declaredParamCount }, (_, idx) => String(baseVars[idx] ?? rawDefaultVars[idx] ?? ''))
+      : Array.isArray(input.templateVariables) && input.templateVariables.length > 0
+      ? baseVars
+      : baseVars.slice(0, 3);
+
   const scheduledFuture =
     input.scheduledFor &&
     !Number.isNaN(input.scheduledFor.getTime()) &&
@@ -2296,10 +2387,12 @@ export async function sendWeddingDirectChatMessage(input: {
       recipientPhoneE164,
       recipientName,
       idempotencyKey: `chat_sched:${String(wedding._id)}:${household ? String(household._id) : recipientPhoneE164}:${Date.now()}:${generateUrlToken(4)}`,
+      clientMessageId: input.clientMessageId || undefined,
       triggerType: 'manual_custom',
       autoStage: 'custom_group',
       templateCategory: useTemplateDispatch ? 'utility_template' : 'service_24h',
       templateName: useTemplateDispatch ? effectiveTemplateName : undefined,
+      templateLanguage: useTemplateDispatch ? templateLanguage : undefined,
       resolvedBody: renderedBody,
       templateVariables: templateVars,
       portalLink: portalLink || undefined,
@@ -2317,9 +2410,14 @@ export async function sendWeddingDirectChatMessage(input: {
       audience: 'planner',
       data: {
         jobId: String(queuedJob._id),
+        clientMessageId: input.clientMessageId || undefined,
         householdId: household ? String(household._id) : null,
         recipientPhoneE164,
         direction: 'outbound',
+        status: queuedJob.status,
+        resolvedBody: queuedJob.resolvedBody,
+        scheduledFor: queuedJob.scheduledFor,
+        createdAt: queuedJob.createdAt,
         scheduled: true,
       },
     }).catch(() => null);
@@ -2355,7 +2453,7 @@ export async function sendWeddingDirectChatMessage(input: {
         accessToken,
         toPhoneE164: recipientPhoneE164,
         templateName: effectiveTemplateName,
-        languageCode: 'en',
+        languageCode: templateLanguage,
         bodyParams: templateVars,
       });
 
@@ -2366,10 +2464,12 @@ export async function sendWeddingDirectChatMessage(input: {
     recipientPhoneE164,
     recipientName,
     idempotencyKey: `chat:${String(wedding._id)}:${household ? String(household._id) : recipientPhoneE164}:${Date.now()}:${generateUrlToken(4)}`,
+    clientMessageId: input.clientMessageId || undefined,
     triggerType: 'manual_custom',
     autoStage: 'custom_group',
     templateCategory: useTemplateDispatch ? 'utility_template' : 'service_24h',
     templateName: useTemplateDispatch ? effectiveTemplateName : undefined,
+    templateLanguage: useTemplateDispatch ? templateLanguage : undefined,
     resolvedBody: renderedBody,
     templateVariables: templateVars,
     portalLink: portalLink || undefined,
@@ -2402,9 +2502,15 @@ export async function sendWeddingDirectChatMessage(input: {
     audience: 'planner',
     data: {
       jobId: String(job._id),
+      clientMessageId: input.clientMessageId || undefined,
+      wamid: job.wamid,
       householdId: household ? String(household._id) : null,
       recipientPhoneE164,
       direction: 'outbound',
+      status: job.status,
+      deliveryStatus: job.deliveryStatus,
+      resolvedBody: job.resolvedBody,
+      createdAt: job.createdAt,
       simulated: sendResult.simulated,
     },
   }).catch(() => null);
@@ -2438,6 +2544,8 @@ export async function updateWeddingChatMeta(input: {
   householdId: string;
   deskTag?: string | null;
   resolved?: boolean;
+  chatPinned?: boolean;
+  chatSnoozedUntil?: Date | string | null;
   notes?: string;
 }) {
   const Household = getHouseholdModel();
@@ -2453,21 +2561,37 @@ export async function updateWeddingChatMeta(input: {
     hh.chatResolved = Boolean(input.resolved);
     if (hh.chatResolved) hh.hasUnreviewedReply = false;
   }
+  if (input.chatPinned !== undefined) {
+    (hh as any).chatPinned = Boolean(input.chatPinned);
+  }
+  if (input.chatSnoozedUntil !== undefined) {
+    if (!input.chatSnoozedUntil) {
+      (hh as any).chatSnoozedUntil = null;
+    } else {
+      const parsed = new Date(input.chatSnoozedUntil);
+      if (Number.isNaN(parsed.getTime())) throw new Error('Invalid snooze timestamp.');
+      (hh as any).chatSnoozedUntil = parsed;
+    }
+  }
   if (input.notes !== undefined) hh.internalNotes = input.notes;
   await hh.save();
 
   await emitWeddingDomainEvent({
     agencyId: input.agencyId,
     weddingId: input.weddingId,
-    eventName: 'chat.meta_updated',
+    eventName: 'chat.message_updated',
     audience: 'planner',
-    data: { householdId: String(hh._id) },
+    data: { householdId: String(hh._id), metaUpdated: true },
   }).catch(() => null);
 
   return {
     householdId: String(hh._id),
     deskTag: hh.chatDeskTag || undefined,
     resolved: Boolean(hh.chatResolved),
+    chatPinned: Boolean((hh as any).chatPinned),
+    chatSnoozedUntil: (hh as any).chatSnoozedUntil
+      ? new Date((hh as any).chatSnoozedUntil).toISOString()
+      : null,
     notes: hh.internalNotes || '',
   };
 }
@@ -2887,7 +3011,7 @@ export async function markWeddingHouseholdRepliesRead(input: {
         agencyId: input.agencyId,
         weddingId: input.weddingId,
         householdId: input.householdId,
-        reviewStatus: 'unreviewed',
+        reviewStatus: { $in: ['unreviewed', 'new', 'needs_follow_up'] },
       },
       { $set: { reviewStatus: 'dismissed' } }
     ),
@@ -3338,4 +3462,376 @@ export async function triggerVendorSnapshotDispatch(input: {
 
   await dispatchDueWeddingMessageJobs(5, String(wedding._id)).catch(() => null);
   return { jobId: String(job._id), target: input.target, preview: bodyText, linkUrl };
+}
+
+export async function markWeddingHouseholdUnread(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+}) {
+  if (!Types.ObjectId.isValid(input.householdId)) throw new Error('Invalid household ID.');
+  const InboundReply = getInboundReplyModel();
+  const latestInbound = await InboundReply.findOne({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    householdId: input.householdId,
+    hiddenInCrm: { $ne: true },
+    replyType: { $ne: 'reaction' },
+  })
+    .sort({ receivedAt: -1 })
+    .select('_id')
+    .lean();
+
+  await Promise.all([
+    getHouseholdModel().updateOne(
+      { _id: input.householdId, agencyId: input.agencyId, weddingId: input.weddingId },
+      { $set: { hasUnreviewedReply: true, chatResolved: false } }
+    ),
+    latestInbound?._id
+      ? InboundReply.updateOne(
+          { _id: latestInbound._id },
+          { $set: { reviewStatus: 'unreviewed' } }
+        )
+      : Promise.resolve(null),
+  ]);
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'chat.message_updated',
+    audience: 'planner',
+    data: { householdId: input.householdId, markedUnread: true },
+  }).catch(() => null);
+
+  return { markedUnread: true };
+}
+
+export async function listScheduledWeddingMessages(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId?: string;
+}) {
+  const filter: Record<string, any> = {
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    status: 'queued',
+    hiddenInCrm: { $ne: true },
+  };
+  if (input.householdId && Types.ObjectId.isValid(input.householdId)) {
+    filter.householdId = new Types.ObjectId(input.householdId);
+  }
+  const jobs = await getMessageJobModel()
+    .find(filter)
+    .sort({ scheduledFor: 1 })
+    .limit(100)
+    .select(
+      '_id householdId recipientPhoneE164 recipientName templateName resolvedBody scheduledFor triggerType autoStage createdAt'
+    )
+    .lean();
+  return { scheduledMessages: jobs };
+}
+
+export async function cancelScheduledWeddingMessage(input: {
+  agencyId: string;
+  weddingId: string;
+  jobId: string;
+}) {
+  if (!Types.ObjectId.isValid(input.jobId)) {
+    const err: any = new Error('Invalid scheduled message ID.');
+    err.status = 400;
+    throw err;
+  }
+  const cancelled = await getMessageJobModel()
+    .findOneAndUpdate(
+      {
+        _id: input.jobId,
+        agencyId: input.agencyId,
+        weddingId: input.weddingId,
+        status: 'queued',
+      },
+      { $set: { status: 'cancelled' } },
+      { new: true }
+    )
+    .lean();
+
+  if (!cancelled) {
+    const err: any = new Error('Scheduled message was already sent or cancelled.');
+    err.status = 409;
+    throw err;
+  }
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'chat.message_updated',
+    audience: 'planner',
+    data: {
+      jobId: String(cancelled._id),
+      householdId: cancelled.householdId ? String(cancelled.householdId) : null,
+      cancelledScheduled: true,
+    },
+  }).catch(() => null);
+
+  return { cancelled: true, jobId: String(cancelled._id) };
+}
+
+export async function removeWeddingChatItem(input: {
+  agencyId: string;
+  weddingId: string;
+  itemType: 'internal_note' | 'outbound' | 'inbound';
+  itemId: string;
+  householdId?: string;
+}) {
+  if (!Types.ObjectId.isValid(input.itemId)) {
+    const err: any = new Error('Invalid message ID.');
+    err.status = 400;
+    throw err;
+  }
+
+  if (input.itemType === 'internal_note') {
+    if (!input.householdId || !Types.ObjectId.isValid(input.householdId)) {
+      const err: any = new Error('Household ID is required to delete an internal note.');
+      err.status = 400;
+      throw err;
+    }
+    const res = await getHouseholdModel().updateOne(
+      { _id: input.householdId, agencyId: input.agencyId, weddingId: input.weddingId },
+      { $pull: { internalChatNotes: { _id: new Types.ObjectId(input.itemId) } } }
+    );
+    if (!res.modifiedCount) {
+      const err: any = new Error('Internal note not found.');
+      err.status = 404;
+      throw err;
+    }
+    await emitWeddingDomainEvent({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      eventName: 'chat.message_updated',
+      audience: 'planner',
+      data: { householdId: input.householdId, removedItemId: input.itemId, mode: 'deleted' },
+    }).catch(() => null);
+    return { mode: 'deleted' as const, itemId: input.itemId };
+  }
+
+  if (input.itemType === 'outbound') {
+    const MessageJob = getMessageJobModel();
+    const doc = await MessageJob.findOne({
+      _id: input.itemId,
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+    }).lean();
+    if (!doc) {
+      const err: any = new Error('Message not found.');
+      err.status = 404;
+      throw err;
+    }
+    if (doc.status === 'queued') {
+      const cancelled = await MessageJob.findOneAndUpdate(
+        { _id: doc._id, status: 'queued' },
+        { $set: { status: 'cancelled' } },
+        { new: true }
+      );
+      if (!cancelled) {
+        const err: any = new Error('Scheduled message was already dispatched.');
+        err.status = 409;
+        throw err;
+      }
+      await emitWeddingDomainEvent({
+        agencyId: input.agencyId,
+        weddingId: input.weddingId,
+        eventName: 'chat.message_updated',
+        audience: 'planner',
+        data: {
+          jobId: String(doc._id),
+          householdId: doc.householdId ? String(doc.householdId) : null,
+          removedItemId: String(doc._id),
+          mode: 'deleted',
+        },
+      }).catch(() => null);
+      return { mode: 'deleted' as const, itemId: String(doc._id) };
+    }
+    if (doc.status === 'failed') {
+      await MessageJob.deleteOne({ _id: doc._id, status: 'failed' });
+      await emitWeddingDomainEvent({
+        agencyId: input.agencyId,
+        weddingId: input.weddingId,
+        eventName: 'chat.message_updated',
+        audience: 'planner',
+        data: {
+          jobId: String(doc._id),
+          householdId: doc.householdId ? String(doc.householdId) : null,
+          removedItemId: String(doc._id),
+          mode: 'deleted',
+        },
+      }).catch(() => null);
+      return { mode: 'deleted' as const, itemId: String(doc._id) };
+    }
+
+    await MessageJob.updateOne({ _id: doc._id }, { $set: { hiddenInCrm: true } });
+    await emitWeddingDomainEvent({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      eventName: 'chat.message_updated',
+      audience: 'planner',
+      data: {
+        jobId: String(doc._id),
+        householdId: doc.householdId ? String(doc.householdId) : null,
+        removedItemId: String(doc._id),
+        mode: 'hidden_in_crm',
+      },
+    }).catch(() => null);
+    return { mode: 'hidden_in_crm' as const, itemId: String(doc._id) };
+  }
+
+  const inbound = await getInboundReplyModel().findOneAndUpdate(
+    { _id: input.itemId, agencyId: input.agencyId },
+    { $set: { hiddenInCrm: true } },
+    { new: true }
+  );
+  if (!inbound) {
+    const err: any = new Error('Inbound message not found.');
+    err.status = 404;
+    throw err;
+  }
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'chat.message_updated',
+    audience: 'planner',
+    data: {
+      householdId: inbound.householdId ? String(inbound.householdId) : null,
+      removedItemId: String(inbound._id),
+      mode: 'hidden_in_crm',
+    },
+  }).catch(() => null);
+  return { mode: 'hidden_in_crm' as const, itemId: String(inbound._id) };
+}
+
+export async function forwardWeddingChatMessage(input: {
+  agencyId: string;
+  weddingId: string;
+  sourceText: string;
+  targetHouseholdId?: string;
+  targetPhoneE164?: string;
+  senderName?: string;
+}) {
+  const cleanText = String(input.sourceText || '').trim();
+  if (!cleanText) {
+    const err: any = new Error('Forwarded message text is required.');
+    err.status = 400;
+    throw err;
+  }
+
+  const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+  let targetHousehold: any = null;
+  if (input.targetHouseholdId) {
+    targetHousehold = await getHouseholdModel()
+      .findOne({ _id: input.targetHouseholdId, weddingId: input.weddingId, agencyId: input.agencyId })
+      .select('_id primaryPhoneE164 lastInboundAt')
+      .lean();
+    if (!targetHousehold) {
+      const err: any = new Error('Target family not found.');
+      err.status = 404;
+      throw err;
+    }
+  }
+
+  const targetPhone = String(input.targetPhoneE164 || targetHousehold?.primaryPhoneE164 || '').trim();
+  if (!targetPhone) {
+    const err: any = new Error('Target family WhatsApp number is missing.');
+    err.status = 400;
+    throw err;
+  }
+
+  let is24hOpen = Boolean(
+    targetHousehold?.lastInboundAt && new Date(targetHousehold.lastInboundAt).getTime() >= cutoff24h
+  );
+  if (!is24hOpen && !targetHousehold) {
+    const last10 = targetPhone.replace(/\D/g, '').slice(-10);
+    const recentUnlinked = await getInboundReplyModel().exists({
+      agencyId: input.agencyId,
+      receivedAt: { $gte: new Date(cutoff24h) },
+      ...(last10
+        ? { $or: [{ fromPhoneE164: targetPhone }, { fromPhoneE164: { $regex: `${last10}$` } }] }
+        : { fromPhoneE164: targetPhone }),
+    });
+    is24hOpen = Boolean(recentUnlinked);
+  }
+
+  if (!is24hOpen) {
+    const err: any = new Error(
+      '24-hour WhatsApp window is closed for this family. Send an approved template instead.'
+    );
+    err.status = 400;
+    throw err;
+  }
+
+  return sendWeddingDirectChatMessage({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    householdId: targetHousehold ? String(targetHousehold._id) : undefined,
+    toPhoneE164: targetPhone,
+    text: cleanText,
+    senderName: input.senderName,
+  });
+}
+
+export async function listWeddingChatSnippets(input: { agencyId: string; weddingId?: string }) {
+  const rows = await getWeddingChatSnippetModel()
+    .find({
+      agencyId: input.agencyId,
+      ...(input.weddingId
+        ? { $or: [{ weddingId: null }, { weddingId: input.weddingId }] }
+        : {}),
+    })
+    .sort({ title: 1 })
+    .limit(100)
+    .lean();
+  return { snippets: rows };
+}
+
+export async function createWeddingChatSnippet(input: {
+  agencyId: string;
+  weddingId?: string;
+  title: string;
+  shortcut: string;
+  body: string;
+  category?: string;
+  createdByUserId?: string;
+}) {
+  const cleanTitle = String(input.title || '').trim();
+  const cleanShortcut = String(input.shortcut || '')
+    .trim()
+    .replace(/^\/+/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '');
+  const cleanBody = String(input.body || '').trim();
+  if (!cleanTitle || !cleanShortcut || !cleanBody) {
+    throw new Error('Title, slash shortcut (letters/numbers), and message body are required.');
+  }
+
+  const doc = await getWeddingChatSnippetModel().findOneAndUpdate(
+    { agencyId: input.agencyId, shortcut: cleanShortcut },
+    {
+      $set: {
+        weddingId: input.weddingId ? new Types.ObjectId(input.weddingId) : null,
+        title: cleanTitle.slice(0, 80),
+        shortcut: cleanShortcut.slice(0, 32),
+        body: cleanBody.slice(0, 2000),
+        category: String(input.category || 'general').trim().slice(0, 40) || 'general',
+        createdByUserId: input.createdByUserId ? new Types.ObjectId(input.createdByUserId) : undefined,
+      },
+    },
+    { upsert: true, new: true }
+  );
+  return { snippet: doc };
+}
+
+export async function deleteWeddingChatSnippet(input: { agencyId: string; snippetId: string }) {
+  if (!Types.ObjectId.isValid(input.snippetId)) throw new Error('Invalid snippet ID.');
+  await getWeddingChatSnippetModel().deleteOne({
+    _id: input.snippetId,
+    agencyId: input.agencyId,
+  });
+  return { deleted: true, snippetId: input.snippetId };
 }

@@ -246,6 +246,18 @@ export const WeddingSplitInspector: React.FC<WeddingSplitInspectorProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
+  // Auto-close planner inspector on < 1440px laptops when Side WhatsApp Drawer opens
+  useEffect(() => {
+    if (!isOpen) return;
+    const onSideWhatsAppOpen = () => {
+      if (typeof window !== 'undefined' && window.innerWidth < 1440) {
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('tharo-wedding-side-whatsapp-open', onSideWhatsAppOpen);
+    return () => window.removeEventListener('tharo-wedding-side-whatsapp-open', onSideWhatsAppOpen);
+  }, [isOpen]);
+
   // Auto-yield if floating Issues opens at the exact same overlay slot beside Pipo/WhatsApp
   useEffect(() => {
     if (!isOpen || layoutSnap.mode !== 'floating') return;

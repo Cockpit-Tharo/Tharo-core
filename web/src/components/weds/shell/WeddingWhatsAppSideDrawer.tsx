@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { MessageSquare, X } from 'lucide-react';
 import { WeddingChatsView } from '@/components/weds/chats/WeddingChatsView';
 import {
   WEDDING_COMPANION_INNER_WIDTH_CLASS,
@@ -19,6 +18,7 @@ export interface WeddingWhatsAppSideDrawerProps {
   activeWeddingSlug?: string | null;
   isDarkMode?: boolean;
   isReadOnly?: boolean;
+  initialSearchQuery?: string;
   onNavigateWeddingSubTab: (subTab: string) => void;
   onNavigateTab: (tab: string) => void;
 }
@@ -26,6 +26,7 @@ export interface WeddingWhatsAppSideDrawerProps {
 /**
  * Isolated Wedding OS right-docked WhatsApp Split Drawer.
  * Shares exact geometry and 220ms Framer Motion slide animation with Pipo AI and standalone Issues.
+ * Flush top layout (no redundant top header bar) with priority Escape dismissal.
  */
 export const WeddingWhatsAppSideDrawer: React.FC<WeddingWhatsAppSideDrawerProps> = ({
   isOpen,
@@ -34,17 +35,27 @@ export const WeddingWhatsAppSideDrawer: React.FC<WeddingWhatsAppSideDrawerProps>
   activeWeddingSlug,
   isDarkMode = false,
   isReadOnly = false,
+  initialSearchQuery,
   onNavigateWeddingSubTab,
   onNavigateTab,
 }) => {
   const effectiveOpen = isOpen && !isFullChatsActive;
   const isDesktop = useWeddingDesktopViewport();
   const drawerMotion = getWeddingCompanionDrawerMotion(isDesktop);
+  const consumeEscapeRef = useRef<(() => boolean) | null>(null);
 
   useEffect(() => {
     if (!effectiveOpen) return;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('tharo-wedding-side-whatsapp-open'));
+    }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (consumeEscapeRef.current?.()) {
+        e.preventDefault();
+        return;
+      }
+      onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -70,25 +81,6 @@ export const WeddingWhatsAppSideDrawer: React.FC<WeddingWhatsAppSideDrawerProps>
             }`}
           >
             <div className={`${WEDDING_COMPANION_INNER_WIDTH_CLASS} h-full flex flex-col shrink-0 overflow-hidden relative`}>
-              <div className="h-11 px-3 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/[0.08] shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-lg bg-[#25D366]/14 text-[#16a34a] dark:text-[#4ade80] flex items-center justify-center shrink-0">
-                    <MessageSquare className="w-3.5 h-3.5" />
-                  </span>
-                  <span className="text-[12.5px] font-semibold text-slate-900 dark:text-white truncate">
-                    WhatsApp Chats
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close WhatsApp Chats"
-                  data-tahoe-tooltip="Close"
-                  className="tahoe-touch-target w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/8 inline-flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
                 <WeddingChatsView
                   isDarkMode={isDarkMode}
@@ -97,6 +89,8 @@ export const WeddingWhatsAppSideDrawer: React.FC<WeddingWhatsAppSideDrawerProps>
                   onNavigateWeddingSubTab={onNavigateWeddingSubTab}
                   onNavigateTab={onNavigateTab}
                   compactDrawerMode={true}
+                  initialSearchQuery={initialSearchQuery}
+                  consumeEscapeRef={consumeEscapeRef}
                 />
               </div>
             </div>

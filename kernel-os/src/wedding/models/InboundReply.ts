@@ -1,7 +1,7 @@
 import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
-export type InboundReplyType = 'text' | 'audio' | 'image' | 'document' | 'reaction' | 'other';
+export type InboundReplyType = 'text' | 'audio' | 'image' | 'video' | 'document' | 'reaction' | 'other';
 export type InboundReviewStatus = 'unreviewed' | 'applied' | 'dismissed';
 
 export interface IInboundReply extends Document {
@@ -25,6 +25,13 @@ export interface IInboundReply extends Document {
     mimeType?: string;
     noAudioDownloadEnforced: true;
   };
+  mediaMeta?: {
+    mediaId: string;
+    mimeType: string;
+    fileName?: string;
+    sha256?: string;
+    expiresAt?: Date;
+  };
   ocrSummary?: {
     status: 'auto_applied' | 'needs_review' | 'ignored' | 'failed';
     classification?: 'travel_ticket' | 'id_doc' | 'other';
@@ -37,6 +44,8 @@ export interface IInboundReply extends Document {
   isUnlinkedNumber: boolean;
   reviewStatus: InboundReviewStatus;
   plannerReaction?: string;
+  guestReaction?: string;
+  hiddenInCrm?: boolean;
   appliedRsvpSnapshot?: {
     rsvpStatus: string;
     notes?: string;
@@ -61,7 +70,7 @@ const InboundReplySchema = new Schema<IInboundReply>(
     channelPhoneNumberId: { type: String, required: true },
     replyType: {
       type: String,
-      enum: ['text', 'audio', 'image', 'document', 'reaction', 'other'],
+      enum: ['text', 'audio', 'image', 'video', 'document', 'reaction', 'other'],
       required: true,
     },
     textBody: { type: String },
@@ -69,6 +78,13 @@ const InboundReplySchema = new Schema<IInboundReply>(
       isVoiceNote: { type: Boolean },
       mimeType: { type: String },
       noAudioDownloadEnforced: { type: Boolean, default: true },
+    },
+    mediaMeta: {
+      mediaId: { type: String, trim: true },
+      mimeType: { type: String, trim: true },
+      fileName: { type: String, trim: true },
+      sha256: { type: String, trim: true },
+      expiresAt: { type: Date },
     },
     ocrSummary: {
       status: { type: String, enum: ['auto_applied', 'needs_review', 'ignored', 'failed'] },
@@ -86,6 +102,8 @@ const InboundReplySchema = new Schema<IInboundReply>(
       default: 'unreviewed',
     },
     plannerReaction: { type: String, trim: true, default: '' },
+    guestReaction: { type: String, trim: true, default: '' },
+    hiddenInCrm: { type: Boolean, default: false },
     appliedRsvpSnapshot: {
       rsvpStatus: { type: String },
       notes: { type: String },

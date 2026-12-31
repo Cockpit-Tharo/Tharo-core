@@ -27,6 +27,7 @@ import {
   WEDDING_SLATE_TEXTAREA_CLASS,
 } from '../planner/WeddingFormControls';
 import { copyTextSafe } from '@/weds/lib/routing';
+import styles from '@/components/chats/ChatsView.module.css';
 import type { WeddingChatThread } from './useWeddingChats';
 
 interface WeddingFamilyDrawerProps {
@@ -47,6 +48,8 @@ interface WeddingFamilyDrawerProps {
   onNavigateWeddingSubTab: (subTab: string) => void;
   onToast: (msg: string) => void;
   onTogglePipoMode?: (mode: 'pipo' | 'human') => Promise<void>;
+  isDarkMode?: boolean;
+  conciergeEnabled?: boolean;
   isReadOnly?: boolean;
   updatingPipoMode?: boolean;
 }
@@ -69,6 +72,8 @@ export function WeddingFamilyDrawer({
   onNavigateWeddingSubTab,
   onToast,
   onTogglePipoMode,
+  isDarkMode = false,
+  conciergeEnabled = false,
   isReadOnly = false,
   updatingPipoMode = false,
 }: WeddingFamilyDrawerProps) {
@@ -173,27 +178,33 @@ export function WeddingFamilyDrawer({
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      <div className="px-4 pt-4 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+      <div
+        className={`h-[56px] px-4 flex items-center justify-between gap-2 shrink-0 ${
+          isDarkMode ? styles.floatingHeaderDark : styles.floatingHeaderLight
+        }`}
+      >
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-            {thread.isUnlinked ? 'Unlisted WhatsApp Number' : thread.title || 'Family Details'}
+          <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate">
+            {thread.isUnlinked ? 'Unlisted Contact' : 'Family Details'}
           </h3>
-          <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
-            {thread.phone}
+          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
+            {thread.isUnlinked ? thread.phone : `${thread.title} · ${thread.phone}`}
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close family drawer"
-          data-tahoe-tooltip="Close"
-          className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer"
+          data-tahoe-tooltip="Close details"
+          className={`w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer shrink-0 ${
+            isDarkMode ? styles.specularPillDark : styles.specularPillLight
+          }`}
         >
-          <X className="w-4 h-4" />
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3 scrollbar-none">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 pb-6 space-y-3 scrollbar-none">
         {thread.needsWeddingTag && (
           <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-300/70 dark:border-amber-500/30 p-2.5 text-[11px] text-amber-950 dark:text-amber-200 leading-snug">
             This guest number appears in multiple active agency weddings. Verify the family details below before applying RSVP.
@@ -308,6 +319,11 @@ export function WeddingFamilyDrawer({
           <>
             {/* 1. Overview & Quick RSVP Controls */}
             <SalonInspectorOverviewCard title="Family Overview" className="dark:!bg-[#17181b]">
+              {thread.household?.whatsappOptOut && (
+                <div className="mb-2 rounded-lg bg-rose-500/12 border border-rose-500/25 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                  Guest opted out of automated WhatsApp blasts.
+                </div>
+              )}
               <SalonInspectorKvRow
                 label="RSVP Status"
                 emphasis
@@ -331,7 +347,25 @@ export function WeddingFamilyDrawer({
                 value={thread.is24hOpen ? `Open (${thread.hoursLeft24h}h left)` : 'Template required'}
               />
               <SalonInspectorKvRow label="Family Code" value={thread.inviteCode || '—'} />
+              {thread.household?.hamperStatus && (
+                <SalonInspectorKvRow
+                  label="Welcome Hamper"
+                  value={<span className="capitalize">{String(thread.household.hamperStatus).replace(/_/g, ' ')}</span>}
+                />
+              )}
             </SalonInspectorOverviewCard>
+            {Array.isArray(thread.household?.customTags) && thread.household.customTags.length > 0 && (
+              <div className="flex flex-wrap gap-1 px-0.5">
+                {thread.household.customTags.map((tag: string) => (
+                  <span
+                    key={tag}
+                    className="px-2 py-0.5 rounded-full bg-teal-500/12 text-teal-800 dark:text-teal-200 text-[10.5px] font-semibold"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            )}
 
             <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
               <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 block">
@@ -344,7 +378,7 @@ export function WeddingFamilyDrawer({
                   data-wedding-mutating="true"
                   onClick={() => void handleRsvp('attending')}
                   className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-50 ${
-                    thread.rsvpStatus === 'confirmed'
+                    thread.rsvpStatus === 'confirmed' || thread.rsvpStatus === 'partial'
                       ? 'bg-teal-700 dark:bg-teal-600 text-white'
                       : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-teal-50 dark:hover:bg-teal-500/15'
                   }`}
@@ -409,56 +443,62 @@ export function WeddingFamilyDrawer({
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                      thread.pipoChatMode === 'human'
+                      !conciergeEnabled
+                        ? 'bg-slate-200/80 text-slate-700 dark:bg-white/10 dark:text-zinc-300'
+                        : thread.pipoChatMode === 'human'
                         ? 'bg-amber-500/15 text-amber-900 dark:text-amber-300'
                         : 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
                     }`}
                   >
-                    {thread.pipoChatMode === 'human' ? 'Human' : 'Pipo 24×7'}
+                    {!conciergeEnabled ? 'AI Off (Manual)' : thread.pipoChatMode === 'human' ? 'Human' : 'Pipo 24×7'}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    disabled={busy || updatingPipoMode || isReadOnly || thread.pipoChatMode !== 'human'}
-                    data-wedding-mutating="true"
-                    onClick={() => {
-                      if (isReadOnly) return;
-                      setBusy(true);
-                      void onTogglePipoMode('pipo').finally(() => setBusy(false));
-                    }}
-                    className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-55 ${
-                      thread.pipoChatMode !== 'human'
-                        ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
-                        : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-emerald-50 dark:hover:bg-[#1c1c22]'
-                    }`}
-                  >
-                    <span>Pipo 24×7</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || updatingPipoMode || isReadOnly || thread.pipoChatMode === 'human'}
-                    data-wedding-mutating="true"
-                    onClick={() => {
-                      if (isReadOnly) return;
-                      setBusy(true);
-                      void onTogglePipoMode('human').finally(() => setBusy(false));
-                    }}
-                    className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-55 ${
-                      thread.pipoChatMode === 'human'
-                        ? 'bg-amber-500/20 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200 border border-amber-400/40'
-                        : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-amber-50 dark:hover:bg-amber-500/15'
-                    }`}
-                  >
-                    <span>Human</span>
-                  </button>
-                </div>
+                {conciergeEnabled ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy || updatingPipoMode || isReadOnly || thread.pipoChatMode !== 'human'}
+                      data-wedding-mutating="true"
+                      onClick={() => {
+                        if (isReadOnly) return;
+                        setBusy(true);
+                        void onTogglePipoMode('pipo').finally(() => setBusy(false));
+                      }}
+                      className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-55 ${
+                        thread.pipoChatMode !== 'human'
+                          ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
+                          : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-emerald-50 dark:hover:bg-[#1c1c22]'
+                      }`}
+                    >
+                      <span>Pipo 24×7</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || updatingPipoMode || isReadOnly || thread.pipoChatMode === 'human'}
+                      data-wedding-mutating="true"
+                      onClick={() => {
+                        if (isReadOnly) return;
+                        setBusy(true);
+                        void onTogglePipoMode('human').finally(() => setBusy(false));
+                      }}
+                      className={`min-h-[44px] sm:min-h-[34px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-55 ${
+                        thread.pipoChatMode === 'human'
+                          ? 'bg-amber-500/20 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200 border border-amber-400/40'
+                          : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200 hover:bg-amber-50 dark:hover:bg-amber-500/15'
+                      }`}
+                    >
+                      <span>Human</span>
+                    </button>
+                  </div>
+                ) : null}
                 <p className="text-[10.5px] leading-snug text-slate-500 dark:text-zinc-400">
-                  {thread.pipoChatMode === 'human'
+                  {!conciergeEnabled
+                    ? 'Pipo 24×7 Guest Concierge is OFF in Wedding Settings — AI never reads or auto-replies to chats.'
+                    : thread.pipoChatMode === 'human'
                     ? thread.pipoHandedOffReason
                       ? `Human takeover (${thread.pipoHandedOffReason}). Zero auto-resume — switch back manually anytime.`
                       : 'Human handling manually. Zero auto-resume — switch back manually anytime.'
-                    : 'Pipo replies within 24h windows; sending manually switches to Human permanently.'}
+                    : 'Pipo replies within 24h windows when enabled; sending manually switches to Human permanently.'}
                 </p>
               </div>
             )}
@@ -611,9 +651,18 @@ export function WeddingFamilyDrawer({
                 disabled={busy || isReadOnly}
                 data-wedding-mutating="true"
                 onClick={() => void handleSaveNotes()}
-                className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                {busy ? 'Saving' : 'Save Desk Notes'}
+                {(deskTag !== (thread.deskTag || '') || notes !== (thread.notes || '')) && !busy && (
+                  <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-300" />
+                )}
+                <span>
+                  {busy
+                    ? 'Saving'
+                    : deskTag !== (thread.deskTag || '') || notes !== (thread.notes || '')
+                    ? 'Save Unsaved Notes'
+                    : 'Save Desk Notes'}
+                </span>
               </button>
             </div>
           </>

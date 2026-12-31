@@ -1084,7 +1084,16 @@ export async function submitGuestRsvp(input: {
     }
 
     if (input.mode !== 'preserve') {
-      recomputeHouseholdRsvpStatusFromMembers(household);
+      const hasAnyMemberCeremonies = (household.members || []).some(
+        (m: any) =>
+          (Array.isArray(m?.ceremonyRsvps) && m.ceremonyRsvps.length > 0) ||
+          (Array.isArray(m?.invitedCeremonyIds) && m.invitedCeremonyIds.length > 0)
+      );
+      if (hasAnyMemberCeremonies) {
+        recomputeHouseholdRsvpStatusFromMembers(household);
+      } else {
+        household.rsvpStatus = input.mode === 'attending' ? 'confirmed' : household.rsvpStatus;
+      }
       household.rsvpSource = input.source || 'portal';
     }
   }

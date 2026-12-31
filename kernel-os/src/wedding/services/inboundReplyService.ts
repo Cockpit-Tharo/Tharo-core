@@ -592,6 +592,8 @@ export async function processWeddingInboundWebhook(payload: any) {
         {
           $set: {
             deliveryStatus: ev.status,
+            ...(ev.status === 'delivered' ? { deliveredAt: ev.timestamp || new Date() } : {}),
+            ...(ev.status === 'read' ? { readAt: ev.timestamp || new Date() } : {}),
             ...(ev.status === 'failed' ? { status: 'failed' } : {}),
             ...(ev.errorReason ? { lastError: ev.errorReason } : {}),
           },
@@ -606,6 +608,7 @@ export async function processWeddingInboundWebhook(payload: any) {
           audience: 'planner',
           data: {
             jobId: String(updatedJob._id),
+            wamid: updatedJob.wamid,
             householdId: updatedJob.householdId ? String(updatedJob.householdId) : null,
             deliveryStatus: ev.status,
           },
@@ -989,6 +992,22 @@ export async function processWeddingInboundWebhook(payload: any) {
     const replyType = ev.messageType || 'other';
     const whatsappOpenLink = `https://wa.me/${fromPhoneE164.replace('+', '')}`;
 
+    // If guest reacted with an emoji to an existing message, persist `guestReaction` on the target
+    // message and mark reaction entry dismissed so timelines don't render blank reaction rows.
+    if (replyType === 'reaction' && ev.contextWamid) {
+      const reactionEmoji = String(ev.textBody || '').trim();
+      await Promise.all([
+        MessageJob.updateOne(
+          { agencyId: resolvedAgencyId, wamid: ev.contextWamid },
+          { $set: { guestReaction: reactionEmoji } }
+        ),
+        InboundReply.updateOne(
+          { agencyId: resolvedAgencyId, wamid: ev.contextWamid },
+          { $set: { guestReaction: reactionEmoji } }
+        ),
+      ]);
+    }
+
     const replyDoc = await InboundReply.create({
       agencyId: resolvedAgencyId,
       weddingId: resolvedWeddingId,
@@ -1010,14 +1029,25 @@ export async function processWeddingInboundWebhook(payload: any) {
             },
           }
         : {}),
+      ...(ev.mediaMeta?.mediaId
+        ? {
+            mediaMeta: {
+              mediaId: ev.mediaMeta.mediaId,
+              mimeType: ev.mediaMeta.mimeType,
+              fileName: ev.mediaMeta.fileName,
+              sha256: ev.mediaMeta.sha256,
+              expiresAt: new Date((ev.timestamp ? ev.timestamp.getTime() : Date.now()) + 14 * 24 * 60 * 60 * 1000),
+            },
+          }
+        : {}),
       whatsappOpenLink,
       needsWeddingTag,
       isUnlinkedNumber,
-      reviewStatus: 'unreviewed',
+      reviewStatus: replyType === 'reaction' ? 'dismissed' : 'unreviewed',
       receivedAt: ev.timestamp,
     });
 
-    // Update Household summary smart buckets cleanly (agency & wedding scoped)
+    // Update Household summary smart buckets cleanly & auto-wake snoozed threads on inbound guest reply
     if (resolvedHouseholdId && (replyType === 'audio' || replyType === 'text')) {
       await Household.updateOne(
         {
@@ -1031,10 +1061,11 @@ export async function processWeddingInboundWebhook(payload: any) {
             latestReplyType: replyType,
             hasUnreviewedReply: true,
             lastInboundAt: ev.timestamp,
+            chatSnoozedUntil: null,
           },
         }
       );
-    } else if (resolvedHouseholdId && (replyType === 'image' || replyType === 'document')) {
+    } else if (resolvedHouseholdId && (replyType === 'image' || replyType === 'video' || replyType === 'document')) {
       // Keep replyChannels/latestReplyType strictly 'audio' | 'text', while still
       // marking unread & refreshing lastInboundAt so 24h Meta window stays open in Chats.
       await Household.updateOne(
@@ -1047,6 +1078,21 @@ export async function processWeddingInboundWebhook(payload: any) {
           $set: {
             hasUnreviewedReply: true,
             lastInboundAt: ev.timestamp,
+            chatSnoozedUntil: null,
+          },
+        }
+      );
+    } else if (resolvedHouseholdId && replyType === 'reaction') {
+      await Household.updateOne(
+        {
+          _id: resolvedHouseholdId,
+          agencyId: resolvedAgencyId,
+          ...(resolvedWeddingId ? { weddingId: resolvedWeddingId } : {}),
+        },
+        {
+          $set: {
+            lastInboundAt: ev.timestamp,
+            chatSnoozedUntil: null,
           },
         }
       );

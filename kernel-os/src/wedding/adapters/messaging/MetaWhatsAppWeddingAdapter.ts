@@ -307,3 +307,94 @@ export async function downloadNonAudioMetaMediaBuffer(input: {
     mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
   };
 }
+
+const DEFAULT_CHAT_MEDIA_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Fetches inbound WhatsApp Cloud API media (voice note, image, video, or document) for planner
+ * inline playback / download within WhatsApp's ~14-day media retention window.
+ * Kept strictly separate from `downloadNonAudioMetaMediaBuffer` so AI OCR continues to forbid audio.
+ */
+export async function fetchWeddingChatMediaFromMeta(input: {
+  mediaId: string;
+  accessToken: string;
+  maxBytes?: number;
+}): Promise<{ buffer: Buffer; mimeType: string; fileSize: number }> {
+  const maxBytes = Math.min(input.maxBytes || DEFAULT_CHAT_MEDIA_MAX_BYTES, DEFAULT_CHAT_MEDIA_MAX_BYTES);
+  const resolvedToken = decryptSecret(input.accessToken);
+  if (!input.mediaId || !resolvedToken) {
+    const err: any = new Error('Live WhatsApp access token or media ID is unavailable.');
+    err.status = 400;
+    throw err;
+  }
+
+  let metaRes: any;
+  try {
+    metaRes = await axios.get(`${getWeddingMetaGraphBaseUrl()}/${encodeURIComponent(input.mediaId)}`, {
+      headers: { Authorization: `Bearer ${resolvedToken}` },
+      timeout: 12000,
+    });
+  } catch (err: any) {
+    const st = err?.response?.status;
+    if (st === 404 || st === 410) {
+      const expiredErr: any = new Error(
+        'This media is no longer available on WhatsApp (WhatsApp stores media for ~14 days).'
+      );
+      expiredErr.status = 410;
+      expiredErr.code = 'WHATSAPP_MEDIA_EXPIRED';
+      throw expiredErr;
+    }
+    throw err;
+  }
+
+  const mimeType = String(metaRes.data?.mime_type || 'application/octet-stream').trim().toLowerCase();
+  const declaredSize = Number(metaRes.data?.file_size || 0);
+  if (declaredSize > maxBytes) {
+    const err: any = new Error('Media file exceeds the 25 MB download limit.');
+    err.status = 413;
+    throw err;
+  }
+
+  const mediaUrl = String(metaRes.data?.url || '').trim();
+  if (!mediaUrl.startsWith('https://')) {
+    const err: any = new Error('Invalid Meta media download URL.');
+    err.status = 502;
+    throw err;
+  }
+
+  let binRes: any;
+  try {
+    binRes = await axios.get(mediaUrl, {
+      headers: { Authorization: `Bearer ${resolvedToken}` },
+      responseType: 'arraybuffer',
+      maxContentLength: maxBytes,
+      maxBodyLength: maxBytes,
+      timeout: 25000,
+    });
+  } catch (err: any) {
+    const st = err?.response?.status;
+    if (st === 404 || st === 410) {
+      const expiredErr: any = new Error(
+        'This media has expired from WhatsApp servers (stored for ~14 days).'
+      );
+      expiredErr.status = 410;
+      expiredErr.code = 'WHATSAPP_MEDIA_EXPIRED';
+      throw expiredErr;
+    }
+    throw err;
+  }
+
+  const buffer = Buffer.from(binRes.data);
+  if (buffer.length > maxBytes) {
+    buffer.fill(0);
+    const err: any = new Error('Downloaded media exceeds 25 MB limit.');
+    err.status = 413;
+    throw err;
+  }
+
+  return {
+    buffer,
+    mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+    fileSize: buffer.length,
+  };
+}

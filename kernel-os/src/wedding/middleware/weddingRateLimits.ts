@@ -90,3 +90,14 @@ export const weddingPublicPortalLimiter = rateLimit({
     code: 'PORTAL_RATE_LIMITED',
   },
 });
+
+export const weddingChatAiDraftLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: () => resolveOtpRateMax(20, 300),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many AI draft requests. Please wait a minute before retrying.',
+    code: 'WEDDING_AI_DRAFT_RATE_LIMITED',
+  },
+});
