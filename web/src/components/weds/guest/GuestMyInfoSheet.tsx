@@ -1445,10 +1445,10 @@ export function GuestMyInfoSheet({
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[color:var(--wed-muted-ink)] pt-1 weds-tabular">
                   <span className="inline-flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 shrink-0" />
-                    {t('label_checkin_colon')}: {checkInDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckInHour ?? 14)})
+                    {t('label_checkin_colon')}: {checkInDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckInHour ?? 14, wedding?.rsvpConfig?.hotelCheckInMinute ?? 0)})
                   </span>
                   <span>
-                    {t('label_checkout_colon')}: {checkOutDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckOutHour ?? 11)})
+                    {t('label_checkout_colon')}: {checkOutDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckOutHour ?? 11, wedding?.rsvpConfig?.hotelCheckOutMinute ?? 0)})
                   </span>
                 </div>
               </div>
@@ -1459,7 +1459,7 @@ export function GuestMyInfoSheet({
                 </p>
                 <p className="text-xs text-[color:var(--wed-muted-ink)] leading-relaxed">
                   {t('msg_room_unlocks_prefix')} ({checkInDateLabel} ·{' '}
-                  {formatHour12(wedding?.rsvpConfig?.hotelCheckInHour ?? 14)}).
+                  {formatHour12(wedding?.rsvpConfig?.hotelCheckInHour ?? 14, wedding?.rsvpConfig?.hotelCheckInMinute ?? 0)}).
                 </p>
               </div>
             )}

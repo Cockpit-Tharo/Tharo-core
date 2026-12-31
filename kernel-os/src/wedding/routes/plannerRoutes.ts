@@ -255,12 +255,22 @@ import { generateUrlToken } from '../utils/cryptoUtils';
 import { normalizeToE164 } from '../utils/phoneUtils';
 import {
   buildDefaultRsvpConfig,
-  buildStarterInviteTiersFromCeremonies,
+  buildStarterFunctionGroupsFromCeremonies,
   CEREMONY_TEMPLATES_BY_COMMUNITY,
   CONTINGENCY_SUGGESTION_PRESETS,
   resolveEffectiveRsvpConfigForWedding,
   RSVP_SUGGESTION_PRESETS,
 } from '../data/rsvpSuggestionRegistry';
+import {
+  findWeddingFunctionGroupById,
+  isFunctionGroupHeroOverride,
+  normalizeGuestOriginInput,
+  readAgencyDefaultFunctionGroups,
+  readHouseholdFunctionGroupId,
+  readSuggestedFunctionGroupId,
+  readWeddingFunctionGroups,
+  sanitizeHeroOverrideTargetType,
+} from '../utils/functionGroups';
 
 const BASIC_DRESS_COLOR_MAP: Record<string, { label: string; hex: string }> = {
   maroon: { label: 'Maroon', hex: '#7F1D1D' },
@@ -497,8 +507,19 @@ async function serializeAgencyForClient(agency: any) {
         hasToken: Boolean(p.accessToken),
       }))
     : [];
+  const safeCatalogs = obj.catalogs
+    ? {
+        dietaryOptions: Array.isArray(obj.catalogs.dietaryOptions) ? obj.catalogs.dietaryOptions : [],
+        beverageOptions: Array.isArray(obj.catalogs.beverageOptions) ? obj.catalogs.beverageOptions : [],
+        defaultFunctionGroups: readAgencyDefaultFunctionGroups(obj),
+        rsvpQuestionPresets: Array.isArray(obj.catalogs.rsvpQuestionPresets)
+          ? obj.catalogs.rsvpQuestionPresets
+          : [],
+      }
+    : undefined;
   return {
     ...obj,
+    ...(safeCatalogs ? { catalogs: safeCatalogs } : {}),
     wabaConfig: safeWabaConfig,
     wabaPool: safeWabaPool,
     ...(brandLogoSignedUrl ? { brandLogoSignedUrl } : {}),
@@ -688,6 +709,7 @@ router.get('/weddings/:weddingId', async (req: Request, res: Response) => {
     return res.json({
       wedding: {
         ...wedding.toObject(),
+        functionGroups: readWeddingFunctionGroups(wedding),
         myAccess: access,
       },
     });
@@ -980,9 +1002,10 @@ router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Resp
       const cur = agency.catalogs || {
         dietaryOptions: [],
         beverageOptions: [],
-        defaultInviteTiers: [],
+        defaultFunctionGroups: [],
         rsvpQuestionPresets: [],
       };
+      const currentDefaultGroups = readAgencyDefaultFunctionGroups(agency);
       const cat = body.catalogs;
       const slugKey = (label: string, idx: number) =>
         label
@@ -991,6 +1014,11 @@ router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Resp
           .replace(/^_+|_+$/g, '')
           .slice(0, 40) || `item_${idx + 1}`;
       const validScopes = new Set(['individual', 'couple', 'sahparivar', 'named_only']);
+      const rawDefaultGroups = Array.isArray(cat.defaultFunctionGroups)
+        ? cat.defaultFunctionGroups
+        : Array.isArray(cat.defaultInviteTiers)
+        ? cat.defaultInviteTiers
+        : null;
       agency.catalogs = {
         dietaryOptions: Array.isArray(cat.dietaryOptions)
           ? cat.dietaryOptions
@@ -1022,8 +1050,8 @@ router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Resp
               })
               .filter(Boolean)
           : cur.beverageOptions,
-        defaultInviteTiers: Array.isArray(cat.defaultInviteTiers)
-          ? cat.defaultInviteTiers
+        defaultFunctionGroups: rawDefaultGroups
+          ? rawDefaultGroups
               .slice(0, 20)
               .map((t: any, idx: number) => {
                 const label = String(t?.label || '').trim().slice(0, 80);
@@ -1032,7 +1060,7 @@ router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Resp
                   ? String(t.defaultInviteScope)
                   : 'sahparivar';
                 return {
-                  tierId: String(t?.tierId || '').trim() || `tier_${slugKey(label, idx)}`,
+                  groupId: String(t?.groupId || t?.tierId || '').trim() || `fg_${slugKey(label, idx)}`,
                   label,
                   description: t?.description ? String(t.description).trim().slice(0, 180) : undefined,
                   defaultInviteScope: scope as any,
@@ -1045,7 +1073,8 @@ router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Resp
                 };
               })
               .filter(Boolean)
-          : cur.defaultInviteTiers,
+          : currentDefaultGroups,
+        defaultInviteTiers: undefined,
         rsvpQuestionPresets: Array.isArray(cat.rsvpQuestionPresets)
           ? cat.rsvpQuestionPresets
               .slice(0, 25)
@@ -1919,8 +1948,8 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
           };
         })
       );
-      const starterTiers = buildStarterInviteTiersFromCeremonies(insertedCeremonies as any[]);
-      await getWeddingModelDef().updateOne({ _id: wedding._id }, { $set: { inviteTiers: starterTiers } });
+      const starterGroups = buildStarterFunctionGroupsFromCeremonies(insertedCeremonies as any[]);
+      await getWeddingModelDef().updateOne({ _id: wedding._id }, { $set: { functionGroups: starterGroups } });
     }
 
     if (cleanLeadPartnerPhone || cleanLeadPartnerName) {
@@ -2564,10 +2593,12 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
     };
 
     const effectiveRsvpConfig = resolveEffectiveRsvpConfigForWedding(wedding);
-    const effectiveInviteTiers =
-      wedding.inviteTiers && wedding.inviteTiers.length > 0
-        ? wedding.inviteTiers
-        : buildStarterInviteTiersFromCeremonies(ceremonies);
+    const existingFunctionGroups = readWeddingFunctionGroups(wedding);
+    const hasConfiguredFunctionGroups = Boolean((wedding as any).rsvpConfig?.functionGroupsConfigured);
+    const effectiveFunctionGroups =
+      existingFunctionGroups.length > 0 || hasConfiguredFunctionGroups
+        ? existingFunctionGroups
+        : buildStarterFunctionGroupsFromCeremonies(ceremonies);
     const [signedThemeArtwork, signedCoupleStory, signedRoyalHaveliMedia, ceremonyMediaMap] =
       await Promise.all([
         resolveSignedThemeArtworkUrls(wedding),
@@ -2618,7 +2649,7 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
         wabaAddonUnlocked: Boolean((wedding as any).wabaAddonUnlocked),
         guestCapBoost: Number((wedding as any).guestCapBoost || 0),
         rsvpConfig: effectiveRsvpConfig,
-        inviteTiers: effectiveInviteTiers,
+        functionGroups: effectiveFunctionGroups,
         ...signedThemeArtwork,
         coupleStory: signedCoupleStory,
         royalHaveliMedia: signedRoyalHaveliMedia,
@@ -3552,7 +3583,7 @@ router.get('/weddings/:weddingId/groups', async (req: Request, res: Response) =>
       getHouseholdModel()
         .find({ weddingId: wedding._id })
         .select(
-          '_id side rsvpStatus primaryPhoneE164 members.phoneE164 members.invitedCeremonyIds replyChannels hasUnreviewedReply customTags lastInboundAt'
+          '_id side rsvpStatus functionGroupId inviteTierId primaryPhoneE164 members.phoneE164 members.invitedCeremonyIds replyChannels hasUnreviewedReply customTags lastInboundAt'
         )
         .lean(),
     ]);
@@ -3593,6 +3624,15 @@ router.get('/weddings/:weddingId/groups', async (req: Request, res: Response) =>
           }
           if (f.within24hWindow) {
             if (!hh.lastInboundAt || new Date(hh.lastInboundAt).getTime() < cutoff24hMs) return false;
+          }
+          const fgFilter = String(f.functionGroupId || f.inviteTierId || '').trim();
+          if (fgFilter) {
+            const hhFg = readHouseholdFunctionGroupId(hh);
+            if (fgFilter === '__unassigned__') {
+              if (hhFg) return false;
+            } else if (hhFg !== fgFilter) {
+              return false;
+            }
           }
           return true;
         });
@@ -4647,11 +4687,16 @@ router.delete('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request
       ),
     ]);
     let weddingDirty = false;
-    if (Array.isArray(wedding.inviteTiers) && wedding.inviteTiers.length > 0) {
-      wedding.inviteTiers = wedding.inviteTiers.map((t) => ({
+    const currentGroups = readWeddingFunctionGroups(wedding);
+    if (currentGroups.length > 0) {
+      wedding.functionGroups = currentGroups.map((t) => ({
         ...t,
-        ceremonyIds: (t.ceremonyIds || []).filter((id) => String(id) !== String(cidObj)),
+        ceremonyIds: (t.ceremonyIds || [])
+          .filter((id) => String(id) !== String(cidObj))
+          .map((id) => new Types.ObjectId(String(id))),
       }));
+      wedding.inviteTiers = undefined;
+      wedding.markModified('functionGroups');
       weddingDirty = true;
     }
     if (wedding.activeCeremonyId && String(wedding.activeCeremonyId) === String(cidObj)) {
@@ -4802,36 +4847,149 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
   try {
     const wedding = await loadPlannerScopedWedding(req);
     const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id }).lean();
+    let didConfigureFunctionGroups = Boolean((wedding as any).rsvpConfig?.functionGroupsConfigured);
+    let touchedHouseholdCascade = false;
 
-    if (Array.isArray(req.body?.inviteTiers)) {
+    const rawFunctionGroups = Array.isArray(req.body?.functionGroups)
+      ? req.body.functionGroups
+      : Array.isArray(req.body?.inviteTiers)
+      ? req.body.inviteTiers
+      : null;
+
+    if (rawFunctionGroups !== null) {
+      const prevGroups = readWeddingFunctionGroups(wedding);
       const validCeremonySet = new Set(ceremonies.map((c) => String(c._id)));
-      wedding.inviteTiers = req.body.inviteTiers.map((t: any, idx: number) => {
-        const scope = ['individual', 'couple', 'sahparivar', 'named_only'].includes(t.defaultInviteScope)
-          ? t.defaultInviteScope
-          : 'sahparivar';
-        const cap =
-          scope === 'individual'
-            ? 1
-            : scope === 'couple'
-            ? 2
-            : Math.max(1, Math.min(30, Number(t.defaultSeatCap || 4)));
-        return {
-          tierId: String(t.tierId || `tier_${idx + 1}`).trim(),
-          label: String(t.label || `Invite Tier ${idx + 1}`).trim(),
-          description: t.description ? String(t.description).trim() : '',
-          ceremonyIds: (Array.isArray(t.ceremonyIds) ? t.ceremonyIds : [])
-            .filter((cid: string) => validCeremonySet.has(String(cid)))
-            .map((cid: string) => new Types.ObjectId(String(cid))),
-          defaultInviteScope: scope,
-          defaultSeatCap: cap,
-          questionVisibility: {
-            showStayNeeded: t.questionVisibility?.showStayNeeded !== false,
-            showTravelArrival: t.questionVisibility?.showTravelArrival !== false,
-            showAccessibility: t.questionVisibility?.showAccessibility !== false,
-          },
-          sortOrder: Number(t.sortOrder ?? idx + 1),
-        };
-      });
+      const seenGroupIds = new Set<string>();
+      const nextGroups = rawFunctionGroups
+        .map((t: any, idx: number) => {
+          const groupId = String(t?.groupId || t?.tierId || `fg_${idx + 1}`).trim();
+          if (!groupId || seenGroupIds.has(groupId)) return null;
+          seenGroupIds.add(groupId);
+          const scope = ['individual', 'couple', 'sahparivar', 'named_only'].includes(t?.defaultInviteScope)
+            ? t.defaultInviteScope
+            : 'sahparivar';
+          const cap =
+            scope === 'individual'
+              ? 1
+              : scope === 'couple'
+              ? 2
+              : Math.max(1, Math.min(30, Number(t?.defaultSeatCap || 4)));
+          const dedupedCerIds: string[] = Array.from(
+            new Set(
+              (Array.isArray(t?.ceremonyIds) ? t.ceremonyIds : [])
+                .map((cid: any) => String(cid || '').trim())
+                .filter((cid: string) => validCeremonySet.has(cid))
+            )
+          );
+          return {
+            groupId,
+            label: String(t?.label || `Function Group ${idx + 1}`).trim(),
+            description: t?.description ? String(t.description).trim() : '',
+            ceremonyIds: dedupedCerIds.map((cid: string) => new Types.ObjectId(cid)),
+            defaultInviteScope: scope,
+            defaultSeatCap: cap,
+            questionVisibility: {
+              showStayNeeded: t?.questionVisibility?.showStayNeeded !== false,
+              showTravelArrival: t?.questionVisibility?.showTravelArrival !== false,
+              showAccessibility: t?.questionVisibility?.showAccessibility !== false,
+            },
+            sortOrder: Number(t?.sortOrder ?? idx + 1),
+          };
+        })
+        .filter((x: any): x is NonNullable<typeof x> => x !== null);
+
+      wedding.functionGroups = nextGroups as any;
+      wedding.inviteTiers = undefined;
+      wedding.markModified('functionGroups');
+      didConfigureFunctionGroups = true;
+
+      const prevById = new Map(prevGroups.map((g) => [g.groupId, g]));
+      const nextById = new Map(nextGroups.map((g: any) => [String(g.groupId), g]));
+
+      // Cascade 1: When a Function Group's ceremonyIds change, sync linked households atomically
+      for (const ng of nextGroups) {
+        const pg = prevById.get(ng.groupId);
+        if (!pg) continue;
+        const prevSorted = [...pg.ceremonyIds].sort().join(',');
+        const nextSorted = ng.ceremonyIds.map((cid: Types.ObjectId) => String(cid)).sort().join(',');
+        if (prevSorted !== nextSorted) {
+          const linkedHouseholds = await getHouseholdModel().find({
+            agencyId: wedding.agencyId,
+            weddingId: wedding._id,
+            $or: [
+              { functionGroupId: ng.groupId },
+              { functionGroupId: { $in: [null, ''] }, inviteTierId: ng.groupId },
+              { functionGroupId: { $exists: false }, inviteTierId: ng.groupId },
+            ],
+          });
+          const nextCerSet = new Set(ng.ceremonyIds.map((cid: Types.ObjectId) => String(cid)));
+          for (const hh of linkedHouseholds) {
+            for (const m of hh.members) {
+              const prevStatusMap = new Map(
+                (m.ceremonyRsvps || []).map((r: any) => [String(r.ceremonyId), r.status])
+              );
+              m.invitedCeremonyIds = [...ng.ceremonyIds];
+              m.ceremonyRsvps = ng.ceremonyIds
+                .map((cid: Types.ObjectId) => ({
+                  ceremonyId: cid,
+                  status: (prevStatusMap.get(String(cid)) || 'pending') as any,
+                }))
+                .filter((r: any) => nextCerSet.has(String(r.ceremonyId)));
+            }
+            hh.functionGroupId = ng.groupId;
+            hh.inviteTierId = undefined;
+            await recomputeHouseholdRsvpStatusFromMembers(hh);
+            await hh.save();
+            touchedHouseholdCascade = true;
+          }
+        }
+      }
+
+      // Cascade 2: When Function Groups are deleted, unassign households cleanly (keeping ceremonies),
+      // prune orphaned hero overrides, and clear stale Smart Group / Automation filter references.
+      const deletedGroupIds = prevGroups
+        .map((g) => g.groupId)
+        .filter((gid) => !nextById.has(gid));
+      if (deletedGroupIds.length > 0) {
+        const deletedSet = new Set(deletedGroupIds);
+        await Promise.all([
+          getHouseholdModel().updateMany(
+            {
+              agencyId: wedding.agencyId,
+              weddingId: wedding._id,
+              $or: [
+                { functionGroupId: { $in: deletedGroupIds } },
+                { inviteTierId: { $in: deletedGroupIds } },
+              ],
+            },
+            { $unset: { functionGroupId: '', inviteTierId: '' } }
+          ),
+          getGuestGroupModel().updateMany(
+            {
+              weddingId: wedding._id,
+              $or: [
+                { 'filterCriteria.functionGroupId': { $in: deletedGroupIds } },
+                { 'filterCriteria.inviteTierId': { $in: deletedGroupIds } },
+              ],
+            },
+            { $unset: { 'filterCriteria.functionGroupId': '', 'filterCriteria.inviteTierId': '' } }
+          ),
+          getWeddingAutomationRuleModel().updateMany(
+            { weddingId: wedding._id, 'audienceFilter.functionGroupId': { $in: deletedGroupIds } },
+            { $set: { 'audienceFilter.functionGroupId': '' } }
+          ),
+        ]);
+        if (Array.isArray(wedding.inviteHeroOverrides) && wedding.inviteHeroOverrides.length > 0) {
+          const keptOverrides = wedding.inviteHeroOverrides.filter(
+            (ov: any) => !(isFunctionGroupHeroOverride(ov) && deletedSet.has(String(ov?.targetId || '')))
+          );
+          if (keptOverrides.length !== wedding.inviteHeroOverrides.length) {
+            wedding.inviteHeroOverrides = keptOverrides as any;
+            wedding.markModified('inviteHeroOverrides');
+          }
+        }
+        touchedHouseholdCascade = true;
+      }
     }
 
     if (req.body?.rsvpConfig && typeof req.body.rsvpConfig === 'object') {
@@ -5038,6 +5196,28 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
         .filter(Boolean) as any;
     }
 
+    const structuredDeskCategoryById: Record<string, string> = {
+      desk_hotel: 'hotel_desk',
+      hd_hotel_desk: 'hotel_desk',
+      desk_transport: 'transport',
+      hd_transport: 'transport',
+      desk_medical: 'medical_wheelchair',
+      hd_medical: 'medical_wheelchair',
+      desk_concierge: 'planner_desk',
+      hd_planner: 'planner_desk',
+    };
+    const canonicalDeskIdForRaw: Record<string, string> = {
+      desk_hotel: 'hd_hotel_desk',
+      hd_hotel_desk: 'hd_hotel_desk',
+      desk_transport: 'hd_transport',
+      hd_transport: 'hd_transport',
+      desk_medical: 'hd_medical',
+      hd_medical: 'hd_medical',
+      desk_concierge: 'hd_planner',
+      hd_planner: 'hd_planner',
+    };
+
+    let sanitizedContactsFromBody: any[] | null = null;
     if (Array.isArray(req.body?.helpdeskContacts)) {
       const validCats = new Set([
         'medical_wheelchair',
@@ -5046,48 +5226,77 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
         'planner_desk',
         'emergency',
       ]);
-      const sanitizedContacts = req.body.helpdeskContacts
+      sanitizedContactsFromBody = req.body.helpdeskContacts
         .slice(0, 20)
         .map((c: any, idx: number) => {
-          const phone = normalizeToE164(String(c.phoneE164 || c.phone || ''), 'IN');
+          const phone = normalizeToE164(String(c?.phoneE164 || c?.phone || c?.whatsapp || ''), 'IN');
           if (!phone) return null;
+          const rawId = String(c?.contactId || c?.id || '').trim();
+          const normalizedId = canonicalDeskIdForRaw[rawId] || rawId || `hd_${idx + 1}_${Date.now()}`;
+          const inferredCat = structuredDeskCategoryById[rawId] || structuredDeskCategoryById[normalizedId];
+          const contactName = String(c?.contactName || c?.name || c?.label || 'Hospitality Desk')
+            .trim()
+            .slice(0, 80);
           return {
-            contactId: String(c.contactId || `hd_${idx + 1}_${Date.now()}`).trim(),
-            category: validCats.has(String(c.category)) ? String(c.category) : 'hotel_desk',
-            label: String(c.label || 'Hospitality Desk').trim().slice(0, 80),
-            contactName: String(c.contactName || 'Wedding Helpdesk').trim().slice(0, 80),
+            contactId: normalizedId,
+            category: inferredCat || (validCats.has(String(c?.category)) ? String(c.category) : 'hotel_desk'),
+            label: String(c?.label || 'Hospitality Desk').trim().slice(0, 80),
+            contactName,
             phoneE164: phone,
-            deskLocation: c.deskLocation ? String(c.deskLocation).trim().slice(0, 120) : undefined,
-            notes: c.notes ? String(c.notes).trim().slice(0, 240) : undefined,
+            deskLocation: c?.deskLocation ? String(c.deskLocation).trim().slice(0, 120) : undefined,
+            notes: c?.notes ? String(c.notes).trim().slice(0, 240) : undefined,
           };
         })
         .filter(Boolean);
-      wedding.helpdeskContacts = sanitizedContacts as any;
-      const primaryDesk =
-        sanitizedContacts.find((c: any) => c.category === 'hotel_desk') ||
-        sanitizedContacts.find((c: any) => c.category === 'planner_desk') ||
-        sanitizedContacts[0];
-      wedding.hospitalityDeskPhoneE164 = primaryDesk ? (primaryDesk as any).phoneE164 : undefined;
     }
 
     if (req.body?.hospitalityDirectory !== undefined) {
       const cleanDir = normalizeHospitalityDirectoryInput(req.body.hospitalityDirectory);
       wedding.hospitalityDirectory = cleanDir;
       wedding.markModified('hospitalityDirectory');
-      const synced = buildHelpdeskContactsFromDirectory(cleanDir, wedding.venueName, wedding.leadPartnerName);
-      if (!Array.isArray(req.body?.helpdeskContacts)) {
-        const dirIds = new Set(['hd_hotel_desk', 'hd_transport', 'hd_medical', 'hd_planner']);
-        const customEntries = (wedding.helpdeskContacts || []).filter(
-          (c: any) => !dirIds.has(String(c?.contactId || ''))
-        );
-        wedding.helpdeskContacts = [...synced, ...customEntries] as any;
+      const baseSynced = buildHelpdeskContactsFromDirectory(
+        cleanDir,
+        wedding.venueName,
+        wedding.leadPartnerName
+      );
+      const overrideByDeskId = new Map<string, any>();
+      if (sanitizedContactsFromBody) {
+        for (const c of sanitizedContactsFromBody) {
+          if (structuredDeskCategoryById[c.contactId]) {
+            overrideByDeskId.set(c.contactId, c);
+          }
+        }
       }
+      const enrichedSynced = baseSynced.map((desk: any) => {
+        const ov = overrideByDeskId.get(desk.contactId);
+        return ov
+          ? {
+              ...desk,
+              label: ov.label || desk.label,
+              contactName: ov.contactName || desk.contactName,
+              ...(ov.deskLocation ? { deskLocation: ov.deskLocation } : {}),
+              ...(ov.notes ? { notes: ov.notes } : {}),
+            }
+          : desk;
+      });
+      const sourceForCustom = sanitizedContactsFromBody || wedding.helpdeskContacts || [];
+      const customEntries = sourceForCustom.filter(
+        (c: any) => !structuredDeskCategoryById[String(c?.contactId || c?.id || '').trim()]
+      );
+      wedding.helpdeskContacts = [...enrichedSynced, ...customEntries] as any;
       const nextPrimaryPhone =
         cleanDir?.hotelDeskPhone ||
         cleanDir?.plannerConciergePhone ||
         (wedding.helpdeskContacts?.[0] as any)?.phoneE164 ||
         undefined;
       wedding.hospitalityDeskPhoneE164 = nextPrimaryPhone;
+    } else if (sanitizedContactsFromBody !== null) {
+      wedding.helpdeskContacts = sanitizedContactsFromBody as any;
+      const primaryDesk =
+        sanitizedContactsFromBody.find((c: any) => c.category === 'hotel_desk') ||
+        sanitizedContactsFromBody.find((c: any) => c.category === 'planner_desk') ||
+        sanitizedContactsFromBody[0];
+      wedding.hospitalityDeskPhoneE164 = primaryDesk ? (primaryDesk as any).phoneE164 : undefined;
     }
 
     if (req.body?.allowCrewWatermarkedIdView !== undefined) {
@@ -5111,9 +5320,25 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
     if (req.body?.venueTimezone && typeof req.body.venueTimezone === 'string') {
       wedding.venueTimezone = req.body.venueTimezone.trim() || 'Asia/Kolkata';
     }
+    if (didConfigureFunctionGroups) {
+      (wedding as any).rsvpConfig = {
+        ...(wedding.rsvpConfig || {}),
+        functionGroupsConfigured: true,
+      };
+      wedding.markModified('rsvpConfig');
+    }
 
     await wedding.save();
     await cacheDel(`wed:slug:${wedding.subdomainSlug}`);
+    if (touchedHouseholdCascade) {
+      await emitWeddingDomainEvent({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        eventName: 'household.updated',
+        audience: 'all',
+        data: { action: 'function_group_cascade' },
+      }).catch(() => null);
+    }
     if (req.body?.rsvpConfig) {
       await Promise.all([
         syncWeddingAutomatedReminders({
@@ -5126,7 +5351,7 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
     return res.json({
       wedding: {
         _id: wedding._id,
-        inviteTiers: wedding.inviteTiers || [],
+        functionGroups: readWeddingFunctionGroups(wedding),
         weddingGuideItems: wedding.weddingGuideItems || [],
         hospitalityDirectory: wedding.hospitalityDirectory || null,
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
@@ -5159,6 +5384,7 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       primaryPhoneE164: rawPhone,
       primaryEmail,
       side = 'bride',
+      functionGroupId,
       inviteTierId,
       inviteScope = 'sahparivar',
       invitedSeatCap = 6,
@@ -5188,15 +5414,19 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       return res.status(400).json({ error: 'Household or guest name is required.' });
     }
 
-    const matchedTier = inviteTierId
-      ? (wedding.inviteTiers || []).find((t) => t.tierId === inviteTierId)
+    const requestedGroupId = String(functionGroupId ?? inviteTierId ?? '').trim();
+    const matchedGroup = requestedGroupId
+      ? findWeddingFunctionGroupById(wedding, requestedGroupId)
       : null;
+    if (requestedGroupId && !matchedGroup) {
+      return res.status(400).json({ error: 'Selected Function Group does not belong to this wedding.' });
+    }
 
     const resolvedCeremonyIds =
       Array.isArray(bodyCeremonyIds) && bodyCeremonyIds.length > 0
         ? bodyCeremonyIds.map((id: string) => new Types.ObjectId(String(id)))
-        : matchedTier?.ceremonyIds?.length
-        ? matchedTier.ceremonyIds
+        : matchedGroup?.ceremonyIds?.length
+        ? matchedGroup.ceremonyIds.map((cid) => new Types.ObjectId(cid))
         : ceremonies.map((c) => c._id);
 
     const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding);
@@ -5211,10 +5441,10 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       : [];
     const effectiveScope = isIndividualGuest
       ? 'individual'
-      : matchedTier?.defaultInviteScope || inviteScope;
+      : matchedGroup?.defaultInviteScope || inviteScope;
     const effectiveCap = isIndividualGuest
       ? 1
-      : matchedTier?.defaultSeatCap ?? invitedSeatCap;
+      : matchedGroup?.defaultSeatCap ?? invitedSeatCap;
 
     const Household = getHouseholdModel();
     let familyInviteCode = generateFamilyInviteCode(cleanName);
@@ -5227,6 +5457,7 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
     }
 
     const tokenBase = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10) || 'guest';
+    const normalizedOrigin = normalizeGuestOriginInput(guestOrigin) || 'outstation';
     const household = await Household.create({
       agencyId: wedding.agencyId,
       weddingId: wedding._id,
@@ -5236,7 +5467,7 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       accessToken: `${tokenBase}-${generateUrlToken(8).toLowerCase()}`,
       familyInviteCode,
       momentsViewerCode: generateMomentsViewerCode(cleanName),
-      inviteTierId: matchedTier?.tierId || inviteTierId,
+      ...(matchedGroup ? { functionGroupId: matchedGroup.groupId } : {}),
       inviteScope: effectiveScope,
       invitedSeatCap: effectiveCap,
       maxMembersCap: effectiveCap,
@@ -5244,7 +5475,7 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       customTags: cleanCustomTags,
       notifyAllMemberPhones: Boolean(notifyAllMemberPhones),
       side,
-      guestOrigin: ['local', 'outstation', 'nri'].includes(guestOrigin) ? guestOrigin : 'outstation',
+      guestOrigin: normalizedOrigin,
       ...(songRequest ? { songRequest: String(songRequest).trim().slice(0, 160) } : {}),
       earlyArrivalRequested: Boolean(earlyArrivalRequested),
       lateCheckoutRequested: Boolean(lateCheckoutRequested),
@@ -5332,6 +5563,7 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
     if (!hh) return res.status(404).json({ error: 'Household not found.' });
 
     const {
+      functionGroupId,
       inviteTierId,
       inviteScope,
       invitedSeatCap,
@@ -5343,7 +5575,6 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       guestOrigin,
       needsRoom,
       needsPickup,
-      inviteWave,
       whatsappOptOut,
       sangeetPerformanceOptIn,
       sangeetPerformanceNote,
@@ -5383,15 +5614,15 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       hh.isIndividualGuest = Boolean(isIndividualGuest);
     }
     if (side !== undefined) hh.side = side;
-    if (guestOrigin && ['local', 'outstation', 'nri'].includes(guestOrigin)) hh.guestOrigin = guestOrigin;
+    if (guestOrigin !== undefined) {
+      const normOrigin = normalizeGuestOriginInput(guestOrigin);
+      if (normOrigin) hh.guestOrigin = normOrigin;
+    }
     if (needsRoom && ['unknown', 'yes', 'own_stay', 'not_needed'].includes(needsRoom)) {
       hh.needsRoom = needsRoom;
     }
     if (needsPickup && ['unknown', 'yes', 'self_arranged', 'not_needed'].includes(needsPickup)) {
       hh.needsPickup = needsPickup;
-    }
-    if (inviteWave !== undefined) {
-      hh.inviteWave = String(inviteWave || '').trim().slice(0, 60) || undefined;
     }
     if (whatsappOptOut !== undefined) {
       hh.whatsappOptOut = Boolean(whatsappOptOut);
@@ -5407,24 +5638,33 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
     if (lateCheckoutRequested !== undefined) hh.lateCheckoutRequested = Boolean(lateCheckoutRequested);
     if (customGreetingSuffix !== undefined) hh.customGreetingSuffix = String(customGreetingSuffix).trim();
 
-    if (inviteTierId !== undefined) {
-      hh.inviteTierId = inviteTierId || undefined;
-      const tier = (wedding.inviteTiers || []).find((t) => t.tierId === inviteTierId);
-      if (tier) {
-        hh.inviteScope = inviteScope || tier.defaultInviteScope;
-        const cap = invitedSeatCap ?? tier.defaultSeatCap;
+    const incomingGroupRaw = functionGroupId !== undefined ? functionGroupId : inviteTierId;
+    if (incomingGroupRaw !== undefined) {
+      const nextGroupId = String(incomingGroupRaw || '').trim();
+      if (!nextGroupId) {
+        hh.functionGroupId = undefined;
+        hh.inviteTierId = undefined;
+      } else {
+        const group = findWeddingFunctionGroupById(wedding, nextGroupId);
+        if (!group) {
+          return res.status(400).json({ error: 'Selected Function Group does not belong to this wedding.' });
+        }
+        hh.functionGroupId = group.groupId;
+        hh.inviteTierId = undefined;
+        hh.inviteScope = inviteScope || group.defaultInviteScope;
+        const cap = invitedSeatCap ?? group.defaultSeatCap;
         hh.invitedSeatCap = cap;
         hh.maxMembersCap = cap;
-        const tierCidSet = new Set(tier.ceremonyIds.map(String));
+        const groupCerObjectIds = group.ceremonyIds.map((cid) => new Types.ObjectId(cid));
+        const groupCidSet = new Set(group.ceremonyIds.map(String));
         for (const m of hh.members) {
-          m.invitedCeremonyIds = tier.ceremonyIds;
+          m.invitedCeremonyIds = [...groupCerObjectIds];
           const prevStatusMap = new Map(m.ceremonyRsvps.map((r) => [String(r.ceremonyId), r.status]));
-          m.ceremonyRsvps = tier.ceremonyIds.map((cid) => ({
+          m.ceremonyRsvps = groupCerObjectIds.map((cid) => ({
             ceremonyId: cid,
             status: (prevStatusMap.get(String(cid)) || 'pending') as any,
           }));
-          // Remove stale status entries not in tier
-          m.ceremonyRsvps = m.ceremonyRsvps.filter((r) => tierCidSet.has(String(r.ceremonyId)));
+          m.ceremonyRsvps = m.ceremonyRsvps.filter((r) => groupCidSet.has(String(r.ceremonyId)));
         }
       }
     }
@@ -5674,7 +5914,7 @@ router.post('/weddings/:weddingId/households/:householdId/members', async (req: 
         hh.maxMembersCap = hh.invitedSeatCap;
       } else {
         return res.status(403).json({
-          error: 'Seat limit reached for this invite tier.',
+          error: 'Seat limit reached for this Function Group.',
           code: 'SEAT_LIMIT_REACHED',
         });
       }
@@ -6631,6 +6871,11 @@ router.post('/weddings/:weddingId/crew-passes', async (req: Request, res: Respon
 router.post('/weddings/:weddingId/groups', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
+    const rawFc = req.body.filterCriteria && typeof req.body.filterCriteria === 'object' ? { ...req.body.filterCriteria } : undefined;
+    if (rawFc && (rawFc.functionGroupId || rawFc.inviteTierId)) {
+      rawFc.functionGroupId = String(rawFc.functionGroupId || rawFc.inviteTierId).trim();
+      delete rawFc.inviteTierId;
+    }
     const group = await getGuestGroupModel().create({
       agencyId: req.weddingUser!.agencyId,
       weddingId: req.params.weddingId,
@@ -6639,7 +6884,7 @@ router.post('/weddings/:weddingId/groups', async (req: Request, res: Response) =
       kind: req.body.kind || 'static',
       householdIds: (req.body.householdIds || []).map((id: string) => new Types.ObjectId(id)),
       memberIds: (req.body.memberIds || []).map((id: string) => new Types.ObjectId(id)),
-      filterCriteria: req.body.filterCriteria,
+      filterCriteria: rawFc,
       createdByUserId: req.weddingUser!.userId,
     });
     return res.status(201).json({ group });
@@ -7952,7 +8197,8 @@ router.patch('/weddings/:weddingId/invite-hero', async (req: Request, res: Respo
       const nextOverrides: any[] = [];
       for (let i = 0; i < Math.min(inviteHeroOverrides.length, 30); i++) {
         const ov = inviteHeroOverrides[i];
-        if (!ov || !['guest_group', 'invite_tier'].includes(String(ov.targetType)) || !ov.targetId) continue;
+        const cleanTargetType = sanitizeHeroOverrideTargetType(ov?.targetType);
+        if (!ov || !cleanTargetType || !ov.targetId) continue;
         if (!['video', 'image_carousel'].includes(String(ov.heroMode))) continue;
         let ovVideo: any = null;
         if (ov.heroMode === 'video' && ov.video?.storageKey) {
@@ -7995,7 +8241,7 @@ router.patch('/weddings/:weddingId/invite-hero', async (req: Request, res: Respo
         }
         nextOverrides.push({
           id: String(ov.id || `ov-${i + 1}`).trim().slice(0, 64),
-          targetType: ov.targetType,
+          targetType: cleanTargetType,
           targetId: String(ov.targetId).trim().slice(0, 80),
           priority: Number.isFinite(Number(ov.priority)) ? Number(ov.priority) : 999,
           heroMode: ov.heroMode,
@@ -8040,14 +8286,22 @@ router.post('/weddings/:weddingId/invite-hero/preview-resolve', async (req: Requ
       householdId && Types.ObjectId.isValid(householdId)
         ? await getHouseholdModel().findOne({ _id: householdId, weddingId: wedding._id }).lean()
         : null;
-    const tierId = req.body?.tierId ? String(req.body.tierId).trim() : null;
-    const groupId = req.body?.groupId ? String(req.body.groupId).trim() : null;
+    const functionGroupId = req.body?.functionGroupId
+      ? String(req.body.functionGroupId).trim()
+      : req.body?.tierId
+      ? String(req.body.tierId).trim()
+      : null;
+    const guestGroupId = req.body?.guestGroupId
+      ? String(req.body.guestGroupId).trim()
+      : req.body?.groupId
+      ? String(req.body.groupId).trim()
+      : null;
     const hero = await resolveInviteHeroForHousehold({
       wedding,
       ceremonies: ceremonies as any[],
       household,
-      previewTierId: tierId,
-      previewGroupIds: groupId ? [groupId] : [],
+      previewFunctionGroupId: functionGroupId,
+      previewGroupIds: guestGroupId ? [guestGroupId] : [],
       allowAllCeremonies: !household,
     });
     return res.json({ hero });
@@ -8794,16 +9048,17 @@ router.post('/weddings/:weddingId/guest-requests/:requestId/review', async (req:
     }
 
     const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id }).lean();
-    const tierId = req.body?.inviteTierId || approvedReq.suggestedTierId;
-    const matchedTier = tierId
-      ? (wedding.inviteTiers || []).find((t) => t.tierId === tierId)
+    const requestedGroupId =
+      req.body?.functionGroupId || req.body?.inviteTierId || readSuggestedFunctionGroupId(approvedReq);
+    const matchedGroup = requestedGroupId
+      ? findWeddingFunctionGroupById(wedding, requestedGroupId)
       : null;
     const scope =
       req.body?.inviteScope ||
-      matchedTier?.defaultInviteScope ||
+      matchedGroup?.defaultInviteScope ||
       approvedReq.suggestedInviteScope ||
       'sahparivar';
-    const rawCap = Number(req.body?.invitedSeatCap ?? matchedTier?.defaultSeatCap ?? approvedReq.estimatedSeats ?? 2);
+    const rawCap = Number(req.body?.invitedSeatCap ?? matchedGroup?.defaultSeatCap ?? approvedReq.estimatedSeats ?? 2);
     const resolvedCap =
       scope === 'individual'
         ? 1
@@ -8811,8 +9066,8 @@ router.post('/weddings/:weddingId/guest-requests/:requestId/review', async (req:
         ? Math.min(2, Math.max(1, rawCap))
         : Math.max(1, Math.min(30, rawCap));
 
-    const resolvedCeremonyIds = matchedTier?.ceremonyIds?.length
-      ? matchedTier.ceremonyIds
+    const resolvedCeremonyIds = matchedGroup?.ceremonyIds?.length
+      ? matchedGroup.ceremonyIds.map((cid) => new Types.ObjectId(cid))
       : ceremonies.map((c) => c._id);
     const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding);
     const defaultDiet = effectiveRsvp.dietaryOptions.find((d) => d.enabled)?.label || 'Vegetarian';
@@ -8839,7 +9094,7 @@ router.post('/weddings/:weddingId/guest-requests/:requestId/review', async (req:
         accessToken: `${tokenBase}-${generateUrlToken(8).toLowerCase()}`,
         familyInviteCode,
         momentsViewerCode: generateMomentsViewerCode(approvedReq.householdName),
-        inviteTierId: matchedTier?.tierId || tierId,
+        functionGroupId: matchedGroup?.groupId || requestedGroupId || undefined,
         inviteScope: scope,
         invitedSeatCap: resolvedCap,
         maxMembersCap: resolvedCap,
@@ -8889,7 +9144,7 @@ router.post('/weddings/:weddingId/guest-requests/:requestId/review', async (req:
         decision: 'approve',
         householdId: String(household._id),
         householdName: household.householdName,
-        inviteTierId: household.inviteTierId,
+        functionGroupId: household.functionGroupId,
       },
       activity: {
         actorRole: 'planner',
@@ -10282,14 +10537,15 @@ router.post('/weddings/:weddingId/contacts/promote', async (req: Request, res: R
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
       contactIds,
-      inviteTierId: req.body?.inviteTierId ? String(req.body.inviteTierId) : undefined,
-      inviteWave: req.body?.inviteWave ? String(req.body.inviteWave) : undefined,
+      functionGroupId: req.body?.functionGroupId
+        ? String(req.body.functionGroupId)
+        : req.body?.inviteTierId
+        ? String(req.body.inviteTierId)
+        : undefined,
       sideOverride: ['bride', 'groom', 'both'].includes(req.body?.sideOverride)
         ? req.body.sideOverride
         : undefined,
-      originOverride: ['local', 'outstation', 'nri'].includes(req.body?.originOverride)
-        ? req.body.originOverride
-        : undefined,
+      originOverride: normalizeGuestOriginInput(req.body?.originOverride) || undefined,
       groupSharedPhones: req.body?.groupSharedPhones !== false,
     });
     return res.status(201).json(summary);
@@ -10888,6 +11144,9 @@ router.post('/weddings/:weddingId/automations', async (req: Request, res: Respon
           rawFilter.ceremonyId && Types.ObjectId.isValid(String(rawFilter.ceremonyId))
             ? String(rawFilter.ceremonyId)
             : '',
+        functionGroupId: rawFilter.functionGroupId
+          ? String(rawFilter.functionGroupId).trim().slice(0, 80)
+          : '',
         outstationOnly: Boolean(rawFilter.outstationOnly),
         missingTravel: Boolean(rawFilter.missingTravel),
         missingId: Boolean(rawFilter.missingId),
@@ -10981,6 +11240,12 @@ router.patch('/weddings/:weddingId/automations/:ruleId', async (req: Request, re
             : f.ceremonyId && Types.ObjectId.isValid(String(f.ceremonyId))
             ? String(f.ceremonyId)
             : rule.audienceFilter?.ceremonyId || '',
+        functionGroupId:
+          f.functionGroupId === ''
+            ? ''
+            : typeof f.functionGroupId === 'string' && f.functionGroupId.trim()
+            ? f.functionGroupId.trim().slice(0, 80)
+            : rule.audienceFilter?.functionGroupId || '',
         outstationOnly:
           f.outstationOnly !== undefined
             ? Boolean(f.outstationOnly)

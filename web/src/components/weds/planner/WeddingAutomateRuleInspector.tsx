@@ -17,6 +17,10 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import {
+  openFunctionGroupsManager,
+  type ClientFunctionGroup,
+} from '@/weds/lib/functionGroups';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WeddingSplitInspector } from './WeddingSplitInspector';
@@ -62,6 +66,7 @@ export interface WeddingAutomationRuleRecord {
     rsvpStatus?: 'all' | 'pending' | 'maybe' | 'confirmed';
     side?: 'all' | 'bride' | 'groom';
     ceremonyId?: string;
+    functionGroupId?: string;
     outstationOnly?: boolean;
     missingTravel?: boolean;
     missingId?: boolean;
@@ -161,6 +166,7 @@ interface WeddingAutomateRuleInspectorProps {
   weddingId: string | null;
   venueTimezone: string;
   ceremonies: any[];
+  functionGroups?: Array<Pick<ClientFunctionGroup, 'groupId' | 'label'>>;
   templates: any[];
   initialTab?: 'config' | 'logs';
   onClose: () => void;
@@ -177,6 +183,7 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
   weddingId,
   venueTimezone,
   ceremonies,
+  functionGroups = [],
   templates,
   initialTab = 'config',
   onClose,
@@ -202,6 +209,7 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
   const [rsvpStatus, setRsvpStatus] = useState<'all' | 'pending' | 'maybe' | 'confirmed'>('all');
   const [side, setSide] = useState<'all' | 'bride' | 'groom'>('all');
   const [ceremonyId, setCeremonyId] = useState('');
+  const [functionGroupId, setFunctionGroupId] = useState('');
   const [outstationOnly, setOutstationOnly] = useState(false);
   const [missingTravel, setMissingTravel] = useState(false);
   const [missingId, setMissingId] = useState(false);
@@ -242,6 +250,7 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
       setRsvpStatus('confirmed');
       setSide('all');
       setCeremonyId('');
+      setFunctionGroupId('');
       setOutstationOnly(false);
       setMissingTravel(false);
       setMissingId(false);
@@ -266,6 +275,7 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
       setRsvpStatus(rule.audienceFilter?.rsvpStatus || 'all');
       setSide(rule.audienceFilter?.side || 'all');
       setCeremonyId(rule.audienceFilter?.ceremonyId || '');
+      setFunctionGroupId(rule.audienceFilter?.functionGroupId || '');
       setOutstationOnly(Boolean(rule.audienceFilter?.outstationOnly));
       setMissingTravel(Boolean(rule.audienceFilter?.missingTravel));
       setMissingId(Boolean(rule.audienceFilter?.missingId));
@@ -347,6 +357,7 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
           rsvpStatus,
           side,
           ceremonyId,
+          functionGroupId,
           outstationOnly,
           missingTravel,
           missingId,
@@ -697,12 +708,40 @@ export const WeddingAutomateRuleInspector: React.FC<WeddingAutomateRuleInspector
                       </label>
                     )}
 
+                    <div className="block space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          Function Group Scope
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openFunctionGroupsManager()}
+                          className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                        >
+                          Manage groups ↗
+                        </button>
+                      </div>
+                      <SalonSelect
+                        value={functionGroupId}
+                        onChange={(e) => setFunctionGroupId(e.target.value)}
+                        className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                      >
+                        <option value="">All Function Groups</option>
+                        {functionGroups.map((g) => (
+                          <option key={g.groupId} value={g.groupId}>
+                            {g.label}
+                          </option>
+                        ))}
+                        <option value="__unassigned__">Custom / Unassigned</option>
+                      </SalonSelect>
+                    </div>
+
                     <div className="grid grid-cols-1 gap-1.5">
                       <WeddingTahoeToggle
                         compact
                         checked={outstationOnly}
                         onChange={setOutstationOnly}
-                        label="Outstation / NRI"
+                        label="Domestic & NRI"
                       />
                       <WeddingTahoeToggle
                         compact

@@ -19,6 +19,8 @@ export interface IHostGuestRequest extends Document {
   primaryEmail?: string;
   estimatedSeats: number;
   memberNames: string[];
+  suggestedFunctionGroupId?: string;
+  /** @deprecated Legacy field; read via readSuggestedFunctionGroupId(). */
   suggestedTierId?: string;
   suggestedInviteScope?: HouseholdInviteScope;
   notes?: string;
@@ -51,6 +53,7 @@ const HostGuestRequestSchema = new Schema<IHostGuestRequest>(
     primaryEmail: { type: String, trim: true, lowercase: true },
     estimatedSeats: { type: Number, default: 2, min: 1, max: 30 },
     memberNames: { type: [String], default: [] },
+    suggestedFunctionGroupId: { type: String, trim: true },
     suggestedTierId: { type: String, trim: true },
     suggestedInviteScope: {
       type: String,

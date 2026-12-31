@@ -23,6 +23,7 @@ export interface IWeddingAutomationAudienceFilter {
   rsvpStatus?: 'all' | 'pending' | 'maybe' | 'confirmed';
   side?: 'all' | 'bride' | 'groom';
   ceremonyId?: string;
+  functionGroupId?: string;
   outstationOnly?: boolean;
   missingTravel?: boolean;
   missingId?: boolean;
@@ -109,6 +110,7 @@ const WeddingAutomationRuleSchema = new Schema<IWeddingAutomationRule>(
           default: 'all',
         },
         ceremonyId: { type: String, trim: true, default: '' },
+        functionGroupId: { type: String, trim: true, default: '' },
         outstationOnly: { type: Boolean, default: false },
         missingTravel: { type: Boolean, default: false },
         missingId: { type: Boolean, default: false },
@@ -117,6 +119,7 @@ const WeddingAutomationRuleSchema = new Schema<IWeddingAutomationRule>(
         rsvpStatus: 'all',
         side: 'all',
         ceremonyId: '',
+        functionGroupId: '',
         outstationOnly: false,
         missingTravel: false,
         missingId: false,

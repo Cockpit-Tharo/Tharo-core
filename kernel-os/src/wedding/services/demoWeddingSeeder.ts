@@ -32,7 +32,7 @@ import { buildDefaultRoyalHaveliEtiquette } from './coupleStoryService';
 import { listWeddingTemplates } from './messagingOrchestrator';
 import { ensureWeddingAutomationRulesSeeded } from './weddingAutomationService';
 import {
-  buildStarterInviteTiersFromCeremonies,
+  buildStarterFunctionGroupsFromCeremonies,
   RSVP_SUGGESTION_PRESETS,
 } from '../data/rsvpSuggestionRegistry';
 
@@ -1141,8 +1141,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
   const allCeremonyIds = ceremonies.map((c) => c._id);
   const publicCeremonyIds = ceremonies.filter((c) => !c.isPrivate).map((c) => c._id);
 
-  // Attach default customizable Invite Tiers + Hospitality & Assistance Directory cleanly to the Demo Wedding
-  const demoTiers = buildStarterInviteTiersFromCeremonies(ceremonies);
+  // Attach default customizable Function Groups + Hospitality & Assistance Directory cleanly to the Demo Wedding
+  const demoFunctionGroups = buildStarterFunctionGroupsFromCeremonies(ceremonies);
   const demoHelpdeskContacts = [
     {
       contactId: 'hd_hotel_desk',
@@ -1185,7 +1185,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     { _id: wedding._id },
     {
       $set: {
-        inviteTiers: demoTiers,
+        functionGroups: demoFunctionGroups,
         venueTimezone: 'Asia/Kolkata',
         helpdeskContacts: demoHelpdeskContacts,
         hospitalityDeskPhoneE164: '+919820110001',
@@ -1291,11 +1291,11 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
   const householdDocs = lastNames.map((surname, idx) => {
     const isPrivateHaldiInvited = idx < 18;
     const invitedIds = isPrivateHaldiInvited ? allCeremonyIds : publicCeremonyIds;
-    const assignedTierId = isPrivateHaldiInvited
-      ? 'tier_close_family'
+    const assignedGroupId = isPrivateHaldiInvited
+      ? 'fg_close_family'
       : idx >= 34
-      ? 'tier_wedding_reception'
-      : 'tier_main_celebrations';
+      ? 'fg_wedding_reception'
+      : 'fg_main_celebrations';
     const assignedScope = idx >= 36 ? 'couple' : 'sahparivar';
     const assignedSeatCap = assignedScope === 'couple' ? 2 : 6;
     // Strict 3-state canonical RSVP (zero 'partial', zero 'maybe'):
@@ -1429,7 +1429,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       salutation: idx % 2 === 0 ? 'Shri & Smt.' : 'Dear',
       accessToken: `${surname.toLowerCase()}-${String(100 + idx)}`,
       familyInviteCode: `${surname.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6)}-${String(400 + idx)}`,
-      inviteTierId: assignedTierId,
+      functionGroupId: assignedGroupId,
       inviteScope: assignedScope,
       invitedSeatCap: assignedSeatCap,
       maxMembersCap: assignedSeatCap,

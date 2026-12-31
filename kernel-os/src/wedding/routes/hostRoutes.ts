@@ -26,6 +26,10 @@ import getWeddingGuestIssueModel from '../models/WeddingGuestIssue';
 import { getStorageAdapter } from '../adapters';
 import { normalizeToE164 } from '../utils/phoneUtils';
 import {
+  readHouseholdFunctionGroupId,
+  readWeddingFunctionGroups,
+} from '../utils/functionGroups';
+import {
   assertWeddingVisibleForRole,
   ensureSystemPresetsSeeded,
   getAgencyDemoVisibility,
@@ -215,7 +219,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
     const households = await getHouseholdModel()
       .find(householdSideQuery)
       .select(
-        'householdName salutation side guestOrigin city customTags isIndividualGuest needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest importantNotes wheelchairNeeded cribNeeded stayNeeded beverageSelections hamperStatus hamperTier hamperNotes hamperUpdatedAt inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag accessibilityNeeds gateCheckedInAt roomIds familyInviteCode ticketAttachments members._id members.fullName members.salutation members.isPrimary members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.invitedCeremonyIds members.dietaryTags members.accessibilityTags members.ceremonyRsvps members.travelLegs members.idDocKey'
+        'householdName salutation side guestOrigin city customTags isIndividualGuest needsRoom needsPickup whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest importantNotes wheelchairNeeded cribNeeded stayNeeded beverageSelections hamperStatus hamperTier hamperNotes hamperUpdatedAt functionGroupId inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag accessibilityNeeds gateCheckedInAt roomIds familyInviteCode ticketAttachments members._id members.fullName members.salutation members.isPrimary members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.invitedCeremonyIds members.dietaryTags members.accessibilityTags members.ceremonyRsvps members.travelLegs members.idDocKey'
       )
       .lean();
 
@@ -356,6 +360,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
 
       return {
         ...h,
+        functionGroupId: readHouseholdFunctionGroupId(h) || undefined,
         householdName: isMaskedPending ? 'Invited Family' : h.householdName,
         primaryPhoneE164: isMaskedPending ? '' : h.primaryPhoneE164,
         invitedCeremonyIds,
@@ -517,7 +522,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         customPaletteOverrides: wedding.customPaletteOverrides || null,
         tonePackKey: wedding.tonePackKey,
         toneCopy: wedding.toneCopy,
-        inviteTiers: wedding.inviteTiers || [],
+        functionGroups: readWeddingFunctionGroups(wedding),
         weddingGuideItems: wedding.weddingGuideItems || [],
         hospitalityDirectory: wedding.hospitalityDirectory || null,
         helpdeskContacts: wedding.helpdeskContacts || [],
@@ -1307,7 +1312,11 @@ router.post('/weddings/:weddingId/guest-requests', async (req: Request, res: Res
       primaryEmail: req.body?.primaryEmail ? String(req.body.primaryEmail).trim().toLowerCase() : undefined,
       estimatedSeats,
       memberNames: memberNames.length > 0 ? memberNames : [householdName],
-      suggestedTierId: req.body?.suggestedTierId ? String(req.body.suggestedTierId).trim() : undefined,
+      suggestedFunctionGroupId: req.body?.suggestedFunctionGroupId
+        ? String(req.body.suggestedFunctionGroupId).trim()
+        : req.body?.suggestedTierId
+        ? String(req.body.suggestedTierId).trim()
+        : undefined,
       notes: req.body?.notes ? String(req.body.notes).trim().slice(0, 400) : undefined,
       status: 'pending_review',
     });

@@ -1605,7 +1605,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             </h2>
             {(manifest?.arrivals || []).length === 0 ? (
               <div className="rounded-3xl bg-slate-900 border border-slate-800 p-8 text-center text-sm text-slate-400">
-                No outstation/NRI arrival legs submitted yet.
+                No Domestic / NRI arrival legs submitted yet.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">

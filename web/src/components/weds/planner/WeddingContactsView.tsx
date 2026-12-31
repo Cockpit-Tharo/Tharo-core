@@ -20,6 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import {
+  openFunctionGroupsManager,
+  readWeddingFunctionGroupsClient,
+} from '@/weds/lib/functionGroups';
+import { formatOriginLabel } from '../shared/consumerHelpers';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
   useWeddingToolbarLayout,
@@ -84,13 +89,6 @@ interface WeddingContactsViewProps {
 
 type ContactDrawerMode = 'import' | 'promote' | 'add' | 'view' | 'edit' | null;
 
-const WAVE_OPTIONS = [
-  { value: '', label: 'No Wave Tag' },
-  { value: 'wave_1_vip', label: 'Wave 1 · Close Family' },
-  { value: 'wave_2_outstation', label: 'Wave 2 · Outstation & NRI' },
-  { value: 'wave_3_local', label: 'Wave 3 · Local Reception' },
-];
-
 export function WeddingContactsView({
   activeWedding,
   headerWidgetSlot,
@@ -153,8 +151,7 @@ export function WeddingContactsView({
   } | null>(null);
 
   // Promote drawer state
-  const [promoteTierId, setPromoteTierId] = useState('');
-  const [promoteWave, setPromoteWave] = useState('wave_1_vip');
+  const [promoteFunctionGroupId, setPromoteFunctionGroupId] = useState('');
   const [promoteSideOverride, setPromoteSideOverride] = useState<string>('');
   const [promoteOriginOverride, setPromoteOriginOverride] = useState<string>('');
   const [groupSharedPhones, setGroupSharedPhones] = useState(true);
@@ -339,7 +336,7 @@ export function WeddingContactsView({
           index,
           title: c.fullName,
           subtitle: `${c.phoneE164}${c.familyTag ? ` · ${c.familyTag}` : ''}`,
-          metric: `${sideLabel} · ${c.defaultOrigin || 'outstation'}`,
+          metric: `${sideLabel} · ${formatOriginLabel(c.defaultOrigin)}`,
           statusLabel: linked ? 'In Wedding' : 'Not Added',
           statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
           secondaryBadge: c.sourceFile || undefined,
@@ -550,8 +547,7 @@ export function WeddingContactsView({
           method: 'POST',
           body: JSON.stringify({
             contactIds: selectedIds,
-            inviteTierId: promoteTierId || undefined,
-            inviteWave: promoteWave || undefined,
+            functionGroupId: promoteFunctionGroupId || undefined,
             sideOverride: promoteSideOverride || undefined,
             originOverride: promoteOriginOverride || undefined,
             groupSharedPhones,
@@ -737,7 +733,7 @@ export function WeddingContactsView({
             </SalonSelect>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Origin Tier</span>
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Guest Geography</span>
             <SalonSelect
               value={editOrigin}
               onChange={(e) => {
@@ -746,9 +742,9 @@ export function WeddingContactsView({
               }}
               className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
-              <option value="outstation">Outstation</option>
+              <option value="local">Native</option>
+              <option value="outstation">Domestic</option>
               <option value="nri">NRI</option>
-              <option value="local">Local</option>
             </SalonSelect>
           </label>
         </div>
@@ -843,46 +839,33 @@ export function WeddingContactsView({
     {
       id: 'promote-tier',
       content: (
-        <label className="flex flex-col gap-1">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-            Assign Invite Tier (Ceremonies &amp; Seat Cap)
-          </span>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+              Assign Function Group (Ceremonies &amp; Seat Cap)
+            </span>
+            <button
+              type="button"
+              onClick={() => openFunctionGroupsManager()}
+              className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer shrink-0"
+            >
+              Manage groups ↗
+            </button>
+          </div>
           <SalonSelect
-            aria-label="Invite Tier"
-            value={promoteTierId}
-            onChange={(e) => setPromoteTierId(e.target.value)}
+            aria-label="Function Group"
+            value={promoteFunctionGroupId}
+            onChange={(e) => setPromoteFunctionGroupId(e.target.value)}
             className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
           >
             <option value="">All Ceremonies (Default Sahparivar)</option>
-            {(activeWedding?.inviteTiers || []).map((t: any) => (
-              <option key={t.tierId} value={t.tierId}>
-                {t.label}
+            {readWeddingFunctionGroupsClient(activeWedding).map((g) => (
+              <option key={g.groupId} value={g.groupId}>
+                {g.label}
               </option>
             ))}
           </SalonSelect>
-        </label>
-      ),
-    },
-    {
-      id: 'promote-wave',
-      content: (
-        <label className="flex flex-col gap-1">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-            WhatsApp Dispatch Wave
-          </span>
-          <SalonSelect
-            aria-label="WhatsApp Dispatch Wave"
-            value={promoteWave}
-            onChange={(e) => setPromoteWave(e.target.value)}
-            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-          >
-            {WAVE_OPTIONS.map((w) => (
-              <option key={w.value} value={w.value}>
-                {w.label}
-              </option>
-            ))}
-          </SalonSelect>
-        </label>
+        </div>
       ),
     },
     {
@@ -910,15 +893,15 @@ export function WeddingContactsView({
               Guest Geography
             </span>
             <SalonSelect
-              aria-label="Origin Override"
+              aria-label="Guest Geography Override"
               value={promoteOriginOverride}
               onChange={(e) => setPromoteOriginOverride(e.target.value)}
               className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
               <option value="">Keep Contact Default</option>
-              <option value="outstation">Outstation</option>
-              <option value="nri">NRI / International</option>
-              <option value="local">Local / City</option>
+              <option value="local">Native</option>
+              <option value="outstation">Domestic</option>
+              <option value="nri">NRI</option>
             </SalonSelect>
           </label>
         </div>
@@ -988,15 +971,15 @@ export function WeddingContactsView({
             </SalonSelect>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Origin Tier</span>
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Guest Geography</span>
             <SalonSelect
               value={addOrigin}
               onChange={(e) => setAddOrigin(e.target.value as any)}
               className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
-              <option value="outstation">Outstation</option>
+              <option value="local">Native</option>
+              <option value="outstation">Domestic</option>
               <option value="nri">NRI</option>
-              <option value="local">Local</option>
             </SalonSelect>
           </label>
         </div>
@@ -1221,7 +1204,7 @@ export function WeddingContactsView({
               </SalonFilterDisclosureSection>
 
               <SalonFilterDisclosureSection
-                title="Guest Origin"
+                title="Guest Geography"
                 isOpen={originOpen}
                 onToggle={() => setOriginOpen((v) => !v)}
                 summary={
@@ -1230,16 +1213,16 @@ export function WeddingContactsView({
                     : originFilter === 'nri'
                     ? 'NRI'
                     : originFilter === 'local'
-                    ? 'Local'
-                    : 'Outstation'
+                    ? 'Native'
+                    : 'Domestic'
                 }
               >
                 <div className="space-y-1">
                   {[
-                    { value: 'all', label: 'All Origins' },
-                    { value: 'local', label: 'Local City' },
-                    { value: 'outstation', label: 'Outstation' },
-                    { value: 'nri', label: 'NRI / Overseas' },
+                    { value: 'all', label: 'All Geographies' },
+                    { value: 'local', label: 'Native' },
+                    { value: 'outstation', label: 'Domestic' },
+                    { value: 'nri', label: 'NRI' },
                   ].map((opt) => (
                     <button
                       key={opt.value}
@@ -1627,7 +1610,7 @@ export function WeddingContactsView({
                                   {c.phoneE164}
                                 </td>
                                 <td className="py-2.5 px-3 text-center align-middle hidden @[660px]:table-cell capitalize text-slate-700 dark:text-zinc-300">
-                                  {c.defaultSide || 'bride'} · {c.defaultOrigin || 'outstation'}
+                                  {c.defaultSide || 'bride'} · {formatOriginLabel(c.defaultOrigin)}
                                 </td>
                                 <td className="py-2.5 px-3 text-center align-middle hidden @[840px]:table-cell">
                                   <div className="text-slate-700 dark:text-zinc-300">
@@ -1765,7 +1748,7 @@ export function WeddingContactsView({
                               </span>
                             </div>
                             <p className="text-[11px] capitalize text-slate-600 dark:text-zinc-300">
-                              {c.defaultSide || 'bride'} side · {c.defaultOrigin || 'outstation'}
+                              {c.defaultSide || 'bride'} side · {formatOriginLabel(c.defaultOrigin)}
                               {c.familyTag ? ` · ${c.familyTag}` : ''}
                             </p>
                             {Array.isArray(c.customTags) && c.customTags.length > 0 && (
@@ -1923,8 +1906,8 @@ export function WeddingContactsView({
                     value={<span className="capitalize">{inspectingContact.defaultSide || 'bride'}</span>}
                   />
                   <SalonInspectorKvRow
-                    label="Origin Tier"
-                    value={<span className="capitalize">{inspectingContact.defaultOrigin || 'outstation'}</span>}
+                    label="Guest Geography"
+                    value={<span>{formatOriginLabel(inspectingContact.defaultOrigin)}</span>}
                   />
                   <SalonInspectorKvRow label="Family Tag" value={inspectingContact.familyTag || '—'} />
                   <SalonInspectorKvRow
@@ -2019,15 +2002,15 @@ export function WeddingContactsView({
                   </SalonSelect>
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Default Origin</span>
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Default Geography</span>
                   <SalonSelect
                     value={importDefaultOrigin}
                     onChange={(e) => setImportDefaultOrigin(e.target.value as any)}
                     className="h-8 w-full rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                   >
-                    <option value="outstation">Outstation</option>
+                    <option value="local">Native</option>
+                    <option value="outstation">Domestic</option>
                     <option value="nri">NRI</option>
-                    <option value="local">Local</option>
                   </SalonSelect>
                 </label>
               </div>

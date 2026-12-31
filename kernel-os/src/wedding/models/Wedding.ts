@@ -61,7 +61,7 @@ export interface IInviteHeroSlide {
 
 export interface IInviteHeroOverride {
   id: string;
-  targetType: 'guest_group' | 'invite_tier';
+  targetType: 'guest_group' | 'function_group' | 'invite_tier';
   targetId: string;
   priority?: number;
   heroMode: 'video' | 'image_carousel';
@@ -109,8 +109,10 @@ export interface IHostDesignRequest {
 
 export type InviteScope = 'individual' | 'couple' | 'sahparivar' | 'named_only';
 
-export interface IInviteTierConfig {
-  tierId: string;
+export interface IFunctionGroupConfig {
+  groupId: string;
+  /** @deprecated Legacy alias read-mapped into groupId. */
+  tierId?: string;
   label: string;
   description?: string;
   ceremonyIds: Types.ObjectId[];
@@ -123,6 +125,9 @@ export interface IInviteTierConfig {
   };
   sortOrder: number;
 }
+
+/** @deprecated Prefer IFunctionGroupConfig. */
+export type IInviteTierConfig = IFunctionGroupConfig;
 
 export interface IDietaryOptionConfig {
   key: string;
@@ -574,7 +579,9 @@ export interface IWedding extends Document {
   };
   guestCamMode: 'auto_live' | 'approve_first';
   postWeddingGalleryOpenToAll: boolean;
-  inviteTiers?: IInviteTierConfig[];
+  functionGroups?: IFunctionGroupConfig[];
+  /** @deprecated Legacy storage field read-mapped via readWeddingFunctionGroups(). */
+  inviteTiers?: any[];
   rsvpConfig?: IWeddingRsvpConfig;
   idRetentionDays: number; // Default: 10 days post-wedding for sensitive ID docs & travel tickets
   galleryRetentionDays: number; // Default: 45 days post-wedding for BTS & wedding photos/ZIPs
@@ -629,9 +636,10 @@ const ThemeTokenInlineSchema = new Schema<IThemeTokens>(
   { _id: false }
 );
 
-const InviteTierSubSchema = new Schema<IInviteTierConfig>(
+const FunctionGroupSubSchema = new Schema<IFunctionGroupConfig>(
   {
-    tierId: { type: String, required: true, trim: true },
+    groupId: { type: String, required: true, trim: true },
+    tierId: { type: String, trim: true },
     label: { type: String, required: true, trim: true },
     description: { type: String, trim: true },
     ceremonyIds: { type: [Schema.Types.ObjectId], default: [] },
@@ -1005,7 +1013,9 @@ const WeddingSchema = new Schema<IWedding>(
     },
     guestCamMode: { type: String, enum: ['auto_live', 'approve_first'], default: 'approve_first' },
     postWeddingGalleryOpenToAll: { type: Boolean, default: false },
-    inviteTiers: { type: [InviteTierSubSchema], default: [] },
+    functionGroups: { type: [FunctionGroupSubSchema], default: [] },
+    // Legacy fallback read non-destructively via readWeddingFunctionGroups().
+    inviteTiers: { type: [Schema.Types.Mixed], default: undefined },
     rsvpConfig: { type: Schema.Types.Mixed, default: undefined },
     idRetentionDays: { type: Number, default: 10, min: 1, max: 365 },
     galleryRetentionDays: { type: Number, default: 45, min: 1, max: 365 },

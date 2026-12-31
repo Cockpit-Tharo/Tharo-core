@@ -227,7 +227,7 @@ export function useWeddingFrictionDetector({
         pageKey,
         reason: 'empty_prerequisite',
         headline: `${wm.pendingPickupDetails} arriving families still need transport details`,
-        detail: 'Review travel legs or nudge confirmed outstation families for arrival times.',
+        detail: 'Review travel legs or nudge confirmed Domestic / NRI families for arrival times.',
       };
     } else if (activeTab === 'wedding_os' && currentSubTab === 'theme_design' && wm.inviteHeroConfigured === false) {
       missingSignal = {

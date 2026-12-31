@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { readWeddingFunctionGroupsClient } from '@/weds/lib/functionGroups';
 import { useActiveWeddingBundle } from './weddingTopBarShared';
 import { WeddingReadOnlyGuard } from './WeddingFormControls';
 import { WeddingCanvasTraceMap, WeddingWorkflowCanvas2D } from './WeddingWorkflowCanvas2D';
@@ -1324,6 +1325,7 @@ export function WeddingAutomateCanvasView({
                   node={inspectedNode}
                   ceremonies={ceremonies || []}
                   templates={templates || []}
+                  functionGroups={readWeddingFunctionGroupsClient(wedding)}
                   venueTimezone={venueTimezone}
                   diagnostic={diagnostics.byNodeId[inspectedNode.id]}
                   isReadOnly={effectiveReadOnly}

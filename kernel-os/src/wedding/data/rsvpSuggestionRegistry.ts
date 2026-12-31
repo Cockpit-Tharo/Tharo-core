@@ -1,7 +1,7 @@
 import type {
   IDietaryOptionConfig,
+  IFunctionGroupConfig,
   IHospQuestionConfig,
-  IInviteTierConfig,
   IWeddingRsvpConfig,
   WeddingCommunity,
 } from '../models/Wedding';
@@ -20,7 +20,7 @@ export interface RsvpSuggestionPresetInfo {
   label: string;
   subtitle: string;
   rsvpConfig: IWeddingRsvpConfig;
-  tierTemplates: Array<{
+  functionGroupTemplates: Array<{
     key: string;
     label: string;
     description: string;
@@ -145,9 +145,9 @@ export const CEREMONY_TEMPLATES_BY_COMMUNITY: Record<WeddingCommunity, ICommunit
   ],
 };
 
-const DEFAULT_TIER_TEMPLATES: RsvpSuggestionPresetInfo['tierTemplates'] = [
+const DEFAULT_FUNCTION_GROUP_TEMPLATES: RsvpSuggestionPresetInfo['functionGroupTemplates'] = [
   {
-    key: 'tier_close_family',
+    key: 'fg_close_family',
     label: 'Close Family — All Ceremonies',
     description: 'Full sahparivar access across Haldi, Mehendi, Sangeet, Wedding & Reception with stay & pickup.',
     ceremonyMatchMode: 'all',
@@ -156,16 +156,16 @@ const DEFAULT_TIER_TEMPLATES: RsvpSuggestionPresetInfo['tierTemplates'] = [
     questionVisibility: { showStayNeeded: true, showTravelArrival: true, showAccessibility: true },
   },
   {
-    key: 'tier_main_celebrations',
+    key: 'fg_main_celebrations',
     label: 'Main Celebrations — Sangeet + Wedding + Reception',
-    description: 'Core celebration events for extended relatives and outstation friends.',
+    description: 'Core celebration events for extended relatives and Domestic / NRI friends.',
     ceremonyMatchMode: 'main',
     defaultInviteScope: 'sahparivar',
     defaultSeatCap: 4,
     questionVisibility: { showStayNeeded: true, showTravelArrival: true, showAccessibility: true },
   },
   {
-    key: 'tier_wedding_reception',
+    key: 'fg_wedding_reception',
     label: 'Wedding & Reception Only',
     description: 'Main ceremony & banquet reception invitation for couple or family circles.',
     ceremonyMatchMode: 'wedding_reception',
@@ -174,8 +174,8 @@ const DEFAULT_TIER_TEMPLATES: RsvpSuggestionPresetInfo['tierTemplates'] = [
     questionVisibility: { showStayNeeded: false, showTravelArrival: false, showAccessibility: true },
   },
   {
-    key: 'tier_reception_only',
-    label: 'Local Reception Only',
+    key: 'fg_reception_only',
+    label: 'Native Reception Only',
     description: 'Reception evening pass — hides hotel stay and airport pickup forms automatically.',
     ceremonyMatchMode: 'reception_only',
     defaultInviteScope: 'individual',
@@ -209,7 +209,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
       momentsViewerCapPerHousehold: 10,
       allowDeclinedGuestMomentsAccess: true,
     },
-    tierTemplates: DEFAULT_TIER_TEMPLATES,
+    functionGroupTemplates: DEFAULT_FUNCTION_GROUP_TEMPLATES,
   },
   pure_veg_marwari_gujarati: {
     presetKey: 'pure_veg_marwari_gujarati',
@@ -229,7 +229,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
       momentsViewerCapPerHousehold: 10,
       allowDeclinedGuestMomentsAccess: true,
     },
-    tierTemplates: DEFAULT_TIER_TEMPLATES,
+    functionGroupTemplates: DEFAULT_FUNCTION_GROUP_TEMPLATES,
   },
   north_indian_fusion: {
     presetKey: 'north_indian_fusion',
@@ -257,7 +257,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
       momentsViewerCapPerHousehold: 10,
       allowDeclinedGuestMomentsAccess: true,
     },
-    tierTemplates: DEFAULT_TIER_TEMPLATES,
+    functionGroupTemplates: DEFAULT_FUNCTION_GROUP_TEMPLATES,
   },
   muslim_nikah: {
     presetKey: 'muslim_nikah',
@@ -276,7 +276,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
       momentsViewerCapPerHousehold: 10,
       allowDeclinedGuestMomentsAccess: true,
     },
-    tierTemplates: DEFAULT_TIER_TEMPLATES,
+    functionGroupTemplates: DEFAULT_FUNCTION_GROUP_TEMPLATES,
   },
   south_indian_coastal: {
     presetKey: 'south_indian_coastal',
@@ -304,7 +304,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
       momentsViewerCapPerHousehold: 10,
       allowDeclinedGuestMomentsAccess: true,
     },
-    tierTemplates: DEFAULT_TIER_TEMPLATES,
+    functionGroupTemplates: DEFAULT_FUNCTION_GROUP_TEMPLATES,
   },
   christian_grace: {
     presetKey: 'christian_grace',
@@ -332,7 +332,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
       momentsViewerCapPerHousehold: 10,
       allowDeclinedGuestMomentsAccess: true,
     },
-    tierTemplates: DEFAULT_TIER_TEMPLATES,
+    functionGroupTemplates: DEFAULT_FUNCTION_GROUP_TEMPLATES,
   },
   custom_blank: {
     presetKey: 'custom_blank',
@@ -351,7 +351,7 @@ export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSugges
       momentsViewerCapPerHousehold: 10,
       allowDeclinedGuestMomentsAccess: true,
     },
-    tierTemplates: DEFAULT_TIER_TEMPLATES,
+    functionGroupTemplates: DEFAULT_FUNCTION_GROUP_TEMPLATES,
   },
 };
 
@@ -409,9 +409,9 @@ export function buildDefaultRsvpConfig(tonePackKey?: string): IWeddingRsvpConfig
   };
 }
 
-export function buildStarterInviteTiersFromCeremonies(
+export function buildStarterFunctionGroupsFromCeremonies(
   ceremonies: Array<{ _id: any; title?: string; phaseKey?: string }>
-): IInviteTierConfig[] {
+): IFunctionGroupConfig[] {
   const allIds = ceremonies.map((c) => c._id);
   const mainIds = ceremonies
     .filter((c) => ['sangeet', 'pheras', 'reception', 'mehendi'].includes(String(c.phaseKey)))
@@ -423,7 +423,7 @@ export function buildStarterInviteTiersFromCeremonies(
     .filter((c) => String(c.phaseKey) === 'reception')
     .map((c) => c._id);
 
-  return DEFAULT_TIER_TEMPLATES.map((tpl, idx) => {
+  return DEFAULT_FUNCTION_GROUP_TEMPLATES.map((tpl, idx) => {
     const matched =
       tpl.ceremonyMatchMode === 'all'
         ? allIds
@@ -440,7 +440,7 @@ export function buildStarterInviteTiersFromCeremonies(
         : allIds.slice(-1);
 
     return {
-      tierId: tpl.key,
+      groupId: tpl.key,
       label: tpl.label,
       description: tpl.description,
       ceremonyIds: matched,
@@ -451,6 +451,9 @@ export function buildStarterInviteTiersFromCeremonies(
     };
   });
 }
+
+/** @deprecated Prefer buildStarterFunctionGroupsFromCeremonies. */
+export const buildStarterInviteTiersFromCeremonies = buildStarterFunctionGroupsFromCeremonies;
 
 export function resolveEffectiveRsvpConfigForWedding(wedding: {
   rsvpConfig?: Partial<IWeddingRsvpConfig> | null;
@@ -550,10 +553,18 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
       cfg.hotelCheckInHour !== undefined && Number.isFinite(Number(cfg.hotelCheckInHour))
         ? Math.max(0, Math.min(23, Math.floor(Number(cfg.hotelCheckInHour))))
         : 14,
+    hotelCheckInMinute:
+      cfg.hotelCheckInMinute !== undefined && Number.isFinite(Number(cfg.hotelCheckInMinute))
+        ? Number(cfg.hotelCheckInMinute) >= 30 ? 30 : 0
+        : 0,
     hotelCheckOutHour:
       cfg.hotelCheckOutHour !== undefined && Number.isFinite(Number(cfg.hotelCheckOutHour))
         ? Math.max(0, Math.min(23, Math.floor(Number(cfg.hotelCheckOutHour))))
         : 11,
+    hotelCheckOutMinute:
+      cfg.hotelCheckOutMinute !== undefined && Number.isFinite(Number(cfg.hotelCheckOutMinute))
+        ? Number(cfg.hotelCheckOutMinute) >= 30 ? 30 : 0
+        : 0,
     hotelCheckoutNote:
       typeof cfg.hotelCheckoutNote === 'string' && cfg.hotelCheckoutNote.trim()
         ? cfg.hotelCheckoutNote.trim().slice(0, 240)

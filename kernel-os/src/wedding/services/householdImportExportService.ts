@@ -20,6 +20,10 @@ import { generateUrlToken } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { assertWithinGuestQuota } from './entitlementService';
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
+import {
+  normalizeGuestOriginInput,
+  readWeddingFunctionGroups,
+} from '../utils/functionGroups';
 import { syncHouseholdPrepReminders } from './messagingOrchestrator';
 
 export interface GuestImportRow {
@@ -73,7 +77,8 @@ export async function generateHouseholdSampleSheet(
     'Phone',
     'Email',
     'Side',
-    'Origin',
+    'Guest Geography',
+    'Function Group',
     'Invite Scope',
     'Sub-Tags',
     'Dietary',
@@ -88,7 +93,8 @@ export async function generateHouseholdSampleSheet(
       '+919820112201',
       'vikrant.lalani@example.com',
       'bride',
-      'outstation',
+      'Domestic',
+      'Close Family — All Ceremonies',
       'sahparivar',
       'Chacha Side, Mumbai Relatives',
       'Pure Veg',
@@ -102,7 +108,8 @@ export async function generateHouseholdSampleSheet(
       '+919820112202',
       '',
       'bride',
-      'outstation',
+      'Domestic',
+      'Close Family — All Ceremonies',
       'sahparivar',
       'Chacha Side, Mumbai Relatives',
       'Jain',
@@ -116,7 +123,8 @@ export async function generateHouseholdSampleSheet(
       '',
       '',
       'bride',
-      'outstation',
+      'Domestic',
+      'Close Family — All Ceremonies',
       'sahparivar',
       'Chacha Side, Mumbai Relatives',
       'Pure Veg',
@@ -130,7 +138,8 @@ export async function generateHouseholdSampleSheet(
       '+919820113301',
       '',
       'bride',
-      'nri',
+      'NRI',
+      'Main Celebrations — Sangeet + Wedding + Reception',
       'couple',
       'London NRI, Mama Side',
       'Pure Veg',
@@ -144,7 +153,8 @@ export async function generateHouseholdSampleSheet(
       '+919820114401',
       'rhea.kapoor@example.com',
       'groom',
-      'local',
+      'Native',
+      'Native Reception Only',
       'individual',
       'College Friends',
       'Vegetarian',
@@ -457,13 +467,37 @@ export async function stageHouseholdSpreadsheetImport(input: {
       side: (['bride', 'groom', 'both'].includes(String(r.side || '').toLowerCase())
         ? String(r.side).toLowerCase()
         : 'bride') as 'bride' | 'groom' | 'both',
-      guestOrigin: (['local', 'outstation', 'nri'].includes(
-        String(r.guestorigin || r['guest origin'] || r.origin || '').toLowerCase()
-      )
-        ? String(r.guestorigin || r['guest origin'] || r.origin).toLowerCase()
-        : 'outstation') as 'local' | 'outstation' | 'nri',
+      guestOrigin: (normalizeGuestOriginInput(
+        r['guest geography'] ||
+          r.guestgeography ||
+          r.geography ||
+          r.guestorigin ||
+          r['guest origin'] ||
+          r['origin tier'] ||
+          r.origintier ||
+          r.origin
+      ) || 'outstation') as 'local' | 'outstation' | 'nri',
       invitedCeremonies: String(r.invitedceremonies || r.ceremonies || 'ALL'),
-      inviteTier: String(r.invitetier || r['invite tier'] || r.tier || '').trim() || undefined,
+      functionGroup:
+        String(
+          r['function group'] ??
+            r.functiongroup ??
+            r.functiongroupid ??
+            r.invitetier ??
+            r['invite tier'] ??
+            r.tier ??
+            ''
+        ).trim() || undefined,
+      inviteTier:
+        String(
+          r['function group'] ??
+            r.functiongroup ??
+            r.functiongroupid ??
+            r.invitetier ??
+            r['invite tier'] ??
+            r.tier ??
+            ''
+        ).trim() || undefined,
       inviteScope: (['individual', 'couple', 'sahparivar', 'named_only'].includes(
         String(r.invitescope || r['invite scope'] || r.scope || '').toLowerCase()
       )
@@ -517,6 +551,9 @@ export async function commitStagedHouseholds(input: {
     side?: 'bride' | 'groom' | 'both';
     guestOrigin?: 'local' | 'outstation' | 'nri';
     invitedCeremonies?: string;
+    functionGroup?: string;
+    functionGroupId?: string;
+    /** @deprecated Legacy aliases accepted alongside functionGroup / functionGroupId. */
     inviteTier?: string;
     inviteTierId?: string;
     inviteScope?: HouseholdInviteScope;
@@ -533,10 +570,10 @@ export async function commitStagedHouseholds(input: {
     Ceremony.find({ agencyId: input.agencyId, weddingId: input.weddingId }).lean(),
     getWeddingModelDef()
       .findOne({ _id: input.weddingId, agencyId: input.agencyId })
-      .select('title isDemo venueCountry inviteTiers rsvpConfig tonePackKey')
+      .select('title isDemo venueCountry functionGroups inviteTiers rsvpConfig tonePackKey')
       .lean(),
   ]);
-  const tiers = wedding?.inviteTiers || [];
+  const functionGroups = readWeddingFunctionGroups(wedding);
 
   const currentMemberAgg = await Household.aggregate([
     { $match: { weddingId: new Types.ObjectId(input.weddingId) } },
@@ -572,19 +609,21 @@ export async function commitStagedHouseholds(input: {
       .slice(0, 10) || 'guest';
     const accessToken = `${tokenBase}-${generateUrlToken(8).toLowerCase()}`;
 
-    const matchedTier =
-      (first.inviteTierId && tiers.find((t: any) => t.tierId === first.inviteTierId)) ||
-      (first.inviteTier &&
-        tiers.find(
-          (t: any) =>
-            t.tierId === first.inviteTier ||
-            String(t.label || '').toLowerCase() === String(first.inviteTier).toLowerCase()
+    const requestedGroupId = first.functionGroupId || first.inviteTierId;
+    const requestedGroupInput = first.functionGroup || first.inviteTier;
+    const matchedGroup =
+      (requestedGroupId && functionGroups.find((g) => g.groupId === requestedGroupId)) ||
+      (requestedGroupInput &&
+        functionGroups.find(
+          (g) =>
+            g.groupId === requestedGroupInput ||
+            String(g.label || '').toLowerCase() === String(requestedGroupInput).toLowerCase()
         )) ||
       null;
 
     const resolveCeremonyIds = (spec?: string) => {
-      if ((!spec || spec.trim().toUpperCase() === 'ALL') && matchedTier?.ceremonyIds?.length) {
-        return matchedTier.ceremonyIds;
+      if ((!spec || spec.trim().toUpperCase() === 'ALL') && matchedGroup?.ceremonyIds?.length) {
+        return matchedGroup.ceremonyIds.map((cid) => new Types.ObjectId(cid));
       }
       if (!spec || spec.trim().toUpperCase() === 'ALL') {
         return ceremonies.map((c) => c._id);
@@ -601,11 +640,11 @@ export async function commitStagedHouseholds(input: {
     const effectiveScope: HouseholdInviteScope =
       first.inviteScope ||
       (first.isIndividualGuest ? 'individual' : undefined) ||
-      matchedTier?.defaultInviteScope ||
+      matchedGroup?.defaultInviteScope ||
       'sahparivar';
     const rawCap =
       first.seatCap ??
-      matchedTier?.defaultSeatCap ??
+      matchedGroup?.defaultSeatCap ??
       (effectiveScope === 'individual'
         ? 1
         : effectiveScope === 'couple'
@@ -686,7 +725,7 @@ export async function commitStagedHouseholds(input: {
           accessToken,
           familyInviteCode: attempt === 0 ? familyInviteCode : generateFamilyInviteCode(first.householdName),
           momentsViewerCode: attempt === 0 ? momentsViewerCode : generateMomentsViewerCode(first.householdName),
-          inviteTierId: matchedTier?.tierId,
+          functionGroupId: matchedGroup?.groupId,
           inviteScope: effectiveScope,
           invitedSeatCap: effectiveSeatCap,
           maxMembersCap: effectiveSeatCap,

@@ -81,8 +81,8 @@ export const WEDDING_SETTINGS_MODULES: WeddingSettingsModuleMeta[] = [
     id: 'catalogs',
     groupId: 'operations_whatsapp',
     title: 'Meals, Drinks & Invite Catalogs',
-    shortSubtitle: 'Reusable meal tags, bar options, invite tiers & RSVP question presets',
-    keywords: ['dietary', 'jain', 'veg', 'beverage', 'bar', 'invite tier', 'sahparivar', 'rsvp questions', 'catalog'],
+    shortSubtitle: 'Reusable meal tags, bar options, function groups & RSVP question presets',
+    keywords: ['dietary', 'jain', 'veg', 'beverage', 'bar', 'function group', 'invite tier', 'sahparivar', 'rsvp questions', 'catalog'],
   },
   {
     id: 'waba',

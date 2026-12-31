@@ -75,6 +75,11 @@ import {
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import {
+  openFunctionGroupsManager,
+  readHouseholdFunctionGroupIdClient,
+  readWeddingFunctionGroupsClient,
+} from '@/weds/lib/functionGroups';
 import { buildWeddingAbsoluteUrl, copyTextSafe } from '@/weds/lib/routing';
 import {
   pluralize,
@@ -190,6 +195,8 @@ export function WeddingBroadcastView({
   const [filterRsvp, setFilterRsvp] = useState<string>('');
   const [filterCustomTag, setFilterCustomTag] = useState<string>('');
   const [filterCeremonyId, setFilterCeremonyId] = useState<string>('');
+  const [filterFunctionGroupId, setFilterFunctionGroupId] = useState<string>('');
+  const weddingFunctionGroups = useMemo(() => readWeddingFunctionGroupsClient(wedding), [wedding]);
   const [ceremonyGateMode, setCeremonyGateMode] = useState<
     'gate1_invited' | 'gate2_attending' | 'full_3_gate'
   >('full_3_gate');
@@ -256,6 +263,7 @@ export function WeddingBroadcastView({
           setFilterSide('');
           setFilterCustomTag('');
           setFilterCeremonyId('');
+          setFilterFunctionGroupId('');
           setRetargetHouseholdIds(null);
           setFilterRsvp('pending');
           setAudienceMode('household');
@@ -286,6 +294,7 @@ export function WeddingBroadcastView({
     filterRsvp,
     filterCustomTag,
     filterCeremonyId,
+    filterFunctionGroupId,
     ceremonyGateMode,
     retargetHouseholdIds,
     messageTemplate,
@@ -506,6 +515,7 @@ export function WeddingBroadcastView({
     if (filterSide) adHocFilter.side = filterSide;
     if (filterRsvp) adHocFilter.rsvpStatus = filterRsvp;
     if (filterCustomTag) adHocFilter.customTags = [filterCustomTag];
+    if (filterFunctionGroupId) adHocFilter.functionGroupId = filterFunctionGroupId;
     const scheduledFor = computeScheduledIso();
     return {
       campaignTitle: campaignTitle.trim() || undefined,
@@ -550,6 +560,14 @@ export function WeddingBroadcastView({
       if (filterSide && hh.side !== filterSide) return false;
       if (filterRsvp && hh.rsvpStatus !== filterRsvp) return false;
       if (filterCustomTag && !(Array.isArray(hh.customTags) && hh.customTags.includes(filterCustomTag))) return false;
+      if (filterFunctionGroupId) {
+        const hhGroupId = readHouseholdFunctionGroupIdClient(hh);
+        if (filterFunctionGroupId === '__unassigned__') {
+          if (hhGroupId) return false;
+        } else if (hhGroupId !== filterFunctionGroupId) {
+          return false;
+        }
+      }
       return true;
     });
     return base.reduce((sum: number, hh: any) => {
@@ -564,7 +582,7 @@ export function WeddingBroadcastView({
       }
       return sum + Math.min(8, Math.max(0, phones.size));
     }, 0);
-  }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterCustomTag, audienceMode]);
+  }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterCustomTag, filterFunctionGroupId, audienceMode]);
 
   const costForecast = useMemo(() => {
     const rate = getWeddingMetaCategoryRate(pricingCategory);
@@ -606,6 +624,7 @@ export function WeddingBroadcastView({
       if (filterSide) filterCriteria.side = filterSide;
       if (filterRsvp) filterCriteria.rsvpStatus = filterRsvp;
       if (filterCustomTag) filterCriteria.customTags = [filterCustomTag];
+      if (filterFunctionGroupId) filterCriteria.functionGroupId = filterFunctionGroupId;
       const res = await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/groups`,
         {
@@ -1520,6 +1539,34 @@ export function WeddingBroadcastView({
                     <option value=":confirmed">Confirmed Guests Only</option>
                   </SalonSelect>
                 </label>
+                <div className="block space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Function Group
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openFunctionGroupsManager()}
+                      className="text-[10.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+                    >
+                      Manage groups ↗
+                    </button>
+                  </div>
+                  <SalonSelect
+                    value={filterFunctionGroupId}
+                    onChange={(e) => setFilterFunctionGroupId(e.target.value)}
+                    aria-label="Filter recipients by Function Group"
+                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                  >
+                    <option value="">All Function Groups</option>
+                    {weddingFunctionGroups.map((fg) => (
+                      <option key={fg.groupId} value={fg.groupId}>
+                        {fg.label}
+                      </option>
+                    ))}
+                    <option value="__unassigned__">Custom / Unassigned</option>
+                  </SalonSelect>
+                </div>
 
                 {distinctCustomTags.length > 0 && (
                   <label className="block space-y-1">

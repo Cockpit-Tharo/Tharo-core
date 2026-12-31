@@ -141,7 +141,7 @@ export const WEDDING_WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'rooms',
-    description: 'Track allotted rooms, outstation families needing rooms, handed-over keys, and delivered hampers.',
+    description: 'Track allotted rooms, Domestic & NRI families needing rooms, handed-over keys, and delivered hampers.',
     sizeSummaries: {
       sm: 'Allotted ratio, keys handed over, and hampers placed',
       md: 'Concentric room readiness rings with key & hamper counts',
@@ -217,10 +217,10 @@ export const WEDDING_WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: false,
     targetSubTab: 'households',
-    description: 'Track outstation Guest ID Proof uploads and mapped flight or train tickets before arrival.',
+    description: 'Track Domestic & NRI Guest ID Proof uploads and mapped flight or train tickets before arrival.',
     sizeSummaries: {
       sm: 'Uploaded ID proofs ratio and ticket count',
-      md: 'ID verification vs pending outstation guests & tickets',
+      md: 'ID verification vs pending Domestic & NRI guests & tickets',
       lg: 'Household ID Proof and ticket checklist',
     },
   },

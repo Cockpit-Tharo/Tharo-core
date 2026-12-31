@@ -7,6 +7,10 @@ import {
 } from '../models/Wedding';
 import { INVITE_HERO_SIGNED_GET_TTL_SECONDS } from './mediaAndArchiveService';
 import getGuestGroupModel from '../models/GuestGroup';
+import {
+  isFunctionGroupHeroOverride,
+  readHouseholdFunctionGroupId,
+} from '../utils/functionGroups';
 
 export interface ResolvedHeroSlide {
   id: string;
@@ -40,7 +44,7 @@ export interface ResolvedHeroVideo {
 
 export interface ResolvedInviteHero {
   heroMode: WeddingInviteHeroMode;
-  source: 'guest_group' | 'invite_tier' | 'wedding_default' | 'legacy_fallback' | 'web_theme_fallback';
+  source: 'guest_group' | 'function_group' | 'wedding_default' | 'legacy_fallback' | 'web_theme_fallback';
   overrideId?: string | null;
   video?: ResolvedHeroVideo | null;
   slides?: ResolvedHeroSlide[];
@@ -204,12 +208,14 @@ async function signSlides(slides: IInviteHeroSlide[]): Promise<ResolvedHeroSlide
 
 /**
  * Single Source of Truth for resolving the 3-Mode Guest Invite Hero (`video | image_carousel | web_theme`).
- * Precedence: `guest_group` (ascending `priority ?? 999`, then array index) > `invite_tier` > wedding default > `web_theme`.
+ * Precedence: `guest_group` (ascending `priority ?? 999`, then array index) > `function_group` > wedding default > `web_theme`.
  */
 export async function resolveInviteHeroForHousehold(input: {
   wedding: any;
   ceremonies: any[];
   household?: any | null;
+  previewFunctionGroupId?: string | null;
+  /** @deprecated Legacy alias accepted alongside previewFunctionGroupId. */
   previewTierId?: string | null;
   previewGroupIds?: string[];
   isPublicNeutral?: boolean;
@@ -257,7 +263,9 @@ export async function resolveInviteHeroForHousehold(input: {
     }
   }
   const hhGroupIds = groupIdSet;
-  const hhTierId = String(input.previewTierId || household?.inviteTierId || '').trim();
+  const hhFunctionGroupId = String(
+    input.previewFunctionGroupId || input.previewTierId || readHouseholdFunctionGroupId(household) || ''
+  ).trim();
 
   // 1. Check guest_group overrides (sorted by priority asc, then array index)
   const matchingGroupOverrides = overrides
@@ -271,10 +279,10 @@ export async function resolveInviteHeroForHousehold(input: {
       return pa !== pb ? pa - pb : a.idx - b.idx;
     });
 
-  // 2. Check invite_tier override
-  const matchingTierOverride = hhTierId
+  // 2. Check function_group override (with legacy invite_tier fallback)
+  const matchingFunctionGroupOverride = hhFunctionGroupId
     ? overrides.find(
-        (ov) => ov && ov.targetType === 'invite_tier' && String(ov.targetId) === hhTierId
+        (ov) => ov && isFunctionGroupHeroOverride(ov) && String(ov.targetId) === hhFunctionGroupId
       ) || null
     : null;
 
@@ -327,13 +335,13 @@ export async function resolveInviteHeroForHousehold(input: {
     if (resolved) return resolved;
   }
 
-  if (matchingTierOverride) {
+  if (matchingFunctionGroupOverride) {
     const resolved = await tryResolveCandidate(
-      matchingTierOverride.heroMode,
-      matchingTierOverride.video,
-      matchingTierOverride.slides,
-      'invite_tier',
-      matchingTierOverride.id
+      matchingFunctionGroupOverride.heroMode,
+      matchingFunctionGroupOverride.video,
+      matchingFunctionGroupOverride.slides,
+      'function_group',
+      matchingFunctionGroupOverride.id
     );
     if (resolved) return resolved;
   }

@@ -16,6 +16,7 @@ import getCeremonyModel from '../models/Ceremony';
 import { normalizeToE164 } from '../utils/phoneUtils';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { assertWithinGuestQuota } from './entitlementService';
+import { findWeddingFunctionGroupById, normalizeGuestOriginInput } from '../utils/functionGroups';
 
 export interface ParsedContactRow {
   rowIndex: number;
@@ -122,9 +123,12 @@ function detectSide(raw?: string): WeddingContactSide {
 }
 
 function detectOrigin(raw?: string): WeddingContactOrigin {
+  const normalized = normalizeGuestOriginInput(raw);
+  if (normalized) return normalized;
   const s = String(raw || '').toLowerCase();
-  if (s.includes('local') || s.includes('city')) return 'local';
-  if (s.includes('nri') || s.includes('abroad') || s.includes('intl')) return 'nri';
+  if (s.includes('native') || s.includes('local') || s.includes('city')) return 'local';
+  if (s.includes('nri') || s.includes('abroad') || s.includes('intl') || s.includes('overseas')) return 'nri';
+  if (s.includes('domestic') || s.includes('outstation')) return 'outstation';
   return 'outstation';
 }
 
@@ -186,7 +190,15 @@ export async function stageAgencyContactsImport(input: {
               phoneRaw: obj['phone 1 - value'] || obj.phone || obj.mobile || obj['phone number'] || obj.whatsapp || '',
               email: obj['e-mail 1 - value'] || obj.email || undefined,
               sideRaw: obj.side || obj['family side'],
-              originRaw: obj.origin || obj.guestorigin || obj['guest origin'],
+              originRaw:
+                obj['guest geography'] ||
+                obj.guestgeography ||
+                obj.geography ||
+                obj.origin ||
+                obj.guestorigin ||
+                obj['guest origin'] ||
+                obj['origin tier'] ||
+                obj.origintier,
               familyTag: obj.familytag || obj['family tag'] || obj['group membership'] || obj.group || obj.tag,
               notes: obj.notes || obj.note,
             });
@@ -230,7 +242,15 @@ export async function stageAgencyContactsImport(input: {
         phoneRaw: rawPhoneField,
         email: (obj['e-mail 1 - value'] || obj.email || '').split(':::')[0].trim() || undefined,
         sideRaw: obj.side || obj['family side'],
-        originRaw: obj.origin || obj.guestorigin || obj['guest origin'],
+        originRaw:
+          obj['guest geography'] ||
+          obj.guestgeography ||
+          obj.geography ||
+          obj.origin ||
+          obj.guestorigin ||
+          obj['guest origin'] ||
+          obj['origin tier'] ||
+          obj.origintier,
         familyTag: rawGroup || undefined,
         notes: obj.notes || obj.note || undefined,
       });
@@ -408,8 +428,9 @@ export async function promoteContactsToHouseholds(input: {
   agencyId: string;
   weddingId: string;
   contactIds: string[];
+  functionGroupId?: string;
+  /** @deprecated Legacy alias accepted alongside functionGroupId. */
   inviteTierId?: string;
-  inviteWave?: string;
   sideOverride?: WeddingContactSide;
   originOverride?: WeddingContactOrigin;
   groupSharedPhones?: boolean;
@@ -438,12 +459,13 @@ export async function promoteContactsToHouseholds(input: {
 
   await assertWithinGuestQuota(input.agencyId, input.weddingId, contacts.length);
 
-  const matchedTier = input.inviteTierId
-    ? (wedding.inviteTiers || []).find((t) => t.tierId === input.inviteTierId)
+  const requestedGroupId = input.functionGroupId || input.inviteTierId;
+  const matchedGroup = requestedGroupId
+    ? findWeddingFunctionGroupById(wedding, requestedGroupId)
     : undefined;
   const invitedCeremonyIds: Types.ObjectId[] =
-    matchedTier && matchedTier.ceremonyIds.length > 0
-      ? matchedTier.ceremonyIds
+    matchedGroup && matchedGroup.ceremonyIds.length > 0
+      ? matchedGroup.ceremonyIds.map((cid) => new Types.ObjectId(cid))
       : ceremonies.map((c) => c._id as Types.ObjectId);
 
   const groupShared = input.groupSharedPhones !== false;
@@ -512,12 +534,12 @@ export async function promoteContactsToHouseholds(input: {
     } else {
       const origin: WeddingContactOrigin = input.originOverride || first.defaultOrigin || 'outstation';
       const side: WeddingContactSide = input.sideOverride || first.defaultSide || 'bride';
-      const effectiveScope: HouseholdInviteScope = matchedTier?.defaultInviteScope || 'sahparivar';
+      const effectiveScope: HouseholdInviteScope = matchedGroup?.defaultInviteScope || 'sahparivar';
       const seatCap = Math.max(
         bucket.length,
         Math.min(
           30,
-          matchedTier?.defaultSeatCap ||
+          matchedGroup?.defaultSeatCap ||
             (effectiveScope === 'individual' ? 1 : effectiveScope === 'couple' ? 2 : Math.max(4, bucket.length + 1))
         )
       );
@@ -553,7 +575,7 @@ export async function promoteContactsToHouseholds(input: {
             accessToken: generateUrlToken(20),
             familyInviteCode: generateFamilyInviteCode(householdName),
             momentsViewerCode: generateMomentsViewerCode(householdName),
-            inviteTierId: matchedTier?.tierId,
+            functionGroupId: matchedGroup?.groupId,
             inviteScope: effectiveScope,
             invitedSeatCap: seatCap,
             maxMembersCap: seatCap,
@@ -561,7 +583,6 @@ export async function promoteContactsToHouseholds(input: {
             guestOrigin: origin,
             needsRoom: origin === 'local' ? 'not_needed' : 'unknown',
             needsPickup: origin === 'local' ? 'not_needed' : 'unknown',
-            inviteWave: input.inviteWave?.trim() || undefined,
             primaryPhoneE164: first.phoneE164,
             primaryEmail: first.email,
             customTags: first.familyTag ? [first.familyTag] : [],

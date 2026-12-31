@@ -2135,7 +2135,7 @@ export function WeddingRoomsView({
                       Add rooms by number range (e.g. <span className="font-mono">101–125</span>) or upload your hotel&apos;s Excel/CSV rooming sheet.{' '}
                       {metrics.needsQueueCount > 0 && (
                         <strong className="text-slate-700 dark:text-zinc-200">
-                          {metrics.needsQueueCount} confirmed Outstation/NRI {pluralize(metrics.needsQueueCount, 'family', 'families')} waiting in the Needs Room queue.
+                          {metrics.needsQueueCount} confirmed Domestic &amp; NRI {pluralize(metrics.needsQueueCount, 'family', 'families')} waiting in the Needs Room queue.
                         </strong>
                       )}
                     </p>
@@ -2855,7 +2855,7 @@ export function WeddingRoomsView({
                     Needs Room Queue ({needsRoomQueue.length})
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Confirmed Outstation/NRI families without rooms (Local &amp; Own-Stay auto-excluded)
+                    Confirmed Domestic &amp; NRI families without rooms (Native &amp; Own-Stay auto-excluded)
                   </p>
                 </div>
                 <button type="button" onClick={() => setDrawerMode(null)} className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer">

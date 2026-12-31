@@ -75,14 +75,14 @@ export const weddingConfig: VerticalConfig = {
     },
     {
       id: 'theme_design',
-      label: 'Theme & Invite Card',
-      sublabel: '9 Shaadi Themes & Crests',
+      label: 'Design & Preview',
+      sublabel: 'Themes, Media & Live Preview',
       icon: <Palette className="w-4 h-4" />,
     },
     {
       id: 'wedding_setup',
-      label: 'Configure',
-      sublabel: 'Parents, Helpdesk & ID Purge',
+      label: 'RSVP & Rules',
+      sublabel: 'Function Groups, Food & Privacy',
       icon: <SlidersHorizontal className="w-4 h-4" />,
     },
     {
@@ -105,8 +105,13 @@ export const weddingConfig: VerticalConfig = {
     },
     {
       id: 'wedding_setup_group',
-      label: 'Setup',
-      pageIds: ['theme_design', 'wedding_setup', 'team_hosts'],
+      label: 'Invitation',
+      pageIds: ['theme_design', 'wedding_setup'],
+    },
+    {
+      id: 'wedding_portals_group',
+      label: 'Portals',
+      pageIds: ['team_hosts'],
     },
   ],
   permissionModules: [

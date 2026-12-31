@@ -1,6 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { assertValidWeddingStorageKey } from '../adapters/storage/PrivateR2WeddingAdapter';
 import { Types } from 'mongoose';
+import {
+  findWeddingFunctionGroupById,
+  readHouseholdFunctionGroupId,
+  readWeddingFunctionGroups,
+} from '../utils/functionGroups';
 import getWeddingModelDef from '../models/Wedding';
 import getCeremonyModel from '../models/Ceremony';
 import getHouseholdModel from '../models/Household';
@@ -251,7 +256,7 @@ router.get('/portal/:slug/g/:accessToken/hero-media-refresh', weddingPublicPorta
 
     const household = await getHouseholdModel()
       .findOne({ weddingId: wedding._id, accessToken: String(req.params.accessToken) })
-      .select('_id inviteTierId members.invitedCeremonyIds rsvpStatus')
+      .select('_id functionGroupId inviteTierId members.invitedCeremonyIds rsvpStatus')
       .lean();
     if (!household) return res.status(404).json({ error: 'Household invite link not found.' });
 
@@ -387,7 +392,7 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
           lifecycleStatus: wedding.lifecycleStatus || 'active',
           customInviteMedia: inviteMedia,
           rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
-          inviteTiers: wedding.inviteTiers || [],
+          functionGroups: readWeddingFunctionGroups(wedding),
           royalHaveliMedia: guestRoyalHaveliMedia,
           royalHaveliEtiquette: (wedding as any).royalHaveliEtiquette || null,
           ...(guestCoupleStory ? { coupleStory: guestCoupleStory } : {}),
@@ -556,7 +561,7 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         lifecycleStatus: wedding.lifecycleStatus || 'active',
         customInviteMedia: inviteMedia,
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
-        inviteTiers: wedding.inviteTiers || [],
+        functionGroups: readWeddingFunctionGroups(wedding),
         royalHaveliMedia: guestRoyalHaveliMedia,
         royalHaveliEtiquette: (wedding as any).royalHaveliEtiquette || null,
         ...(guestCoupleStory ? { coupleStory: guestCoupleStory } : {}),
@@ -569,7 +574,7 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         id: String(household._id),
         householdName: household.householdName,
         salutation: household.salutation,
-        inviteTierId: household.inviteTierId,
+        functionGroupId: readHouseholdFunctionGroupId(household) || undefined,
         inviteScope: household.inviteScope || 'sahparivar',
         customGreetingSuffix: household.customGreetingSuffix,
         invitedSeatCap: seatState.invitedSeatCap,
@@ -1628,10 +1633,10 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
   const seatState = computeEffectiveSeatState(household);
   const effectiveCap = seatState.invitedSeatCap;
   const isPrimarySession = isSessionPrimaryOrPrivileged(ctx);
-  const activeTier =
-    (household.inviteTierId &&
-      (wedding.inviteTiers || []).find((t: any) => t.tierId === household.inviteTierId)) ||
-    null;
+  const hhFunctionGroupId = readHouseholdFunctionGroupId(household);
+  const activeGroup = hhFunctionGroupId
+    ? findWeddingFunctionGroupById(wedding, hhFunctionGroupId) || null
+    : null;
 
   const isPhysicallyCheckedIn = (publishedRooms as any[]).some((r) => r.visibility === 'checked_in');
   const guestUpdates = isMomentsViewer
@@ -1735,7 +1740,7 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       themePresetKey: wedding.themePresetKey,
       customInviteMedia: wedding.customInviteMedia?.status === 'published' ? wedding.customInviteMedia : null,
       rsvpConfig: effectiveRsvpConfig,
-      inviteTiers: wedding.inviteTiers || [],
+      functionGroups: readWeddingFunctionGroups(wedding),
       royalHaveliMedia: meRoyalHaveliMedia,
       royalHaveliEtiquette: (wedding as any).royalHaveliEtiquette || null,
       ...(meCoupleStory ? { coupleStory: meCoupleStory } : {}),
@@ -1756,8 +1761,8 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
           : household.familyInviteCode,
       momentsViewerCode:
         effectiveRsvpConfig.allowMomentsViewerSharing ? household.momentsViewerCode : null,
-      inviteTierId: household.inviteTierId,
-      inviteTier: activeTier,
+      functionGroupId: hhFunctionGroupId || undefined,
+      functionGroup: activeGroup,
       inviteScope: effectiveScope,
       customGreetingSuffix: household.customGreetingSuffix,
       invitedSeatCap: effectiveCap,

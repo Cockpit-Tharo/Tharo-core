@@ -533,7 +533,7 @@ async function main() {
           clientActionId: offlineActionId,
           actionType: 'pickup_picked_up',
           targetId: String(targetBatch._id),
-          expectedVersion: 1,
+          expectedVersion: targetBatch.version ?? 1,
           clientTimestamp: new Date().toISOString(),
         },
       ],
@@ -549,7 +549,7 @@ async function main() {
           clientActionId: offlineActionId,
           actionType: 'pickup_picked_up',
           targetId: String(targetBatch._id),
-          expectedVersion: 1,
+          expectedVersion: targetBatch.version ?? 1,
           clientTimestamp: new Date().toISOString(),
         },
       ],
@@ -565,7 +565,7 @@ async function main() {
           clientActionId: 'offline_act_stale_conflict',
           actionType: 'pickup_dropped',
           targetId: String(targetBatch._id),
-          expectedVersion: 1, // Server is already at version 2!
+          expectedVersion: targetBatch.version ?? 1, // Server incremented after sync1!
           clientTimestamp: new Date().toISOString(),
         },
       ],
@@ -1191,12 +1191,12 @@ async function main() {
               allowMomentsViewerSharing: true,
               momentsViewerCapPerHousehold: 3,
             },
-            inviteTiers: [
+            functionGroups: [
               {
-                tierId: 'vip_all_tier',
+                groupId: 'vip_all_tier',
                 label: 'Close Family — All Events',
                 ceremonyIds: wedCeremonies.map((c: any) => String(c._id)),
-                defaultScope: 'sahparivar',
+                defaultInviteScope: 'sahparivar',
                 defaultSeatCap: 4,
                 questionVisibility: {
                   showStayNeeded: true,
@@ -1205,10 +1205,10 @@ async function main() {
                 },
               },
               {
-                tierId: 'reception_only_tier',
+                groupId: 'reception_only_tier',
                 label: 'Reception Only',
                 ceremonyIds: [String(receptionCeremony._id)],
-                defaultScope: 'sahparivar',
+                defaultInviteScope: 'sahparivar',
                 defaultSeatCap: 2,
                 questionVisibility: {
                   showStayNeeded: false,
@@ -1259,7 +1259,7 @@ async function main() {
             householdName: 'Shah Parivar (Reception Tier)',
             salutation: 'Parivar',
             primaryPhoneE164: '+919820600002',
-            inviteTierId: 'reception_only_tier',
+            functionGroupId: 'reception_only_tier',
             inviteScope: 'sahparivar',
             invitedSeatCap: 2,
             members: [
@@ -4553,7 +4553,7 @@ async function main() {
         agencyId: String(realWedding.agencyId),
         weddingId: String(realWedding._id),
         contactIds: listedContacts.map((c: any) => String(c._id)),
-        inviteWave: 'wave_1_vip',
+        functionGroupId: 'vip_all_tier',
         groupSharedPhones: true,
       });
       assert.equal(promoted.createdHouseholds, 1, 'Shared-phone contacts must group into 1 Household');
@@ -4565,7 +4565,7 @@ async function main() {
         primaryPhoneE164: '+919820177665',
       });
       assert.ok(chachaHh, 'Promoted household must exist');
-      assert.equal(chachaHh!.inviteWave, 'wave_1_vip');
+      assert.equal(chachaHh!.functionGroupId, 'vip_all_tier');
 
       // Test WhatsApp Opt-Out Gate-0 block + Maybe/Stay/Pickup/Departure/Conflict RSVP
       const gateMuted = evaluateCeremonyGates13v({
@@ -6597,9 +6597,9 @@ async function main() {
               { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true },
             ],
             beverageOptions: [{ key: 'chai_bar', label: 'Artisan Masala Chai Bar', enabled: true }],
-            defaultInviteTiers: [
+            defaultFunctionGroups: [
               {
-                tierId: 'close_family',
+                groupId: 'close_family',
                 label: 'Close Family',
                 defaultInviteScope: 'sahparivar',
                 defaultSeatCap: 8,

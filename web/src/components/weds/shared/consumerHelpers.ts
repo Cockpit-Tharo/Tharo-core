@@ -283,12 +283,14 @@ export function formatShortVenueTime(iso?: string | Date | null, timeZone = 'Asi
   }
 }
 
-export function formatHour12(hour?: number): string {
+export function formatHour12(hour?: number, minute?: number): string {
   const h = Number.isFinite(Number(hour)) ? Math.max(0, Math.min(23, Math.floor(Number(hour)))) : 14;
-  if (h === 0) return '12:00 AM';
-  if (h < 12) return `${h}:00 AM`;
-  if (h === 12) return '12:00 PM';
-  return `${h - 12}:00 PM`;
+  const m = Number.isFinite(Number(minute)) ? Math.max(0, Math.min(59, Math.floor(Number(minute)))) : 0;
+  const mm = String(m).padStart(2, '0');
+  if (h === 0) return `12:${mm} AM`;
+  if (h < 12) return `${h}:${mm} AM`;
+  if (h === 12) return `12:${mm} PM`;
+  return `${h - 12}:${mm} PM`;
 }
 
 export function groupCeremoniesByDay(ceremonies: any[], timeZone = 'Asia/Kolkata') {
@@ -390,10 +392,10 @@ export function resolveCeremonyDressSwatches(ceremony: any): DressSwatchItem[] {
 }
 
 export function formatOriginLabel(origin?: string | null): string {
-  const v = String(origin || '').toLowerCase();
-  if (v === 'local') return 'Local';
+  const v = String(origin || '').trim().toLowerCase();
+  if (v === 'local' || v === 'native' || v === 'local city') return 'Native';
   if (v === 'nri') return 'NRI';
-  return 'Outstation';
+  return 'Domestic';
 }
 
 export function isLocalGuestOrigin(household: any): boolean {

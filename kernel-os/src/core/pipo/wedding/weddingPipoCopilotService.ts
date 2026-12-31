@@ -334,7 +334,7 @@ export class MockWeddingPipoProvider {
       if (detail.found && detail.household) {
         const h = detail.household;
         return {
-          reply: `${h.salutation} ${h.householdName} (${h.side}): RSVP is ${getRsvpStatusLabel(h.rsvpStatus)}, ${h.members.length} member(s), ${h.billablePhoneCount} WA phone(s), Chat Mode: ${h.pipoChatMode === 'human' ? 'Human' : 'Pipo 24x7'}.`,
+          reply: `${h.salutation} ${h.householdName} (${h.side}${h.functionGroupLabel ? ` · ${h.functionGroupLabel}` : ''}): RSVP is ${getRsvpStatusLabel(h.rsvpStatus)}, ${h.members.length} member(s), ${h.billablePhoneCount} WA phone(s), Chat Mode: ${h.pipoChatMode === 'human' ? 'Human' : 'Pipo 24x7'}.`,
           provider: 'mock_wedding_pipo',
           toolsUsed,
           requiresConfirmation: false,
@@ -369,16 +369,20 @@ export class MockWeddingPipoProvider {
 const READ_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'getRsvpAndCateringSummary',
-    description: 'Get live household RSVP counts, attending pax, dietary counts (Veg, Jain, Chauvihar, Non-Veg), kids, bar, and per-ceremony breakdown.',
+    description: 'Get live household RSVP counts, Function Group breakdown, attending pax, dietary counts (Veg, Jain, Chauvihar, Non-Veg), kids, bar, and per-ceremony breakdown.',
     parameters: { type: Type.OBJECT, properties: {} },
   },
   {
     name: 'listPendingHouseholds',
-    description: 'List pending, maybe, or partial RSVP households with billable WhatsApp phone counts.',
+    description: 'List pending or partial RSVP households with Function Group and billable WhatsApp phone counts.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         side: { type: Type.STRING, description: 'Optional filter: bride or groom' },
+        functionGroupId: {
+          type: Type.STRING,
+          description: 'Optional Function Group ID or label filter (use "__unassigned__" for unassigned families)',
+        },
         limit: { type: Type.NUMBER },
       },
     },
@@ -411,7 +415,7 @@ const READ_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   },
   {
     name: 'getHouseholdDetails',
-    description: 'Look up a specific family/household by name, member name, or last digits of phone.',
+    description: 'Look up a specific family/household (including Function Group, side, RSVP status, room) by name, member name, or last digits of phone.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -425,12 +429,16 @@ const READ_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
 const WRITE_DRAFT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'draftTargetedReminder',
-    description: 'Draft (preview-only, NEVER sends immediately) a WhatsApp reminder for pending/maybe or specified households and generate a confirm token.',
+    description: 'Draft (preview-only, NEVER sends immediately) a WhatsApp reminder for pending or specified households (optionally filtered by Function Group) and generate a confirm token.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         rsvpStatusFilter: { type: Type.STRING, enum: ['pending', 'all'] },
         side: { type: Type.STRING, enum: ['bride', 'groom'] },
+        functionGroupId: {
+          type: Type.STRING,
+          description: 'Optional Function Group ID or label (use "__unassigned__" for unassigned families)',
+        },
         messageTemplate: { type: Type.STRING },
         reasonSummary: { type: Type.STRING },
       },

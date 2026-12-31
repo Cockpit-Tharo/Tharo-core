@@ -40,6 +40,7 @@ import {
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import { useActiveWeddingBundle } from './weddingTopBarShared';
+import { readWeddingFunctionGroupsClient } from '@/weds/lib/functionGroups';
 import { WeddingReadOnlyGuard, WeddingTahoeToggle } from './WeddingFormControls';
 import {
   WeddingAutomateRuleInspector,
@@ -755,6 +756,7 @@ export function WeddingAutomateView({
             weddingId={weddingId}
             venueTimezone={venueTimezone}
             ceremonies={ceremonies}
+            functionGroups={readWeddingFunctionGroupsClient(wedding)}
             templates={templates}
             initialTab={inspectorInitialTab}
             onClose={() => {

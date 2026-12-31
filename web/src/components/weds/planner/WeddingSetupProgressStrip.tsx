@@ -63,7 +63,7 @@ export function WeddingSetupProgressStrip({
     {
       id: 'theme',
       num: 1,
-      title: 'Theme & Invite Card',
+      title: 'Design & Preview',
       hint: step1Done ? 'Invite card & theme ready' : 'Choose invite theme, video or image deck',
       done: step1Done,
       targetTab: 'theme_design',
@@ -72,8 +72,8 @@ export function WeddingSetupProgressStrip({
     {
       id: 'configure',
       num: 2,
-      title: 'Configure',
-      hint: step2Done ? 'Details, helpdesk & ID purge set' : 'Add family details, helpdesk & dietary rules',
+      title: 'RSVP & Rules',
+      hint: step2Done ? 'Function groups, meals & ID purge set' : 'Add function groups, helpdesk & dietary rules',
       done: step2Done,
       targetTab: 'wedding_setup',
       Icon: SlidersHorizontal,
