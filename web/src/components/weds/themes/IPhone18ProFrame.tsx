@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 interface IPhone18ProFrameProps {
   children: React.ReactNode;
@@ -144,17 +146,22 @@ export function IPhone18ProFrame({
   const shellRef = useRef<HTMLDivElement>(null);
 
   const [shellSize, setShellSize] = useState<{ w: number; h: number }>(() =>
-    compact ? { w: 288, h: 310 } : { w: 294, h: 616 }
+    compact ? { w: 288, h: 310 } : { w: 294, h: 628 }
   );
 
-  useEffect(() => {
+  // Measure unscaled CSS layout box via offsetWidth/offsetHeight (NEVER getBoundingClientRect),
+  // because preview stages wrap this component in CSS `transform: scale(...)`.
+  // useLayoutEffect runs before paint so the z-30 inner bezel seam never lags by a frame.
+  useIsomorphicLayoutEffect(() => {
     const el = shellRef.current;
     if (!el) return;
 
     const measure = () => {
-      const rect = el.getBoundingClientRect();
-      const nextW = Math.max(160, Math.round(rect.width * 10) / 10);
-      const nextH = Math.max(180, Math.round(rect.height * 10) / 10);
+      const rawW = el.offsetWidth;
+      const rawH = el.offsetHeight;
+      if (rawW <= 0 || rawH <= 0) return;
+      const nextW = Math.max(160, Math.round(rawW * 10) / 10);
+      const nextH = Math.max(180, Math.round(rawH * 10) / 10);
       setShellSize((prev) =>
         Math.abs(prev.w - nextW) > 0.4 || Math.abs(prev.h - nextH) > 0.4
           ? { w: nextW, h: nextH }
@@ -201,10 +208,10 @@ export function IPhone18ProFrame({
     const bezelW = Math.max(26, bodyW - 16 * scale);
     const bezelH = Math.max(46, bodyH - 16 * scale);
 
-    const screenX = 19 * scale;
-    const screenY = 21 * scale;
-    const screenW = Math.max(20, w - 38 * scale);
-    const screenH = Math.max(40, h - 42 * scale);
+    const screenX = screenPadX;
+    const screenY = screenPadY;
+    const screenW = Math.max(20, w - 2 * screenPadX);
+    const screenH = Math.max(40, h - 2 * screenPadY);
 
     // Clamp radii harmoniously on shorter compact frames so corners never flatten or kink.
     const rAluminum = Math.min(76 * scale, bodyW * 0.175, bodyH * 0.175);

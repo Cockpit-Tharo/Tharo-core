@@ -520,6 +520,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         themeConfirmedAt: wedding.themeConfirmedAt || null,
         hostSideIsolation: Boolean(wedding.hostSideIsolation || wedding.hostSideIsolationEnabled),
         hostPortalEnabled: wedding.hostPortalEnabled !== false,
+        hostPortalPublishedAt: wedding.hostPortalPublishedAt || null,
         hidePendingGuestNames: Boolean(wedding.hidePendingGuestNames),
         hostSupportDirectory: filteredHostSupportDirectory,
         lifecycleStatus: wedding.lifecycleStatus || 'active',

@@ -71,6 +71,8 @@ interface RoyalHaveliInteractivePreviewProps {
     ceremonyId?: string;
     seq: number;
   } | null;
+  /** Render only inner scrollable content when hosted inside the persistent shared iPhone stage */
+  embedded?: boolean;
   onSelectSection: (sectionId: RoyalHaveliEditorSectionId, ceremonyId?: string) => void;
 }
 
@@ -144,6 +146,7 @@ export function RoyalHaveliInteractivePreview({
   selectedCeremonyId,
   activeSection,
   scrollRequest,
+  embedded = false,
   onSelectSection,
 }: RoyalHaveliInteractivePreviewProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -256,12 +259,7 @@ export function RoyalHaveliInteractivePreview({
     );
   };
 
-  return (
-    <IPhone18ProFrame
-      maxWidthClass="max-w-[294px]"
-      statusTone="dark"
-      screenClassName="h-[600px] bg-[#FAF6EE] text-[#2E1402]"
-    >
+  const innerScrollContent = (
       <div
         ref={scrollContainerRef}
         className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none bg-[#FAF6EE] px-2.5 py-2 space-y-3"
@@ -748,6 +746,17 @@ export function RoyalHaveliInteractivePreview({
             )}
           </div>
         </div>
-      </IPhone18ProFrame>
+  );
+
+  if (embedded) return innerScrollContent;
+
+  return (
+    <IPhone18ProFrame
+      maxWidthClass="max-w-[294px]"
+      statusTone="dark"
+      screenClassName="h-[600px] bg-[#FAF6EE] text-[#2E1402]"
+    >
+      {innerScrollContent}
+    </IPhone18ProFrame>
   );
 }

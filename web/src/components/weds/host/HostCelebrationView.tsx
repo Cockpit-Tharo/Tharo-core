@@ -100,6 +100,7 @@ export function HostCelebrationView({
   const langMenuRef = useRef<HTMLDivElement | null>(null);
   const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const hasLoadedOnceRef = useRef(false);
+  const visibleTabsRef = useRef<HostTab[]>(ALL_HOST_TABS);
 
   useEffect(() => {
     try {
@@ -204,6 +205,34 @@ export function HostCelebrationView({
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'tharo:host-preview-refresh') {
         void loadHostDashboard();
+        return;
+      }
+      if (msg.type === 'tharo:host-preview-jump' && typeof msg.sectionId === 'string') {
+        const jumpMap: Record<string, { tab: HostTab; scrollTargetId?: string }> = {
+          'host-sec-authorized': { tab: 'dashboard' },
+          'host-vis-dashboard': { tab: 'dashboard' },
+          'host-vis-guests': { tab: 'guests' },
+          'host-vis-sojourn': { tab: 'stay_travel' },
+          'host-vis-events': { tab: 'events' },
+          'host-vis-support': { tab: 'support' },
+          'host-sec-directory': { tab: 'support', scrollTargetId: 'host-support-directory' },
+        };
+        const target = jumpMap[msg.sectionId];
+        if (!target || !visibleTabsRef.current.includes(target.tab)) return;
+        setActiveTab(target.tab);
+        const reduced =
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+        const behavior: ScrollBehavior = reduced ? 'auto' : 'smooth';
+        window.setTimeout(() => {
+          if (target.scrollTargetId) {
+            const el = document.getElementById(target.scrollTargetId);
+            if (el) {
+              el.scrollIntoView({ behavior, block: 'start' });
+              return;
+            }
+          }
+          window.scrollTo({ top: 0, behavior });
+        }, 40);
         return;
       }
       if (msg.type === 'tharo:host-preview-draft' && msg.draft && typeof msg.draft === 'object') {
@@ -380,6 +409,8 @@ export function HostCelebrationView({
     };
     return ALL_HOST_TABS.filter((tab) => allowed[tab]);
   }, [permissions]);
+
+  visibleTabsRef.current = visibleTabs;
 
   useEffect(() => {
     if (visibleTabs.length > 0 && !visibleTabs.includes(activeTab)) {
@@ -829,7 +860,21 @@ export function HostCelebrationView({
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setActiveTab(key)}
+                  onClick={() => {
+                    setActiveTab(key);
+                    if (
+                      isPlannerPreview &&
+                      isEmbeddedPreview &&
+                      typeof window !== 'undefined' &&
+                      window.parent &&
+                      window.parent !== window
+                    ) {
+                      window.parent.postMessage(
+                        { type: 'tharo:host-preview-tab-selected', slug, tab: key },
+                        window.location.origin
+                      );
+                    }
+                  }}
                   aria-current={active ? 'page' : undefined}
                   className={`min-h-[46px] px-0.5 sm:px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer min-w-0 ${
                     active

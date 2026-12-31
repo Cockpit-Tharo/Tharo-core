@@ -58,7 +58,7 @@ Per `materials.md › Liquid Glass`, frosted glass belongs on **outer studio chr
 - **True continuous curves (no CSS `border-radius` kinks):**
   - Uses Figma's exact `cornerSmoothing=0.6` cubic-Bezier coefficients (`SQ_P=1.6`, `SQ_C1=1.039947`, `SQ_C2=0.759921`, `SQ_P1=0.546009`, `SQ_C3=0.357847`, `SQ_C4=0.204867`, `SQ_P2=0.108993`).
   - Concentric radii scaled from `w / 440`: Aluminum `r=76`, Rim+Shading `r=70`, Bezel `r=68`, OLED Screen `r=63`.
-  - Dynamic `ResizeObserver` computes exact paths for both full (`294×628px` with `h-[600px]` screen) and `compact` (`288px`) frames without stretching corners.
+  - Dynamic `ResizeObserver` + `useLayoutEffect` computes exact paths using **`offsetWidth` / `offsetHeight` (NEVER `getBoundingClientRect()`)** because preview stages wrap the phone in CSS `transform: scale(...)`; using `getBoundingClientRect()` desyncs the `z-30` bezel seam and causes a floating black double-border inside the screen edge.
 - **Material realism:**
   - Brushed Glacier Aluminum vertical gradient, masked-then-blurred `#FBFEFF` specular ridge highlight, chamfer crease, 4-corner `#1E2836` radial vignettes + bottom shade, 4 antenna breaks, curved top speaker cutout, and 4 side keys (`Action`, `Volume Up`, `Volume Down`, `Power`).
   - All SVG inner-shadow `<filter>` nodes explicitly set `colorInterpolationFilters="sRGB"` (default `linearRGB` washes out `#303030` black bezels into grey).

@@ -2071,6 +2071,98 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
 /**
  * Update Wedding Details, Dates, Status & Lead Partner Assignment (`PATCH /weddings/:weddingId`).
  */
+const HOST_SUPPORT_PHONE_RE = /^\+?[0-9\s\-()]{7,20}$/;
+
+/**
+ * Applies Host Portal configuration fields (`hostPermissions`, isolation/OTP/privacy toggles,
+ * and `hostSupportDirectory`) onto a scoped Wedding document. Shared by `PATCH /weddings/:weddingId`
+ * and `PATCH /weddings/:weddingId/host-portal/publish`.
+ */
+function applyHostPortalConfigPatch(
+  wedding: any,
+  body: Record<string, any> = {},
+  opts: { strictDirectoryPhone?: boolean } = {}
+) {
+  const {
+    hostPermissions,
+    hostSideIsolation,
+    hostSideIsolationEnabled,
+    hostPortalEnabled,
+    hostOtpRequired,
+    hidePendingGuestNames,
+    hostSupportDirectory,
+  } = body;
+
+  if (hostPermissions && typeof hostPermissions === 'object') {
+    const currentPerms: Record<string, any> = {
+      ...DEFAULT_HOST_PERMISSIONS,
+      ...(wedding.hostPermissions || {}),
+    };
+    for (const key of Object.keys(DEFAULT_HOST_PERMISSIONS)) {
+      if (hostPermissions[key] !== undefined) {
+        currentPerms[key] = Boolean(hostPermissions[key]);
+      }
+    }
+    wedding.hostPermissions = currentPerms as any;
+    wedding.markModified('hostPermissions');
+  }
+
+  if (hostSideIsolation !== undefined || hostSideIsolationEnabled !== undefined) {
+    const nextIso = Boolean(
+      hostSideIsolationEnabled !== undefined ? hostSideIsolationEnabled : hostSideIsolation
+    );
+    wedding.hostSideIsolation = nextIso;
+    wedding.hostSideIsolationEnabled = nextIso;
+  }
+
+  if (hostPortalEnabled !== undefined) {
+    wedding.hostPortalEnabled = Boolean(hostPortalEnabled);
+  }
+  if (hostOtpRequired !== undefined) {
+    wedding.hostOtpRequired = Boolean(hostOtpRequired);
+  }
+  if (hidePendingGuestNames !== undefined) {
+    wedding.hidePendingGuestNames = Boolean(hidePendingGuestNames);
+  }
+
+  if (Array.isArray(hostSupportDirectory)) {
+    const cleanedDirectory: any[] = [];
+    for (let idx = 0; idx < Math.min(20, hostSupportDirectory.length); idx += 1) {
+      const entry = hostSupportDirectory[idx];
+      const name = String(entry?.name || '').trim().slice(0, 80);
+      const phoneE164 = String(entry?.phoneE164 || '').trim().slice(0, 24);
+      if (opts.strictDirectoryPhone) {
+        if (!name && !phoneE164) continue;
+        if (!name) {
+          const err: any = new Error('Please enter a contact name for every support directory row.');
+          err.status = 400;
+          throw err;
+        }
+        if (!HOST_SUPPORT_PHONE_RE.test(phoneE164)) {
+          const err: any = new Error(
+            `Enter a valid phone number for ${name} (e.g. +91 98200 11223).`
+          );
+          err.status = 400;
+          throw err;
+        }
+      } else if (!name) {
+        continue;
+      }
+      cleanedDirectory.push({
+        id: String(entry?.id || `dir-${idx + 1}`).trim().slice(0, 64),
+        name,
+        responsibilityTag: String(entry?.responsibilityTag || 'Support').trim().slice(0, 80),
+        ...(entry?.propertyScope
+          ? { propertyScope: String(entry.propertyScope).trim().slice(0, 80) }
+          : {}),
+        phoneE164,
+      });
+    }
+    wedding.hostSupportDirectory = cleanedDirectory;
+    wedding.markModified('hostSupportDirectory');
+  }
+}
+
 router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
@@ -2211,18 +2303,15 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       wedding.themeConfirmedByHost = Boolean(themeConfirmedByHost);
       wedding.themeConfirmedAt = wedding.themeConfirmedByHost ? new Date() : undefined;
     }
-    if (hostPermissions && typeof hostPermissions === 'object') {
-      const currentPerms: Record<string, any> = {
-        ...DEFAULT_HOST_PERMISSIONS,
-        ...(wedding.hostPermissions || {}),
-      };
-      for (const key of Object.keys(DEFAULT_HOST_PERMISSIONS)) {
-        if (hostPermissions[key] !== undefined) {
-          currentPerms[key] = Boolean(hostPermissions[key]);
-        }
-      }
-      wedding.hostPermissions = currentPerms as any;
-    }
+    applyHostPortalConfigPatch(wedding, {
+      hostPermissions,
+      hostSideIsolation,
+      hostSideIsolationEnabled,
+      hostPortalEnabled,
+      hostOtpRequired,
+      hidePendingGuestNames,
+      hostSupportDirectory,
+    });
     if (startDate) {
       const d = new Date(startDate);
       if (!Number.isNaN(d.getTime())) wedding.startDate = d;
@@ -2274,37 +2363,6 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     }
     if (setupChecklistDismissed !== undefined) {
       wedding.setupChecklistDismissed = Boolean(setupChecklistDismissed);
-    }
-    if (hostSideIsolation !== undefined || hostSideIsolationEnabled !== undefined) {
-      const nextIso = Boolean(
-        hostSideIsolationEnabled !== undefined ? hostSideIsolationEnabled : hostSideIsolation
-      );
-      wedding.hostSideIsolation = nextIso;
-      wedding.hostSideIsolationEnabled = nextIso;
-    }
-    if (hostPortalEnabled !== undefined) {
-      wedding.hostPortalEnabled = Boolean(hostPortalEnabled);
-    }
-    if (hostOtpRequired !== undefined) {
-      wedding.hostOtpRequired = Boolean(hostOtpRequired);
-    }
-    if (hidePendingGuestNames !== undefined) {
-      wedding.hidePendingGuestNames = Boolean(hidePendingGuestNames);
-    }
-    if (Array.isArray(hostSupportDirectory)) {
-      wedding.hostSupportDirectory = hostSupportDirectory
-        .slice(0, 20)
-        .map((entry: any, idx: number) => ({
-          id: String(entry?.id || `dir-${idx + 1}`).trim().slice(0, 64),
-          name: String(entry?.name || '').trim().slice(0, 80),
-          responsibilityTag: String(entry?.responsibilityTag || 'Support').trim().slice(0, 80),
-          ...(entry?.propertyScope
-            ? { propertyScope: String(entry.propertyScope).trim().slice(0, 80) }
-            : {}),
-          phoneE164: String(entry?.phoneE164 || '').trim().slice(0, 24),
-        }))
-        .filter((e: any) => Boolean(e.name));
-      wedding.markModified('hostSupportDirectory');
     }
     if (idRetentionDays !== undefined && Number.isFinite(Number(idRetentionDays))) {
       wedding.idRetentionDays = Math.max(1, Math.min(90, Math.round(Number(idRetentionDays))));
@@ -3521,6 +3579,62 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
         ...signedArtwork,
         royalHaveliMedia: signedRoyalHaveliMedia,
       },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Planner Host Portal Publisher (`PATCH /api/wedding/planner/weddings/:weddingId/host-portal/publish`):
+ * Atomically saves portal access toggles, 21 view-only host visibility permissions, and the
+ * validated Host Support Directory, stamps `hostPortalPublishedAt`, clears slug cache, logs
+ * host-visible activity, and pushes `host.permissions_updated` over SSE to live Family Hosts.
+ */
+router.patch('/weddings/:weddingId/host-portal/publish', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    applyHostPortalConfigPatch(wedding, req.body || {}, { strictDirectoryPhone: true });
+    wedding.hostPortalPublishedAt = new Date();
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
+
+    const effectivePerms = {
+      ...DEFAULT_HOST_PERMISSIONS,
+      ...(wedding.hostPermissions || {}),
+    };
+    const portalActive = wedding.hostPortalEnabled !== false;
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'host.permissions_updated',
+      audience: 'all',
+      data: {
+        action: 'host_portal_published',
+        hostPortalEnabled: portalActive,
+        hostOtpRequired: wedding.hostOtpRequired !== false,
+        hostSideIsolation: Boolean(wedding.hostSideIsolationEnabled ?? wedding.hostSideIsolation),
+        hidePendingGuestNames: Boolean(wedding.hidePendingGuestNames),
+        hostPortalPublishedAt: wedding.hostPortalPublishedAt,
+      },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name || 'Planner',
+        summary: portalActive
+          ? 'Published Host Portal settings, visibility rules, and support directory live'
+          : 'Saved and published Host Portal settings (portal paused for family sign-ins)',
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    });
+
+    return res.json({
+      wedding,
+      hostPortalPublishedAt: wedding.hostPortalPublishedAt,
+      hostPermissions: effectivePerms,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });

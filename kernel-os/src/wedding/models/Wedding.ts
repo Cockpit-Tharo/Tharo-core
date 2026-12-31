@@ -442,6 +442,7 @@ export interface IWedding extends Document {
   hostSideIsolation?: boolean;
   hostSideIsolationEnabled?: boolean;
   hostPortalEnabled?: boolean;
+  hostPortalPublishedAt?: Date | null;
   hostOtpRequired?: boolean;
   hidePendingGuestNames?: boolean;
   hostSupportDirectory?: IHostSupportDirectoryItem[];
@@ -821,6 +822,7 @@ const WeddingSchema = new Schema<IWedding>(
     hostSideIsolation: { type: Boolean, default: false },
     hostSideIsolationEnabled: { type: Boolean, default: false },
     hostPortalEnabled: { type: Boolean, default: true },
+    hostPortalPublishedAt: { type: Date, default: null },
     hostOtpRequired: { type: Boolean, default: true },
     hidePendingGuestNames: { type: Boolean, default: false },
     hostSupportDirectory: { type: [Schema.Types.Mixed], default: [] },

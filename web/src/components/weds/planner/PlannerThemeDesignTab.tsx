@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -16,7 +16,6 @@ import {
   Layers,
   LayoutTemplate,
   MapPin,
-  MousePointerClick,
   RefreshCw,
   Save,
   Send,
@@ -42,16 +41,7 @@ import { CANVA_STARTER_TEMPLATES, CANVA_UPLOAD_MICRO_GUIDE } from '@/weds/lib/ca
 import { ThemeMobilePreviewFrame } from '../themes/ThemeMobilePreviewFrame';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import {
-  SalonToolbarBar,
-  SalonToolbarIconButton,
-} from '@/components/salon/shared/SalonToolbarPrimitives';
-import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
-import { WEDDING_SLATE_INPUT_CLASS, pluralize } from './WeddingFormControls';
-import {
-  useWeddingToolbarLayout,
-  WeddingToolbarActionButton,
-} from './WeddingToolbarPrimitives';
+import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import previewGlassStyles from './WeddingPreviewCanvasGlass.module.css';
 import {
@@ -76,6 +66,10 @@ import {
   type InviteHeroOverrideDraft,
 } from './InviteHeroOverridesPanel';
 import { InviteHeroMobilePreviewFrame } from './InviteHeroMobilePreviewFrame';
+import {
+  WeddingLiveSyncPill,
+  type SharedPhoneStageSlots,
+} from './WeddingSharedPhoneStage';
 import {
   PlannerCoupleStoryDraft,
   PlannerCoupleStoryEditor,
@@ -103,8 +97,12 @@ interface PlannerThemeDesignTabProps {
   themes?: any[];
   tonePacks: any[];
   isRefreshing?: boolean;
+  headerWidgetSlot?: HTMLDivElement | null;
   rightPreviewSlot?: HTMLDivElement | null;
+  sharedPhoneStage?: SharedPhoneStageSlots | null;
   isFullHeightRightSlot?: boolean;
+  liveSyncEnabled?: boolean;
+  onToggleLiveSync?: () => void;
   onRefresh?: () => Promise<void> | void;
   onPublished: () => Promise<void> | void;
 }
@@ -249,20 +247,35 @@ export function PlannerThemeDesignTab({
   themes = [],
   tonePacks,
   isRefreshing = false,
+  headerWidgetSlot = null,
   rightPreviewSlot = null,
+  sharedPhoneStage = null,
   isFullHeightRightSlot = false,
+  liveSyncEnabled,
+  onToggleLiveSync,
   onRefresh,
   onPublished,
 }: PlannerThemeDesignTabProps) {
+  const [localLiveSyncEnabled, setLocalLiveSyncEnabled] = useState<boolean>(true);
+  const effectiveLiveSync = liveSyncEnabled ?? localLiveSyncEnabled;
+  const handleToggleLiveSync = useCallback(() => {
+    if (onToggleLiveSync) {
+      onToggleLiveSync();
+    } else {
+      setLocalLiveSyncEnabled((prev) => !prev);
+    }
+  }, [onToggleLiveSync]);
   const [localRefreshing, setLocalRefreshing] = useState(false);
-  const workspaceLayout = useAdaptiveWorkspaceLayout('wedding-os-workspace');
-  const themeToolbar = useWeddingToolbarLayout(workspaceLayout, 700);
+  const [previewSyncVersion, setPreviewSyncVersion] = useState(0);
   const splitGridRef = useRef<HTMLDivElement | null>(null);
   const questionnaireScrollRef = useRef<HTMLDivElement | null>(null);
   const jumpHighlightTimerRef = useRef<number | null>(null);
   const [jumpedSectionId, setJumpedSectionId] = useState<string | null>(null);
   const [isSplitDesktop, setIsSplitDesktop] = useState<boolean>(true);
-  const useFullHeightExternalSlot = Boolean(isFullHeightRightSlot && rightPreviewSlot);
+  const useEmbeddedSharedStage = Boolean(isFullHeightRightSlot && sharedPhoneStage);
+  const useFullHeightExternalSlot = Boolean(
+    isFullHeightRightSlot && (sharedPhoneStage || rightPreviewSlot)
+  );
 
   useEffect(() => {
     const el = splitGridRef.current;
@@ -358,7 +371,14 @@ export function PlannerThemeDesignTab({
   } | null>(null);
   const lastManualSyncRef = useRef<{ key: string; at: number }>({ key: '', at: 0 });
 
+  useEffect(() => {
+    if (!effectiveLiveSync) {
+      setPreviewScrollRequest(null);
+    }
+  }, [effectiveLiveSync]);
+
   const emitManualPreviewScroll = (sectionId: string, ceremonyId?: string) => {
+    if (!effectiveLiveSync) return;
     const key = ceremonyId ? `${sectionId}:${ceremonyId}` : sectionId;
     const now = Date.now();
     if (lastManualSyncRef.current.key === key && now - lastManualSyncRef.current.at < 140) {
@@ -804,6 +824,7 @@ export function PlannerThemeDesignTab({
     sectionId: RoyalHaveliEditorSectionId,
     ceremonyId?: string
   ) => {
+    if (!effectiveLiveSync) return;
     setActiveEditorSection(sectionId);
     pulseSectionHighlight(sectionId);
     if (ceremonyId) setSelectedCeremonyId(ceremonyId);
@@ -957,13 +978,6 @@ export function PlannerThemeDesignTab({
     }
   };
 
-  const heroModeLabel =
-    inviteHeroMode === 'video'
-      ? 'Video Invite'
-      : inviteHeroMode === 'image_carousel'
-      ? 'Image / PDF Deck'
-      : 'Web Theme';
-
   const previewCeremonies = useMemo(() => {
     const privacyById = new Map<string, boolean>();
     for (const raw of ceremonies || []) {
@@ -975,15 +989,7 @@ export function PlannerThemeDesignTab({
     }));
   }, [ceremonies, ceremoniesDraft]);
 
-  const renderPreviewPanel = () => (
-    <aside
-      data-testid="theme-live-preview-pane"
-      className={`${previewGlassStyles.previewCanvasGlass} ${
-        useFullHeightExternalSlot || isSplitDesktop
-          ? 'min-w-0 h-full min-h-0 flex flex-col rounded-2xl p-2.5 sm:p-3 gap-1.5 overflow-hidden'
-          : 'min-w-0 flex flex-col rounded-2xl p-3 gap-2 overflow-hidden'
-      }`}
-    >
+  const renderPreviewFrame = () => (
       <InviteHeroMobilePreviewFrame
         weddingId={String(wedding._id)}
         draftHeroMode={inviteHeroMode}
@@ -1002,11 +1008,28 @@ export function PlannerThemeDesignTab({
         greetingLine={etiquetteDraft.regionalGreeting}
         fitToContainer={useFullHeightExternalSlot || isSplitDesktop}
         maxScale={useFullHeightExternalSlot ? 1.18 : 1.04}
+        sharedStage={useEmbeddedSharedStage ? sharedPhoneStage : null}
+        syncVersion={previewSyncVersion}
+        onPreviewAsGuest={
+          wedding?.subdomainSlug
+            ? () =>
+                void openWeddingPreviewTab(
+                  wedding,
+                  typeof window !== 'undefined' ? window.location.host : '',
+                  'guest'
+                )
+            : undefined
+        }
+        webThemeChrome={{
+          statusTone: 'dark',
+          statusBarClassName: '',
+          screenClassName: 'h-[600px] bg-[#FAF6EE] text-[#2E1402]',
+        }}
         inlineHeaderTitle={
-          <h4 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 whitespace-nowrap">
-            <MousePointerClick className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-            <span>Live Preview</span>
-          </h4>
+          <WeddingLiveSyncPill
+            enabled={effectiveLiveSync}
+            onToggle={handleToggleLiveSync}
+          />
         }
         renderWebThemePreview={() =>
           normalizeThemeKey(themeKey) === 'royal_haveli' ||
@@ -1036,13 +1059,14 @@ export function PlannerThemeDesignTab({
               storyDraft={storyPreviewDraft}
               ceremonies={ceremoniesDraft}
               selectedCeremonyId={selectedCeremony?._id}
-              activeSection={activeEditorSection}
-              scrollRequest={previewScrollRequest}
+              activeSection={effectiveLiveSync ? activeEditorSection : null}
+              scrollRequest={effectiveLiveSync ? previewScrollRequest : null}
+              embedded={useEmbeddedSharedStage}
               onSelectSection={handleSelectPreviewSection}
             />
           ) : (
-            <>
-              <div className="flex flex-nowrap items-center gap-1 overflow-x-auto scrollbar-none pb-0.5 mb-1.5">
+            <div className={useEmbeddedSharedStage ? 'flex-1 min-h-0 flex flex-col px-1.5 pt-1' : ''}>
+              <div className="flex flex-nowrap items-center gap-1 overflow-x-auto scrollbar-none pb-0.5 mb-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setPreviewSeal((v) => !v)}
@@ -1083,6 +1107,7 @@ export function PlannerThemeDesignTab({
                 sacredCrest={sacredCrest}
                 dateRangeLabel={dateRangeLabel}
                 inviteCardMode={inviteCardMode}
+                embedded={useEmbeddedSharedStage}
                 backdropArtworkUrl={backdropPreviewUrl || customCoverBannerUrl.trim() || undefined}
                 archFrameArtworkUrl={archFramePreviewUrl || undefined}
                 customCrestUrl={crestPreviewUrl || customCrestUrl.trim() || undefined}
@@ -1100,10 +1125,22 @@ export function PlannerThemeDesignTab({
                     : null
                 }
               />
-            </>
+            </div>
           )
         }
       />
+  );
+
+  const renderPreviewPanel = () => (
+    <aside
+      data-testid="theme-live-preview-pane"
+      className={`${previewGlassStyles.previewCanvasGlass} ${
+        useFullHeightExternalSlot || isSplitDesktop
+          ? 'min-w-0 h-full min-h-0 flex flex-col rounded-2xl p-2.5 sm:p-3 gap-1.5 overflow-hidden'
+          : 'min-w-0 flex flex-col rounded-2xl p-3 gap-2 overflow-hidden'
+      }`}
+    >
+      {renderPreviewFrame()}
     </aside>
   );
 
@@ -1125,6 +1162,79 @@ export function PlannerThemeDesignTab({
     [useFullHeightExternalSlot, isSplitDesktop]
   );
 
+  const headerIconActions = (
+    <div className="flex items-center justify-end gap-1.5 shrink-0">
+      {onRefresh && (
+        <button
+          type="button"
+          aria-label="Refresh theme studio"
+          data-tahoe-tooltip="Refresh"
+          onClick={async () => {
+            setLocalRefreshing(true);
+            try {
+              await Promise.resolve(onRefresh());
+              setPreviewSyncVersion((v) => v + 1);
+            } finally {
+              setLocalRefreshing(false);
+            }
+          }}
+          className="tahoe-touch-target relative h-9 w-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/90 hover:bg-white dark:bg-[#17181b] dark:hover:bg-[#22242c] text-slate-600 hover:text-slate-950 dark:text-zinc-300 dark:hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        >
+          <RefreshCw
+            className={`w-4 h-4 ${
+              isRefreshing || localRefreshing ? 'animate-spin' : ''
+            }`}
+            strokeWidth={1.75}
+          />
+        </button>
+      )}
+      {wedding?.subdomainSlug && (
+        <button
+          type="button"
+          data-testid="theme-copy-invite-link-btn"
+          aria-label={
+            copyStatus === 'copied'
+              ? 'Invite link copied'
+              : copyStatus === 'error'
+              ? 'Copy invite link failed'
+              : 'Copy Public Invite Link'
+          }
+          data-tahoe-tooltip={
+            copyStatus === 'copied'
+              ? 'Link Copied'
+              : copyStatus === 'error'
+              ? 'Copy Failed'
+              : 'Copy Invite Link'
+          }
+          onClick={() => void handleCopyPublicInviteLink()}
+          className={`tahoe-touch-target relative h-9 w-9 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+            copyStatus === 'copied'
+              ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+              : 'border-slate-200/85 dark:border-white/12 bg-white/90 hover:bg-white dark:bg-[#17181b] dark:hover:bg-[#22242c] text-slate-600 hover:text-slate-950 dark:text-zinc-300 dark:hover:text-white'
+          }`}
+        >
+          {copyStatus === 'copied' ? (
+            <Check className="w-4 h-4" strokeWidth={1.75} />
+          ) : (
+            <Copy className="w-4 h-4" strokeWidth={1.75} />
+          )}
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid="theme-publish-invite-btn"
+        data-wedding-mutating="true"
+        disabled={saving}
+        aria-label={saving ? 'Publishing invite...' : 'Publish Invite Live'}
+        data-tahoe-tooltip={saving ? 'Publishing...' : 'Publish Invite Live'}
+        onClick={() => void handlePublish()}
+        className="tahoe-touch-target relative h-9 w-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-45 shrink-0"
+      >
+        <Send className={`w-4 h-4 ${saving ? 'animate-pulse' : ''}`} strokeWidth={1.75} />
+      </button>
+    </div>
+  );
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       <WeddingNoticeToast
@@ -1141,104 +1251,19 @@ export function PlannerThemeDesignTab({
         }}
       />
 
-      {useFullHeightExternalSlot && rightPreviewSlot
+      {headerWidgetSlot ? createPortal(headerIconActions, headerWidgetSlot) : null}
+
+      {useEmbeddedSharedStage
+        ? renderPreviewFrame()
+        : useFullHeightExternalSlot && rightPreviewSlot
         ? createPortal(renderPreviewPanel(), rightPreviewSlot)
         : null}
 
-      <SalonToolbarBar
-        workspaceId="wedding-os-workspace"
-        compactThreshold={700}
-        compact={themeToolbar.isCompact}
-        nowrap={themeToolbar.useSingleRow}
-        onWidthChange={themeToolbar.setToolbarWidth}
-        className="shrink-0 mb-2.5 ml-3.5"
-      >
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap truncate">
-            <span>{heroModeLabel}</span>
-          </span>
-          {heroOverridesDraft.length > 0 && (
-            <span className="h-8 px-2 rounded-xl bg-teal-500/12 border border-teal-500/25 text-[11px] font-semibold text-teal-800 dark:text-teal-200 inline-flex items-center tabular-nums whitespace-nowrap shrink-0">
-              {heroOverridesDraft.length} {pluralize(heroOverridesDraft.length, 'override')}
-            </span>
-          )}
+      {!headerWidgetSlot && (
+        <div className="shrink-0 mb-2 ml-3.5 flex items-center justify-end">
+          {headerIconActions}
         </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full ml-auto">
-          {onRefresh && (
-            <SalonToolbarIconButton
-              icon={
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${
-                    isRefreshing || localRefreshing ? 'animate-spin' : ''
-                  }`}
-                />
-              }
-              label="Refresh theme studio"
-              title="Refresh theme studio"
-              onClick={async () => {
-                setLocalRefreshing(true);
-                try {
-                  await Promise.resolve(onRefresh());
-                } finally {
-                  setLocalRefreshing(false);
-                }
-              }}
-            />
-          )}
-          {wedding?.subdomainSlug && (
-            <>
-              <WeddingToolbarActionButton
-                icon={
-                  copyStatus === 'copied' ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 shrink-0" />
-                  )
-                }
-                label={
-                  copyStatus === 'copied'
-                    ? 'Link Copied'
-                    : copyStatus === 'error'
-                    ? 'Copy Failed'
-                    : 'Copy Invite Link'
-                }
-                tooltip="Copy Public Invite Link"
-                tone={copyStatus === 'copied' ? 'tealSoft' : 'default'}
-                compact={themeToolbar.isCompact}
-                testId="theme-copy-invite-link-btn"
-                onClick={() => void handleCopyPublicInviteLink()}
-              />
-              <WeddingToolbarActionButton
-                icon={<ExternalLink className="w-3.5 h-3.5 shrink-0" />}
-                label="Preview as Guest"
-                tooltip="Preview as Guest"
-                compact={themeToolbar.isCompact}
-                testId="theme-preview-guest-btn"
-                onClick={() =>
-                  void openWeddingPreviewTab(
-                    wedding,
-                    typeof window !== 'undefined' ? window.location.host : '',
-                    'guest'
-                  )
-                }
-              />
-            </>
-          )}
-          <WeddingToolbarActionButton
-            icon={<Send className="w-3.5 h-3.5 shrink-0" />}
-            label={saving ? 'Publishing...' : 'Publish Invite Live'}
-            compactLabel={saving ? 'Saving' : 'Publish'}
-            tooltip={saving ? 'Publishing...' : 'Publish Invite Live'}
-            tone="primary"
-            mutating
-            disabled={saving}
-            compact={themeToolbar.isCompact}
-            testId="theme-publish-invite-btn"
-            onClick={() => void handlePublish()}
-          />
-        </div>
-      </SalonToolbarBar>
+      )}
 
       <div
         ref={splitGridRef}
