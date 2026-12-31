@@ -2392,3 +2392,17 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
   - `en.json` ↔ `hi.json` parity: **722 / 722 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 070 — 2026-12-31 — Clean Full-Text Hospitality Desk Mini-Widget Header (Zero Status Pill, Zero Ellipsis)
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingRoomsView.tsx` (+ `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A, Zone 1B, `.agents/rules/**`, or pre-existing unrelated unstaged files.
+- **Changes Delivered:**
+  - Removed the `Link On` / `Link Off` status pill from the desktop Hospitality Desk mini-widget card header (preserving it cleanly inside the `▾` popover menu), narrowed the card to `184px` (`px-3 py-2`), and rendered `"Hospitality Desk"` (`whitespace-nowrap`) in full without `...` truncation.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.

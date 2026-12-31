@@ -1439,9 +1439,6 @@ export function WeddingRoomsView({
   const deskStatusBadgeClass = `inline-flex items-center justify-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold border whitespace-nowrap shrink-0 leading-tight ${
     WEDDING_STATUS_TONE_CLASSES[activeDeskUrl ? 'emerald' : 'neutral']
   }`;
-  const deskMiniBadgeClass = `inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold border whitespace-nowrap shrink-0 leading-none ${
-    WEDDING_STATUS_TONE_CLASSES[activeDeskUrl ? 'emerald' : 'neutral']
-  }`;
   const deskWhatsAppHref = activeDeskUrl
     ? `https://wa.me/?text=${encodeURIComponent(
         `Namaste! Here is the live Hospitality Desk Check-In link${
@@ -1455,17 +1452,12 @@ export function WeddingRoomsView({
   const deskHeaderMiniWidget = (
     <div
       data-testid="rooms-hospitality-desk-widget"
-      className="w-[188px] max-w-full rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/[0.11] shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:shadow-none px-2.5 py-2 flex flex-col justify-between gap-1 shrink-0"
+      className="w-[184px] max-w-full rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/[0.11] shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:shadow-none px-3 py-2 flex flex-col justify-between gap-1 shrink-0"
     >
-      <div className="flex items-center justify-between gap-1.5 min-w-0">
-        <div className="inline-flex items-center gap-1 min-w-0">
-          <Building2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
-          <span className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
-            {t('label_hospitality_desk_widget')}
-          </span>
-        </div>
-        <span className={deskMiniBadgeClass}>
-          {activeDeskUrl ? t('label_link_on') : t('label_link_off')}
+      <div className="flex items-center gap-1.5 min-w-0">
+        <Building2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+        <span className="text-[12px] font-semibold text-slate-800 dark:text-zinc-100 whitespace-nowrap leading-snug">
+          {t('label_hospitality_desk_widget')}
         </span>
       </div>
 
