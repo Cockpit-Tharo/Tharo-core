@@ -2471,3 +2471,18 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 075 — 2026-12-31 — Uniform Single-Line Circle Rail, Suppress Duplicate Hover Tooltip & Mint (`#80ef80`) Active/Hover Pill
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingSectionScrollRail.tsx`, `web/src/components/weds/planner/PlannerThemeDesignTab.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A (`TahoeHoverPill.tsx`), Zone 1B, `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Refined [`WeddingSectionScrollRail.tsx`](web/src/components/weds/planner/WeddingSectionScrollRail.tsx) to render uniform single-column circular dots (`• • •`, `4.5px–7px`) instead of horizontal dashes, added `data-no-tahoe-pill="true"` so `TahoeDelegatedTooltips` never renders a duplicate upper-left pill alongside the floating side pill, and styled both the active/hovered dot and floating side label pill in select-list mint green (`#80ef80`) with `text-slate-950` contrast (`11.7:1`).
+  - Adjusted left rail gutter offset (`md:-ml-3.5`) in [`PlannerThemeDesignTab.tsx`](web/src/components/weds/planner/PlannerThemeDesignTab.tsx) so questionnaire cards stay flush with the left toolbar and never lose horizontal width on the right.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --cached --check`: **PASS (`EXIT=0`)**.

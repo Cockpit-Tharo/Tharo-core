@@ -211,20 +211,24 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
 
   return (
     <>
-      {/* Desktop / Tablet: Ultra-Slim Antigravity Section Scrubber Rail (~20px wide) */}
+      {/* Desktop / Tablet: Ultra-Slim Antigravity Single-Line Circle Scrubber Rail */}
       <nav
         ref={railRef}
         aria-label="Theme and invite card sections"
         data-testid="theme-section-scroll-rail"
+        data-no-tahoe-pill="true"
         onMouseLeave={() => {
           if (!isScrubbing) setHoveredItem(null);
         }}
-        className={`hidden md:flex flex-col items-start justify-center w-5 shrink-0 select-none self-stretch py-1 ${className}`}
+        className={`hidden md:flex flex-col items-center justify-center w-3.5 shrink-0 select-none self-stretch py-1 ${className}`}
       >
         <div
           ref={listRef}
           role="list"
-          className="flex flex-col items-start gap-0.5 py-1"
+          onMouseLeave={() => {
+            if (!isScrubbing) setHoveredItem(null);
+          }}
+          className="flex flex-col items-center gap-0.5 py-1"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             setIsScrubbing(true);
@@ -237,9 +241,9 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
         >
           {visibleSections.map((sec, idx) => {
             const isActive = sec.id === activeId;
-            const isMajor = sec.tier === 'major';
             const isNearActive =
               activeIndex !== -1 && Math.abs(idx - activeIndex) === 1;
+            const isHovered = hoveredItem?.section.id === sec.id;
 
             return (
               <button
@@ -250,6 +254,7 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
                 }}
                 type="button"
                 role="listitem"
+                data-no-tahoe-pill="true"
                 aria-label={`${sec.indexLabel}. ${sec.title}`}
                 aria-current={isActive ? 'location' : undefined}
                 data-section-id={sec.id}
@@ -285,20 +290,18 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
                     jumpTo(last);
                   }
                 }}
-                className="group relative w-5 h-[22px] flex items-center justify-start cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-teal-500 rounded-sm"
+                className="group relative w-3.5 h-[18px] flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#80ef80] rounded-full"
               >
                 <span
                   aria-hidden="true"
                   className={`block rounded-full transition-all duration-150 ease-out motion-reduce:transition-none ${
                     isActive
-                      ? 'w-[16px] h-[5px] bg-teal-700 dark:bg-white shadow-[0_0_8px_rgba(15,118,110,0.35)] dark:shadow-[0_0_8px_rgba(255,255,255,0.28)]'
-                      : isMajor
-                      ? isNearActive
-                        ? 'w-[11px] h-[3.5px] bg-slate-500/80 dark:bg-zinc-400/85 group-hover:w-[14px] group-hover:bg-slate-800 dark:group-hover:bg-zinc-100'
-                        : 'w-[10px] h-[3px] bg-slate-400/70 dark:bg-zinc-500/75 group-hover:w-[14px] group-hover:bg-slate-800 dark:group-hover:bg-zinc-100'
+                      ? 'w-[7px] h-[7px] bg-[#80ef80] ring-2 ring-[#80ef80]/35 dark:ring-[#80ef80]/30 shadow-2xs'
+                      : isHovered
+                      ? 'w-[7px] h-[7px] bg-[#80ef80]'
                       : isNearActive
-                      ? 'w-[6px] h-[6px] bg-slate-400/85 dark:bg-zinc-400/80 group-hover:w-[12px] group-hover:h-[4px] group-hover:bg-slate-700 dark:group-hover:bg-zinc-100'
-                      : 'w-[5px] h-[5px] bg-slate-300/90 dark:bg-zinc-600/85 group-hover:w-[12px] group-hover:h-[4px] group-hover:bg-slate-700 dark:group-hover:bg-zinc-100'
+                      ? 'w-[5.5px] h-[5.5px] bg-slate-500/80 dark:bg-zinc-400/85 group-hover:w-[7px] group-hover:h-[7px] group-hover:bg-[#80ef80]'
+                      : 'w-[4.5px] h-[4.5px] bg-slate-400/65 dark:bg-zinc-600/90 group-hover:w-[7px] group-hover:h-[7px] group-hover:bg-[#80ef80]'
                   }`}
                 />
               </button>
@@ -307,7 +310,7 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
         </div>
       </nav>
 
-      {/* Portaled Floating Hover / Focus Section Label Popover */}
+      {/* Single Side Hover / Focus Section Label Pill in Select-List Mint (#80ef80) */}
       {hoveredItem &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -321,12 +324,12 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
                 transform: 'translateY(-50%)',
                 zIndex: 1300,
               }}
-              className="pointer-events-none select-none max-w-[240px] rounded-xl px-2.5 py-1.5 backdrop-blur-xl bg-white/92 dark:bg-[#14151a]/94 border border-slate-200/90 dark:border-white/[0.14] shadow-[0_10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_14px_32px_-8px_rgba(0,0,0,0.65)] flex items-center gap-2 transition-opacity duration-100"
+              className="pointer-events-none select-none max-w-[240px] rounded-xl px-2.5 py-1.5 bg-[#80ef80] text-slate-950 border border-emerald-700/20 shadow-[0_8px_20px_-6px_rgba(16,185,129,0.42)] flex items-center gap-2 transition-opacity duration-100"
             >
-              <span className="font-mono text-[10px] font-bold tracking-tight px-1.5 py-0.5 rounded-md bg-slate-900/[0.06] dark:bg-white/[0.10] text-slate-700 dark:text-zinc-200 tabular-nums shrink-0">
+              <span className="font-mono text-[10px] font-bold tracking-tight px-1.5 py-0.5 rounded-md bg-slate-950/10 text-slate-950 tabular-nums shrink-0">
                 {hoveredItem.section.indexLabel}
               </span>
-              <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+              <span className="text-xs font-semibold text-slate-950 truncate">
                 {hoveredItem.section.title}
               </span>
             </div>
@@ -387,7 +390,7 @@ export const WeddingSectionMobileChips: React.FC<WeddingSectionMobileChipsProps>
             }}
             className={`tahoe-touch-target relative h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors ${
               isActive
-                ? 'bg-teal-700 text-white dark:bg-teal-600'
+                ? 'bg-[#80ef80] text-slate-950'
                 : 'bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200'
             }`}
           >
