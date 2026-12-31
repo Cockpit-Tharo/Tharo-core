@@ -215,15 +215,15 @@ export function RoyalHaveliInteractivePreview({
   };
 
   return (
-    <div className="space-y-2">
-      {/* Mini Chapter Jump Bar */}
-      <div className="flex flex-wrap items-center gap-1">
+    <div className="space-y-1.5">
+      {/* Mini Chapter Jump Bar — kept single-row to give the live phone maximum vertical height */}
+      <div className="flex flex-nowrap items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
         {JUMP_PILLS.map((pill) => (
           <button
             key={pill.id}
             type="button"
             onClick={() => scrollToPreviewBlock(pill.id, pill.editorSection)}
-            className="px-1.5 py-0.5 rounded-md bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 hover:border-teal-500/60 hover:text-teal-700 dark:hover:text-teal-300 cursor-pointer transition"
+            className="px-1.5 py-0.5 rounded-md bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 hover:border-teal-500/60 hover:text-teal-700 dark:hover:text-teal-300 cursor-pointer transition whitespace-nowrap shrink-0"
           >
             {pill.label}
           </button>
@@ -231,7 +231,7 @@ export function RoyalHaveliInteractivePreview({
         <button
           type="button"
           onClick={() => setDoorsOpenPreview((v) => !v)}
-          className="ml-auto px-1.5 py-0.5 rounded-md bg-[#8B1E24]/10 text-[#8B1E24] dark:text-amber-300 text-[10px] font-semibold cursor-pointer hover:bg-[#8B1E24]/15 transition whitespace-nowrap"
+          className="ml-auto px-1.5 py-0.5 rounded-md bg-[#8B1E24]/10 text-[#8B1E24] dark:text-amber-300 text-[10px] font-semibold cursor-pointer hover:bg-[#8B1E24]/15 transition whitespace-nowrap shrink-0"
         >
           {doorsOpenPreview ? 'Show Doors' : 'Open Doors'}
         </button>

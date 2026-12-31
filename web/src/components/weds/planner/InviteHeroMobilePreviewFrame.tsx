@@ -18,6 +18,10 @@ interface InviteHeroMobilePreviewFrameProps {
   inviteTiers: Array<{ tierId: string; label: string }>;
   /** Scales the rendered iPhone chassis proportionally so top-to-bottom bezels always fit the available stage height */
   fitToContainer?: boolean;
+  /** Optional upper scale limit in full-height split slots so the phone enlarges crisply without overflowing */
+  maxScale?: number;
+  /** Optional title rendered inline beside the Audience dropdown to maximize vertical preview height */
+  inlineHeaderTitle?: React.ReactNode;
   renderWebThemePreview: () => React.ReactNode;
 }
 
@@ -59,6 +63,8 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
   guestGroups,
   inviteTiers,
   fitToContainer = false,
+  maxScale = 1,
+  inlineHeaderTitle,
   renderWebThemePreview,
 }) => {
   const [audienceKey, setAudienceKey] = useState<string>('default');
@@ -90,7 +96,8 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
 
       const scaleX = stageW > 0 ? stageW / natW : 1;
       const scaleY = fitToContainer && stageH > 0 ? stageH / natH : 1;
-      const nextScale = Math.max(0.45, Math.min(1, scaleX, scaleY));
+      const upperScale = fitToContainer ? Math.max(1, maxScale) : 1;
+      const nextScale = Math.max(0.45, Math.min(upperScale, scaleX, scaleY));
       const nextWidth = Math.max(1, Math.floor(natW * nextScale));
       const nextHeight = Math.max(1, Math.floor(natH * nextScale));
 
@@ -113,7 +120,7 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
       if (rafId && typeof window !== 'undefined') window.cancelAnimationFrame(rafId);
       obs?.disconnect();
     };
-  }, [fitToContainer, draftHeroMode, resolved?.heroMode, loading]);
+  }, [fitToContainer, maxScale, draftHeroMode, resolved?.heroMode, loading]);
 
   const loadResolvedPreview = async (selected: string) => {
     if (!weddingId || selected === 'default') {
@@ -157,14 +164,17 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
           : 'space-y-2.5'
       }
     >
-      <div className="shrink-0 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex-1 min-w-0">
+      <div className="shrink-0 space-y-1.5">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          {inlineHeaderTitle && (
+            <div className="min-w-0 shrink-0">{inlineHeaderTitle}</div>
+          )}
+          <div className={inlineHeaderTitle ? 'flex-1 min-w-[120px] max-w-[205px] ml-auto' : 'flex-1 min-w-0'}>
             <SalonSelect
               aria-label="Preview audience"
               value={audienceKey}
               onChange={(e) => setAudienceKey(e.target.value)}
-              className="h-8 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs font-medium"
+              className="h-7 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-[11.5px] font-medium"
             >
               <option value="default">Default (Live Draft)</option>
               {inviteTiers.map((t) => (

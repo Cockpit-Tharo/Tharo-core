@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   BookOpen,
@@ -51,6 +52,11 @@ import {
   WeddingToolbarActionButton,
 } from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
+import {
+  WeddingSectionMobileChips,
+  WeddingSectionScrollRail,
+  type WeddingScrollRailSection,
+} from './WeddingSectionScrollRail';
 import { openWeddingPreviewTab } from '@/weds/lib/weddingLifecycle';
 import {
   formatWeddingSideParentsLine,
@@ -96,9 +102,26 @@ interface PlannerThemeDesignTabProps {
   themes?: any[];
   tonePacks: any[];
   isRefreshing?: boolean;
+  rightPreviewSlot?: HTMLDivElement | null;
+  isFullHeightRightSlot?: boolean;
   onRefresh?: () => Promise<void> | void;
   onPublished: () => Promise<void> | void;
 }
+
+const THEME_QUESTIONNAIRE_SECTIONS: WeddingScrollRailSection[] = [
+  { id: 'theme-sec-format', indexLabel: '01', title: 'Invitation Format', shortLabel: 'Format', tier: 'major' },
+  { id: 'theme-sec-overrides', indexLabel: '02', title: 'Group & Tier Overrides', shortLabel: 'Overrides' },
+  { id: 'rh-editor-couple', indexLabel: '03', title: 'Couple & Families', shortLabel: 'Couple', tier: 'major' },
+  { id: 'rh-editor-story-copy', indexLabel: '04', title: 'Story & Shehnai Prelude', shortLabel: 'Prelude' },
+  { id: 'rh-editor-ceremonies', indexLabel: '05', title: 'Ceremony Event Cards', shortLabel: 'Ceremonies', tier: 'major' },
+  { id: 'theme-sec-tone', indexLabel: '06', title: 'Tone & Sacred Crest', shortLabel: 'Crest' },
+  { id: 'theme-sec-themes', indexLabel: '07', title: 'Starter Web Themes', shortLabel: 'Themes', tier: 'major' },
+  { id: 'theme-sec-artwork', indexLabel: '08', title: 'Artwork & Palette', shortLabel: 'Palette' },
+  { id: 'theme-sec-couple-story', indexLabel: '09', title: 'Couple Story & Family Tree', shortLabel: 'Story', tier: 'major' },
+  { id: 'rh-editor-studio', indexLabel: '10', title: 'Photos & Audio Studio', shortLabel: 'Media' },
+  { id: 'rh-editor-etiquette', indexLabel: '11', title: 'Lineage & Etiquette', shortLabel: 'Lineage' },
+  { id: 'theme-sec-destination', indexLabel: '12', title: 'Destination & Venue', shortLabel: 'Venue', tier: 'major' },
+];
 
 const PREVIEW_PHASES: Array<{ key: CeremonyPhaseKey; label: string }> = [
   { key: 'pre_wedding', label: 'Cover' },
@@ -210,14 +233,20 @@ export function PlannerThemeDesignTab({
   themes = [],
   tonePacks,
   isRefreshing = false,
+  rightPreviewSlot = null,
+  isFullHeightRightSlot = false,
   onRefresh,
   onPublished,
 }: PlannerThemeDesignTabProps) {
   const [localRefreshing, setLocalRefreshing] = useState(false);
   const workspaceLayout = useAdaptiveWorkspaceLayout('wedding-os-workspace');
-  const themeToolbar = useWeddingToolbarLayout(workspaceLayout, 900);
+  const themeToolbar = useWeddingToolbarLayout(workspaceLayout, 700);
   const splitGridRef = useRef<HTMLDivElement | null>(null);
+  const questionnaireScrollRef = useRef<HTMLDivElement | null>(null);
+  const jumpHighlightTimerRef = useRef<number | null>(null);
+  const [jumpedSectionId, setJumpedSectionId] = useState<string | null>(null);
   const [isSplitDesktop, setIsSplitDesktop] = useState<boolean>(true);
+  const useFullHeightExternalSlot = Boolean(isFullHeightRightSlot && rightPreviewSlot);
 
   useEffect(() => {
     const el = splitGridRef.current;
@@ -230,6 +259,14 @@ export function PlannerThemeDesignTab({
     const obs = new ResizeObserver(updateSplit);
     obs.observe(el);
     return () => obs.disconnect();
+  }, [useFullHeightExternalSlot]);
+
+  useEffect(() => {
+    return () => {
+      if (jumpHighlightTimerRef.current && typeof window !== 'undefined') {
+        window.clearTimeout(jumpHighlightTimerRef.current);
+      }
+    };
   }, []);
   const [inviteHeroMode, setInviteHeroMode] = useState<'video' | 'image_carousel' | 'web_theme'>(() => {
     if (wedding.inviteHeroMode === 'video' || wedding.inviteHeroMode === 'image_carousel' || wedding.inviteHeroMode === 'web_theme') {
@@ -716,23 +753,42 @@ export function PlannerThemeDesignTab({
     }
   };
 
+  const pulseSectionHighlight = (sectionId: string) => {
+    setJumpedSectionId(sectionId);
+    if (typeof window !== 'undefined') {
+      if (jumpHighlightTimerRef.current) window.clearTimeout(jumpHighlightTimerRef.current);
+      jumpHighlightTimerRef.current = window.setTimeout(() => {
+        setJumpedSectionId((prev) => (prev === sectionId ? null : prev));
+      }, 1400);
+    }
+  };
+
   const handleSelectPreviewSection = (
     sectionId: RoyalHaveliEditorSectionId,
     ceremonyId?: string
   ) => {
     setActiveEditorSection(sectionId);
+    pulseSectionHighlight(sectionId);
     if (ceremonyId) setSelectedCeremonyId(ceremonyId);
     if (sectionId === 'rh-editor-studio' || sectionId === 'rh-editor-audio') {
       setStudioForceOpenKey((k) => k + 1);
     }
     window.setTimeout(() => {
       const target = document.getElementById(sectionId);
-      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const container = questionnaireScrollRef.current;
+      if (target && container && container.scrollHeight > container.clientHeight + 8) {
+        const elRect = target.getBoundingClientRect();
+        const cRect = container.getBoundingClientRect();
+        const targetTop = Math.max(0, elRect.top - cRect.top + container.scrollTop - 8);
+        container.scrollTo({ top: targetTop, behavior: 'smooth' });
+      } else {
+        target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }, 60);
   };
 
-  const highlightSection = (sectionId: RoyalHaveliEditorSectionId) =>
-    activeEditorSection === sectionId
+  const highlightSection = (sectionId: string) =>
+    activeEditorSection === sectionId || jumpedSectionId === sectionId
       ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-[#172322]'
       : '';
 
@@ -871,6 +927,128 @@ export function PlannerThemeDesignTab({
       ? 'Image / PDF Deck'
       : 'Web Theme';
 
+  const renderPreviewPanel = () => (
+    <aside
+      data-testid="theme-live-preview-pane"
+      className={
+        useFullHeightExternalSlot || isSplitDesktop
+          ? 'min-w-0 h-full min-h-0 flex flex-col rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-2.5 sm:p-3 gap-1.5 overflow-hidden shadow-2xs'
+          : 'min-w-0 flex flex-col rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-3 gap-2 overflow-hidden'
+      }
+    >
+      <InviteHeroMobilePreviewFrame
+        weddingId={String(wedding._id)}
+        draftHeroMode={inviteHeroMode}
+        draftVideo={heroVideoDraft}
+        draftSlides={heroSlidesDraft}
+        guestGroups={guestGroups}
+        inviteTiers={inviteTiersList}
+        fitToContainer={useFullHeightExternalSlot || isSplitDesktop}
+        maxScale={useFullHeightExternalSlot ? 1.18 : 1.04}
+        inlineHeaderTitle={
+          <h4 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 whitespace-nowrap">
+            <MousePointerClick className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+            <span>Live Preview</span>
+          </h4>
+        }
+        renderWebThemePreview={() =>
+          normalizeThemeKey(themeKey) === 'royal_haveli' ||
+          normalizeThemeKey(themeKey) === 'royal_aangan_story' ? (
+            <RoyalHaveliInteractivePreview
+              partner1={partner1 || wedding.coupleNames?.partner1 || 'Ananya'}
+              partner2={partner2 || wedding.coupleNames?.partner2 || 'Kabir'}
+              brideParents={formatWeddingSideParentsLine(
+                brideFather,
+                brideMother,
+                wedding.parentsNames?.brideParents
+              )}
+              groomParents={formatWeddingSideParentsLine(
+                groomFather,
+                groomMother,
+                wedding.parentsNames?.groomParents
+              )}
+              brideFather={brideFather}
+              brideMother={brideMother}
+              groomFather={groomFather}
+              groomMother={groomMother}
+              sacredCrest={sacredCrest}
+              venueCity={venueCity || wedding.venueCity || 'Udaipur'}
+              dateRangeLabel={dateRangeLabel}
+              etiquette={etiquetteDraft}
+              mediaDraft={royalHaveliMediaDraft}
+              storyDraft={storyPreviewDraft}
+              ceremonies={ceremoniesDraft}
+              selectedCeremonyId={selectedCeremony?._id}
+              activeSection={activeEditorSection}
+              onSelectSection={handleSelectPreviewSection}
+            />
+          ) : (
+            <>
+              <div className="flex flex-nowrap items-center gap-1 overflow-x-auto scrollbar-none pb-0.5 mb-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviewSeal((v) => !v)}
+                  className={`tahoe-touch-target relative px-2 py-0.5 rounded-md text-[10px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    previewSeal
+                      ? 'bg-teal-700 text-white'
+                      : 'bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Wax Seal
+                </button>
+                {PREVIEW_PHASES.map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => {
+                      setPreviewSeal(false);
+                      setPreviewPhase(p.key);
+                    }}
+                    className={`tahoe-touch-target relative px-2 py-0.5 rounded-md text-[10px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                      !previewSeal && previewPhase === p.key
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <ThemeMobilePreviewFrame
+                themeKey={themeKey}
+                phase={previewPhase}
+                partner1={partner1 || wedding.coupleNames?.partner1 || 'Bride'}
+                partner2={partner2 || wedding.coupleNames?.partner2 || 'Groom'}
+                venueCity={venueCity || wedding.venueCity || 'Udaipur'}
+                venueSetting={venueSetting}
+                sacredCrest={sacredCrest}
+                dateRangeLabel={dateRangeLabel}
+                inviteCardMode={inviteCardMode}
+                backdropArtworkUrl={backdropPreviewUrl || customCoverBannerUrl.trim() || undefined}
+                archFrameArtworkUrl={archFramePreviewUrl || undefined}
+                customCrestUrl={crestPreviewUrl || customCrestUrl.trim() || undefined}
+                customPaletteOverrides={activeOverrides}
+                previewEnvelopeSeal={previewSeal}
+                onBreakPreviewSeal={() => setPreviewSeal(false)}
+                coupleStoryPreview={
+                  storyPreviewDraft
+                    ? {
+                        enabled: storyPreviewDraft.enabled,
+                        headline: storyPreviewDraft.headline,
+                        milestoneCount: storyPreviewDraft.milestones.length,
+                        peopleCount: storyPreviewDraft.keyPeople.length,
+                      }
+                    : null
+                }
+              />
+            </>
+          )
+        }
+      />
+    </aside>
+  );
+
   return (
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
       <WeddingNoticeToast
@@ -887,29 +1065,25 @@ export function PlannerThemeDesignTab({
         }}
       />
 
+      {useFullHeightExternalSlot && rightPreviewSlot
+        ? createPortal(renderPreviewPanel(), rightPreviewSlot)
+        : null}
+
       <SalonToolbarBar
         workspaceId="wedding-os-workspace"
-        compactThreshold={900}
+        compactThreshold={700}
         compact={themeToolbar.isCompact}
         nowrap={themeToolbar.useSingleRow}
         onWidthChange={themeToolbar.setToolbarWidth}
-        className="shrink-0 mb-3"
+        className="shrink-0 mb-2.5"
       >
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <span className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap truncate">
-            {!themeToolbar.isCompact && (
-              <span className="text-slate-500 dark:text-zinc-400 font-medium">
-                Active Format:
-              </span>
-            )}
             <span>{heroModeLabel}</span>
           </span>
           {heroOverridesDraft.length > 0 && (
-            <span className="h-8 px-2.5 rounded-xl bg-teal-500/12 border border-teal-500/25 text-[11px] font-semibold text-teal-800 dark:text-teal-200 inline-flex items-center tabular-nums whitespace-nowrap shrink-0">
-              {heroOverridesDraft.length}{' '}
-              {themeToolbar.isCompact
-                ? pluralize(heroOverridesDraft.length, 'override')
-                : `custom ${pluralize(heroOverridesDraft.length, 'override')}`}
+            <span className="h-8 px-2 rounded-xl bg-teal-500/12 border border-teal-500/25 text-[11px] font-semibold text-teal-800 dark:text-teal-200 inline-flex items-center tabular-nums whitespace-nowrap shrink-0">
+              {heroOverridesDraft.length} {pluralize(heroOverridesDraft.length, 'override')}
             </span>
           )}
         </div>
@@ -951,7 +1125,7 @@ export function PlannerThemeDesignTab({
                     ? 'Link Copied'
                     : copyStatus === 'error'
                     ? 'Copy Failed'
-                    : 'Copy Public Invite Link'
+                    : 'Copy Invite Link'
                 }
                 tooltip="Copy Public Invite Link"
                 tone={copyStatus === 'copied' ? 'tealSoft' : 'default'}
@@ -990,22 +1164,61 @@ export function PlannerThemeDesignTab({
         </div>
       </SalonToolbarBar>
 
+      <WeddingSectionMobileChips
+        sections={THEME_QUESTIONNAIRE_SECTIONS}
+        scrollContainerRef={questionnaireScrollRef}
+        externalActiveId={jumpedSectionId || activeEditorSection}
+        onJumpToSection={pulseSectionHighlight}
+      />
+
       <div
         ref={splitGridRef}
         data-testid="theme-studio-split-grid"
         className={
-          isSplitDesktop
-            ? 'flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_clamp(256px,31%,364px)] grid-rows-[minmax(0,1fr)] gap-3 items-stretch overflow-hidden'
+          useFullHeightExternalSlot
+            ? 'flex-1 min-h-0 flex items-stretch gap-1.5 sm:gap-2 overflow-hidden'
+            : isSplitDesktop
+            ? 'flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_clamp(272px,33%,380px)] grid-rows-[minmax(0,1fr)] gap-3 items-stretch overflow-hidden'
             : 'flex-1 min-h-0 grid grid-cols-1 gap-3 items-start overflow-y-auto scrollbar-none pb-4'
         }
       >
         <div
           className={
-            isSplitDesktop
-              ? 'min-w-0 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-6 pr-0.5'
-              : 'min-w-0 space-y-3'
+            useFullHeightExternalSlot
+              ? 'flex-1 min-w-0 min-h-0 flex items-stretch gap-1.5 sm:gap-2 overflow-hidden'
+              : isSplitDesktop
+              ? 'min-w-0 min-h-0 flex items-stretch gap-1.5 sm:gap-2 overflow-hidden'
+              : 'min-w-0 flex items-start gap-2'
           }
         >
+          <WeddingSectionScrollRail
+            sections={THEME_QUESTIONNAIRE_SECTIONS}
+            scrollContainerRef={questionnaireScrollRef}
+            externalActiveId={jumpedSectionId || activeEditorSection}
+            onJumpToSection={(sectionId) => {
+              pulseSectionHighlight(sectionId);
+              if (
+                sectionId === 'rh-editor-couple' ||
+                sectionId === 'rh-editor-story-copy' ||
+                sectionId === 'rh-editor-ceremonies' ||
+                sectionId === 'rh-editor-studio' ||
+                sectionId === 'rh-editor-audio' ||
+                sectionId === 'rh-editor-etiquette'
+              ) {
+                setActiveEditorSection(sectionId);
+              }
+            }}
+            className="hidden md:flex"
+          />
+          <div
+            ref={questionnaireScrollRef}
+            data-testid="theme-questionnaire-scroll-pane"
+            className={
+              useFullHeightExternalSlot || isSplitDesktop
+                ? 'flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-6 pr-0.5'
+                : 'flex-1 min-w-0 space-y-3'
+            }
+          >
           {wedding?.customInviteMedia?.status === 'host_draft' && (
             <div className="rounded-2xl border border-teal-500/30 bg-teal-50/80 dark:bg-[#132220] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs text-teal-950 dark:text-teal-100 space-y-0.5">
@@ -1082,7 +1295,10 @@ export function PlannerThemeDesignTab({
             </div>
           )}
             {/* 3-Mode Invite Studio Picker */}
-            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3.5">
+            <section
+              id="theme-sec-format"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3.5 transition-shadow ${highlightSection('theme-sec-format')}`}
+            >
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Choose Invitation Format
@@ -1205,14 +1421,19 @@ export function PlannerThemeDesignTab({
             </section>
 
             {/* Optional Per-Group / Per-Tier Invite Overrides */}
-            <InviteHeroOverridesPanel
-              weddingId={String(wedding._id)}
-              overrides={heroOverridesDraft}
-              guestGroups={guestGroups}
-              inviteTiers={inviteTiersList}
-              ceremonies={ceremoniesDraft.map((c) => ({ _id: c._id, title: c.title }))}
-              onChange={setHeroOverridesDraft}
-            />
+            <div
+              id="theme-sec-overrides"
+              className={`rounded-2xl transition-shadow ${highlightSection('theme-sec-overrides')}`}
+            >
+              <InviteHeroOverridesPanel
+                weddingId={String(wedding._id)}
+                overrides={heroOverridesDraft}
+                guestGroups={guestGroups}
+                inviteTiers={inviteTiersList}
+                ceremonies={ceremoniesDraft.map((c) => ({ _id: c._id, title: c.title }))}
+                onChange={setHeroOverridesDraft}
+              />
+            </div>
 
             {/* Couple Names, Parents, Greetings & Destination Studio */}
             <section
@@ -1586,7 +1807,10 @@ export function PlannerThemeDesignTab({
             </section>
 
             {/* Religion / Community Tone Pack & Sacred Crest */}
-            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+            <section
+              id="theme-sec-tone"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightSection('theme-sec-tone')}`}
+            >
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
@@ -1637,7 +1861,10 @@ export function PlannerThemeDesignTab({
             </section>
 
             {/* 2 Starter Interactive Web Themes */}
-            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+            <section
+              id="theme-sec-themes"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightSection('theme-sec-themes')}`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -1761,7 +1988,10 @@ export function PlannerThemeDesignTab({
             </section>
 
             {/* Invitation Card Format, Artwork & Palette Overrides */}
-            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3.5">
+            <section
+              id="theme-sec-artwork"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3.5 transition-shadow ${highlightSection('theme-sec-artwork')}`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -2109,11 +2339,16 @@ export function PlannerThemeDesignTab({
             </section>
 
             {/* Know the Couple Story & Indian Family Tree Editor */}
-            <PlannerCoupleStoryEditor
-              wedding={wedding}
-              onSaved={onPublished}
-              onPreviewChange={setStoryPreviewDraft}
-            />
+            <div
+              id="theme-sec-couple-story"
+              className={`rounded-2xl transition-shadow ${highlightSection('theme-sec-couple-story')}`}
+            >
+              <PlannerCoupleStoryEditor
+                wedding={wedding}
+                onSaved={onPublished}
+                onPreviewChange={setStoryPreviewDraft}
+              />
+            </div>
 
             {/* Royal Haveli Photos, Audio & Story Slot Studio */}
             <PlannerRoyalHaveliStudioPanel
@@ -2136,7 +2371,10 @@ export function PlannerThemeDesignTab({
             />
 
             {/* Destination Place Settings */}
-            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+            <section
+              id="theme-sec-destination"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightSection('theme-sec-destination')}`}
+            >
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                   <MapPin className="w-4 h-4 text-teal-600 dark:text-teal-400" />
@@ -2190,130 +2428,10 @@ export function PlannerThemeDesignTab({
               )}
             </section>
           </div>
+        </div>
 
-          {/* Right Live Mobile Phone Preview Slate Panel — fills top-to-bottom below toolbar */}
-          <aside
-            data-testid="theme-live-preview-pane"
-            className={
-              isSplitDesktop
-                ? 'min-w-0 h-full min-h-0 flex flex-col rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-3 gap-2 overflow-hidden'
-                : 'min-w-0 flex flex-col rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-3.5 gap-2.5 overflow-hidden'
-            }
-          >
-            <div className="shrink-0 space-y-0.5">
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <MousePointerClick className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span>Interactive Live Invite Preview</span>
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                Switch audience below to test Group / Tier overrides live
-              </p>
-            </div>
-
-            <InviteHeroMobilePreviewFrame
-              weddingId={String(wedding._id)}
-              draftHeroMode={inviteHeroMode}
-              draftVideo={heroVideoDraft}
-              draftSlides={heroSlidesDraft}
-              guestGroups={guestGroups}
-              inviteTiers={inviteTiersList}
-              fitToContainer={isSplitDesktop}
-              renderWebThemePreview={() =>
-                normalizeThemeKey(themeKey) === 'royal_haveli' ||
-                normalizeThemeKey(themeKey) === 'royal_aangan_story' ? (
-                  <RoyalHaveliInteractivePreview
-                    partner1={partner1 || wedding.coupleNames?.partner1 || 'Ananya'}
-                    partner2={partner2 || wedding.coupleNames?.partner2 || 'Kabir'}
-                    brideParents={formatWeddingSideParentsLine(
-                      brideFather,
-                      brideMother,
-                      wedding.parentsNames?.brideParents
-                    )}
-                    groomParents={formatWeddingSideParentsLine(
-                      groomFather,
-                      groomMother,
-                      wedding.parentsNames?.groomParents
-                    )}
-                    brideFather={brideFather}
-                    brideMother={brideMother}
-                    groomFather={groomFather}
-                    groomMother={groomMother}
-                    sacredCrest={sacredCrest}
-                    venueCity={venueCity || wedding.venueCity || 'Udaipur'}
-                    dateRangeLabel={dateRangeLabel}
-                    etiquette={etiquetteDraft}
-                    mediaDraft={royalHaveliMediaDraft}
-                    storyDraft={storyPreviewDraft}
-                    ceremonies={ceremoniesDraft}
-                    selectedCeremonyId={selectedCeremony?._id}
-                    activeSection={activeEditorSection}
-                    onSelectSection={handleSelectPreviewSection}
-                  />
-                ) : (
-                  <>
-                    <div className="flex flex-wrap gap-1.5 mb-2">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewSeal((v) => !v)}
-                        className={`tahoe-touch-target relative px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                          previewSeal
-                            ? 'bg-teal-700 text-white'
-                            : 'bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Wax Seal
-                      </button>
-                      {PREVIEW_PHASES.map((p) => (
-                        <button
-                          key={p.key}
-                          type="button"
-                          onClick={() => {
-                            setPreviewSeal(false);
-                            setPreviewPhase(p.key);
-                          }}
-                          className={`tahoe-touch-target relative px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                            !previewSeal && previewPhase === p.key
-                              ? 'bg-teal-700 text-white'
-                              : 'bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          {p.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <ThemeMobilePreviewFrame
-                      themeKey={themeKey}
-                      phase={previewPhase}
-                      partner1={partner1 || wedding.coupleNames?.partner1 || 'Bride'}
-                      partner2={partner2 || wedding.coupleNames?.partner2 || 'Groom'}
-                      venueCity={venueCity || wedding.venueCity || 'Udaipur'}
-                      venueSetting={venueSetting}
-                      sacredCrest={sacredCrest}
-                      dateRangeLabel={dateRangeLabel}
-                      inviteCardMode={inviteCardMode}
-                      backdropArtworkUrl={backdropPreviewUrl || customCoverBannerUrl.trim() || undefined}
-                      archFrameArtworkUrl={archFramePreviewUrl || undefined}
-                      customCrestUrl={crestPreviewUrl || customCrestUrl.trim() || undefined}
-                      customPaletteOverrides={activeOverrides}
-                      previewEnvelopeSeal={previewSeal}
-                      onBreakPreviewSeal={() => setPreviewSeal(false)}
-                      coupleStoryPreview={
-                        storyPreviewDraft
-                          ? {
-                              enabled: storyPreviewDraft.enabled,
-                              headline: storyPreviewDraft.headline,
-                              milestoneCount: storyPreviewDraft.milestones.length,
-                              peopleCount: storyPreviewDraft.keyPeople.length,
-                            }
-                          : null
-                      }
-                    />
-                  </>
-                )
-              }
-            />
-          </aside>
+        {/* Inline Fallback Right Preview Panel (used only when not mounted in full-height WeddingPlannerHubView split slot) */}
+        {!useFullHeightExternalSlot && renderPreviewPanel()}
       </div>
     </div>
   );

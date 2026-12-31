@@ -149,10 +149,35 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   ) as WeddingPlannerSubTab;
 
   const { subscribeToWeddingSse } = useActiveWeddingBundle({ skipCoreData: true });
+  const wedHubRootRef = useRef<HTMLDivElement>(null);
   const dashboardHeaderRef = useRef<HTMLElement>(null);
   const [dashboardHeaderHeight, setDashboardHeaderHeight] = useState(78);
   const [subHeaderWidgetSlot, setSubHeaderWidgetSlot] = useState<HTMLDivElement | null>(null);
+  const [themeRightPreviewSlot, setThemeRightPreviewSlot] = useState<HTMLDivElement | null>(null);
+  const [wedHubWidth, setWedHubWidth] = useState<number>(1280);
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(true);
   const [subHeaderWidgetVisible, setSubHeaderWidgetVisible] = useState<boolean>(true);
+
+  useEffect(() => {
+    const el = wedHubRootRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const sync = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setWedHubWidth(Math.round(w));
+      setIsDesktopViewport(mq.matches);
+    };
+    sync();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
+    ro?.observe(el);
+    mq.addEventListener('change', sync);
+    window.addEventListener('resize', sync);
+    return () => {
+      ro?.disconnect();
+      mq.removeEventListener('change', sync);
+      window.removeEventListener('resize', sync);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1411,14 +1436,24 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     );
   }
 
+  const isThemeRightSplitActive =
+    currentSubTab === 'theme_design' &&
+    Boolean(activeWedding) &&
+    isDesktopViewport &&
+    wedHubWidth >= 840;
+
   return (
     <div
+      ref={wedHubRootRef}
       data-tahoe-tooltip-scope="true"
       data-wedding-surface="true"
-      className="@container/wedhub relative flex-1 flex flex-col h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
+      className={`@container/wedhub relative flex-1 flex ${
+        isThemeRightSplitActive ? 'flex-row items-stretch' : 'flex-col'
+      } h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans`}
     >
       <TahoeDelegatedTooltips />
       <MotionConfig reducedMotion="user">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         {/* ── UNIFIED ACTION HEADER BAR (Floating Sequoia Matte Vibrancy Overlay on Dashboard; Clean bg-transparent on Sub-Modules) ── */}
         <header
           ref={dashboardHeaderRef}
@@ -1960,6 +1995,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   themes={themes}
                   tonePacks={tonePacks}
                   isRefreshing={refreshing}
+                  rightPreviewSlot={themeRightPreviewSlot}
+                  isFullHeightRightSlot={isThemeRightSplitActive}
                   onRefresh={async () => {
                     await Promise.all([loadPortfolio(), loadActiveWeddingDetails(activeWeddingId)]);
                   }}
@@ -2066,6 +2103,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             )}
           </div>
         </div>
+        </div>
+
+        {currentSubTab === 'theme_design' && Boolean(activeWedding) && isThemeRightSplitActive && (
+          <div
+            ref={setThemeRightPreviewSlot}
+            data-testid="theme-right-preview-slot"
+            className="w-[clamp(304px,34%,432px)] shrink-0 h-full min-h-0 flex flex-col p-2.5 sm:p-3 pl-0 overflow-hidden"
+          />
+        )}
 
         {/* Global Guest Issues drawer now lives docked inside WeddingAppShell beside Pipo AI */}
       </MotionConfig>

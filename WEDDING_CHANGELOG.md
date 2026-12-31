@@ -2455,3 +2455,19 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 074 — 2026-12-31 — Ultra-Slim Left Section Scroll Scrubber, Left-Scoped Concise Toolbar & Full-Height Enlarged Live iPhone Preview
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingSectionScrollRail.tsx`, `web/src/components/weds/planner/WeddingPlannerHubView.tsx`, `web/src/components/weds/planner/PlannerThemeDesignTab.tsx`, `web/src/components/weds/planner/InviteHeroMobilePreviewFrame.tsx`, `web/src/components/weds/planner/RoyalHaveliInteractivePreview.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, Zone 1B (frozen `IPhone18ProFrame.tsx` / `ThemeMobilePreviewFrame.tsx`), `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Created [`WeddingSectionScrollRail.tsx`](web/src/components/weds/planner/WeddingSectionScrollRail.tsx) (`WeddingSectionScrollRail` & `< md` `WeddingSectionMobileChips`): ultra-slim `~20px` Antigravity-inspired vertical dot/dash landmark rail along the left edge of the scrolling Theme & Invite Card questionnaires with live scroll-spy position tracking, single-popover Tahoe frosted hover/focus tooltips (`01`..`12` section title), vertical drag-scrubbing, keyboard arrow navigation, and `prefers-reduced-motion` support.
+  - Updated [`WeddingPlannerHubView.tsx`](web/src/components/weds/planner/WeddingPlannerHubView.tsx) with a dedicated full-height `theme-right-preview-slot` starting directly beneath `WeddingHeader` (top bar) down to the bottom edge on desktop split (`>= 840px` hub width, `lg+`), keeping `Theme & Invite Card` heading + left toolbar scoped cleanly to the Left Column while shifting natively left whenever `Pipo AI`, `WhatsApp Split View`, or `Guest Issues` opens.
+  - Updated [`PlannerThemeDesignTab.tsx`](web/src/components/weds/planner/PlannerThemeDesignTab.tsx), [`InviteHeroMobilePreviewFrame.tsx`](web/src/components/weds/planner/InviteHeroMobilePreviewFrame.tsx), and [`RoyalHaveliInteractivePreview.tsx`](web/src/components/weds/planner/RoyalHaveliInteractivePreview.tsx): scoped `<SalonToolbarBar>` concisely inside the left column above the scrollable forms (`heroModeLabel`, `[↻]`, `Copy Invite Link`, `Preview as Guest`, `Publish Invite Live`), added section IDs + highlight pulses across all 12 mounted questionnaire blocks, collapsed the Preview header + Audience dropdown onto one single row, locked chapter/phase jump strips onto one horizontal row, and raised `maxScale` (`1.18`) inside the full-height right slot so the Titanium iPhone renders significantly larger and crystal-clear top-to-bottom.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --cached --check`: **PASS (`EXIT=0`)**.
