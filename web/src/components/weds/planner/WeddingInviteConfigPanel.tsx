@@ -19,6 +19,11 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import {
+  readWeddingFunctionGroupsClient,
+  WEDDING_PENDING_CONFIG_TAB_STORAGE_KEY,
+} from '@/weds/lib/functionGroups';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
@@ -196,11 +201,30 @@ export function WeddingInviteConfigPanel({
   onSaved,
 }: WeddingInviteConfigPanelProps) {
   const [localRefreshing, setLocalRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<ConfigureSubTab>('rsvp_meals');
-  const [tiers, setTiers] = useState<any[]>(() =>
-    Array.isArray(wedding?.inviteTiers) ? wedding.inviteTiers : []
-  );
-  const [rsvpConfig, setRsvpConfig] = useState<any>(() => ({
+  const [activeTab, setActiveTab] = useState<ConfigureSubTab>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const pending = window.sessionStorage.getItem(WEDDING_PENDING_CONFIG_TAB_STORAGE_KEY);
+        if (pending === 'tiers' || pending === 'rsvp_meals' || pending === 'support_privacy') {
+          window.sessionStorage.removeItem(WEDDING_PENDING_CONFIG_TAB_STORAGE_KEY);
+          return pending;
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return 'rsvp_meals';
+  });
+  const isDirtyRef = useRef(false);
+  const hydratedWeddingIdRef = useRef<string | null>(null);
+  const [deleteGroupTarget, setDeleteGroupTarget] = useState<{
+    groupId: string;
+    label: string;
+    anchor: HTMLElement | null;
+  } | null>(null);
+
+  const [tiers, setTiersRaw] = useState<any[]>(() => readWeddingFunctionGroupsClient(wedding));
+  const [rsvpConfig, setRsvpConfigRaw] = useState<any>(() => ({
     ...(wedding?.rsvpConfig || {}),
     dietaryOptions: hydrateDietaryOptions(wedding?.rsvpConfig?.dietaryOptions),
     beverageConfig: {
@@ -212,41 +236,121 @@ export function WeddingInviteConfigPanel({
     giftPolicy: wedding?.rsvpConfig?.giftPolicy || 'none',
     giftPolicyNote: String(wedding?.rsvpConfig?.giftPolicyNote || ''),
   }));
-  const [dietaryPreset, setDietaryPreset] = useState<string>(wedding?.dietaryPreset || 'custom');
+  const [dietaryPreset, setDietaryPresetRaw] = useState<string>(wedding?.dietaryPreset || 'custom');
 
   // Support & ID Privacy
-  const [helpdeskContacts, setHelpdeskContacts] = useState<any[]>(() =>
-    Array.isArray(wedding?.helpdeskContacts) ? wedding.helpdeskContacts : []
+  const STRUCTURED_DESK_IDS = useMemo(
+    () =>
+      new Set([
+        'desk_hotel',
+        'desk_transport',
+        'desk_medical',
+        'desk_concierge',
+        'hd_hotel_desk',
+        'hd_transport',
+        'hd_medical',
+        'hd_planner',
+      ]),
+    []
   );
-  const [hotelDeskPhone, setHotelDeskPhone] = useState<string>(
-    () => wedding?.hospitalityDirectory?.hotelDeskPhone || ''
+  const readStructuredPhone = (wed: any, dirKey: string, deskIds: string[], cat: string) => {
+    const dirVal = wed?.hospitalityDirectory?.[dirKey];
+    if (typeof dirVal === 'string' && dirVal.trim()) return dirVal.trim();
+    const list = Array.isArray(wed?.helpdeskContacts) ? wed.helpdeskContacts : [];
+    const hit = list.find(
+      (c: any) =>
+        deskIds.includes(String(c?.contactId || c?.id || '').trim()) || String(c?.category || '') === cat
+    );
+    return String(hit?.phoneE164 || '').trim();
+  };
+  const [helpdeskContacts, setHelpdeskContactsRaw] = useState<any[]>(() =>
+    (Array.isArray(wedding?.helpdeskContacts) ? wedding.helpdeskContacts : []).map((c: any, idx: number) => ({
+      ...c,
+      contactId: String(c?.contactId || c?.id || `hd_extra_${idx}`),
+      id: String(c?.contactId || c?.id || `hd_extra_${idx}`),
+      contactName: String(c?.contactName || c?.name || '').trim(),
+      name: String(c?.contactName || c?.name || '').trim(),
+    }))
   );
-  const [transportDeskPhone, setTransportDeskPhone] = useState<string>(
-    () => wedding?.hospitalityDirectory?.transportDeskPhone || ''
+  const [hotelDeskPhone, setHotelDeskPhoneRaw] = useState<string>(() =>
+    readStructuredPhone(wedding, 'hotelDeskPhone', ['hd_hotel_desk', 'desk_hotel'], 'hotel_desk')
   );
-  const [medicalDeskPhone, setMedicalDeskPhone] = useState<string>(
-    () => wedding?.hospitalityDirectory?.medicalDeskPhone || ''
+  const [transportDeskPhone, setTransportDeskPhoneRaw] = useState<string>(() =>
+    readStructuredPhone(wedding, 'transportDeskPhone', ['hd_transport', 'desk_transport'], 'transport')
   );
-  const [plannerConciergePhone, setPlannerConciergePhone] = useState<string>(
-    () => wedding?.hospitalityDirectory?.plannerConciergePhone || ''
+  const [medicalDeskPhone, setMedicalDeskPhoneRaw] = useState<string>(() =>
+    readStructuredPhone(
+      wedding,
+      'medicalDeskPhone',
+      ['hd_medical', 'desk_medical'],
+      'medical_wheelchair'
+    )
   );
-  const [checkInTime, setCheckInTime] = useState<string>(() =>
+  const [plannerConciergePhone, setPlannerConciergePhoneRaw] = useState<string>(() =>
+    readStructuredPhone(wedding, 'plannerConciergePhone', ['hd_planner', 'desk_concierge'], 'planner_desk')
+  );
+  const [checkInTime, setCheckInTimeRaw] = useState<string>(() =>
     formatHourMinToTime(
       wedding?.rsvpConfig?.hotelCheckInHour,
       wedding?.rsvpConfig?.hotelCheckInMinute,
       '14:00'
     )
   );
-  const [checkOutTime, setCheckOutTime] = useState<string>(() =>
+  const [checkOutTime, setCheckOutTimeRaw] = useState<string>(() =>
     formatHourMinToTime(
       wedding?.rsvpConfig?.hotelCheckOutHour,
       wedding?.rsvpConfig?.hotelCheckOutMinute,
       '11:00'
     )
   );
-  const [maskSensitiveIds, setMaskSensitiveIds] = useState<boolean>(
+  const [maskSensitiveIds, setMaskSensitiveIdsRaw] = useState<boolean>(
     () => wedding?.maskSensitiveIds !== false
   );
+
+  const setTiers: typeof setTiersRaw = (updater) => {
+    isDirtyRef.current = true;
+    setTiersRaw(updater);
+  };
+  const setRsvpConfig: typeof setRsvpConfigRaw = (updater) => {
+    isDirtyRef.current = true;
+    setRsvpConfigRaw(updater);
+  };
+  const setDietaryPreset: typeof setDietaryPresetRaw = (updater) => {
+    isDirtyRef.current = true;
+    setDietaryPresetRaw(updater);
+  };
+  const setHelpdeskContacts: typeof setHelpdeskContactsRaw = (updater) => {
+    isDirtyRef.current = true;
+    setHelpdeskContactsRaw(updater);
+  };
+  const setHotelDeskPhone: typeof setHotelDeskPhoneRaw = (updater) => {
+    isDirtyRef.current = true;
+    setHotelDeskPhoneRaw(updater);
+  };
+  const setTransportDeskPhone: typeof setTransportDeskPhoneRaw = (updater) => {
+    isDirtyRef.current = true;
+    setTransportDeskPhoneRaw(updater);
+  };
+  const setMedicalDeskPhone: typeof setMedicalDeskPhoneRaw = (updater) => {
+    isDirtyRef.current = true;
+    setMedicalDeskPhoneRaw(updater);
+  };
+  const setPlannerConciergePhone: typeof setPlannerConciergePhoneRaw = (updater) => {
+    isDirtyRef.current = true;
+    setPlannerConciergePhoneRaw(updater);
+  };
+  const setCheckInTime: typeof setCheckInTimeRaw = (updater) => {
+    isDirtyRef.current = true;
+    setCheckInTimeRaw(updater);
+  };
+  const setCheckOutTime: typeof setCheckOutTimeRaw = (updater) => {
+    isDirtyRef.current = true;
+    setCheckOutTimeRaw(updater);
+  };
+  const setMaskSensitiveIds: typeof setMaskSensitiveIdsRaw = (updater) => {
+    isDirtyRef.current = true;
+    setMaskSensitiveIdsRaw(updater);
+  };
 
   // Inputs & Inline Edit State for Food / Drinks CRUD
   const [newDietLabel, setNewDietLabel] = useState('');
@@ -274,9 +378,54 @@ export function WeddingInviteConfigPanel({
     return () => obs.disconnect();
   }, []);
 
+  const externalSyncKey = useMemo(
+    () =>
+      JSON.stringify({
+        id: wedding?._id || '',
+        updatedAt: wedding?.updatedAt || '',
+        fg: wedding?.functionGroups || wedding?.inviteTiers || [],
+        rc: wedding?.rsvpConfig || null,
+        hd: wedding?.hospitalityDirectory || null,
+        hc: wedding?.helpdeskContacts || [],
+        ms: wedding?.maskSensitiveIds !== false,
+        dp: wedding?.dietaryPreset || 'custom',
+      }),
+    [wedding]
+  );
+
   useEffect(() => {
-    setTiers(Array.isArray(wedding?.inviteTiers) ? wedding.inviteTiers : []);
-    setRsvpConfig({
+    if (typeof window === 'undefined') return;
+    const onFocusConfigTab = (ev: Event) => {
+      const targetTab = (ev as CustomEvent<{ tab?: string }>).detail?.tab;
+      if (targetTab === 'tiers' || targetTab === 'rsvp_meals' || targetTab === 'support_privacy') {
+        try {
+          window.sessionStorage.removeItem(WEDDING_PENDING_CONFIG_TAB_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+        setActiveTab(targetTab);
+        if (configScrollRef.current) {
+          configScrollRef.current.scrollTop = 0;
+        }
+      }
+    };
+    window.addEventListener('tharo:wedding-focus-config-tab', onFocusConfigTab);
+    return () => {
+      window.removeEventListener('tharo:wedding-focus-config-tab', onFocusConfigTab);
+    };
+  }, []);
+
+  useEffect(() => {
+    const nextWeddingId = wedding?._id ? String(wedding._id) : null;
+    const switchedWedding = hydratedWeddingIdRef.current !== nextWeddingId;
+    if (!switchedWedding && isDirtyRef.current) {
+      return;
+    }
+    hydratedWeddingIdRef.current = nextWeddingId;
+    isDirtyRef.current = false;
+
+    setTiersRaw(readWeddingFunctionGroupsClient(wedding));
+    setRsvpConfigRaw({
       ...(wedding?.rsvpConfig || {}),
       dietaryOptions: hydrateDietaryOptions(wedding?.rsvpConfig?.dietaryOptions),
       beverageConfig: {
@@ -288,31 +437,60 @@ export function WeddingInviteConfigPanel({
       giftPolicy: wedding?.rsvpConfig?.giftPolicy || 'none',
       giftPolicyNote: String(wedding?.rsvpConfig?.giftPolicyNote || ''),
     });
-    setDietaryPreset(wedding?.dietaryPreset || 'custom');
-    setHelpdeskContacts(Array.isArray(wedding?.helpdeskContacts) ? wedding.helpdeskContacts : []);
-    setHotelDeskPhone(wedding?.hospitalityDirectory?.hotelDeskPhone || '');
-    setTransportDeskPhone(wedding?.hospitalityDirectory?.transportDeskPhone || '');
-    setMedicalDeskPhone(wedding?.hospitalityDirectory?.medicalDeskPhone || '');
-    setPlannerConciergePhone(wedding?.hospitalityDirectory?.plannerConciergePhone || '');
-    setCheckInTime(
+    setDietaryPresetRaw(wedding?.dietaryPreset || 'custom');
+    setHelpdeskContactsRaw(
+      (Array.isArray(wedding?.helpdeskContacts) ? wedding.helpdeskContacts : []).map(
+        (c: any, idx: number) => ({
+          ...c,
+          contactId: String(c?.contactId || c?.id || `hd_extra_${idx}`),
+          id: String(c?.contactId || c?.id || `hd_extra_${idx}`),
+          contactName: String(c?.contactName || c?.name || '').trim(),
+          name: String(c?.contactName || c?.name || '').trim(),
+        })
+      )
+    );
+    setHotelDeskPhoneRaw(
+      readStructuredPhone(wedding, 'hotelDeskPhone', ['hd_hotel_desk', 'desk_hotel'], 'hotel_desk')
+    );
+    setTransportDeskPhoneRaw(
+      readStructuredPhone(wedding, 'transportDeskPhone', ['hd_transport', 'desk_transport'], 'transport')
+    );
+    setMedicalDeskPhoneRaw(
+      readStructuredPhone(
+        wedding,
+        'medicalDeskPhone',
+        ['hd_medical', 'desk_medical'],
+        'medical_wheelchair'
+      )
+    );
+    setPlannerConciergePhoneRaw(
+      readStructuredPhone(
+        wedding,
+        'plannerConciergePhone',
+        ['hd_planner', 'desk_concierge'],
+        'planner_desk'
+      )
+    );
+    setCheckInTimeRaw(
       formatHourMinToTime(
         wedding?.rsvpConfig?.hotelCheckInHour,
         wedding?.rsvpConfig?.hotelCheckInMinute,
         '14:00'
       )
     );
-    setCheckOutTime(
+    setCheckOutTimeRaw(
       formatHourMinToTime(
         wedding?.rsvpConfig?.hotelCheckOutHour,
         wedding?.rsvpConfig?.hotelCheckOutMinute,
         '11:00'
       )
     );
-    setMaskSensitiveIds(wedding?.maskSensitiveIds !== false);
-    setNotice(null);
-    // Reset cleanly strictly on wedding switch so unrelated saves never wipe unsaved edits
+    setMaskSensitiveIdsRaw(wedding?.maskSensitiveIds !== false);
+    if (switchedWedding) {
+      setNotice(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wedding?._id]);
+  }, [externalSyncKey]);
 
   const applyStarterPreset = (preset: (typeof UNIFIED_STARTER_PRESETS)[number]) => {
     setDietaryPreset(preset.dietaryPresetValue);
@@ -438,12 +616,12 @@ export function WeddingInviteConfigPanel({
     setEditingBeverageLabel('');
   };
 
-  const addTier = () => {
+  const addFunctionGroup = () => {
     setTiers((prev) => [
       ...prev,
       {
-        tierId: `tier_${Date.now()}`,
-        label: `Tier ${prev.length + 1}`,
+        groupId: `fg_${Date.now()}`,
+        label: `Function Group ${prev.length + 1}`,
         ceremonyIds: ceremonies.map((c) => String(c._id)),
         defaultInviteScope: 'sahparivar',
         defaultSeatCap: 4,
@@ -488,8 +666,9 @@ export function WeddingInviteConfigPanel({
         allowTicketUploadInRsvp: rsvpConfig?.allowTicketUploadInRsvp !== false,
       };
 
-      const clampedTiers = tiers.map((t, idx) => ({
+      const clampedGroups = tiers.map((t, idx) => ({
         ...t,
+        groupId: String(t.groupId || t.tierId || `fg_${idx + 1}`).trim(),
         sortOrder: idx + 1,
         defaultSeatCap:
           t.defaultInviteScope === 'individual'
@@ -507,37 +686,72 @@ export function WeddingInviteConfigPanel({
         plannerConciergePhone: plannerConciergePhone.trim() || null,
       };
 
-      // Build unified helpdeskContacts so structured desks stay synchronized
+      // Build unified helpdeskContacts matching backend schema (contactId, category, label, contactName, phoneE164)
       const structuredDeskRows = [
         hotelDeskPhone.trim()
-          ? { id: 'desk_hotel', name: 'Hotel Check-In Desk', label: 'Hotel Desk', phoneE164: hotelDeskPhone.trim() }
+          ? {
+              contactId: 'hd_hotel_desk',
+              category: 'hotel_desk',
+              label: 'Hotel Desk',
+              contactName: 'Hotel Check-In Desk',
+              phoneE164: hotelDeskPhone.trim(),
+            }
           : null,
         transportDeskPhone.trim()
-          ? { id: 'desk_transport', name: 'Airport & Pickup Desk', label: 'Transport Desk', phoneE164: transportDeskPhone.trim() }
+          ? {
+              contactId: 'hd_transport',
+              category: 'transport',
+              label: 'Transport Desk',
+              contactName: 'Airport & Pickup Desk',
+              phoneE164: transportDeskPhone.trim(),
+            }
           : null,
         medicalDeskPhone.trim()
-          ? { id: 'desk_medical', name: 'On-Call Medical Support', label: 'Medical Desk', phoneE164: medicalDeskPhone.trim() }
+          ? {
+              contactId: 'hd_medical',
+              category: 'medical_wheelchair',
+              label: 'Medical Desk',
+              contactName: 'On-Call Medical Support',
+              phoneE164: medicalDeskPhone.trim(),
+            }
           : null,
         plannerConciergePhone.trim()
-          ? { id: 'desk_concierge', name: 'Wedding Helpdesk', label: 'Concierge', phoneE164: plannerConciergePhone.trim() }
+          ? {
+              contactId: 'hd_planner',
+              category: 'planner_desk',
+              label: 'Concierge',
+              contactName: 'Wedding Helpdesk',
+              phoneE164: plannerConciergePhone.trim(),
+            }
           : null,
       ].filter(Boolean);
 
-      const extraContacts = helpdeskContacts.filter(
-        (c) =>
-          c &&
-          !['desk_hotel', 'desk_transport', 'desk_medical', 'desk_concierge'].includes(
-            String(c.id || '')
-          ) &&
-          String(c.phoneE164 || '').trim().length >= 8
-      );
+      const extraContacts = helpdeskContacts
+        .filter((c) => {
+          const cid = String(c?.contactId || c?.id || '').trim();
+          return c && !STRUCTURED_DESK_IDS.has(cid) && String(c.phoneE164 || '').trim().length >= 8;
+        })
+        .map((c, idx) => {
+          const cid = String(c?.contactId || c?.id || `hd_custom_${idx}_${Date.now()}`).trim();
+          const cLabel = String(c?.label || 'Hospitality').trim();
+          const cName = String(c?.contactName || c?.name || cLabel || 'Hospitality Desk').trim();
+          return {
+            contactId: cid,
+            category: String(c?.category || 'planner_desk'),
+            label: cLabel,
+            contactName: cName,
+            phoneE164: String(c.phoneE164).trim(),
+            ...(c?.deskLocation ? { deskLocation: String(c.deskLocation).trim() } : {}),
+            ...(c?.notes ? { notes: String(c.notes).trim() } : {}),
+          };
+        });
 
       await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/invite-config`,
         {
           method: 'PATCH',
           body: JSON.stringify({
-            inviteTiers: clampedTiers,
+            functionGroups: clampedGroups,
             rsvpConfig: cleanedRsvpConfig,
             hospitalityDirectory,
             helpdeskContacts: [...structuredDeskRows, ...extraContacts],
@@ -553,8 +767,9 @@ export function WeddingInviteConfigPanel({
         }),
       }).catch(() => {});
 
+      isDirtyRef.current = false;
       setNotice({
-        text: 'Saved RSVP meals, guest tiers, helpdesk contacts, and ID privacy settings.',
+        text: 'Saved RSVP meals, function groups, helpdesk contacts, and ID privacy settings.',
         tone: 'success',
       });
       await onSaved();
@@ -571,13 +786,10 @@ export function WeddingInviteConfigPanel({
   const dietaryList = hydrateDietaryOptions(rsvpConfig?.dietaryOptions);
   const beverageOptions = hydrateBeverageOptions(rsvpConfig?.beverageConfig?.options);
   const beverageEnabled = Boolean(rsvpConfig?.beverageConfig?.enabled);
-  const extraHelpdeskRows = helpdeskContacts.filter(
-    (c) =>
-      c &&
-      !['desk_hotel', 'desk_transport', 'desk_medical', 'desk_concierge'].includes(
-        String(c.id || '')
-      )
-  );
+  const extraHelpdeskRows = helpdeskContacts.filter((c) => {
+    const cid = String(c?.contactId || c?.id || '').trim();
+    return c && !STRUCTURED_DESK_IDS.has(cid);
+  });
 
   const configureSections = useMemo<WeddingScrollRailSection[]>(() => {
     if (activeTab === 'rsvp_meals') {
@@ -592,11 +804,11 @@ export function WeddingInviteConfigPanel({
     }
     if (activeTab === 'tiers') {
       return [
-        { id: 'cfg-sec-tiers', indexLabel: '01', title: 'Guest Invite Tiers', tier: 'major' },
-        ...tiers.map((tier, idx) => ({
-          id: `cfg-tier-${tier.tierId || idx}`,
+        { id: 'cfg-sec-tiers', indexLabel: '01', title: 'Function Groups', tier: 'major' },
+        ...tiers.map((grp, idx) => ({
+          id: `cfg-group-${grp.groupId || idx}`,
           indexLabel: String(idx + 2).padStart(2, '0'),
-          title: String(tier?.label || '').trim() || `Tier ${idx + 1}`,
+          title: String(grp?.label || '').trim() || `Function Group ${idx + 1}`,
         })),
       ];
     }
@@ -644,7 +856,7 @@ export function WeddingInviteConfigPanel({
               },
               {
                 value: 'tiers',
-                label: 'Guest Tiers',
+                label: 'Function Groups',
                 onDoubleClick: () => setActiveTab('support_privacy'),
               },
               {
@@ -660,6 +872,7 @@ export function WeddingInviteConfigPanel({
             <button
               type="button"
               onClick={async () => {
+                isDirtyRef.current = false;
                 setLocalRefreshing(true);
                 try {
                   await Promise.resolve(onRefresh());
@@ -1336,25 +1549,25 @@ export function WeddingInviteConfigPanel({
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                   <Tag className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                  Guest Invite Tiers
+                  Function Groups
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Control invited ceremonies, seat caps, and whether stay or travel questions appear.
+                  Control invited ceremonies, seat caps, and whether stay or travel questions appear. Changes sync automatically to assigned families.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={addTier}
+                onClick={addFunctionGroup}
                 className="tahoe-touch-target relative h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Add Tier</span>
+                <span>Add Group</span>
               </button>
             </div>
 
             {tiers.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#17181b] p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
-                No invite tiers configured yet. Click <strong>Add Tier</strong> to define ceremony access and stay/travel prompts.
+                No function groups configured yet. Click <strong>Add Group</strong> to define ceremony access and stay/travel prompts.
               </div>
             ) : (
               <div className="grid grid-cols-1 @[640px]:grid-cols-2 @[1080px]:grid-cols-3 gap-3">
@@ -1363,11 +1576,12 @@ export function WeddingInviteConfigPanel({
                     ? tier.ceremonyIds.map(String)
                     : [];
                   const vis = tier.questionVisibility || {};
+                  const gid = String(tier.groupId || tier.tierId || idx);
                   return (
                     <div
-                      key={tier.tierId || idx}
-                      id={`cfg-tier-${tier.tierId || idx}`}
-                      className={`rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] p-3.5 space-y-3 flex flex-col justify-between transition-shadow ${highlightCard(`cfg-tier-${tier.tierId || idx}`)}`}
+                      key={gid}
+                      id={`cfg-group-${gid}`}
+                      className={`rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] p-3.5 space-y-3 flex flex-col justify-between transition-shadow ${highlightCard(`cfg-group-${gid}`)}`}
                     >
                       <div className="space-y-2.5">
                         <div className="flex items-start gap-2">
@@ -1381,14 +1595,18 @@ export function WeddingInviteConfigPanel({
                                 )
                               )
                             }
-                            placeholder="Tier name"
+                            placeholder="Group name"
                             className={`${WEDDING_SLATE_INPUT_CLASS} flex-1 font-semibold`}
                           />
                           <button
                             type="button"
-                            aria-label={`Remove tier ${tier.label}`}
-                            onClick={() =>
-                              setTiers((prev) => prev.filter((_, i) => i !== idx))
+                            aria-label={`Remove group ${tier.label}`}
+                            onClick={(e) =>
+                              setDeleteGroupTarget({
+                                groupId: gid,
+                                label: String(tier.label || `Function Group ${idx + 1}`),
+                                anchor: e.currentTarget,
+                              })
                             }
                             className="tahoe-touch-target relative w-9 h-9 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 inline-flex items-center justify-center shrink-0 cursor-pointer"
                           >
@@ -1454,7 +1672,7 @@ export function WeddingInviteConfigPanel({
                             <option value="sahparivar">Sahparivar (Full Family)</option>
                             <option value="couple">Couple (2 Seats)</option>
                             <option value="individual">Individual (1 Seat)</option>
-                            <option value="named">Named Guests Only</option>
+                            <option value="named_only">Named Guests Only</option>
                           </SalonSelect>
                         </label>
 
@@ -1617,15 +1835,21 @@ export function WeddingInviteConfigPanel({
                     <button
                       type="button"
                       onClick={() =>
-                        setHelpdeskContacts((prev) => [
-                          ...prev,
-                          {
-                            id: `help_${Date.now()}`,
-                            name: '',
-                            label: 'Hospitality',
-                            phoneE164: '',
-                          },
-                        ])
+                        setHelpdeskContacts((prev) => {
+                          const cid = `hd_custom_${Date.now()}`;
+                          return [
+                            ...prev,
+                            {
+                              contactId: cid,
+                              id: cid,
+                              category: 'planner_desk',
+                              contactName: '',
+                              name: '',
+                              label: 'Hospitality',
+                              phoneE164: '',
+                            },
+                          ];
+                        })
                       }
                       className="tahoe-touch-target relative h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
@@ -1633,21 +1857,26 @@ export function WeddingInviteConfigPanel({
                       <span>Add Contact</span>
                     </button>
                   </div>
-                  {extraHelpdeskRows.map((row) => (
+                  {extraHelpdeskRows.map((row) => {
+                    const rowKey = String(row.contactId || row.id);
+                    return (
                     <div
-                      key={row.id}
+                      key={rowKey}
                       className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center"
                     >
                       <input
                         type="text"
-                        value={row.name || ''}
-                        onChange={(e) =>
+                        value={row.contactName ?? row.name ?? ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
                           setHelpdeskContacts((prev) =>
                             prev.map((c) =>
-                              c.id === row.id ? { ...c, name: e.target.value } : c
+                              String(c.contactId || c.id) === rowKey
+                                ? { ...c, contactName: val, name: val }
+                                : c
                             )
-                          )
-                        }
+                          );
+                        }}
                         placeholder="Name"
                         className={WEDDING_SLATE_INPUT_CLASS}
                       />
@@ -1657,7 +1886,9 @@ export function WeddingInviteConfigPanel({
                         onChange={(e) =>
                           setHelpdeskContacts((prev) =>
                             prev.map((c) =>
-                              c.id === row.id ? { ...c, label: e.target.value } : c
+                              String(c.contactId || c.id) === rowKey
+                                ? { ...c, label: e.target.value }
+                                : c
                             )
                           )
                         }
@@ -1670,7 +1901,9 @@ export function WeddingInviteConfigPanel({
                         onChange={(e) =>
                           setHelpdeskContacts((prev) =>
                             prev.map((c) =>
-                              c.id === row.id ? { ...c, phoneE164: e.target.value } : c
+                              String(c.contactId || c.id) === rowKey
+                                ? { ...c, phoneE164: e.target.value }
+                                : c
                             )
                           )
                         }
@@ -1681,14 +1914,17 @@ export function WeddingInviteConfigPanel({
                         type="button"
                         aria-label="Remove contact"
                         onClick={() =>
-                          setHelpdeskContacts((prev) => prev.filter((c) => c.id !== row.id))
+                          setHelpdeskContacts((prev) =>
+                            prev.filter((c) => String(c.contactId || c.id) !== rowKey)
+                          )
                         }
                         className="tahoe-touch-target relative w-9 h-9 rounded-xl text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </section>
 
@@ -1751,7 +1987,7 @@ export function WeddingInviteConfigPanel({
                     }))
                   }
                   label="Ask for Guest ID Proof"
-                  description="Requests photo ID proof from outstation guests for hotel check-in."
+                  description="Requests photo ID proof from Domestic & NRI guests for hotel check-in."
                 />
                 <WeddingTahoeToggle
                   checked={maskSensitiveIds}
@@ -1782,6 +2018,23 @@ export function WeddingInviteConfigPanel({
       </fieldset>
         </div>
       </div>
+      <TahoeConfirmPopover
+        open={Boolean(deleteGroupTarget)}
+        anchorEl={deleteGroupTarget?.anchor}
+        title={`Remove "${deleteGroupTarget?.label || 'Function Group'}"?`}
+        description="Assigned families become Custom / Unassigned (keeping their ceremonies) and any custom invite override for this group will be pruned when you save."
+        confirmLabel="Remove"
+        tone="danger"
+        onConfirm={() => {
+          if (deleteGroupTarget) {
+            setTiers((prev) =>
+              prev.filter((t, i) => String(t.groupId || t.tierId || i) !== deleteGroupTarget.groupId)
+            );
+          }
+          setDeleteGroupTarget(null);
+        }}
+        onCancel={() => setDeleteGroupTarget(null)}
+      />
       <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );

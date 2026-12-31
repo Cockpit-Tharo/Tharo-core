@@ -2548,3 +2548,41 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 080 — 2026-12-31 — `Invitation` (`Design & Preview` + `RSVP & Rules`) & `Portals` Nav, Canonical `functionGroups` Rename & Sync Fixes, Remove `Dispatch Wave` & `Native · Domestic · NRI` Geography
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside Wedding OS (`kernel-os/src/wedding/**`, `kernel-os/src/core/pipo/wedding/**`, `web/src/components/weds/**` writable Zone 2, `web/src/config/verticals/weddingConfig.tsx`, `web/src/weds/**`, and `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`), frozen Zone 1B (`web/src/components/weds/themes/**`, `WeddingEnvelopeSeal.tsx`, `ThemeCoverLoader.tsx`, `RoyalHaveli*`), or `.agents/rules/**`.
+- **Changes Delivered:**
+  - **Sidebar & Cross-Navigation Restructure ([`weddingConfig.tsx`](web/src/config/verticals/weddingConfig.tsx), [`WeddingPlannerHubView.tsx`](web/src/components/weds/planner/WeddingPlannerHubView.tsx), [`WeddingCommandSearchModal.tsx`](web/src/components/weds/shell/WeddingCommandSearchModal.tsx), [`weddingPageGuidance.ts`](web/src/components/weds/shell/weddingPageGuidance.ts)):** Split `Setup` into **`Invitation`** (`Design & Preview` + `RSVP & Rules`, keeping internal subTab keys `theme_design` & `wedding_setup`) and **`Portals`** (`Host Portal`), added header cross-link pills (`Design & Preview ->`, `RSVP & Rules ->`), and added `Manage groups` links beside every Function Group selector (`Households & CSV`, `Contacts`, `Broadcast`, `Automate`, `Workflows`). Also included the local `Sync failed` / stale slug guard fix in `WeddingPlannerHubView.tsx`.
+  - **Canonical `functionGroups` Normalization & Legacy Fallbacks ([`functionGroups.ts`](kernel-os/src/wedding/utils/functionGroups.ts), [`web/src/weds/lib/functionGroups.ts`](web/src/weds/lib/functionGroups.ts)):** Normalized `inviteTiers` -> `functionGroups`, `inviteTierId` -> `functionGroupId`, `tierId` -> `groupId`, `defaultInviteTiers` -> `defaultFunctionGroups`, `suggestedTierId` -> `suggestedFunctionGroupId`, `targetType: 'invite_tier'` -> `'function_group'`, and UI copy (`Guest Invite Tiers` -> `Function Groups`) across models, services, routes, Pipo AI, planner, host, and guest views while keeping non-destructive read fallbacks.
+  - **Interconnectivity & `RSVP & Rules` Persistence Fixes ([`plannerRoutes.ts`](kernel-os/src/wedding/routes/plannerRoutes.ts), [`rsvpSuggestionRegistry.ts`](kernel-os/src/wedding/data/rsvpSuggestionRegistry.ts), [`WeddingInviteConfigPanel.tsx`](web/src/components/weds/planner/WeddingInviteConfigPanel.tsx), [`PublicInviteExperience.tsx`](web/src/components/weds/guest/PublicInviteExperience.tsx), [`GuestMyInfoSheet.tsx`](web/src/components/weds/guest/GuestMyInfoSheet.tsx)):**
+    - `PATCH /weddings/:weddingId/invite-config`: atomic `ceremonyIds` cascade to linked households; deleting a Function Group unassigns households cleanly while keeping invited ceremonies as `Custom / Unassigned`, prunes orphaned `inviteHeroOverrides`, cleans `GuestGroup.filterCriteria` & `WeddingAutomationRule.audienceFilter`, and persists `functionGroupsConfigured` so 0-group setups do not re-auto-seed.
+    - Aligned `helpdeskContacts` schema (`contactId`/`contactName`) to stop structured desk duplication, preserved `hotelCheckInMinute` / `hotelCheckOutMinute` across `resolveEffectiveRsvpConfigForWedding` & `GuestMyInfoSheet`, fixed dirty-safe config state sync + `'named_only'` scope editing, and rendered `boolean`, `single_choice`, `multi_choice`, and `text` custom questions + ceremony scoping in `PublicInviteExperience.tsx`.
+    - Enforced cross-wedding `functionGroupId` validation (`400`) on `POST /households` and wired `functionGroupId` across Broadcast (including `'__unassigned__'`), Automate rule inspector & audience preview, Workflow branches (`function_group_is`, `logic_audience_filter`), CSV import/export, and Pipo AI tools.
+  - **`Dispatch Wave` Removal & `Native · Domestic · NRI` Standardization:** Removed `Dispatch Wave` (`inviteWave`) from active UI, filters, promote flows, and active backend route/service payloads (keeping schema field optional/deprecated for legacy reads), and standardized Guest Geography labels/importers (`Native · Domestic · NRI`, preserving internal `'local' | 'outstation' | 'nri'` enums and legacy `'Local'` / `'Outstation'` / `'Origin Tier'` CSV header fallbacks in both `householdImportExportService.ts` and `contactImportService.ts`), aligned `en.json` & `hi.json` (`722` keys each), and updated `testPhase1StreamlinedBackend.ts`, `testPhase82WeddingAutomate.ts`, and `stressTestWeddingBackend.ts`.
+- **Verification Results (Observed 2026-12-31):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`).
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `kernel-os` targeted suites: `testPhase1StreamlinedBackend.ts`, `testPhase82WeddingAutomate.ts`, and `stressTestWeddingBackend.ts` (**PASS**, `EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --check` & `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 081 — 2026-12-31 — Default-Closed Filter Drawers with Expanded Sub-Sections, Remove Header Traverse Buttons & Update Invitation Icons
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** `develop` push to `origin` & `personal`
+- **Isolation:** Strictly inside `web/src/components/weds/planner/**`, `web/src/config/verticals/weddingConfig.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, Zone 1B, or `.agents/rules/**`.
+- **Changes Delivered:**
+  - **Default-Closed Outer Filter Drawers & Expanded Inner Sub-Sections:** Added [`useWeddingFilterController`](web/src/components/weds/planner/WeddingToolbarPrimitives.tsx) so all Wedding filter drawers start closed (`false`) by default in full-screen desktop, overlay, and mobile viewports (without auto-opening from stale `localStorage`), and defaulted all inner `SalonFilterDisclosureSection` / `SalonFilterSortSection` booleans to `true` across [`PlannerHouseholdsTab.tsx`](web/src/components/weds/planner/PlannerHouseholdsTab.tsx), [`WeddingRoomsView.tsx`](web/src/components/weds/planner/WeddingRoomsView.tsx), [`WeddingPickupsView.tsx`](web/src/components/weds/planner/WeddingPickupsView.tsx), [`WeddingCeremoniesView.tsx`](web/src/components/weds/planner/WeddingCeremoniesView.tsx), [`WeddingContactsView.tsx`](web/src/components/weds/planner/WeddingContactsView.tsx), [`WeddingBroadcastView.tsx`](web/src/components/weds/planner/WeddingBroadcastView.tsx), [`WeddingAutomateView.tsx`](web/src/components/weds/planner/WeddingAutomateView.tsx), [`WeddingPortfolioView.tsx`](web/src/components/weds/planner/WeddingPortfolioView.tsx), and [`WeddingTopBarViews.tsx`](web/src/components/weds/planner/WeddingTopBarViews.tsx).
+  - **Invitation Traverse Buttons & Icon Cleanup:** Removed the redundant header `Design & Preview ->` / `RSVP & Rules ->` cross-link buttons from [`WeddingPlannerHubView.tsx`](web/src/components/weds/planner/WeddingPlannerHubView.tsx), and replaced painter `Palette` icons with `MailOpen` (`Design & Preview` in [`weddingConfig.tsx`](web/src/config/verticals/weddingConfig.tsx) & [`WeddingSetupProgressStrip.tsx`](web/src/components/weds/planner/WeddingSetupProgressStrip.tsx)) and `LayoutTemplate` (`Interactive Web Theme` & `Starter Interactive Web Themes` in [`PlannerThemeDesignTab.tsx`](web/src/components/weds/planner/PlannerThemeDesignTab.tsx)).
+- **Verification Results (Observed 2026-12-31):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`).
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working, `--staged`, & `--range origin/develop..HEAD`): **PASS (`EXIT=0`)**.
+  - `git diff --check origin/develop..HEAD`: **PASS (`EXIT=0`)**.

@@ -168,6 +168,8 @@ export interface IHousehold extends Document {
   accessToken: string;
   familyInviteCode: string;
   momentsViewerCode?: string;
+  functionGroupId?: string;
+  /** @deprecated Legacy field; read via readHouseholdFunctionGroupId(). */
   inviteTierId?: string;
   inviteScope: HouseholdInviteScope;
   customGreetingSuffix?: string;
@@ -178,6 +180,7 @@ export interface IHousehold extends Document {
   guestOrigin?: GuestOriginTier;
   needsRoom?: NeedsRoomChoice;
   needsPickup?: NeedsPickupChoice;
+  /** @deprecated Legacy storage field; Dispatch Wave removed from planner workflows. */
   inviteWave?: string;
   inviteOpenedAt?: Date;
   inviteLinkClicks?: number;
@@ -408,6 +411,7 @@ const HouseholdSchema = new Schema<IHousehold>(
         return generateMomentsViewerCode(this?.householdName);
       },
     },
+    functionGroupId: { type: String, trim: true, index: true },
     inviteTierId: { type: String, trim: true },
     inviteScope: {
       type: String,

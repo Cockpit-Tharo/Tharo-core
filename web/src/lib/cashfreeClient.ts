@@ -131,6 +131,7 @@ export async function runCashfreeAddonCheckout(params: {
   didCount?: number;
   phoneNumber?: string;
   amountInr?: number;
+  couponCode?: string;
   headers?: Record<string, string>;
 }): Promise<RunAddonCheckoutResult> {
   const returnUrl =
@@ -138,8 +139,9 @@ export async function runCashfreeAddonCheckout(params: {
 
   const created = await apiClient<{
     success: boolean;
+    freeActivation?: boolean;
     orderId: string;
-    paymentSessionId: string;
+    paymentSessionId?: string;
     environment?: CashfreeEnv;
     simulated?: boolean;
     error?: string;
@@ -153,12 +155,22 @@ export async function runCashfreeAddonCheckout(params: {
       didCount: params.didCount,
       phoneNumber: params.phoneNumber,
       amountInr: params.amountInr,
+      ...(params.couponCode ? { couponCode: params.couponCode } : {}),
       returnUrl,
     }),
   });
 
   if (!created?.orderId) {
     throw new Error(created?.error || 'Could not initiate Cashfree checkout order.');
+  }
+
+  if (created.freeActivation) {
+    const finalStatus = await pollSaasOrderStatus(created.orderId, { maxAttempts: 3, intervalMs: 400 });
+    return {
+      status: 'paid',
+      orderId: created.orderId,
+      orderStatus: finalStatus,
+    };
   }
 
   if (created.simulated) {
@@ -172,6 +184,10 @@ export async function runCashfreeAddonCheckout(params: {
       simulated: true,
       orderStatus: finalStatus,
     };
+  }
+
+  if (!created.paymentSessionId) {
+    throw new Error('Cashfree payment session ID missing from server response.');
   }
 
   const outcome = await openCashfreeCheckout({

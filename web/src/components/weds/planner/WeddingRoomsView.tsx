@@ -35,6 +35,7 @@ import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
 } from './WeddingToolbarPrimitives';
@@ -56,7 +57,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -195,13 +195,13 @@ export function WeddingRoomsView({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
-  const [statusOpen, setStatusOpen] = useState(false);
-  const [hotelOpen, setHotelOpen] = useState(false);
-  const [wingOpen, setWingOpen] = useState(false);
-  const [unitTypeOpen, setUnitTypeOpen] = useState(false);
-  const [hamperOpen, setHamperOpen] = useState(false);
-  const [specialOpen, setSpecialOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(true);
+  const [hotelOpen, setHotelOpen] = useState(true);
+  const [wingOpen, setWingOpen] = useState(true);
+  const [unitTypeOpen, setUnitTypeOpen] = useState(true);
+  const [hamperOpen, setHamperOpen] = useState(true);
+  const [specialOpen, setSpecialOpen] = useState(true);
+  const [sortOpen, setSortOpen] = useState(true);
   const [highlightedRoomId, triggerRoomPulse] = useSalonAtlasReturnPulse();
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -405,7 +405,7 @@ export function WeddingRoomsView({
     });
   }, [rooms, debouncedSearch, hotelFilter, wingFilter, unitTypeFilter, hamperFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, sortBy, sortDir, householdById]);
 
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_rooms_filters_open',
     false,
     drawerMode !== null,
@@ -2135,7 +2135,7 @@ export function WeddingRoomsView({
                       Add rooms by number range (e.g. <span className="font-mono">101–125</span>) or upload your hotel&apos;s Excel/CSV rooming sheet.{' '}
                       {metrics.needsQueueCount > 0 && (
                         <strong className="text-slate-700 dark:text-zinc-200">
-                          {metrics.needsQueueCount} confirmed Outstation/NRI {pluralize(metrics.needsQueueCount, 'family', 'families')} waiting in the Needs Room queue.
+                          {metrics.needsQueueCount} confirmed Domestic &amp; NRI {pluralize(metrics.needsQueueCount, 'family', 'families')} waiting in the Needs Room queue.
                         </strong>
                       )}
                     </p>
@@ -2855,7 +2855,7 @@ export function WeddingRoomsView({
                     Needs Room Queue ({needsRoomQueue.length})
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Confirmed Outstation/NRI families without rooms (Local &amp; Own-Stay auto-excluded)
+                    Confirmed Domestic &amp; NRI families without rooms (Native &amp; Own-Stay auto-excluded)
                   </p>
                 </div>
                 <button type="button" onClick={() => setDrawerMode(null)} className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer">

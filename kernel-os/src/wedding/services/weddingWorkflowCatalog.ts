@@ -292,9 +292,9 @@ export const WEDDING_STARTER_WORKFLOWS: WeddingStarterFlowTemplate[] = [
   },
   {
     starterKey: 'starter_outstation_travel_ocr',
-    name: 'Outstation Travel & OCR Nudge',
+    name: 'Domestic & NRI Travel & OCR Nudge',
     description:
-      'Targets confirmed outstation/NRI guests without flight or train arrival details T-5d prior so pickup clusters stay accurate.',
+      'Targets confirmed Domestic / NRI guests without flight or train arrival details T-5d prior so pickup clusters stay accurate.',
     category: 'logistics',
     nodes: [
       {
@@ -309,7 +309,7 @@ export const WEDDING_STARTER_WORKFLOWS: WeddingStarterFlowTemplate[] = [
         id: 'n_if_out',
         type: 'logic_if_branch',
         category: 'logic',
-        label: 'If Outstation Guest',
+        label: 'If Domestic / NRI Guest',
         position: { x: 420, y: 160 },
         data: { conditionRule: 'is_outstation', expectedValue: 'true' },
       },

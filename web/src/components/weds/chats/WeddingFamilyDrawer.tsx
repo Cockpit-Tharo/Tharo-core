@@ -254,14 +254,14 @@ export function WeddingFamilyDrawer({
                       </SalonSelect>
                     </label>
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Origin</span>
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Guest Geography</span>
                       <SalonSelect
                         value={newOrigin}
                         onChange={(e) => setNewOrigin(e.target.value)}
                         className="w-full h-8 rounded-xl bg-white/90 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                       >
-                        <option value="outstation">Outstation</option>
-                        <option value="local">Local</option>
+                        <option value="outstation">Domestic</option>
+                        <option value="local">Native</option>
                         <option value="nri">NRI</option>
                       </SalonSelect>
                     </label>

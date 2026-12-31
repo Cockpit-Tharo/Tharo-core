@@ -16,7 +16,7 @@ import {
 
 export interface InviteHeroOverrideDraft {
   id: string;
-  targetType: 'guest_group' | 'invite_tier';
+  targetType: 'guest_group' | 'function_group' | 'invite_tier';
   targetId: string;
   priority: number;
   heroMode: 'video' | 'image_carousel';
@@ -28,7 +28,7 @@ interface InviteHeroOverridesPanelProps {
   weddingId: string;
   overrides: InviteHeroOverrideDraft[];
   guestGroups: Array<{ _id: string; name: string }>;
-  inviteTiers: Array<{ tierId: string; label: string }>;
+  functionGroups: Array<{ groupId: string; label: string }>;
   ceremonies: Array<{ _id: string; title: string }>;
   onChange: (next: InviteHeroOverrideDraft[]) => void;
   disabled?: boolean;
@@ -38,7 +38,7 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
   weddingId,
   overrides,
   guestGroups,
-  inviteTiers,
+  functionGroups,
   ceremonies,
   onChange,
   disabled = false,
@@ -49,12 +49,12 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
   );
 
   const handleAddOverride = () => {
-    const defaultType: 'guest_group' | 'invite_tier' =
-      guestGroups.length > 0 ? 'guest_group' : 'invite_tier';
+    const defaultType: 'guest_group' | 'function_group' =
+      guestGroups.length > 0 ? 'guest_group' : 'function_group';
     const defaultTargetId =
       defaultType === 'guest_group'
         ? String(guestGroups[0]?._id || '')
-        : String(inviteTiers[0]?.tierId || '');
+        : String(functionGroups[0]?.groupId || '');
 
     const nextItem: InviteHeroOverrideDraft = {
       id: `ov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -82,11 +82,11 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
       >
         <div className="min-w-0">
           <p className="text-xs font-semibold text-slate-900 dark:text-white">
-            Different invite for specific Guest Groups or Invite Tiers? (Optional)
+            Different invite for specific Guest Groups or Function Groups? (Optional)
           </p>
           <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
             Priority: <span className="font-semibold text-teal-700 dark:text-teal-300">Guest Group</span>{' '}
-            &gt; <span className="font-semibold text-slate-700 dark:text-zinc-200">Invite Tier</span>{' '}
+            &gt; <span className="font-semibold text-slate-700 dark:text-zinc-200">Function Group</span>{' '}
             &gt; Default Wedding Invite
           </p>
         </div>
@@ -110,10 +110,13 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
           ) : (
             <div className="space-y-3 pt-2">
               {overrides.map((ov, idx) => {
-                const targets =
-                  ov.targetType === 'guest_group'
-                    ? guestGroups.map((g) => ({ id: String(g._id), label: g.name }))
-                    : inviteTiers.map((t) => ({ id: String(t.tierId), label: t.label }));
+                const isGuestGroup = ov.targetType === 'guest_group';
+                const normalizedTargetType: 'guest_group' | 'function_group' = isGuestGroup
+                  ? 'guest_group'
+                  : 'function_group';
+                const targets = isGuestGroup
+                  ? guestGroups.map((g) => ({ id: String(g._id), label: g.name }))
+                  : functionGroups.map((t) => ({ id: String(t.groupId), label: t.label }));
                 return (
                   <div
                     key={ov.id}
@@ -122,7 +125,7 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                         Override #{idx + 1} ·{' '}
-                        {ov.targetType === 'guest_group' ? 'Guest Group (Highest Priority)' : 'Invite Tier'}
+                        {isGuestGroup ? 'Guest Group (Highest Priority)' : 'Function Group'}
                       </span>
                       <button
                         type="button"
@@ -143,27 +146,27 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
                           Apply To
                         </span>
                         <SalonSelect
-                          value={ov.targetType}
+                          value={normalizedTargetType}
                           disabled={disabled}
                           aria-label={`Override ${idx + 1} target type`}
                           onChange={(e) => {
-                            const nextType = e.target.value as 'guest_group' | 'invite_tier';
+                            const nextType = e.target.value as 'guest_group' | 'function_group';
                             const nextId =
                               nextType === 'guest_group'
                                 ? String(guestGroups[0]?._id || '')
-                                : String(inviteTiers[0]?.tierId || '');
+                                : String(functionGroups[0]?.groupId || '');
                             updateOverride(ov.id, { targetType: nextType, targetId: nextId });
                           }}
                           className="h-9 w-full rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
                         >
                           <option value="guest_group">Guest Group</option>
-                          <option value="invite_tier">Invite Tier</option>
+                          <option value="function_group">Function Group</option>
                         </SalonSelect>
                       </div>
 
                       <div className="flex flex-col gap-1">
                         <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400">
-                          Choose {ov.targetType === 'guest_group' ? 'Group' : 'Tier'}
+                          Choose {isGuestGroup ? 'Guest Group' : 'Function Group'}
                         </span>
                         <SalonSelect
                           value={ov.targetId}
@@ -172,7 +175,7 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
                           onChange={(e) => updateOverride(ov.id, { targetId: e.target.value })}
                           className="h-9 w-full rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs"
                         >
-                          <option value="">Select {ov.targetType === 'guest_group' ? 'group' : 'tier'}</option>
+                          <option value="">Select {isGuestGroup ? 'guest group' : 'function group'}</option>
                           {targets.map((t) => (
                             <option key={t.id} value={t.id}>
                               {t.label}
@@ -226,13 +229,13 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
 
           <button
             type="button"
-            disabled={disabled || (guestGroups.length === 0 && inviteTiers.length === 0)}
+            disabled={disabled || (guestGroups.length === 0 && functionGroups.length === 0)}
             data-wedding-mutating="true"
             onClick={handleAddOverride}
             className="tahoe-touch-target relative h-9 px-3.5 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#1f2128] text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Group or Tier Override</span>
+            <span>Add Group or Function Group Override</span>
           </button>
         </div>
       )}
@@ -241,7 +244,7 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
         open={Boolean(deleteTarget)}
         anchorEl={deleteTarget?.anchor}
         title="Remove custom override?"
-        description="Guests in that group or tier will fall back to the default wedding invite."
+        description="Guests in that guest group or function group will fall back to the default wedding invite."
         confirmLabel="Remove"
         tone="danger"
         onConfirm={() => {

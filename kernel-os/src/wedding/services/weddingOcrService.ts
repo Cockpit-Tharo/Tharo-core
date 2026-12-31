@@ -23,6 +23,7 @@ import {
   sanitizeWeddingUploadFileName,
 } from './mediaAndArchiveService';
 import { generateUrlToken } from '../utils/cryptoUtils';
+import { readHouseholdFunctionGroupId } from '../utils/functionGroups';
 import { decryptSecret, encryptSecret } from '../../core/security/secretCrypto';
 
 export function resolveAgeGroupFromAge(age?: number | null): 'adult' | 'child' | 'elder' | undefined {
@@ -67,6 +68,10 @@ export function hydrateHouseholdIdFieldsForPlanner(
   const hh =
     typeof householdDoc?.toObject === 'function' ? householdDoc.toObject() : { ...householdDoc };
   const allowPlainId = wedding?.maskSensitiveIds === false;
+  const normalizedGroupId = readHouseholdFunctionGroupId(hh);
+  if (normalizedGroupId) {
+    hh.functionGroupId = normalizedGroupId;
+  }
 
   if (Array.isArray(hh.members)) {
     hh.members = hh.members.map((m: any) => {

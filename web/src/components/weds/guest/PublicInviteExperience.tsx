@@ -133,9 +133,33 @@ export function PublicInviteExperience({
   const [oneShotWheelchair, setOneShotWheelchair] = useState(false);
   const [oneShotCrib, setOneShotCrib] = useState(false);
   const [oneShotStayNeeded, setOneShotStayNeeded] = useState<'yes' | 'own_stay' | 'not_needed'>('yes');
-  const [oneShotAnswers, setOneShotAnswers] = useState<Record<string, string>>({});
+  const [oneShotAnswers, setOneShotAnswers] = useState<Record<string, string | boolean | string[]>>({});
   const [submittingOneShot, setSubmittingOneShot] = useState(false);
   const [oneShotError, setOneShotError] = useState<string | null>(null);
+
+  const attendedPendingCeremonyIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of pendingMemberList) {
+      const resp = memberResponses[String(m.memberId)];
+      if ((resp?.status || 'attending') === 'attending') {
+        for (const cid of Array.isArray(m.invitedCeremonyIds) ? m.invitedCeremonyIds : []) {
+          set.add(String(cid));
+        }
+      }
+    }
+    return set;
+  }, [pendingMemberList, memberResponses]);
+
+  const visibleOneShotQuestions = useMemo(() => {
+    const hasScopedCeremonies = pendingMemberList.some(
+      (m) => Array.isArray(m.invitedCeremonyIds) && m.invitedCeremonyIds.length > 0
+    );
+    return resolvedPolicy.questions.filter((q) => {
+      if (!Array.isArray(q.ceremonyIds) || q.ceremonyIds.length === 0) return true;
+      if (!hasScopedCeremonies) return true;
+      return q.ceremonyIds.some((cid) => attendedPendingCeremonyIds.has(String(cid)));
+    });
+  }, [resolvedPolicy.questions, pendingMemberList, attendedPendingCeremonyIds]);
 
   useEffect(() => {
     const defaultMeal = resolvedPolicy.dietaryOptions[0]?.label || '';
@@ -310,6 +334,14 @@ export function PublicInviteExperience({
       const anyPending = Object.values(memberResponses).some((r) => r.status === 'pending');
       const mode: 'attending' | 'declined' = anyAttending || anyPending ? 'attending' : 'declined';
 
+      const visibleAnswerEntries = Object.entries(oneShotAnswers).filter(([k, v]) => {
+        if (!visibleOneShotQuestions.some((q) => q.key === k)) return false;
+        if (typeof v === 'boolean') return true;
+        if (Array.isArray(v)) return v.length > 0;
+        return String(v || '').trim().length > 0;
+      });
+      const filteredAnswers = Object.fromEntries(visibleAnswerEntries);
+
       await weddingApiFetch(
         `/guest/portal/${encodeURIComponent(cover.slug)}/g/${encodeURIComponent(personalized.accessToken)}/rsvp`,
         {
@@ -335,8 +367,8 @@ export function PublicInviteExperience({
             ...(resolvedPolicy.beverageConfig.enabled && oneShotBeverage
               ? { beverageSelections: { household: oneShotBeverage } }
               : {}),
-            ...(Object.keys(oneShotAnswers).length > 0
-              ? { customQuestionAnswers: oneShotAnswers }
+            ...(Object.keys(filteredAnswers).length > 0
+              ? { customQuestionAnswers: filteredAnswers }
               : {}),
           }),
         }
@@ -1227,23 +1259,142 @@ export function PublicInviteExperience({
             </div>
           )}
 
-          {resolvedPolicy.questions.map((q) => (
-            <label key={q.key} className="block space-y-1">
-              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                {q.label}
-              </span>
-              <input
-                type="text"
-                required={Boolean(q.required)}
-                value={oneShotAnswers[q.key] || ''}
-                onChange={(e) =>
-                  setOneShotAnswers((prev) => ({ ...prev, [q.key]: e.target.value }))
-                }
-                placeholder={q.helperText || ''}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
-              />
-            </label>
-          ))}
+          {visibleOneShotQuestions.map((q) => {
+            const ans = oneShotAnswers[q.key];
+            if (q.type === 'boolean') {
+              const selectedYes = ans === true;
+              const selectedNo = ans === false;
+              return (
+                <div key={q.key} className="space-y-1.5">
+                  <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                    {q.label}{q.required ? ' *' : ''}
+                  </p>
+                  {q.helperText && (
+                    <p className="text-[11px] text-[color:var(--wed-muted-ink)]/85">{q.helperText}</p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOneShotAnswers((prev) => ({ ...prev, [q.key]: true }))
+                      }
+                      className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border cursor-pointer ${
+                        selectedYes
+                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                          : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                      }`}
+                    >
+                      Yes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOneShotAnswers((prev) => ({ ...prev, [q.key]: false }))
+                      }
+                      className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border cursor-pointer ${
+                        selectedNo
+                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                          : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            if (q.type === 'single_choice' && Array.isArray(q.options) && q.options.length > 0) {
+              const selectedVal = typeof ans === 'string' ? ans : '';
+              return (
+                <div key={q.key} className="space-y-1.5">
+                  <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                    {q.label}{q.required ? ' *' : ''}
+                  </p>
+                  {q.helperText && (
+                    <p className="text-[11px] text-[color:var(--wed-muted-ink)]/85">{q.helperText}</p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {q.options.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() =>
+                          setOneShotAnswers((prev) => ({ ...prev, [q.key]: opt }))
+                        }
+                        className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                          selectedVal === opt
+                            ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                            : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+
+            if (q.type === 'multi_choice' && Array.isArray(q.options) && q.options.length > 0) {
+              const selectedArr = Array.isArray(ans) ? ans : [];
+              return (
+                <div key={q.key} className="space-y-1.5">
+                  <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                    {q.label}{q.required ? ' *' : ''}
+                  </p>
+                  {q.helperText && (
+                    <p className="text-[11px] text-[color:var(--wed-muted-ink)]/85">{q.helperText}</p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {q.options.map((opt) => {
+                      const active = selectedArr.includes(opt);
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() =>
+                            setOneShotAnswers((prev) => {
+                              const prevArr = Array.isArray(prev[q.key]) ? (prev[q.key] as string[]) : [];
+                              const nextArr = prevArr.includes(opt)
+                                ? prevArr.filter((v) => v !== opt)
+                                : [...prevArr, opt];
+                              return { ...prev, [q.key]: nextArr };
+                            })
+                          }
+                          className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                            active
+                              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                              : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <label key={q.key} className="block space-y-1">
+                <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                  {q.label}{q.required ? ' *' : ''}
+                </span>
+                <input
+                  type="text"
+                  required={Boolean(q.required)}
+                  value={typeof ans === 'string' ? ans : ''}
+                  onChange={(e) =>
+                    setOneShotAnswers((prev) => ({ ...prev, [q.key]: e.target.value }))
+                  }
+                  placeholder={q.helperText || ''}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+                />
+              </label>
+            );
+          })}
 
           {oneShotError && (
             <div className="space-y-2">

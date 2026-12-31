@@ -32,6 +32,11 @@ import {
 } from 'lucide-react';
 import { WEDDING_API_BASE, weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
 import {
+  openFunctionGroupsManager,
+  readHouseholdFunctionGroupIdClient,
+  readWeddingFunctionGroupsClient,
+} from '@/weds/lib/functionGroups';
+import {
   getHouseholdRsvpSummary,
   normalizeRsvpStatus,
 } from '../shared/weddingStatusCanonical';
@@ -39,6 +44,7 @@ import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
   WeddingToolbarSplitPrimaryButton,
@@ -63,7 +69,6 @@ import {
   SalonToolbarOverflowMenu,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -93,9 +98,9 @@ import { getRsvpStatusLabel, getRsvpStatusTone, getWeddingStatusClass } from './
 type GuestOriginKey = 'local' | 'outstation' | 'nri';
 
 function formatGuestOriginLabel(origin?: string): string {
-  if (origin === 'local') return 'Local';
+  if (origin === 'local') return 'Native';
   if (origin === 'nri') return 'NRI';
-  return 'Outstation';
+  return 'Domestic';
 }
 
 function computeBillablePhoneCount(hh: any): number {
@@ -178,7 +183,7 @@ export function PlannerHouseholdsTab({
   const [rsvpFilter, setRsvpFilter] = useState<string>('all');
   const [sideFilter, setSideFilter] = useState<string>('all');
   const [originFilter, setOriginFilter] = useState<'all' | GuestOriginKey>('all');
-  const [waveFilter, setWaveFilter] = useState<string>('all');
+  const [functionGroupFilter, setFunctionGroupFilter] = useState<string>('all');
   const [subTagFilter, setSubTagFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -201,13 +206,13 @@ export function PlannerHouseholdsTab({
   const identityDirtyRef = useRef(false);
   const lastSelectedIdRef = useRef<string | null>(null);
 
-  // Disclosure sections inside Left Filter Drawer (progressive disclosure: default closed)
-  const [sideOpen, setSideOpen] = useState(false);
-  const [originOpen, setOriginOpen] = useState(false);
-  const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(false);
-  const [waveOpen, setWaveOpen] = useState(false);
-  const [subTagOpen, setSubTagOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
+  // Disclosure sections inside Left Filter Drawer (all expanded by default)
+  const [sideOpen, setSideOpen] = useState(true);
+  const [originOpen, setOriginOpen] = useState(true);
+  const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(true);
+  const [functionGroupOpen, setFunctionGroupOpen] = useState(true);
+  const [subTagOpen, setSubTagOpen] = useState(true);
+  const [sortOpen, setSortOpen] = useState(true);
 
   // Walk-in / +1 form state
   const [walkInMode, setWalkInMode] = useState<'new_walk_in' | 'add_plus_one'>('new_walk_in');
@@ -262,7 +267,7 @@ export function PlannerHouseholdsTab({
   const [newHhOrigin, setNewHhOrigin] = useState<GuestOriginKey>('outstation');
   const [newHhEarlyArrival, setNewHhEarlyArrival] = useState(false);
   const [newHhLateCheckout, setNewHhLateCheckout] = useState(false);
-  const [newHhTierId, setNewHhTierId] = useState<string>('');
+  const [newHhGroupId, setNewHhGroupId] = useState<string>('');
   const [newHhScope, setNewHhScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
   const [newHhSeatCapInput, setNewHhSeatCapInput] = useState<string>('6');
   const [newHhTagsText, setNewHhTagsText] = useState('');
@@ -279,8 +284,9 @@ export function PlannerHouseholdsTab({
   const [newHhMembers, setNewHhMembers] = useState<
     Array<{ fullName: string; relationLabel: string; age: string; phoneE164: string; whatsappRecipient: boolean }>
   >([{ fullName: '', relationLabel: 'Family Head', age: '', phoneE164: '', whatsappRecipient: true }]);
-  const [requestTierById, setRequestTierById] = useState<Record<string, string>>({});
+  const [requestGroupById, setRequestGroupById] = useState<Record<string, string>>({});
   const [requestNoteById, setRequestNoteById] = useState<Record<string, string>>({});
+  const weddingFunctionGroups = useMemo(() => readWeddingFunctionGroupsClient(wedding), [wedding]);
 
   // Inspector Member / Sub-Tag / Ticket / Guest ID Proof management states
   const [newSubTagInput, setNewSubTagInput] = useState('');
@@ -397,7 +403,14 @@ export function PlannerHouseholdsTab({
       }
       if (sideFilter !== 'all' && h.side !== sideFilter) return false;
       if (originFilter !== 'all' && (h.guestOrigin || 'outstation') !== originFilter) return false;
-      if (waveFilter !== 'all' && String(h.inviteWave || '') !== waveFilter) return false;
+      if (functionGroupFilter !== 'all') {
+        const hhFg = readHouseholdFunctionGroupIdClient(h);
+        if (functionGroupFilter === '__unassigned__') {
+          if (hhFg) return false;
+        } else if (hhFg !== functionGroupFilter) {
+          return false;
+        }
+      }
       if (
         subTagFilter !== 'all' &&
         !(h.customTags || []).some((t: string) => String(t).toLowerCase() === subTagFilter.toLowerCase())
@@ -423,11 +436,11 @@ export function PlannerHouseholdsTab({
       if (sortBy === 'rooms') return ((a.roomIds?.length || 0) - (b.roomIds?.length || 0)) * mult;
       return String(a.householdName || '').localeCompare(String(b.householdName || '')) * mult;
     });
-  }, [households, debouncedSearch, rsvpFilter, sideFilter, originFilter, waveFilter, subTagFilter, sortBy, sortDir]);
+  }, [households, debouncedSearch, rsvpFilter, sideFilter, originFilter, functionGroupFilter, subTagFilter, sortBy, sortDir]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, rsvpFilter, sideFilter, originFilter, waveFilter, subTagFilter, sortBy, sortDir]);
+  }, [debouncedSearch, rsvpFilter, sideFilter, originFilter, functionGroupFilter, subTagFilter, sortBy, sortDir]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
@@ -531,7 +544,7 @@ export function PlannerHouseholdsTab({
     let totalRooms = 0;
     const sideCounts: Record<string, number> = { all: households.length, bride: 0, groom: 0, both: 0 };
     const originCounts: Record<'all' | GuestOriginKey, number> = { all: households.length, local: 0, outstation: 0, nri: 0 };
-    const waveCounts: Record<string, number> = { all: households.length, wave_1_vip: 0, wave_2_outstation: 0, wave_3_local: 0 };
+    const functionGroupCounts: Record<string, number> = { all: households.length, __unassigned__: 0 };
     for (const h of households) {
       const norm = normalizeRsvpStatus(h.rsvpStatus);
       if (norm === 'confirmed') confirmed++;
@@ -542,8 +555,12 @@ export function PlannerHouseholdsTab({
       if (sideCounts[h.side] !== undefined) sideCounts[h.side]++;
       const orig = (h.guestOrigin || 'outstation') as GuestOriginKey;
       if (originCounts[orig] !== undefined) originCounts[orig]++;
-      const wv = String(h.inviteWave || '');
-      if (waveCounts[wv] !== undefined) waveCounts[wv]++;
+      const hhFg = readHouseholdFunctionGroupIdClient(h);
+      if (!hhFg) {
+        functionGroupCounts.__unassigned__ += 1;
+      } else {
+        functionGroupCounts[hhFg] = (functionGroupCounts[hhFg] || 0) + 1;
+      }
     }
     return {
       confirmed,
@@ -556,7 +573,7 @@ export function PlannerHouseholdsTab({
       totalRooms,
       sideCounts,
       originCounts,
-      waveCounts,
+      functionGroupCounts,
     };
   }, [households]);
 
@@ -667,15 +684,15 @@ export function PlannerHouseholdsTab({
     setActionBusy(true);
     setStatusMsg(null);
     try {
-      const selectedTierId =
-        requestTierById[requestId] || (wedding.inviteTiers?.[0]?.tierId ?? undefined);
+      const selectedGroupId =
+        requestGroupById[requestId] || (weddingFunctionGroups[0]?.groupId ?? undefined);
       const out = await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/guest-requests/${encodeURIComponent(requestId)}/review`,
         {
           method: 'POST',
           body: JSON.stringify({
             decision,
-            ...(decision === 'approve' && selectedTierId ? { inviteTierId: selectedTierId } : {}),
+            ...(decision === 'approve' && selectedGroupId ? { functionGroupId: selectedGroupId } : {}),
             ...(requestNoteById[requestId]?.trim()
               ? { plannerNote: requestNoteById[requestId].trim() }
               : {}),
@@ -807,7 +824,7 @@ export function PlannerHouseholdsTab({
             guestOrigin: newHhOrigin,
             earlyArrivalRequested: newHhOrigin !== 'local' && newHhEarlyArrival,
             lateCheckoutRequested: newHhOrigin !== 'local' && newHhLateCheckout,
-            inviteTierId: newHhTierId || undefined,
+            functionGroupId: newHhGroupId || undefined,
             inviteScope: newHhIsIndividual ? 'individual' : newHhScope,
             invitedSeatCap: newHhIsIndividual
               ? 1
@@ -1159,7 +1176,7 @@ export function PlannerHouseholdsTab({
     }
   };
 
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_households_filters_open',
     false,
     inspectorOpen,
@@ -1236,7 +1253,7 @@ export function PlannerHouseholdsTab({
     (rsvpFilter !== 'all' ? 1 : 0) +
     (sideFilter !== 'all' ? 1 : 0) +
     (originFilter !== 'all' ? 1 : 0) +
-    (waveFilter !== 'all' ? 1 : 0) +
+    (functionGroupFilter !== 'all' ? 1 : 0) +
     (subTagFilter !== 'all' ? 1 : 0) +
     (sortBy !== 'name' ? 1 : 0);
 
@@ -1244,7 +1261,7 @@ export function PlannerHouseholdsTab({
     setRsvpFilter('all');
     setSideFilter('all');
     setOriginFilter('all');
-    setWaveFilter('all');
+    setFunctionGroupFilter('all');
     setSubTagFilter('all');
     setSortBy('name');
     setSearch('');
@@ -1371,9 +1388,9 @@ export function PlannerHouseholdsTab({
             value={newHhOrigin}
             onChange={(v) => setNewHhOrigin(v as GuestOriginKey)}
             options={[
-              { value: 'local', label: 'Local' },
-              { value: 'outstation', label: 'Outstation' },
-              { value: 'nri', label: 'NRI / Int’l' },
+              { value: 'local', label: 'Native' },
+              { value: 'outstation', label: 'Domestic' },
+              { value: 'nri', label: 'NRI' },
             ]}
           />
         </div>
@@ -1514,22 +1531,31 @@ export function PlannerHouseholdsTab({
           } satisfies WeddingPagedFormBlock,
         ]
       : []),
-    ...((wedding?.inviteTiers || []).length > 0
+    ...(weddingFunctionGroups.length > 0
       ? [
           {
-            id: 'hh-invite-tier',
+            id: 'hh-function-group',
             content: (
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-                  Invite Tier Shortcut
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Function Group
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openFunctionGroupsManager()}
+                    className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                  >
+                    Manage groups ↗
+                  </button>
+                </div>
                 <SalonSelect
-                  aria-label="Invite Tier Preset"
-                  value={newHhTierId}
+                  aria-label="Function Group"
+                  value={newHhGroupId}
                   onChange={(e) => {
-                    const tid = e.target.value;
-                    setNewHhTierId(tid);
-                    const found = (wedding?.inviteTiers || []).find((t: any) => t.tierId === tid);
+                    const gid = e.target.value;
+                    setNewHhGroupId(gid);
+                    const found = weddingFunctionGroups.find((g) => g.groupId === gid);
                     if (found) {
                       setNewHhScope(found.defaultInviteScope || 'sahparivar');
                       setNewHhSeatCapInput(String(found.defaultSeatCap || 4));
@@ -1542,9 +1568,9 @@ export function PlannerHouseholdsTab({
                   className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                 >
                   <option value="">Custom Ceremonies</option>
-                  {(wedding?.inviteTiers || []).map((t: any) => (
-                    <option key={t.tierId} value={t.tierId}>
-                      {t.label}
+                  {weddingFunctionGroups.map((g) => (
+                    <option key={g.groupId} value={g.groupId}>
+                      {g.label}
                     </option>
                   ))}
                 </SalonSelect>
@@ -1860,13 +1886,13 @@ export function PlannerHouseholdsTab({
                 title="Guest Geography"
                 isOpen={originOpen}
                 onToggle={() => setOriginOpen((v) => !v)}
-                summary={originFilter === 'all' ? 'All Origins' : formatGuestOriginLabel(originFilter)}
+                summary={originFilter === 'all' ? 'All Geographies' : formatGuestOriginLabel(originFilter)}
               >
                 {[
-                  { value: 'all', label: 'All Guests', count: metrics.originCounts.all },
-                  { value: 'local', label: 'Local City', count: metrics.originCounts.local },
-                  { value: 'outstation', label: 'Outstation', count: metrics.originCounts.outstation },
-                  { value: 'nri', label: 'NRI / Int’l', count: metrics.originCounts.nri },
+                  { value: 'all', label: 'All Geographies', count: metrics.originCounts.all },
+                  { value: 'local', label: 'Native', count: metrics.originCounts.local },
+                  { value: 'outstation', label: 'Domestic', count: metrics.originCounts.outstation },
+                  { value: 'nri', label: 'NRI', count: metrics.originCounts.nri },
                 ].map((opt) => (
                   <button
                     key={opt.value}
@@ -1885,39 +1911,42 @@ export function PlannerHouseholdsTab({
               </SalonFilterDisclosureSection>
 
               <SalonFilterDisclosureSection
-                title="Dispatch Wave"
-                isOpen={waveOpen}
-                onToggle={() => setWaveOpen((v) => !v)}
+                title="Function Group"
+                isOpen={functionGroupOpen}
+                onToggle={() => setFunctionGroupOpen((v) => !v)}
                 summary={
-                  waveFilter === 'all'
-                    ? 'All Waves'
-                    : waveFilter === 'wave_1_vip'
-                    ? 'Wave 1 · Close Family'
-                    : waveFilter === 'wave_2_outstation'
-                    ? 'Wave 2 · Outstation'
-                    : waveFilter === 'wave_3_local'
-                    ? 'Wave 3 · Local'
-                    : 'Filtered'
+                  functionGroupFilter === 'all'
+                    ? 'All Groups'
+                    : functionGroupFilter === '__unassigned__'
+                    ? 'Custom / Unassigned'
+                    : weddingFunctionGroups.find((g) => g.groupId === functionGroupFilter)?.label || 'Filtered'
                 }
               >
                 {[
-                  { value: 'all', label: 'All Waves', count: metrics.waveCounts.all },
-                  { value: 'wave_1_vip', label: 'Wave 1 · Close Family', count: metrics.waveCounts.wave_1_vip },
-                  { value: 'wave_2_outstation', label: 'Wave 2 · Outstation', count: metrics.waveCounts.wave_2_outstation },
-                  { value: 'wave_3_local', label: 'Wave 3 · Local', count: metrics.waveCounts.wave_3_local },
+                  { value: 'all', label: 'All Groups', count: metrics.functionGroupCounts.all },
+                  ...weddingFunctionGroups.map((g) => ({
+                    value: g.groupId,
+                    label: g.label,
+                    count: metrics.functionGroupCounts[g.groupId] || 0,
+                  })),
+                  {
+                    value: '__unassigned__',
+                    label: 'Custom / Unassigned',
+                    count: metrics.functionGroupCounts.__unassigned__ || 0,
+                  },
                 ].map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setWaveFilter(opt.value)}
+                    onClick={() => setFunctionGroupFilter(opt.value)}
                     className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      waveFilter === opt.value
+                      functionGroupFilter === opt.value
                         ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
-                    <span>{opt.label}</span>
-                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                    <span className="truncate">{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75 shrink-0 ml-1">{opt.count}</span>
                   </button>
                 ))}
               </SalonFilterDisclosureSection>
@@ -2456,7 +2485,7 @@ export function PlannerHouseholdsTab({
                     Host Guest Suggestions ({guestRequests.length})
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Assign an Invite Tier and approve to create the household, or decline with a note
+                    Assign a Function Group and approve to create the household, or decline with a note
                   </p>
                 </div>
                 <button
@@ -2478,7 +2507,6 @@ export function PlannerHouseholdsTab({
                   {guestRequests.map((reqItem: any) => {
                     const rid = String(reqItem._id);
                     const isPending = reqItem.status === 'pending_review';
-                    const tiers: any[] = wedding.inviteTiers || [];
                     return (
                       <div
                         key={rid}
@@ -2523,17 +2551,17 @@ export function PlannerHouseholdsTab({
                         )}
                         {isPending && (
                           <div className="space-y-2 pt-1 border-t border-slate-200/70 dark:border-white/10">
-                            {tiers.length > 0 && (
+                            {weddingFunctionGroups.length > 0 && (
                               <SalonSelect
-                                value={requestTierById[rid] || tiers[0].tierId}
+                                value={requestGroupById[rid] || weddingFunctionGroups[0].groupId}
                                 onChange={(e) =>
-                                  setRequestTierById((prev) => ({ ...prev, [rid]: e.target.value }))
+                                  setRequestGroupById((prev) => ({ ...prev, [rid]: e.target.value }))
                                 }
                                 className="w-full h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                               >
-                                {tiers.map((t: any) => (
-                                  <option key={t.tierId} value={t.tierId}>
-                                    {t.label} ({t.defaultSeatCap} seats)
+                                {weddingFunctionGroups.map((g) => (
+                                  <option key={g.groupId} value={g.groupId}>
+                                    {g.label} ({g.defaultSeatCap} seats)
                                   </option>
                                 ))}
                               </SalonSelect>
@@ -2694,15 +2722,15 @@ export function PlannerHouseholdsTab({
                   </label>
                 </div>
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Origin</span>
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Guest Geography</span>
                   <SalonSelect
                     value={walkInOrigin}
                     onChange={(e) => setWalkInOrigin(e.target.value as GuestOriginKey)}
                     className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                   >
-                    <option value="local">Local</option>
-                    <option value="outstation">Outstation</option>
-                    <option value="nri">NRI / International</option>
+                    <option value="local">Native</option>
+                    <option value="outstation">Domestic</option>
+                    <option value="nri">NRI</option>
                   </SalonSelect>
                 </label>
                 {ceremonies.length > 0 && (
@@ -3065,11 +3093,11 @@ export function PlannerHouseholdsTab({
                     value={formatGuestOriginLabel(selectedHousehold.guestOrigin)}
                   />
                   <SalonInspectorKvRow
-                    label="Dispatch Wave"
+                    label="Function Group"
                     value={
-                      selectedHousehold.inviteWave
-                        ? String(selectedHousehold.inviteWave).replace(/_/g, ' ')
-                        : 'Unassigned'
+                      weddingFunctionGroups.find(
+                        (g) => g.groupId === readHouseholdFunctionGroupIdClient(selectedHousehold)
+                      )?.label || 'Custom / Unassigned'
                     }
                   />
                   <SalonInspectorKvRow
@@ -3240,29 +3268,12 @@ export function PlannerHouseholdsTab({
                       </div>
                     </div>
 
-                    {/* Wave, WhatsApp Mute & Stay/Pickup Overrides */}
+                    {/* Stay, Pickup & WhatsApp Mute */}
                     <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
-                        Dispatch Wave, Stay/Pickup &amp; WhatsApp Mute
+                        Stay, Pickup &amp; WhatsApp Mute
                       </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <SalonSelect
-                          aria-label="Dispatch Wave"
-                          value={selectedHousehold.inviteWave || ''}
-                          onChange={(e) =>
-                            void handlePatchHousehold(
-                              String(selectedHousehold._id),
-                              { inviteWave: e.target.value },
-                              'Updated household dispatch wave'
-                            )
-                          }
-                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
-                        >
-                          <option value="">No Wave</option>
-                          <option value="wave_1_vip">Wave 1 · Close Family</option>
-                          <option value="wave_2_outstation">Wave 2 · Outstation</option>
-                          <option value="wave_3_local">Wave 3 · Local</option>
-                        </SalonSelect>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <SalonSelect
                           aria-label="Room Need"
                           value={selectedHousehold.needsRoom || 'unknown'}
@@ -3353,9 +3364,9 @@ export function PlannerHouseholdsTab({
                         )
                       }
                       options={[
-                        { value: 'local', label: 'Local' },
-                        { value: 'outstation', label: 'Outstation' },
-                        { value: 'nri', label: 'NRI / Int’l' },
+                        { value: 'local', label: 'Native' },
+                        { value: 'outstation', label: 'Domestic' },
+                        { value: 'nri', label: 'NRI' },
                       ]}
                     />
                     {(selectedHousehold.guestOrigin || 'outstation') !== 'local' && (
@@ -3388,28 +3399,37 @@ export function PlannerHouseholdsTab({
                     )}
                   </div>
 
-                  {/* Invite Tier, Scope & Strict Seat Cap Override */}
+                  {/* Function Group, Scope & Strict Seat Cap Override */}
                   <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
-                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
-                      Invitation Tier &amp; Scope
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                        Function Group &amp; Scope
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openFunctionGroupsManager()}
+                        className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                      >
+                        Manage groups ↗
+                      </button>
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
                       <SalonSelect
-                        aria-label="Household Invite Tier"
-                        value={selectedHousehold.inviteTierId || ''}
+                        aria-label="Household Function Group"
+                        value={readHouseholdFunctionGroupIdClient(selectedHousehold)}
                         onChange={(e) =>
                           void handlePatchHousehold(
                             String(selectedHousehold._id),
-                            { inviteTierId: e.target.value || '' },
-                            'Updated household Invite Tier & ceremony access'
+                            { functionGroupId: e.target.value || '' },
+                            'Updated household Function Group & ceremony access'
                           )
                         }
                         className="w-full h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px] font-semibold"
                       >
-                        <option value="">Custom Ceremonies</option>
-                        {(wedding?.inviteTiers || []).map((t: any) => (
-                          <option key={t.tierId} value={t.tierId}>
-                            {t.label}
+                        <option value="">Custom / Unassigned</option>
+                        {weddingFunctionGroups.map((g) => (
+                          <option key={g.groupId} value={g.groupId}>
+                            {g.label}
                           </option>
                         ))}
                       </SalonSelect>

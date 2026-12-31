@@ -409,7 +409,7 @@ export const HostDashboardTab = React.memo(function HostDashboardTab({
                 </p>
                 <p className="host-fs-meta text-[#57534E] mt-0.5 truncate">
                   {metrics.stayNeededFamiliesCount > 0
-                    ? 'Outstation stay families'
+                    ? 'Domestic & NRI stay families'
                     : 'No stay needed yet'}
                 </p>
               </div>
@@ -442,7 +442,7 @@ export const HostDashboardTab = React.memo(function HostDashboardTab({
                 </p>
                 <p className="host-fs-meta text-[#57534E] host-tabular mt-0.5 truncate">
                   {metrics.arrivalTrackedFamiliesCount === 0
-                    ? 'No outstation arrivals'
+                    ? 'No Domestic / NRI arrivals'
                     : metrics.pendingArrivalFamiliesCount > 0
                     ? `${metrics.pendingArrivalFamiliesCount} pending arrival`
                     : 'All tracked arrived'}
@@ -1413,7 +1413,7 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
       <div>
         <h1 className="host-fs-page font-semibold text-[#1C1917]">{t('host_nav_stay_travel')}</h1>
         <p className="host-fs-meta text-[#57534E] mt-0.5">
-          Outstation arrivals, driver pickups, and hotel room allotments
+          Domestic &amp; NRI arrivals, driver pickups, and hotel room allotments
         </p>
       </div>
 
@@ -1491,7 +1491,7 @@ export const HostStayTravelTab = React.memo(function HostStayTravelTab({
             <div className="weds-host-card rounded-2xl p-6 text-center space-y-1.5">
               <p className="host-fs-body font-medium text-[#1C1917]">No matching arrivals found</p>
               <p className="host-fs-meta text-[#78716C]">
-                Outstation arrivals and driver assignments will update here automatically.
+                Domestic &amp; NRI arrivals and driver assignments will update here automatically.
               </p>
             </div>
           ) : (

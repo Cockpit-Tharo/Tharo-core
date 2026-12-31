@@ -1022,7 +1022,7 @@ export function WeddingOperationsDefaultsSettingsSection() {
             <span>New-Wedding Host Action Defaults</span>
           </h4>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Legacy 5 action defaults stored on the studio record. Configure the 21 per-tab read-only visibility toggles inside each wedding under Setup → Host Portal.
+            Legacy 5 action defaults stored on the studio record. Configure the 21 per-tab read-only visibility toggles inside each wedding under Portals → Host Portal.
           </p>
         </div>
         <div className="space-y-2">
@@ -2087,7 +2087,7 @@ export function WeddingWabaComplianceSettingsSection() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 5. DIETARY, BEVERAGE & INVITE TIER CATALOGS
+// 5. DIETARY, BEVERAGE & FUNCTION GROUP CATALOGS
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function WeddingCatalogsSettingsSection() {
@@ -2098,15 +2098,15 @@ export function WeddingCatalogsSettingsSection() {
 
   const [dietaryOptions, setDietaryOptions] = useState<any[]>([]);
   const [beverageOptions, setBeverageOptions] = useState<any[]>([]);
-  const [defaultInviteTiers, setDefaultInviteTiers] = useState<any[]>([]);
+  const [defaultFunctionGroups, setDefaultFunctionGroups] = useState<any[]>([]);
   const [rsvpQuestionPresets, setRsvpQuestionPresets] = useState<any[]>([]);
 
   const [newDietLabel, setNewDietLabel] = useState('');
   const [newDietJain, setNewDietJain] = useState(false);
   const [newBeverageLabel, setNewBeverageLabel] = useState('');
-  const [newTierLabel, setNewTierLabel] = useState('');
-  const [newTierScope, setNewTierScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
-  const [newTierCap, setNewTierCap] = useState('4');
+  const [newGroupLabel, setNewGroupLabel] = useState('');
+  const [newGroupScope, setNewGroupScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
+  const [newGroupCap, setNewGroupCap] = useState('4');
   const [newQuestionLabel, setNewQuestionLabel] = useState('');
 
   const loadCatalogs = useCallback(async () => {
@@ -2117,7 +2117,17 @@ export function WeddingCatalogsSettingsSection() {
       const cat = res?.agency?.catalogs || {};
       setDietaryOptions(Array.isArray(cat.dietaryOptions) ? cat.dietaryOptions : []);
       setBeverageOptions(Array.isArray(cat.beverageOptions) ? cat.beverageOptions : []);
-      setDefaultInviteTiers(Array.isArray(cat.defaultInviteTiers) ? cat.defaultInviteTiers : []);
+      const rawGroups = Array.isArray(cat.defaultFunctionGroups)
+        ? cat.defaultFunctionGroups
+        : Array.isArray(cat.defaultInviteTiers)
+        ? cat.defaultInviteTiers
+        : [];
+      setDefaultFunctionGroups(
+        rawGroups.map((g: any) => ({
+          ...g,
+          groupId: String(g?.groupId || g?.tierId || ''),
+        }))
+      );
       setRsvpQuestionPresets(Array.isArray(cat.rsvpQuestionPresets) ? cat.rsvpQuestionPresets : []);
     } catch (err: any) {
       setNotice({ text: err?.message || 'Unable to load agency catalogs', tone: 'error' });
@@ -2140,7 +2150,7 @@ export function WeddingCatalogsSettingsSection() {
           catalogs: {
             dietaryOptions,
             beverageOptions,
-            defaultInviteTiers,
+            defaultFunctionGroups,
             rsvpQuestionPresets,
           },
         }),
@@ -2148,9 +2158,18 @@ export function WeddingCatalogsSettingsSection() {
       const cat = res?.agency?.catalogs || {};
       if (Array.isArray(cat.dietaryOptions)) setDietaryOptions(cat.dietaryOptions);
       if (Array.isArray(cat.beverageOptions)) setBeverageOptions(cat.beverageOptions);
-      if (Array.isArray(cat.defaultInviteTiers)) setDefaultInviteTiers(cat.defaultInviteTiers);
+      if (Array.isArray(cat.defaultFunctionGroups)) {
+        setDefaultFunctionGroups(cat.defaultFunctionGroups);
+      } else if (Array.isArray(cat.defaultInviteTiers)) {
+        setDefaultFunctionGroups(
+          cat.defaultInviteTiers.map((g: any) => ({
+            ...g,
+            groupId: String(g?.groupId || g?.tierId || ''),
+          }))
+        );
+      }
       if (Array.isArray(cat.rsvpQuestionPresets)) setRsvpQuestionPresets(cat.rsvpQuestionPresets);
-      setNotice({ text: 'Saved Agency Dietary, Beverage & Invite Tier catalogs.', tone: 'success' });
+      setNotice({ text: 'Saved Agency Dietary, Beverage & Function Group catalogs.', tone: 'success' });
     } catch (err: any) {
       setNotice({ text: err?.message || 'Unable to save catalogs', tone: 'error' });
     } finally {
@@ -2355,7 +2374,7 @@ export function WeddingCatalogsSettingsSection() {
         </div>
       </div>
 
-      {/* Default Invite Tier Templates & RSVP Question Presets */}
+      {/* Default Function Group Templates & RSVP Question Presets */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div
           data-settings-anchor="wedding-catalogs-tiers"
@@ -2363,22 +2382,22 @@ export function WeddingCatalogsSettingsSection() {
         >
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Tag className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-            <span>Default Invite Tier Templates</span>
+            <span>Default Function Group Templates</span>
           </h4>
           <div className="space-y-2">
-            {defaultInviteTiers.map((tier, idx) => (
+            {defaultFunctionGroups.map((group, idx) => (
               <div
-                key={tier.tierId || idx}
+                key={group.groupId || group.tierId || idx}
                 className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-2.5 space-y-2 text-xs"
               >
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
                     disabled={!isSuperAdmin}
-                    value={String(tier.label || '')}
+                    value={String(group.label || '')}
                     onChange={(e) => {
                       const val = e.target.value;
-                      setDefaultInviteTiers((prev) =>
+                      setDefaultFunctionGroups((prev) =>
                         prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
                       );
                     }}
@@ -2387,8 +2406,8 @@ export function WeddingCatalogsSettingsSection() {
                   {isSuperAdmin && (
                     <button
                       type="button"
-                      aria-label={`Remove ${tier.label || 'tier'}`}
-                      onClick={() => setDefaultInviteTiers((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label={`Remove ${group.label || 'group'}`}
+                      onClick={() => setDefaultFunctionGroups((prev) => prev.filter((_, i) => i !== idx))}
                       className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -2398,10 +2417,10 @@ export function WeddingCatalogsSettingsSection() {
                 <div className="grid grid-cols-2 gap-2">
                   <SalonSelect
                     disabled={!isSuperAdmin}
-                    value={tier.defaultInviteScope || 'sahparivar'}
+                    value={group.defaultInviteScope || 'sahparivar'}
                     onChange={(e) => {
                       const scope = e.target.value;
-                      setDefaultInviteTiers((prev) =>
+                      setDefaultFunctionGroups((prev) =>
                         prev.map((item, i) =>
                           i === idx
                             ? {
@@ -2427,18 +2446,18 @@ export function WeddingCatalogsSettingsSection() {
                     max={30}
                     disabled={
                       !isSuperAdmin ||
-                      tier.defaultInviteScope === 'individual' ||
-                      tier.defaultInviteScope === 'couple'
+                      group.defaultInviteScope === 'individual' ||
+                      group.defaultInviteScope === 'couple'
                     }
-                    value={String(tier.defaultSeatCap ?? 4)}
+                    value={String(group.defaultSeatCap ?? 4)}
                     onChange={(e) => {
                       const val = e.target.value;
-                      setDefaultInviteTiers((prev) =>
+                      setDefaultFunctionGroups((prev) =>
                         prev.map((item, i) => (i === idx ? { ...item, defaultSeatCap: val } : item))
                       );
                     }}
                     onBlur={() =>
-                      setDefaultInviteTiers((prev) =>
+                      setDefaultFunctionGroups((prev) =>
                         prev.map((item, i) =>
                           i === idx
                             ? {
@@ -2449,7 +2468,7 @@ export function WeddingCatalogsSettingsSection() {
                         )
                       )
                     }
-                    aria-label={`Seat cap for ${tier.label || 'tier'}`}
+                    aria-label={`Seat cap for ${group.label || 'group'}`}
                     className={`${WEDDING_SLATE_INPUT_CLASS} h-8 tabular-nums`}
                   />
                 </div>
@@ -2460,14 +2479,14 @@ export function WeddingCatalogsSettingsSection() {
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_130px_76px_auto] gap-2 pt-1">
               <input
                 type="text"
-                value={newTierLabel}
-                onChange={(e) => setNewTierLabel(e.target.value)}
-                placeholder="Tier name"
+                value={newGroupLabel}
+                onChange={(e) => setNewGroupLabel(e.target.value)}
+                placeholder="Function group name"
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
               <SalonSelect
-                value={newTierScope}
-                onChange={(e) => setNewTierScope(e.target.value as any)}
+                value={newGroupScope}
+                onChange={(e) => setNewGroupScope(e.target.value as any)}
                 className="h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs text-slate-900 dark:text-white"
               >
                 <option value="sahparivar">Sahparivar</option>
@@ -2479,33 +2498,33 @@ export function WeddingCatalogsSettingsSection() {
                 type="number"
                 min={1}
                 max={30}
-                value={newTierScope === 'individual' ? '1' : newTierScope === 'couple' ? '2' : newTierCap}
-                disabled={newTierScope === 'individual' || newTierScope === 'couple'}
-                onChange={(e) => setNewTierCap(e.target.value)}
-                onBlur={() => setNewTierCap(String(Math.max(1, Math.min(30, Math.round(Number(newTierCap) || 4)))))}
+                value={newGroupScope === 'individual' ? '1' : newGroupScope === 'couple' ? '2' : newGroupCap}
+                disabled={newGroupScope === 'individual' || newGroupScope === 'couple'}
+                onChange={(e) => setNewGroupCap(e.target.value)}
+                onBlur={() => setNewGroupCap(String(Math.max(1, Math.min(30, Math.round(Number(newGroupCap) || 4)))))}
                 className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
               />
               <button
                 type="button"
                 onClick={() => {
-                  const label = newTierLabel.trim();
+                  const label = newGroupLabel.trim();
                   if (!label) return;
                   const cap =
-                    newTierScope === 'individual'
+                    newGroupScope === 'individual'
                       ? 1
-                      : newTierScope === 'couple'
+                      : newGroupScope === 'couple'
                       ? 2
-                      : Math.max(1, Math.min(30, Number(newTierCap) || 4));
-                  setDefaultInviteTiers((prev) => [
+                      : Math.max(1, Math.min(30, Number(newGroupCap) || 4));
+                  setDefaultFunctionGroups((prev) => [
                     ...prev,
                     {
-                      tierId: `tier_${Date.now()}`,
+                      groupId: `fg_${Date.now()}`,
                       label,
-                      defaultInviteScope: newTierScope,
+                      defaultInviteScope: newGroupScope,
                       defaultSeatCap: cap,
                     },
                   ]);
-                  setNewTierLabel('');
+                  setNewGroupLabel('');
                 }}
                 className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center justify-center gap-1 cursor-pointer"
               >

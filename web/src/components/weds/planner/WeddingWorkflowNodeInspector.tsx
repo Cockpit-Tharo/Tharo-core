@@ -4,6 +4,10 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Copy, Trash2, X } from 'lucide-react';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import {
+  openFunctionGroupsManager,
+  type ClientFunctionGroup,
+} from '@/weds/lib/functionGroups';
 import { WeddingTahoeToggle } from './WeddingFormControls';
 import {
   getWeddingPaletteDef,
@@ -18,6 +22,7 @@ interface WeddingWorkflowNodeInspectorProps {
   node: WeddingWorkflowNodeData;
   ceremonies: any[];
   templates: any[];
+  functionGroups?: Array<Pick<ClientFunctionGroup, 'groupId' | 'label'>>;
   venueTimezone: string;
   diagnostic?: WeddingWorkflowDiagnosticIssue;
   isReadOnly?: boolean;
@@ -37,6 +42,7 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
   node,
   ceremonies,
   templates,
+  functionGroups = [],
   venueTimezone,
   diagnostic,
   isReadOnly = false,
@@ -204,7 +210,7 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
                 onChange={(e) => patchData({ checkKind: e.target.value })}
                 className={SELECT_CLS}
               >
-                <option value="travel">Missing Outstation Flight / Train Ticket</option>
+                <option value="travel">Missing Domestic / NRI Flight or Train Ticket</option>
                 <option value="id_proof">Missing Hotel Guest ID Proof</option>
               </SalonSelect>
             </label>
@@ -315,7 +321,8 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
               >
                 <option value="rsvp_is">Household RSVP Status is</option>
                 <option value="side_is">Wedding Side is</option>
-                <option value="is_outstation">Outstation / NRI Guest</option>
+                <option value="function_group_is">Function Group is</option>
+                <option value="is_outstation">Domestic / NRI Guest</option>
                 <option value="invited_to_ceremony">Invited to Selected Ceremony</option>
                 <option value="has_travel_leg">Has Uploaded Travel Ticket</option>
                 <option value="has_id_proof">Has Uploaded Guest ID Proof</option>
@@ -326,15 +333,40 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
               </SalonSelect>
             </label>
 
-            {['rsvp_is', 'side_is', 'pipo_mode_is'].includes(String(localData.conditionRule || 'rsvp_is')) && (
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold text-slate-700 dark:text-zinc-300">Expected Value</span>
+            {['rsvp_is', 'side_is', 'pipo_mode_is', 'function_group_is'].includes(
+              String(localData.conditionRule || 'rsvp_is')
+            ) && (
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700 dark:text-zinc-300">
+                    {localData.conditionRule === 'function_group_is' ? 'Function Group' : 'Expected Value'}
+                  </span>
+                  {localData.conditionRule === 'function_group_is' && (
+                    <button
+                      type="button"
+                      onClick={() => openFunctionGroupsManager()}
+                      className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    >
+                      Manage groups ↗
+                    </button>
+                  )}
+                </div>
                 <SalonSelect
                   value={String(localData.expectedValue || '')}
                   onChange={(e) => patchData({ expectedValue: e.target.value })}
                   className={SELECT_CLS}
                 >
-                  {localData.conditionRule === 'side_is' ? (
+                  {localData.conditionRule === 'function_group_is' ? (
+                    <>
+                      <option value="">Select Function Group</option>
+                      {functionGroups.map((g) => (
+                        <option key={g.groupId} value={g.groupId}>
+                          {g.label}
+                        </option>
+                      ))}
+                      <option value="__unassigned__">Custom / Unassigned</option>
+                    </>
+                  ) : localData.conditionRule === 'side_is' ? (
                     <>
                       <option value="bride">Bride Side</option>
                       <option value="groom">Groom Side</option>
@@ -352,7 +384,7 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
                     </>
                   )}
                 </SalonSelect>
-              </label>
+              </div>
             )}
 
             {localData.conditionRule === 'invited_to_ceremony' && (
@@ -460,6 +492,31 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
                 </SalonSelect>
               </label>
             </div>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">Function Group</span>
+                <button
+                  type="button"
+                  onClick={() => openFunctionGroupsManager()}
+                  className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                >
+                  Manage groups ↗
+                </button>
+              </div>
+              <SalonSelect
+                value={String(localData.functionGroupId || '')}
+                onChange={(e) => patchData({ functionGroupId: e.target.value })}
+                className={SELECT_CLS}
+              >
+                <option value="">All Function Groups</option>
+                {functionGroups.map((g) => (
+                  <option key={g.groupId} value={g.groupId}>
+                    {g.label}
+                  </option>
+                ))}
+                <option value="__unassigned__">Custom / Unassigned</option>
+              </SalonSelect>
+            </div>
             <label className="flex flex-col gap-1">
               <span className="font-semibold text-slate-700 dark:text-zinc-300">Ceremony Scope</span>
               <SalonSelect
@@ -478,7 +535,7 @@ export const WeddingWorkflowNodeInspector: React.FC<WeddingWorkflowNodeInspector
             <div className="pt-1 space-y-2">
               <WeddingTahoeToggle
                 compact
-                label="Outstation / Pickup Only"
+                label="Domestic & NRI / Pickup Only"
                 checked={Boolean(localData.outstationOnly)}
                 onChange={(v) => patchData({ outstationOnly: v })}
               />

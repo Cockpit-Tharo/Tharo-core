@@ -96,15 +96,15 @@ const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: strin
     subtitle: 'Import phonebooks from Google, Apple, or Excel and add families to any wedding',
   },
   wedding_setup: {
-    title: 'Configure',
-    subtitle: 'Set invite tiers, family dietary presets, helpdesk contacts, and guest privacy rules',
+    title: 'RSVP & Rules',
+    subtitle: 'Set function groups, family dietary presets, helpdesk contacts, and guest privacy rules',
   },
   team_hosts: {
     title: 'Host Portal',
     subtitle: 'Authorize family hosts, control view-only visibility, and share support contacts',
   },
   theme_design: {
-    title: 'Theme & Invite Card',
+    title: 'Design & Preview',
     subtitle: 'Style your digital invitation card, cultural theme, crest artwork, and venue stamp',
   },
   ceremonies: {
@@ -273,6 +273,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     [activeWeddingId]
   );
   const [guestRequests, setGuestRequests] = useState<any[]>([]);
+  const activeWeddingIdRef = useRef<string | null>(null);
+  activeWeddingIdRef.current = activeWeddingId;
+  const stale404RecoveryRef = useRef<string | null>(null);
   const detailsSeqRef = useRef(0);
   const [liveToastNotice, setLiveToastNotice] = useState<{
     message: string;
@@ -341,7 +344,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   }, []);
 
-  const loadPortfolio = useCallback(async (preferredWeddingId?: string) => {
+  const loadPortfolio = useCallback(async (preferredWeddingId?: string): Promise<string | null> => {
     const [agencyRes, weddingsRes, presetsRes] = await Promise.all([
       weddingApiFetch('/planner/agency'),
       weddingApiFetch('/planner/weddings'),
@@ -376,6 +379,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       const preferredMatch = allKnown.find((w) => String(w._id) === String(preferredWeddingId));
       if (preferredMatch?._id) {
         const idStr = String(preferredMatch._id);
+        activeWeddingIdRef.current = idStr;
         setActiveWeddingId(idStr);
         try {
           window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, idStr);
@@ -384,7 +388,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         if (preferredMatch.subdomainSlug) {
           onWeddingSlugChangeRef.current?.(preferredMatch.subdomainSlug);
         }
-        return;
+        return idStr;
       }
     }
 
@@ -392,31 +396,51 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const targetSlug =
       currentControlledSlug !== undefined ? currentControlledSlug : initialSlug || undefined;
 
+    let nextActiveId: string | null = null;
     if (targetSlug === null) {
-      setActiveWeddingId(null);
+      nextActiveId = null;
     } else if (typeof targetSlug === 'string' && targetSlug.trim()) {
       const bySlug = allKnown.find(
         (w) => String(w.subdomainSlug || '').toLowerCase() === targetSlug.trim().toLowerCase()
       );
-      setActiveWeddingId(bySlug?._id ? String(bySlug._id) : null);
+      nextActiveId = bySlug?._id ? String(bySlug._id) : null;
+      if (!nextActiveId) {
+        try {
+          window.localStorage.removeItem(ACTIVE_WEDDING_STORAGE_KEY);
+          window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
+        } catch {}
+        onWeddingSlugChangeRef.current?.(null);
+      }
     } else {
-      setActiveWeddingId((prev) => {
-        if (prev && allKnown.some((w) => String(w._id) === prev)) return prev;
+      const prev = activeWeddingIdRef.current;
+      if (prev && allKnown.some((w) => String(w._id) === prev)) {
+        nextActiveId = prev;
+      } else {
         try {
           const stored = window.localStorage.getItem(ACTIVE_WEDDING_STORAGE_KEY);
-          if (stored && allKnown.some((w) => String(w._id) === stored)) return stored;
+          if (stored && allKnown.some((w) => String(w._id) === stored)) {
+            nextActiveId = stored;
+          }
         } catch {}
-        const preferred = list[0] || null;
-        return preferred?._id ? String(preferred._id) : null;
-      });
+        if (!nextActiveId) {
+          const preferred = list[0] || null;
+          nextActiveId = preferred?._id ? String(preferred._id) : null;
+        }
+      }
     }
+
+    activeWeddingIdRef.current = nextActiveId;
+    setActiveWeddingId(nextActiveId);
+    return nextActiveId;
   }, [initialSlug]);
 
   const selectWeddingContext = useCallback(
     (nextWeddingId: string | null, fallbackWeddingObj?: any) => {
       if (!nextWeddingId) {
+        activeWeddingIdRef.current = null;
         setActiveWeddingId(null);
         setOverview(null);
+        setRefreshError(false);
         try {
           window.localStorage.removeItem(ACTIVE_WEDDING_STORAGE_KEY);
           window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
@@ -427,9 +451,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       const allKnown = demoWedding ? [...weddings, demoWedding] : weddings;
       const match =
         allKnown.find((w) => String(w._id) === String(nextWeddingId)) || fallbackWeddingObj;
-      setActiveWeddingId(String(nextWeddingId));
+      const nextIdStr = String(nextWeddingId);
+      activeWeddingIdRef.current = nextIdStr;
+      setActiveWeddingId(nextIdStr);
       try {
-        window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, String(nextWeddingId));
+        window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, nextIdStr);
         window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
       } catch {}
       if (match?.subdomainSlug) {
@@ -457,8 +483,17 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
   const loadActiveWeddingDetails = useCallback(async (weddingId: string | null) => {
     if (!weddingId) {
+      detailsSeqRef.current += 1;
       setOverview(null);
+      setHouseholds([]);
+      setRooms([]);
+      setTriage(null);
+      setGroups([]);
+      setBatches([]);
       setGuestIssues([]);
+      setGuestRequests([]);
+      setRefreshError(false);
+      setRefreshing(false);
       return;
     }
     const seq = ++detailsSeqRef.current;
@@ -486,6 +521,26 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         return;
       }
       const [ov, hh, rm, tr, gr, pk, iss, reqs] = loadSettled;
+      const isBothNotFound =
+        ov.status === 'rejected' &&
+        hh.status === 'rejected' &&
+        Number((ov.reason as any)?.status || 0) === 404 &&
+        Number((hh.reason as any)?.status || 0) === 404;
+
+      if (isBothNotFound && stale404RecoveryRef.current !== weddingId) {
+        stale404RecoveryRef.current = weddingId;
+        try {
+          const recoveredId = await loadPortfolio();
+          if (seq !== detailsSeqRef.current) return;
+          if (!recoveredId || recoveredId !== weddingId) {
+            setRefreshing(false);
+            return;
+          }
+        } catch {
+          // Fall through to standard refresh error state if portfolio re-sync also failed
+        }
+      }
+
       if (ov.status === 'fulfilled') setOverview(ov.value);
       if (hh.status === 'fulfilled') setHouseholds(hh.value.households || []);
       if (rm.status === 'fulfilled') setRooms(rm.value.rooms || []);
@@ -494,14 +549,16 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       if (pk.status === 'fulfilled') setBatches(pk.value.batches || []);
       if (iss.status === 'fulfilled') setGuestIssues(iss.value.issues || []);
       if (reqs.status === 'fulfilled') setGuestRequests(reqs.value.guestRequests || []);
-      setRefreshError(ov.status === 'rejected' && hh.status === 'rejected');
+      const failed = ov.status === 'rejected' && hh.status === 'rejected';
+      if (!failed) stale404RecoveryRef.current = null;
+      setRefreshError(failed);
     } catch (err: any) {
       setRefreshError(true);
       setAuthError(err?.message || 'Unable to load wedding workspace');
     } finally {
       if (seq === detailsSeqRef.current) setRefreshing(false);
     }
-  }, [dispatchAuthRequired]);
+  }, [dispatchAuthRequired, loadPortfolio]);
 
   // Initial session hydration: strictly isolated Wedding OS endpoints (`credentials: 'include'`).
   // Zero calls to Salon `/login`, zero `core-sso` bridge, zero reads of `tharo_jwt_token`.
@@ -551,7 +608,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     if (!activeWeddingId) {
       try {
         window.localStorage.removeItem(ACTIVE_WEDDING_STORAGE_KEY);
+        window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
       } catch {}
+      void loadActiveWeddingDetails(null);
       return;
     }
     try {
@@ -564,15 +623,19 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onSessionUpdated = () => {
-      void loadPortfolio().catch((err: any) => {
-        const status = Number(err?.status || 0);
-        if (status === 401 || status === 403) {
-          dispatchAuthRequired();
-        } else {
-          setRefreshError(true);
-        }
-      });
-      if (activeWeddingId) void loadActiveWeddingDetails(activeWeddingId);
+      void loadPortfolio()
+        .then((nextId) => {
+          if (nextId) return loadActiveWeddingDetails(nextId);
+          return loadActiveWeddingDetails(null);
+        })
+        .catch((err: any) => {
+          const status = Number(err?.status || 0);
+          if (status === 401 || status === 403) {
+            dispatchAuthRequired();
+          } else {
+            setRefreshError(true);
+          }
+        });
     };
     window.addEventListener('tharo:wedding-session-updated', onSessionUpdated);
     window.addEventListener('tharo:wedding-pull-refresh', onSessionUpdated);
@@ -759,7 +822,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             actionLabel: 'Review in Households',
             targetTab: 'households',
           });
-          dispatchBell('Host Guest Suggestion', `Host suggested adding "${hName}" for tier review.`, 'households', { priority: 'high', id: evId });
+          dispatchBell('Host Guest Suggestion', `Host suggested adding "${hName}" for planner review.`, 'households', { priority: 'high', id: evId });
           refresh();
           break;
         }
@@ -770,6 +833,36 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
     return unsubscribe;
   }, [activeWeddingId, subscribeToWeddingSse, loadActiveWeddingDetails, loadPortfolio, dispatchAuthRequired]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onNavigateSubTabEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ subTab?: string; focusConfigTab?: string }>).detail;
+      if (detail?.focusConfigTab) {
+        try {
+          window.sessionStorage.setItem('wed_pending_config_tab', String(detail.focusConfigTab));
+        } catch {
+          // ignore storage errors
+        }
+      }
+      if (detail?.subTab) {
+        navigateSubTab(String(detail.subTab));
+      }
+      if (detail?.focusConfigTab) {
+        window.requestAnimationFrame(() => {
+          window.dispatchEvent(
+            new CustomEvent('tharo:wedding-focus-config-tab', {
+              detail: { tab: detail.focusConfigTab },
+            })
+          );
+        });
+      }
+    };
+    window.addEventListener('tharo:wedding-navigate-subtab', onNavigateSubTabEvent);
+    return () => {
+      window.removeEventListener('tharo:wedding-navigate-subtab', onNavigateSubTabEvent);
+    };
+  }, [navigateSubTab]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1286,7 +1379,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         items: [
           {
             name: 'Guest ID Proofs Uploaded',
-            category: `${outstationMembers} outstation members`,
+            category: `${outstationMembers} Domestic / NRI members`,
             status: `${idUploaded}`,
           },
           {
@@ -1543,12 +1636,13 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            void loadPortfolio().catch((err: any) => {
-                              const status = Number(err?.status || 0);
-                              if (status === 401 || status === 403) dispatchAuthRequired();
-                              else setRefreshError(true);
-                            });
-                            if (activeWeddingId) void loadActiveWeddingDetails(activeWeddingId);
+                            void loadPortfolio()
+                              .then((nextId) => loadActiveWeddingDetails(nextId))
+                              .catch((err: any) => {
+                                const status = Number(err?.status || 0);
+                                if (status === 401 || status === 403) dispatchAuthRequired();
+                                else setRefreshError(true);
+                              });
                           }}
                           aria-label="Refresh wedding data"
                           data-tahoe-tooltip="Refresh"
@@ -1914,8 +2008,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   navigateSubTab('wedding_setup');
                 }}
                 onRefresh={async () => {
-                  await loadPortfolio();
-                  if (activeWeddingId) await loadActiveWeddingDetails(activeWeddingId);
+                  const nextId = await loadPortfolio();
+                  await loadActiveWeddingDetails(nextId);
                 }}
                 isRefreshing={refreshing}
                 onNavigateSubTab={(sub) => navigateSubTab(sub as WeddingPlannerSubTab)}

@@ -1,4 +1,5 @@
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
+import { findWeddingFunctionGroupById, readHouseholdFunctionGroupId } from './functionGroups';
 
 export interface RsvpFieldPolicy {
   rsvpDeadline: string | null;
@@ -44,35 +45,32 @@ export interface RsvpFieldPolicy {
 
 /**
  * Single server-side source of truth combining `wedding.rsvpConfig`
- * with the household's matching `inviteTiers[].questionVisibility`.
+ * with the household's matching `functionGroups[].questionVisibility` (legacy `inviteTiers` fallback).
  */
 export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPolicy {
   const effective = resolveEffectiveRsvpConfigForWedding(wedding || {});
-  const tiers = Array.isArray(wedding?.inviteTiers) ? wedding.inviteTiers : [];
-  const matchedTier =
-    household?.inviteTierId
-      ? tiers.find((t: any) => String(t?.tierId || '') === String(household.inviteTierId))
-      : null;
+  const hhGroupId = readHouseholdFunctionGroupId(household);
+  const matchedGroup = hhGroupId ? findWeddingFunctionGroupById(wedding, hhGroupId) : null;
 
   const isLocalHousehold = String(household?.guestOrigin || 'outstation').toLowerCase() === 'local';
-  const tierVis = matchedTier?.questionVisibility || null;
+  const groupVis = matchedGroup?.questionVisibility || null;
 
   const stayEnabledGlobally = effective.askHotelStay !== false;
   const pickupEnabledGlobally = effective.askPickupNeed !== false;
 
   const showStayNeeded =
     stayEnabledGlobally &&
-    (tierVis?.showStayNeeded !== undefined ? Boolean(tierVis.showStayNeeded) : !isLocalHousehold);
+    (groupVis?.showStayNeeded !== undefined ? Boolean(groupVis.showStayNeeded) : !isLocalHousehold);
   const showPickupNeed =
     pickupEnabledGlobally &&
-    (tierVis?.showTravelArrival !== undefined
-      ? Boolean(tierVis.showTravelArrival)
+    (groupVis?.showTravelArrival !== undefined
+      ? Boolean(groupVis.showTravelArrival)
       : !isLocalHousehold);
   const showTravelArrival = showPickupNeed;
   const allowTicketUploadInRsvp =
     effective.allowTicketUploadInRsvp !== false && showPickupNeed;
   const showAccessibility =
-    tierVis?.showAccessibility !== undefined ? Boolean(tierVis.showAccessibility) : true;
+    groupVis?.showAccessibility !== undefined ? Boolean(groupVis.showAccessibility) : true;
 
   const requireIdProofForOutstation =
     Boolean(effective.requireIdProofForOutstation) && !isLocalHousehold;

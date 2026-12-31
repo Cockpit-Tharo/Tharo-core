@@ -691,6 +691,29 @@ export async function resolveGroupHouseholds(params: {
     if (filter.within24hWindow) {
       query.lastInboundAt = { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
     }
+    const fgId = String(filter.functionGroupId || filter.inviteTierId || '').trim();
+    if (fgId === '__unassigned__') {
+      query.$and = [
+        ...(Array.isArray(query.$and) ? query.$and : []),
+        {
+          $and: [
+            { $or: [{ functionGroupId: { $exists: false } }, { functionGroupId: null }, { functionGroupId: '' }] },
+            { $or: [{ inviteTierId: { $exists: false } }, { inviteTierId: null }, { inviteTierId: '' }] },
+          ],
+        },
+      ];
+    } else if (fgId) {
+      query.$and = [
+        ...(Array.isArray(query.$and) ? query.$and : []),
+        {
+          $or: [
+            { functionGroupId: fgId },
+            { functionGroupId: { $in: [null, ''] }, inviteTierId: fgId },
+            { functionGroupId: { $exists: false }, inviteTierId: fgId },
+          ],
+        },
+      ];
+    }
   }
 
   return Household.find(query);
@@ -1050,7 +1073,6 @@ export async function queueWeddingInviteCampaign(input: {
   agencyId: string;
   weddingId: string;
   householdIds?: string[];
-  inviteWave?: string;
 }) {
   const wedding = await getWeddingModelDef().findOne({
     _id: input.weddingId,
@@ -1062,7 +1084,6 @@ export async function queueWeddingInviteCampaign(input: {
   const households = await Household.find({
     weddingId: input.weddingId,
     whatsappOptOut: { $ne: true },
-    ...(input.inviteWave ? { inviteWave: input.inviteWave } : {}),
     ...(input.householdIds && input.householdIds.length > 0
       ? { _id: { $in: input.householdIds.map((id) => new Types.ObjectId(id)) } }
       : {}),

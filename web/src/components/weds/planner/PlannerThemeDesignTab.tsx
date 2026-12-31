@@ -14,9 +14,9 @@ import {
   Heart,
   ImagePlus,
   Layers,
+  LayoutTemplate,
   MapPin,
   MousePointerClick,
-  Palette,
   RefreshCw,
   Save,
   Send,
@@ -37,6 +37,7 @@ import {
   WeddingVenueSetting,
 } from '@/weds/lib/themeEngine';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { readWeddingFunctionGroupsClient } from '@/weds/lib/functionGroups';
 import { CANVA_STARTER_TEMPLATES, CANVA_UPLOAD_MICRO_GUIDE } from '@/weds/lib/canvaStarterTemplates';
 import { ThemeMobilePreviewFrame } from '../themes/ThemeMobilePreviewFrame';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
@@ -109,7 +110,7 @@ interface PlannerThemeDesignTabProps {
 
 const THEME_QUESTIONNAIRE_SECTIONS: WeddingScrollRailSection[] = [
   { id: 'theme-sec-format', indexLabel: '01', title: 'Invitation Format', shortLabel: 'Format', tier: 'major' },
-  { id: 'theme-sec-overrides', indexLabel: '02', title: 'Group & Tier Overrides', shortLabel: 'Overrides' },
+  { id: 'theme-sec-overrides', indexLabel: '02', title: 'Function Group Overrides', shortLabel: 'Overrides' },
   { id: 'rh-editor-couple', indexLabel: '03', title: 'Couple & Families', shortLabel: 'Couple', tier: 'major' },
   { id: 'rh-editor-story-copy', indexLabel: '04', title: 'Story & Shehnai Prelude', shortLabel: 'Prelude' },
   { id: 'rh-editor-ceremonies', indexLabel: '05', title: 'Ceremony Event Cards', shortLabel: 'Ceremonies', tier: 'major' },
@@ -186,7 +187,10 @@ function hydrateHeroOverridesDraft(rawOverrides: any): InviteHeroOverrideDraft[]
     .filter((ov: any) => ov && ov.targetId)
     .map((ov: any, idx: number) => ({
       id: String(ov.id || `ov_${idx}`),
-      targetType: ov.targetType === 'invite_tier' ? 'invite_tier' : 'guest_group',
+      targetType:
+        ov.targetType === 'function_group' || ov.targetType === 'invite_tier'
+          ? 'function_group'
+          : 'guest_group',
       targetId: String(ov.targetId),
       priority: Number(ov.priority ?? idx + 1),
       heroMode: ov.heroMode === 'video' ? 'video' : 'image_carousel',
@@ -488,15 +492,13 @@ export function PlannerThemeDesignTab({
     [savedLegacyThemeKey]
   );
 
-  const inviteTiersList = useMemo(
+  const functionGroupsList = useMemo(
     () =>
-      Array.isArray(wedding?.inviteTiers)
-        ? wedding.inviteTiers.map((t: any) => ({
-            tierId: String(t.tierId || ''),
-            label: String(t.label || 'Tier'),
-          }))
-        : [],
-    [wedding?.inviteTiers]
+      readWeddingFunctionGroupsClient(wedding).map((t) => ({
+        groupId: t.groupId,
+        label: t.label,
+      })),
+    [wedding]
   );
 
   const publicInviteUrl = useMemo(() => {
@@ -878,7 +880,7 @@ export function PlannerThemeDesignTab({
             .filter((ov) => Boolean(ov.targetId))
             .map((ov, idx) => ({
               id: ov.id,
-              targetType: ov.targetType,
+              targetType: ov.targetType === 'invite_tier' ? 'function_group' : ov.targetType,
               targetId: ov.targetId,
               priority: ov.priority || idx + 1,
               heroMode: ov.heroMode,
@@ -941,7 +943,7 @@ export function PlannerThemeDesignTab({
         draftVideo={heroVideoDraft}
         draftSlides={heroSlidesDraft}
         guestGroups={guestGroups}
-        inviteTiers={inviteTiersList}
+        functionGroups={functionGroupsList}
         fitToContainer={useFullHeightExternalSlot || isSplitDesktop}
         maxScale={useFullHeightExternalSlot ? 1.18 : 1.04}
         inlineHeaderTitle={
@@ -1327,7 +1329,7 @@ export function PlannerThemeDesignTab({
                     key: 'web_theme' as const,
                     title: 'Interactive Web Theme',
                     desc: 'Live illustrated story with custom names, crest, colors & music.',
-                    icon: Palette,
+                    icon: LayoutTemplate,
                   },
                 ].map((opt) => {
                   const Icon = opt.icon;
@@ -1430,7 +1432,7 @@ export function PlannerThemeDesignTab({
                 weddingId={String(wedding._id)}
                 overrides={heroOverridesDraft}
                 guestGroups={guestGroups}
-                inviteTiers={inviteTiersList}
+                functionGroups={functionGroupsList}
                 ceremonies={ceremoniesDraft.map((c) => ({ _id: c._id, title: c.title }))}
                 onChange={setHeroOverridesDraft}
               />
@@ -1869,7 +1871,7 @@ export function PlannerThemeDesignTab({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Palette className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    <LayoutTemplate className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                     Starter Interactive Web Themes
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">

@@ -47,13 +47,16 @@ export interface IAgencyCatalogBeverageOption {
   enabled: boolean;
 }
 
-export interface IAgencyCatalogInviteTier {
-  tierId: string;
+export interface IAgencyCatalogFunctionGroup {
+  groupId: string;
   label: string;
   description?: string;
   defaultInviteScope: 'individual' | 'couple' | 'sahparivar' | 'named_only';
   defaultSeatCap: number;
 }
+
+/** @deprecated Prefer IAgencyCatalogFunctionGroup. */
+export type IAgencyCatalogInviteTier = IAgencyCatalogFunctionGroup;
 
 export interface IAgencyCatalogQuestionPreset {
   key: string;
@@ -64,7 +67,9 @@ export interface IAgencyCatalogQuestionPreset {
 export interface IAgencyCatalogs {
   dietaryOptions: IAgencyCatalogDietaryOption[];
   beverageOptions: IAgencyCatalogBeverageOption[];
-  defaultInviteTiers: IAgencyCatalogInviteTier[];
+  defaultFunctionGroups: IAgencyCatalogFunctionGroup[];
+  /** @deprecated Legacy storage field read-mapped via readAgencyDefaultFunctionGroups(). */
+  defaultInviteTiers?: any[];
   rsvpQuestionPresets: IAgencyCatalogQuestionPreset[];
 }
 
@@ -338,11 +343,11 @@ const AgencySchema = new Schema<IWeddingAgency>(
           { key: 'spirits', label: 'Cocktails & Spirits', enabled: false },
         ],
       },
-      defaultInviteTiers: {
+      defaultFunctionGroups: {
         type: [
           {
             _id: false,
-            tierId: { type: String, required: true, trim: true },
+            groupId: { type: String, required: true, trim: true },
             label: { type: String, required: true, trim: true },
             description: { type: String, trim: true },
             defaultInviteScope: {
@@ -355,14 +360,14 @@ const AgencySchema = new Schema<IWeddingAgency>(
         ],
         default: [
           {
-            tierId: 'close_family',
+            groupId: 'close_family',
             label: 'Close Family — All Ceremonies',
             description: 'Full celebration access with hospitality stay',
             defaultInviteScope: 'sahparivar',
             defaultSeatCap: 8,
           },
           {
-            tierId: 'friends_couple',
+            groupId: 'friends_couple',
             label: 'Friends & Couple Pass',
             description: 'Ceremony & Reception pass for couples',
             defaultInviteScope: 'couple',
@@ -370,6 +375,8 @@ const AgencySchema = new Schema<IWeddingAgency>(
           },
         ],
       },
+      // Legacy fallback read non-destructively via readAgencyDefaultFunctionGroups().
+      defaultInviteTiers: { type: [Schema.Types.Mixed], default: undefined },
       rsvpQuestionPresets: {
         type: [
           {

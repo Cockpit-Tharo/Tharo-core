@@ -525,6 +525,50 @@ async function main() {
       assert.equal(createCustomRes.data.rule.respectPrivateVenues, true);
       assert.equal(createCustomRes.data.rule.respectRoomVisibility, true);
 
+      // 7. Function Group audienceFilter isolation check
+      await Wedding.updateOne(
+        { _id: wedAId },
+        {
+          $set: {
+            functionGroups: [
+              {
+                groupId: 'fg_automate_vip',
+                label: 'VIP Automate Group',
+                ceremonyIds: [String(cerPrivate._id)],
+                defaultInviteScope: 'sahparivar',
+                defaultSeatCap: 4,
+              },
+            ],
+          },
+        }
+      );
+      await Household.updateOne(
+        { _id: hhConfirmedInvited._id },
+        { $set: { functionGroupId: 'fg_automate_vip' } }
+      );
+      const patchFgRuleRes = await httpJson(
+        baseUrl,
+        'PATCH',
+        `/planner/weddings/${wedAId}/automations/${customId}`,
+        { Cookie: plannerCookie },
+        { audienceFilter: { rsvpStatus: 'all', side: 'all', functionGroupId: 'fg_automate_vip' } }
+      );
+      assert.equal(patchFgRuleRes.status, 200);
+      assert.equal(patchFgRuleRes.data.rule.audienceFilter.functionGroupId, 'fg_automate_vip');
+
+      const fgPreviewRes = await httpJson(
+        baseUrl,
+        'GET',
+        `/planner/weddings/${wedAId}/automations/${customId}/audience-preview`,
+        { Cookie: plannerCookie }
+      );
+      assert.equal(fgPreviewRes.status, 200);
+      assert.equal(
+        fgPreviewRes.data.matchingCount,
+        1,
+        'Function Group filter in Automate must scope preview strictly to assigned households'
+      );
+
       const delCustomRes = await httpJson(
         baseUrl,
         'DELETE',

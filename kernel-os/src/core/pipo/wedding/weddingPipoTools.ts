@@ -18,6 +18,11 @@ import { doesHouseholdNeedRoom } from '../../../wedding/services/roomAllocatorSe
 import { emitWeddingDomainEvent } from '../../../wedding/adapters/events/WeddingEventBus';
 import { generateUrlToken } from '../../../wedding/utils/cryptoUtils';
 import {
+  findWeddingFunctionGroupById,
+  readHouseholdFunctionGroupId,
+  readWeddingFunctionGroups,
+} from '../../../wedding/utils/functionGroups';
+import {
   acquireLock,
   cacheDel,
   cacheGet,
@@ -112,21 +117,48 @@ async function saveStagedAction(action: StagedWeddingPipoAction): Promise<void> 
  * Tool 1 (Read): Live RSVP, Dietary & Catering Summary scoped to wedding (and host side).
  */
 export async function toolGetRsvpAndCateringSummary(scope: WeddingPipoActorScope) {
-  const [wedding, summary] = await Promise.all([
+  const sideFilter = buildSideFilter(scope.viewerHostSide);
+  const [wedding, summary, householdsForGroups] = await Promise.all([
     getWeddingModelDef()
       .findOne({ _id: scope.weddingId, agencyId: scope.agencyId })
-      .select('title coupleNames venueCity venueTimezone status startDate pipoConfig')
+      .select('title coupleNames venueCity venueTimezone status startDate pipoConfig functionGroups inviteTiers')
       .lean(),
     computeWeddingCateringSummary(
       scope.weddingId,
       scope.viewerHostSide ? { viewerHostSide: scope.viewerHostSide } : undefined
     ),
+    getHouseholdModel()
+      .find({ agencyId: scope.agencyId, weddingId: scope.weddingId, ...sideFilter })
+      .select('functionGroupId inviteTierId')
+      .lean(),
   ]);
   if (!wedding) {
     const err: any = new Error('Wedding not found.');
     err.status = 404;
     throw err;
   }
+
+  const functionGroups = readWeddingFunctionGroups(wedding);
+  const groupCountMap = new Map<string, number>();
+  let unassignedGroupCount = 0;
+  for (const hh of householdsForGroups as any[]) {
+    const fgId = readHouseholdFunctionGroupId(hh);
+    if (!fgId) {
+      unassignedGroupCount += 1;
+    } else {
+      groupCountMap.set(fgId, (groupCountMap.get(fgId) || 0) + 1);
+    }
+  }
+  const functionGroupBreakdown = [
+    ...functionGroups.map((g) => ({
+      groupId: g.groupId,
+      label: g.label,
+      householdCount: groupCountMap.get(g.groupId) || 0,
+    })),
+    ...(unassignedGroupCount > 0
+      ? [{ groupId: '__unassigned__', label: 'Custom / Unassigned', householdCount: unassignedGroupCount }]
+      : []),
+  ];
 
   return {
     weddingTitle: wedding.title,
@@ -150,6 +182,7 @@ export async function toolGetRsvpAndCateringSummary(scope: WeddingPipoActorScope
     barGuestsCount: summary.barGuestsCount,
     dietaryTotals: summary.dietaryTotals,
     ageTotals: summary.ageTotals,
+    functionGroups: functionGroupBreakdown,
     perCeremony: summary.perCeremony.map((c) => ({
       ceremonyId: c.ceremonyId,
       title: c.title,
@@ -170,8 +203,15 @@ export async function toolGetRsvpAndCateringSummary(scope: WeddingPipoActorScope
  */
 export async function toolListPendingHouseholds(
   scope: WeddingPipoActorScope,
-  opts?: { side?: 'bride' | 'groom'; limit?: number }
+  opts?: { side?: 'bride' | 'groom'; functionGroupId?: string; limit?: number }
 ) {
+  const wedding = await getWeddingModelDef()
+    .findOne({ _id: scope.weddingId, agencyId: scope.agencyId })
+    .select('functionGroups inviteTiers')
+    .lean();
+  const weddingGroups = readWeddingFunctionGroups(wedding);
+  const groupLabelMap = new Map(weddingGroups.map((g) => [g.groupId, g.label]));
+
   const filter: Record<string, any> = {
     agencyId: scope.agencyId,
     weddingId: scope.weddingId,
@@ -181,6 +221,29 @@ export async function toolListPendingHouseholds(
   if (!scope.viewerHostSide && opts?.side && ['bride', 'groom'].includes(opts.side)) {
     filter.side = { $in: [opts.side, 'both'] };
   }
+  const rawFgFilter = String(opts?.functionGroupId || '').trim();
+  if (rawFgFilter) {
+    if (rawFgFilter === '__unassigned__' || rawFgFilter.toLowerCase() === 'unassigned') {
+      filter.$and = [
+        { $or: [{ functionGroupId: { $exists: false } }, { functionGroupId: null }, { functionGroupId: '' }] },
+        { $or: [{ inviteTierId: { $exists: false } }, { inviteTierId: null }, { inviteTierId: '' }] },
+      ];
+    } else {
+      const byLabel = weddingGroups.find(
+        (g) => g.groupId === rawFgFilter || g.label.toLowerCase().includes(rawFgFilter.toLowerCase())
+      );
+      const targetFgId = byLabel ? byLabel.groupId : rawFgFilter;
+      filter.$and = [
+        {
+          $or: [
+            { functionGroupId: targetFgId },
+            { functionGroupId: { $in: [null, ''] }, inviteTierId: targetFgId },
+            { functionGroupId: { $exists: false }, inviteTierId: targetFgId },
+          ],
+        },
+      ];
+    }
+  }
 
   const limit = Math.max(1, Math.min(30, Number(opts?.limit || 15)));
   const rows = await getHouseholdModel()
@@ -188,17 +251,20 @@ export async function toolListPendingHouseholds(
     .sort({ updatedAt: -1 })
     .limit(limit)
     .select(
-      'householdName salutation primaryPhoneE164 side rsvpStatus whatsappOptOut notifyAllMemberPhones members pipoChatMode lastInboundAt'
+      'householdName salutation primaryPhoneE164 side rsvpStatus functionGroupId inviteTierId whatsappOptOut notifyAllMemberPhones members pipoChatMode lastInboundAt'
     )
     .lean();
 
   const items = rows.map((hh: any) => {
     const phones = resolveHouseholdWhatsAppRecipients(hh);
+    const fgId = readHouseholdFunctionGroupId(hh);
     return {
       householdId: String(hh._id),
       householdName: `${hh.salutation ? `${hh.salutation} ` : ''}${hh.householdName}`.trim(),
       side: hh.side,
       rsvpStatus: hh.rsvpStatus,
+      functionGroupId: fgId || null,
+      functionGroupLabel: fgId ? groupLabelMap.get(fgId) || fgId : null,
       memberCount: Array.isArray(hh.members) ? hh.members.length : 0,
       billablePhoneCount: hh.whatsappOptOut ? 0 : phones.length,
       whatsappOptOut: Boolean(hh.whatsappOptOut),
@@ -535,15 +601,23 @@ export async function toolGetHouseholdDetails(
     return { found: false, household: null };
   }
 
-  const rooms = await getRoomModel()
-    .find({
-      agencyId: scope.agencyId,
-      weddingId: scope.weddingId,
-      assignedHouseholdId: hh._id,
-    })
-    .select('hotelName roomNumber visibility')
-    .lean();
+  const [rooms, wedding] = await Promise.all([
+    getRoomModel()
+      .find({
+        agencyId: scope.agencyId,
+        weddingId: scope.weddingId,
+        assignedHouseholdId: hh._id,
+      })
+      .select('hotelName roomNumber visibility')
+      .lean(),
+    getWeddingModelDef()
+      .findOne({ _id: scope.weddingId, agencyId: scope.agencyId })
+      .select('functionGroups inviteTiers')
+      .lean(),
+  ]);
 
+  const fgId = readHouseholdFunctionGroupId(hh);
+  const fgObj = fgId ? findWeddingFunctionGroupById(wedding, fgId) : undefined;
   const recipients = resolveHouseholdWhatsAppRecipients(hh);
   return {
     found: true,
@@ -553,6 +627,8 @@ export async function toolGetHouseholdDetails(
       salutation: hh.salutation,
       side: hh.side,
       rsvpStatus: hh.rsvpStatus,
+      functionGroupId: fgId || null,
+      functionGroupLabel: fgObj?.label || (fgId || null),
       needsRoom: hh.needsRoom,
       needsPickup: hh.needsPickup,
       whatsappOptOut: Boolean(hh.whatsappOptOut),
@@ -587,6 +663,7 @@ export async function toolDraftTargetedReminder(
     householdIds?: string[];
     rsvpStatusFilter?: 'pending' | 'maybe' | 'all';
     ceremonyId?: string;
+    functionGroupId?: string;
     side?: 'bride' | 'groom';
     messageTemplate?: string;
     reasonSummary?: string;
@@ -596,12 +673,29 @@ export async function toolDraftTargetedReminder(
 
   const wedding = await getWeddingModelDef()
     .findOne({ _id: scope.weddingId, agencyId: scope.agencyId })
-    .select('title coupleNames isDemo')
+    .select('title coupleNames isDemo functionGroups inviteTiers')
     .lean();
   if (!wedding) {
     const err: any = new Error('Wedding not found.');
     err.status = 404;
     throw err;
+  }
+
+  const weddingGroups = readWeddingFunctionGroups(wedding);
+  const rawFg = String(input.functionGroupId || '').trim();
+  let resolvedFgId: string | undefined;
+  let resolvedFgLabel: string | undefined;
+  if (rawFg) {
+    if (rawFg === '__unassigned__' || rawFg.toLowerCase() === 'unassigned') {
+      resolvedFgId = '__unassigned__';
+      resolvedFgLabel = 'Custom / Unassigned';
+    } else {
+      const matched = weddingGroups.find(
+        (g) => g.groupId === rawFg || g.label.toLowerCase().includes(rawFg.toLowerCase())
+      );
+      resolvedFgId = matched ? matched.groupId : rawFg;
+      resolvedFgLabel = matched?.label || rawFg;
+    }
   }
 
   const filter: Record<string, any> = {
@@ -619,6 +713,22 @@ export async function toolDraftTargetedReminder(
   }
   if (!scope.viewerHostSide && input.side && ['bride', 'groom'].includes(input.side)) {
     filter.side = { $in: [input.side, 'both'] };
+  }
+  if (resolvedFgId === '__unassigned__') {
+    filter.$and = [
+      { $or: [{ functionGroupId: { $exists: false } }, { functionGroupId: null }, { functionGroupId: '' }] },
+      { $or: [{ inviteTierId: { $exists: false } }, { inviteTierId: null }, { inviteTierId: '' }] },
+    ];
+  } else if (resolvedFgId) {
+    filter.$and = [
+      {
+        $or: [
+          { functionGroupId: resolvedFgId },
+          { functionGroupId: { $in: [null, ''] }, inviteTierId: resolvedFgId },
+          { functionGroupId: { $exists: false }, inviteTierId: resolvedFgId },
+        ],
+      },
+    ];
   }
 
   const households = await getHouseholdModel()
@@ -662,12 +772,13 @@ export async function toolDraftTargetedReminder(
     title: `Send WhatsApp reminder to ${matchedHouseholdIds.length} family(ies)`,
     summary:
       input.reasonSummary ||
-      `${matchedHouseholdIds.length} households (${billablePhoneCount} WhatsApp phones: ${free24hCount} free 24h, ${utilityTemplateCount} utility template)`,
+      `${matchedHouseholdIds.length} households${resolvedFgLabel ? ` (${resolvedFgLabel})` : ''} (${billablePhoneCount} WhatsApp phones: ${free24hCount} free 24h, ${utilityTemplateCount} utility template)`,
     targetCount: billablePhoneCount,
     previewText: messageTemplate,
     expiresAtMs,
     payload: {
       householdIds: matchedHouseholdIds,
+      ...(resolvedFgId ? { functionGroupId: resolvedFgId } : {}),
       ceremonyId:
         input.ceremonyId && Types.ObjectId.isValid(input.ceremonyId) ? input.ceremonyId : undefined,
       messageTemplate,

@@ -61,7 +61,7 @@ const WEDDING_CORE_GUIDES: Record<string, PageGuideEntry> = {
     summary:
       'Maintain an agency-wide directory from CSV, Excel, or vCard imports, deduplicate shared family phones with AI Fuzzy Contact Cleaner, and promote ready contacts into any celebration.',
     whenStuckHint:
-      'Use Sub-Tags and Side defaults before bulk promoting so Invite Tiers and catering reports work automatically.',
+      'Use Sub-Tags and Side defaults before bulk promoting so Function Groups and catering reports work automatically.',
     steps: [
       {
         id: 'wed_guide_ct_1',
@@ -76,7 +76,7 @@ const WEDDING_CORE_GUIDES: Record<string, PageGuideEntry> = {
       {
         id: 'wed_guide_ct_3',
         title: 'Select filtered Ready contacts to promote',
-        detail: 'Choose an active wedding and Invite Tier to create household portals in one batch.',
+        detail: 'Choose an active wedding and Function Group to create household portals in one batch.',
       },
     ],
   },
@@ -168,7 +168,7 @@ const WEDDING_CORE_GUIDES: Record<string, PageGuideEntry> = {
     pageLabel: 'Next Steps',
     headline: 'Follow prioritized readiness actions for this celebration',
     summary:
-      'See live hospitality blockers for the active wedding — pending RSVPs, unassigned outstation rooms, missing pickup details, and WhatsApp sender health.',
+      'See live hospitality blockers for the active wedding — pending RSVPs, unassigned Domestic & NRI rooms, missing pickup details, and WhatsApp sender health.',
     whenStuckHint: 'Switch the active wedding in All Weddings to inspect per-celebration checklists.',
     steps: [
       {
@@ -223,10 +223,10 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
       {
         id: 'wed_d3',
         title: 'Keep Setup Checklist & Guest Issues green',
-        detail: 'Clear open guest issues and finish Theme & Invite Card before launch.',
+        detail: 'Clear open guest issues and finish Design & Preview before launch.',
         targetTab: 'wedding_os',
         weddingSubTab: 'theme_design',
-        actionLabel: 'Open Theme Studio',
+        actionLabel: 'Open Design & Preview',
       },
     ],
   },
@@ -235,7 +235,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
     pageLabel: 'All Weddings',
     headline: 'Create, switch, and track celebrations across their full lifecycle',
     summary: 'Switch active wedding context, filter by Live, Upcoming, or Completed, and monitor event credits.',
-    whenStuckHint: 'Select any celebration card or row to scope all Operations, Setup, and Broadcast tools.',
+    whenStuckHint: 'Select any celebration card or row to scope all Operations, Invitation, and Broadcast tools.',
     steps: [
       {
         id: 'wed_w1',
@@ -291,7 +291,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
     pageLabel: 'Rooms & Keys',
     headline: 'Allocate rooms, track Welcome Hampers & share Hospitality Desk links',
     summary:
-      'Assign outstation and arriving families directly to hotel rooms, track Welcome Hampers and key handovers, and share read-only Hospitality Desk check-in links.',
+      'Assign Domestic and NRI families directly to hotel rooms, track Welcome Hampers and key handovers, and share read-only Hospitality Desk check-in links.',
     whenStuckHint:
       'Assigned rooms sync immediately to guest portals and your Hospitality Desk link without a manual reveal step.',
     steps: [
@@ -329,7 +329,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
   },
   theme_design: {
     key: 'wedding_os:theme_design',
-    pageLabel: 'Theme & Invite Card',
+    pageLabel: 'Design & Preview',
     headline: 'Curate Video, Image Deck, or Royal Web Theme invites & Couple Story',
     summary:
       'Choose a 3-mode invite hero experience, customize family-group cover overrides, verify contrast, and curate the Couple Story & Family Tree.',
@@ -351,10 +351,10 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
   },
   wedding_setup: {
     key: 'wedding_os:wedding_setup',
-    pageLabel: 'Configure Wedding',
-    headline: 'Configure RSVP fields, meal preferences, invite tiers & ID privacy',
+    pageLabel: 'RSVP & Rules',
+    headline: 'Configure RSVP fields, meal preferences, function groups & ID privacy',
     summary:
-      'Customize guest registration questions, dietary toggles, ceremony invite tiers, hospitality helpdesk contacts, and Guest ID retention window.',
+      'Customize guest registration questions, dietary toggles, ceremony function groups, hospitality helpdesk contacts, and Guest ID retention window.',
     whenStuckHint: 'To switch WhatsApp senders or link Host CoEx, open Connectors from the top communication bar.',
     steps: [
       {
@@ -365,7 +365,7 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
       {
         id: 'wed_ws2',
         title: 'Review Support & ID Retention settings',
-        detail: 'Set outstation ID proof requirements and post-event auto-purge days.',
+        detail: 'Set Domestic & NRI ID proof requirements and post-event auto-purge days.',
       },
     ],
   },

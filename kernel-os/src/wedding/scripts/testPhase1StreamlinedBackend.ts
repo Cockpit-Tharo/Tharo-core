@@ -14,7 +14,9 @@ import {
   runWeddingEventCompletedAutoLockSweep,
 } from '../services/ceremonyStateService';
 import {
+  commitStagedHouseholds,
   recomputeHouseholdRsvpStatusFromMembers,
+  stageHouseholdSpreadsheetImport,
 } from '../services/householdImportExportService';
 import {
   buildGuestUpdatesFeed,
@@ -219,9 +221,9 @@ async function run() {
         allowMaybeRsvp: true,
         requireIdProofForOutstation: true,
       },
-      inviteTiers: [
+      functionGroups: [
         {
-          tierId: 'close_family',
+          groupId: 'close_family',
           label: 'Close Family',
           questionVisibility: { showStayNeeded: true, showTravelArrival: true, showAccessibility: true },
         },
@@ -287,7 +289,7 @@ async function run() {
       primaryPhoneE164: '+919820000301',
       side: 'bride',
       guestOrigin: 'outstation',
-      inviteTierId: 'close_family',
+      functionGroupId: 'close_family',
       rsvpStatus: 'pending',
       members: [
         {
@@ -472,7 +474,7 @@ async function run() {
     wedding.inviteHeroOverrides = [
       {
         id: 'ov-tier',
-        targetType: 'invite_tier',
+        targetType: 'function_group',
         targetId: 'close_family',
         priority: 10,
         heroMode: 'image_carousel',
@@ -1076,6 +1078,165 @@ async function run() {
     const revokedCrudCat = await reqJson(`/caterer/${encodeURIComponent(crudWed.subdomainSlug)}?t=${encodeURIComponent(crudCatTok)}`);
     assert.equal(revokedCrudCat.status, 403, 'Disabled /caterer/:slug must reject with 403');
     console.log('✅ 13c. Dynamic Food & Drinks CRUD, servesFood/servesBar, Guest persistence & math identity verified');
+
+    // 13d. Function Group atomic cascade, group delete unassignment + hero prune + 0-group persistence, helpdesk dedup, check-in/out minutes, CSV geography/group aliases & cross-wedding validation
+    const fgCascadeRes = await reqJson(`/planner/weddings/${wedding._id}/invite-config`, {
+      method: 'PATCH',
+      cookie: plannerCookie,
+      body: {
+        functionGroups: [
+          {
+            groupId: 'close_family',
+            label: 'Close Family',
+            ceremonyIds: [String(cerHaldi._id), String(cerCocktail._id)],
+            defaultInviteScope: 'sahparivar',
+            defaultSeatCap: 4,
+            questionVisibility: { showStayNeeded: true, showTravelArrival: true, showAccessibility: true },
+          },
+        ],
+      },
+    });
+    assert.equal(fgCascadeRes.status, 200);
+    const hhCascaded = await Household.findById(hhBride._id).lean();
+    assert.ok(
+      hhCascaded?.members?.[0]?.invitedCeremonyIds?.some((cid: any) => String(cid) === String(cerCocktail._id)),
+      'Editing Function Group ceremonyIds must cascade atomically to linked households'
+    );
+
+    const fgDeleteRes = await reqJson(`/planner/weddings/${wedding._id}/invite-config`, {
+      method: 'PATCH',
+      cookie: plannerCookie,
+      body: { functionGroups: [] },
+    });
+    assert.equal(fgDeleteRes.status, 200);
+    const hhUnassigned = await Household.findById(hhBride._id).lean();
+    assert.ok(!hhUnassigned?.functionGroupId, 'Deleting Function Group must unassign linked households');
+    assert.ok(
+      (hhUnassigned?.members?.[0]?.invitedCeremonyIds || []).length >= 2,
+      'Deleting Function Group must preserve household invited ceremonies as Custom / Unassigned'
+    );
+    const wedAfterFgDelete = await Wedding.findById(wedding._id).lean();
+    assert.equal(
+      (wedAfterFgDelete?.inviteHeroOverrides || []).some((o: any) => o.id === 'ov-tier'),
+      false,
+      'Deleting Function Group must prune orphaned inviteHeroOverrides'
+    );
+    const overviewEmptyFg = await reqJson(`/planner/weddings/${wedding._id}/overview`, {
+      cookie: plannerCookie,
+    });
+    assert.equal(overviewEmptyFg.status, 200);
+    assert.equal(
+      (overviewEmptyFg.json?.wedding?.functionGroups || []).length,
+      0,
+      'Zero Function Groups must stay empty when functionGroupsConfigured is true'
+    );
+
+    const helpdeskAndTimingRes = await reqJson(`/planner/weddings/${wedding._id}/invite-config`, {
+      method: 'PATCH',
+      cookie: plannerCookie,
+      body: {
+        hospitalityDirectory: { hotelDeskPhone: '+919820000102' },
+        helpdeskContacts: [
+          {
+            contactId: 'desk_hotel',
+            label: 'Hotel Front Desk',
+            contactName: 'Ramesh Sharma',
+            phoneE164: '+919820000102',
+          },
+        ],
+        rsvpConfig: {
+          hotelCheckInHour: 14,
+          hotelCheckInMinute: 30,
+          hotelCheckOutHour: 11,
+          hotelCheckOutMinute: 30,
+        },
+      },
+    });
+    assert.equal(helpdeskAndTimingRes.status, 200);
+    const hotelDesks = (helpdeskAndTimingRes.json?.wedding?.helpdeskContacts || []).filter(
+      (c: any) => c.category === 'hotel_desk'
+    );
+    assert.equal(hotelDesks.length, 1, 'Structured hotel_desk must not duplicate');
+    assert.equal(hotelDesks[0].contactName, 'Ramesh Sharma');
+
+    const guestPortalWithMinutes = await reqJson(
+      `/guest/portal/${encodeURIComponent(wedding.subdomainSlug)}/g/${encodeURIComponent(hhBride.accessToken)}`
+    );
+    assert.equal(guestPortalWithMinutes.status, 200);
+    assert.equal(guestPortalWithMinutes.json?.wedding?.rsvpConfig?.hotelCheckInMinute, 30);
+    assert.equal(guestPortalWithMinutes.json?.wedding?.rsvpConfig?.hotelCheckOutMinute, 30);
+
+    const crudFgSetup = await reqJson(`/planner/weddings/${crudWed._id}/invite-config`, {
+      method: 'PATCH',
+      cookie: plannerCookie,
+      body: {
+        functionGroups: [
+          {
+            groupId: 'fg_bharat',
+            label: 'Close Family — All Ceremonies',
+            ceremonyIds: [dryCerId, barCerId],
+            defaultInviteScope: 'sahparivar',
+            defaultSeatCap: 4,
+          },
+        ],
+      },
+    });
+    assert.equal(crudFgSetup.status, 200);
+
+    const modernCsv = [
+      'Family / Head Name,Member Name,Phone,Side,Guest Geography,Function Group',
+      'Native Family,Arjun Native,+919820001101,bride,Native,fg_bharat',
+      'Domestic Family,Karan Domestic,+919820001102,groom,Domestic,Close Family — All Ceremonies',
+      'NRI Family,Maya NRI,+919820001103,bride,NRI,fg_bharat',
+    ].join('\n');
+    const stagedModern = await stageHouseholdSpreadsheetImport({
+      agencyId: String(agency._id),
+      weddingId: String(crudWed._id),
+      fileBuffer: Buffer.from(modernCsv, 'utf8'),
+      fileName: 'modern-guests.csv',
+    });
+    assert.equal(stagedModern.validRows, 3);
+    assert.equal(stagedModern.rows[0].guestOrigin, 'local');
+    assert.equal(stagedModern.rows[1].guestOrigin, 'outstation');
+    assert.equal(stagedModern.rows[2].guestOrigin, 'nri');
+
+    const legacyCsv = [
+      'Family / Head Name,Member Name,Phone,Side,Origin Tier,Invite Tier',
+      'Legacy Local,Dev Local,+919820001104,bride,Local,Close Family — All Ceremonies',
+      'Legacy Out,Neha Out,+919820001105,groom,Outstation,fg_bharat',
+    ].join('\n');
+    const stagedLegacy = await stageHouseholdSpreadsheetImport({
+      agencyId: String(agency._id),
+      weddingId: String(crudWed._id),
+      fileBuffer: Buffer.from(legacyCsv, 'utf8'),
+      fileName: 'legacy-guests.csv',
+    });
+    assert.equal(stagedLegacy.validRows, 2);
+    assert.equal(stagedLegacy.rows[0].guestOrigin, 'local');
+    assert.equal(stagedLegacy.rows[1].guestOrigin, 'outstation');
+
+    const committedModern = await commitStagedHouseholds({
+      agencyId: String(agency._id),
+      weddingId: String(crudWed._id),
+      rows: [...stagedModern.rows, ...stagedLegacy.rows],
+    });
+    assert.ok(committedModern.createdHouseholds >= 5);
+    const domesticHh = await Household.findOne({ weddingId: crudWed._id, primaryPhoneE164: '+919820001102' }).lean();
+    assert.equal(domesticHh?.functionGroupId, 'fg_bharat');
+    assert.equal(domesticHh?.guestOrigin, 'outstation');
+
+    const crossWedHhRes = await reqJson(`/planner/weddings/${wedding._id}/households`, {
+      method: 'POST',
+      cookie: plannerCookie,
+      body: {
+        householdName: 'Invalid Cross Group Family',
+        primaryPhoneE164: '+919820001199',
+        functionGroupId: 'fg_bharat',
+        members: [{ fullName: 'Test Member', ageGroup: 'adult' }],
+      },
+    });
+    assert.equal(crossWedHhRes.status, 400, 'Cross-wedding / unknown functionGroupId must return 400');
+    console.log('✅ 13d. Function Group cascade/delete, helpdesk dedup, check-in/out minutes, CSV aliases & 400 guard passed');
 
     const deprecatedChecks: Array<[string, string]> = [
       ['POST', `/planner/weddings/${wedding._id}/live/chained-send`],

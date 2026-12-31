@@ -5,6 +5,9 @@ export interface IGuestGroupFilterCriteria {
   side?: 'bride' | 'groom' | 'both';
   rsvpStatus?: 'pending' | 'confirmed' | 'declined' | 'partial';
   ceremonyId?: string;
+  functionGroupId?: string;
+  /** @deprecated Legacy filter field; checked alongside functionGroupId. */
+  inviteTierId?: string;
   replyChannel?: 'audio' | 'text';
   hasUnreviewedReply?: boolean;
   within24hWindow?: boolean;

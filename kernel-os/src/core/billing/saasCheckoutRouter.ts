@@ -44,6 +44,16 @@ import { acquireLock, releaseLock } from '../resilience/redisClient';
 import { ensureWeddingAgencyForCoreTenant } from '../../wedding/services/coreBridgeService';
 import { invalidateSalonTierCache } from '../salon/salonTierAndRoleGuards';
 import { enqueueWebhookInbox, processWebhookInboxById } from '../webhook/webhookDurabilityService';
+import {
+  SaasCouponError,
+  ValidatedSaasCouponResult,
+  claimAndCreateFreeCouponOrder,
+  normalizeCouponCode,
+  recordPaidOrderCouponRedemption,
+  resolveAuthoritativeBaseAmountInr,
+  rollbackFreeCouponClaim,
+  validateAndCalculateCoupon,
+} from './saasCouponService';
 
 const router = Router();
 
@@ -278,7 +288,7 @@ async function fulfillSaasCheckoutOrder(params: {
         planTier: canonicalPlanTier,
         billingStatus: 'active',
         subscriptionStatus: 'active',
-        subscriptionProvider: 'cashfree',
+        subscriptionProvider: claimed.provider === 'coupon_comp' ? 'coupon_comp' : 'cashfree',
         subscriptionExternalId: claimed.orderId,
         active: true,
         entitlements,
@@ -311,6 +321,7 @@ async function fulfillSaasCheckoutOrder(params: {
       claimed.fulfilledAt = new Date();
       claimed.fulfillmentError = undefined;
       await claimed.save();
+      await recordPaidOrderCouponRedemption(claimed);
       invalidateAuthStatusCache({ userId: String(claimed.userId), tenantId: String(tenant._id) });
 
       return {
@@ -337,7 +348,7 @@ async function fulfillSaasCheckoutOrder(params: {
       tenant.planTier = nextCanonical;
       tenant.billingStatus = 'active';
       tenant.subscriptionStatus = 'active';
-      tenant.subscriptionProvider = 'cashfree';
+      tenant.subscriptionProvider = claimed.provider === 'coupon_comp' ? 'coupon_comp' : 'cashfree';
       tenant.subscriptionExternalId = claimed.orderId;
       tenant.entitlements.maxBranches = spec.entitlements.maxBranches;
       tenant.entitlements.maxWhatsAppNumbers = spec.entitlements.maxWhatsAppNumbers;
@@ -381,6 +392,7 @@ async function fulfillSaasCheckoutOrder(params: {
       claimed.fulfilledAt = new Date();
       claimed.fulfillmentError = undefined;
       await claimed.save();
+      await recordPaidOrderCouponRedemption(claimed);
 
       return {
         upgraded: true,
@@ -443,6 +455,7 @@ async function fulfillSaasCheckoutOrder(params: {
     claimed.fulfilledAt = new Date();
     claimed.fulfillmentError = undefined;
     await claimed.save();
+    await recordPaidOrderCouponRedemption(claimed);
     invalidateAuthStatusCache({ userId: String(claimed.userId), tenantId: String(targetId) });
 
     return {
@@ -569,19 +582,113 @@ function resolveSaasCheckoutReturnUrl(rawUrl: string | undefined, appBase: strin
   }
 }
 
+const ValidateCouponSchema = z.object({
+  code: z.string().trim().min(2).max(40),
+  orderType: z
+    .enum([
+      'new_workspace',
+      'plan_upgrade',
+      'pipo_credit_pack',
+      'calling_credit_pack',
+      'india_did_activation',
+      'meta_wallet_recharge',
+    ])
+    .default('new_workspace'),
+  vertical: z.string().trim().max(60).optional(),
+  planTier: z
+    .enum(['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise'])
+    .optional(),
+  packId: z.string().trim().max(60).optional(),
+  didCount: z.number().int().min(1).max(20).optional(),
+});
+
+/**
+ * POST /api/saas/coupons/validate
+ * Server-authoritative promo code preview (derives base price strictly from server catalogs).
+ */
+router.post('/coupons/validate', requireAuth, async (req: Request, res: Response) => {
+  const parse = ValidateCouponSchema.safeParse(req.body || {});
+  if (!parse.success) {
+    return res.status(400).json({
+      success: false,
+      error: 'Please enter a valid coupon code.',
+      details: parse.error.flatten().fieldErrors,
+    });
+  }
+
+  try {
+    const user = await User.findById(req.user!.userId).select('email isActive').lean();
+    if (!user || user.isActive === false) {
+      return res.status(401).json({ success: false, error: 'User account not active.' });
+    }
+
+    let didSetupPaid = false;
+    if (parse.data.orderType === 'india_did_activation') {
+      const tenantRef = String(
+        (req as any).scopedTenantId || (req as any).user?.tenantId || req.headers['x-tenant-id'] || ''
+      ).trim();
+      if (tenantRef) {
+        const tenant = mongoose.Types.ObjectId.isValid(tenantRef)
+          ? await Tenant.findById(tenantRef).select('integrations').lean()
+          : await Tenant.findOne({ slug: tenantRef.toLowerCase() }).select('integrations').lean();
+        didSetupPaid = Boolean((tenant as any)?.integrations?.telephony?.didSetupPaid);
+      }
+    }
+
+    const resolvedBase = resolveAuthoritativeBaseAmountInr({
+      orderType: parse.data.orderType,
+      planTier: parse.data.planTier,
+      packId: parse.data.packId,
+      didCount: parse.data.didCount,
+      didSetupPaid,
+    });
+
+    const result = await validateAndCalculateCoupon({
+      code: parse.data.code,
+      baseAmountInr: resolvedBase.baseAmountInr,
+      vertical: parse.data.vertical || 'salon',
+      planTier: resolvedBase.normalizedPlanTier,
+      orderType: parse.data.orderType,
+      userId: String(req.user!.userId),
+      userEmail: user.email,
+    });
+
+    return res.status(200).json({
+      success: true,
+      valid: true,
+      coupon: result,
+    });
+  } catch (err: any) {
+    if (err instanceof SaasCouponError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        valid: false,
+        error: err.message,
+        code: err.code,
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      valid: false,
+      error: err?.message || 'Unable to validate coupon right now.',
+    });
+  }
+});
+
 const CheckoutSchema = z.object({
   workspaceName: z.string().trim().min(2).max(100),
   vertical: z.string().trim().min(2),
   planTier: z
     .enum(['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise'])
     .default('pro'),
+  couponCode: z.string().trim().max(40).optional(),
   returnUrl: z.string().trim().max(500).optional(),
 });
 
 /**
  * POST /api/saas/checkout
  * Journey A: Authenticated user picks brand-agnostic vertical + plan tier on tharo.tech
- * and receives a Cashfree PG checkout order to provision a paid Workspace.
+ * and receives a Cashfree PG checkout order (or server-verified 0-INR free activation) to provision a Workspace.
  */
 router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
   const parse = CheckoutSchema.safeParse(req.body);
@@ -614,10 +721,90 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
         : parse.data.planTier === 'enterprise'
         ? 'ultra'
         : parse.data.planTier;
-    const amountInr = PLAN_PRICING_INR[planTier];
-    const orderId = generateCompactCashfreeOrderId('tharo_s_');
+    const baseAmountInr = PLAN_PRICING_INR[planTier];
+
+    let appliedCoupon: ValidatedSaasCouponResult | null = null;
+    const rawCoupon = normalizeCouponCode(parse.data.couponCode);
+    if (rawCoupon) {
+      appliedCoupon = await validateAndCalculateCoupon({
+        code: rawCoupon,
+        baseAmountInr,
+        vertical,
+        planTier,
+        orderType: 'new_workspace',
+        userId: String(user._id),
+        userEmail: user.email,
+      });
+    }
+
+    const amountInr = appliedCoupon ? appliedCoupon.finalAmountInr : baseAmountInr;
+    const discountInr = appliedCoupon ? appliedCoupon.discountInr : 0;
+    const orderId = generateCompactCashfreeOrderId(appliedCoupon?.isFreeCouponActivation ? 'tharo_f_' : 'tharo_s_');
     const cfg = getPlatformCashfreeConfig();
     const checkoutUrl = resolveSaasCheckoutReturnUrl(parse.data.returnUrl, cfg.appBase, orderId);
+
+    if (appliedCoupon?.isFreeCouponActivation) {
+      const compPaymentId = `COMP_PAY_${orderId}`;
+      const compCfOrderId = `COMP_${orderId}`;
+      const order = await claimAndCreateFreeCouponOrder(
+        {
+          couponId: appliedCoupon.couponId,
+          code: appliedCoupon.code,
+          userId: String(user._id),
+          maxUsesPerUser: appliedCoupon.maxUsesPerUser,
+        },
+        () =>
+          SaasCheckoutOrder.create({
+            orderId,
+            orderType: 'new_workspace',
+            userId: user._id,
+            workspaceName: parse.data.workspaceName,
+            vertical,
+            planTier,
+            amountInr: 0,
+            originalAmountInr: baseAmountInr,
+            discountInr,
+            couponId: new mongoose.Types.ObjectId(appliedCoupon!.couponId),
+            couponCode: appliedCoupon!.code,
+            couponCountedAt: new Date(),
+            currency: 'INR',
+            provider: 'coupon_comp',
+            status: 'pending',
+            cfOrderId: compCfOrderId,
+            cfPaymentId: compPaymentId,
+            checkoutUrl,
+          })
+      );
+
+      try {
+        const fulfilled = await fulfillSaasCheckoutOrder({
+          order,
+          paymentId: compPaymentId,
+          paymentStatus: 'COUPON_COMP',
+          cfOrderId: compCfOrderId,
+        });
+        return res.status(201).json({
+          success: true,
+          freeActivation: true,
+          orderId: order.orderId,
+          orderType: order.orderType,
+          checkoutUrl: order.checkoutUrl,
+          amountInr: 0,
+          originalAmountInr: baseAmountInr,
+          discountInr,
+          couponCode: appliedCoupon.code,
+          currency: 'INR',
+          planTier,
+          vertical,
+          tenantId: (fulfilled as any)?.tenantId,
+          redirectUrl: (fulfilled as any)?.redirectUrl || resolveVerticalAppUrl(vertical, '/'),
+        });
+      } catch (fulfillErr) {
+        await SaasCheckoutOrder.updateOne({ _id: order._id }, { $set: { status: 'failed' } }).catch(() => {});
+        await rollbackFreeCouponClaim(order.couponId);
+        throw fulfillErr;
+      }
+    }
 
     const cfOrder = await createPlatformCashfreePgOrder({
       orderId,
@@ -633,8 +820,11 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
         userId: String(user._id),
         vertical,
         planTier,
+        ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
       },
-      orderNote: `Tharo OS ${planTier.toUpperCase()} Workspace Provisioning`,
+      orderNote: appliedCoupon
+        ? `Tharo OS ${planTier.toUpperCase()} Workspace (${appliedCoupon.code})`
+        : `Tharo OS ${planTier.toUpperCase()} Workspace Provisioning`,
     });
 
     const order = await SaasCheckoutOrder.create({
@@ -645,6 +835,14 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
       vertical,
       planTier,
       amountInr,
+      originalAmountInr: baseAmountInr,
+      discountInr,
+      ...(appliedCoupon
+        ? {
+            couponId: new mongoose.Types.ObjectId(appliedCoupon.couponId),
+            couponCode: appliedCoupon.code,
+          }
+        : {}),
       currency: 'INR',
       provider: 'cashfree',
       status: 'pending',
@@ -655,6 +853,7 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
 
     return res.status(201).json({
       success: true,
+      freeActivation: false,
       orderId: order.orderId,
       orderType: order.orderType,
       paymentSessionId: order.paymentSessionId,
@@ -662,6 +861,9 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
       simulated: cfOrder.simulated,
       checkoutUrl: order.checkoutUrl,
       amountInr,
+      originalAmountInr: baseAmountInr,
+      discountInr,
+      couponCode: appliedCoupon?.code || null,
       currency: 'INR',
       planTier,
       vertical,
@@ -687,6 +889,7 @@ const AddonCheckoutSchema = z.object({
   didCount: z.number().int().min(1).max(20).optional(),
   phoneNumber: z.string().trim().max(32).optional(),
   amountInr: z.number().min(100).max(500000).optional(),
+  couponCode: z.string().trim().max(40).optional(),
   returnUrl: z.string().trim().optional(),
 });
 
@@ -795,16 +998,100 @@ router.post('/addons/checkout', requireAuth, enforceTenantScope, async (req: Req
       orderNote = `WhatsApp & Messaging INR Wallet Recharge (₹${amt})`;
     }
 
-    const orderId = generateCompactCashfreeOrderId('tharo_a_');
+    const baseAmountInr = amountInr;
+    let appliedCoupon: ValidatedSaasCouponResult | null = null;
+    const rawCoupon = normalizeCouponCode(parse.data.couponCode);
+    if (rawCoupon) {
+      appliedCoupon = await validateAndCalculateCoupon({
+        code: rawCoupon,
+        baseAmountInr,
+        vertical: tenant.vertical,
+        planTier: resolvedPlanTier,
+        orderType,
+        userId: String(user._id),
+        userEmail: user.email,
+      });
+    }
+
+    const netAmountInr = appliedCoupon ? appliedCoupon.finalAmountInr : baseAmountInr;
+    const discountInr = appliedCoupon ? appliedCoupon.discountInr : 0;
+    const orderId = generateCompactCashfreeOrderId(appliedCoupon?.isFreeCouponActivation ? 'tharo_f_' : 'tharo_a_');
     const cfg = getPlatformCashfreeConfig();
     const rawSafeReturn = resolveSafeReturnUrl(parse.data.returnUrl, cfg.appBase);
     const parsedRet = new URL(rawSafeReturn.endsWith('/pay/status') ? cfg.appBase : rawSafeReturn);
     parsedRet.searchParams.set('saasOrderId', orderId);
     const returnUrl = parsedRet.toString();
 
+    if (appliedCoupon?.isFreeCouponActivation) {
+      const compPaymentId = `COMP_PAY_${orderId}`;
+      const compCfOrderId = `COMP_${orderId}`;
+      const order = await claimAndCreateFreeCouponOrder(
+        {
+          couponId: appliedCoupon.couponId,
+          code: appliedCoupon.code,
+          userId: String(user._id),
+          maxUsesPerUser: appliedCoupon.maxUsesPerUser,
+        },
+        () =>
+          SaasCheckoutOrder.create({
+            orderId,
+            orderType,
+            userId: user._id,
+            targetTenantId: tenant._id,
+            tenantId: tenant._id,
+            workspaceName: tenant.name,
+            vertical: tenant.vertical,
+            planTier: resolvedPlanTier,
+            packId,
+            credits,
+            didCount,
+            phoneNumber: parse.data.phoneNumber,
+            amountInr: 0,
+            originalAmountInr: baseAmountInr,
+            discountInr,
+            couponId: new mongoose.Types.ObjectId(appliedCoupon!.couponId),
+            couponCode: appliedCoupon!.code,
+            couponCountedAt: new Date(),
+            currency: 'INR',
+            provider: 'coupon_comp',
+            status: 'pending',
+            cfOrderId: compCfOrderId,
+            cfPaymentId: compPaymentId,
+            checkoutUrl: returnUrl,
+          })
+      );
+
+      try {
+        await fulfillSaasCheckoutOrder({
+          order,
+          paymentId: compPaymentId,
+          paymentStatus: 'COUPON_COMP',
+          cfOrderId: compCfOrderId,
+        });
+        return res.status(201).json({
+          success: true,
+          freeActivation: true,
+          orderId: order.orderId,
+          orderType: order.orderType,
+          amountInr: 0,
+          originalAmountInr: baseAmountInr,
+          discountInr,
+          couponCode: appliedCoupon.code,
+          currency: 'INR',
+          planTier: resolvedPlanTier,
+          packId,
+          credits,
+        });
+      } catch (fulfillErr) {
+        await SaasCheckoutOrder.updateOne({ _id: order._id }, { $set: { status: 'failed' } }).catch(() => {});
+        await rollbackFreeCouponClaim(order.couponId);
+        throw fulfillErr;
+      }
+    }
+
     const cfOrder = await createPlatformCashfreePgOrder({
       orderId,
-      amountInr,
+      amountInr: netAmountInr,
       customerId: `usr_${String(user._id).slice(-12)}`,
       customerName: user.name,
       customerEmail: user.email,
@@ -817,8 +1104,9 @@ router.post('/addons/checkout', requireAuth, enforceTenantScope, async (req: Req
         userId: String(user._id),
         ...(packId ? { packId } : {}),
         ...(orderType === 'plan_upgrade' ? { planTier: resolvedPlanTier } : {}),
+        ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
       },
-      orderNote,
+      orderNote: appliedCoupon ? `${orderNote} (${appliedCoupon.code})` : orderNote,
     });
 
     const order = await SaasCheckoutOrder.create({
@@ -834,7 +1122,15 @@ router.post('/addons/checkout', requireAuth, enforceTenantScope, async (req: Req
       credits,
       didCount,
       phoneNumber: parse.data.phoneNumber,
-      amountInr,
+      amountInr: netAmountInr,
+      originalAmountInr: baseAmountInr,
+      discountInr,
+      ...(appliedCoupon
+        ? {
+            couponId: new mongoose.Types.ObjectId(appliedCoupon.couponId),
+            couponCode: appliedCoupon.code,
+          }
+        : {}),
       currency: 'INR',
       provider: 'cashfree',
       status: 'pending',
@@ -845,12 +1141,16 @@ router.post('/addons/checkout', requireAuth, enforceTenantScope, async (req: Req
 
     return res.status(201).json({
       success: true,
+      freeActivation: false,
       orderId: order.orderId,
       orderType: order.orderType,
       paymentSessionId: order.paymentSessionId,
       environment: cfOrder.environment,
       simulated: cfOrder.simulated,
-      amountInr,
+      amountInr: netAmountInr,
+      originalAmountInr: baseAmountInr,
+      discountInr,
+      couponCode: appliedCoupon?.code || null,
       currency: 'INR',
       planTier: resolvedPlanTier,
       packId,
@@ -910,7 +1210,7 @@ router.get('/checkout/:orderId/status', requireAuth, async (req: Request, res: R
     if (!order) return res.status(404).json({ error: 'Checkout order not found.' });
 
     const cfg = getPlatformCashfreeConfig();
-    if (cfg.configured && (!order.fulfilledAt || order.status === 'pending')) {
+    if (order.provider !== 'coupon_comp' && cfg.configured && (!order.fulfilledAt || order.status === 'pending')) {
       try {
         const verification = await fetchAndVerifyPlatformCashfreeOrder(order.orderId, order.amountInr);
         if (verification?.paid) {
@@ -942,11 +1242,15 @@ router.get('/checkout/:orderId/status', requireAuth, async (req: Request, res: R
     return res.status(200).json({
       orderId: refreshed?.orderId || order.orderId,
       orderType: refreshed?.orderType || 'new_workspace',
+      provider: refreshed?.provider || order.provider || 'cashfree',
       status: refreshed?.status || order.status,
       fulfilled: Boolean(refreshed?.fulfilledAt),
       vertical: refreshed?.vertical || order.vertical,
       planTier: refreshed?.planTier || order.planTier,
-      amountInr: refreshed?.amountInr || order.amountInr,
+      amountInr: refreshed?.amountInr ?? order.amountInr,
+      originalAmountInr: refreshed?.originalAmountInr ?? order.originalAmountInr ?? (refreshed?.amountInr ?? order.amountInr),
+      discountInr: Number(refreshed?.discountInr ?? order.discountInr ?? 0),
+      couponCode: refreshed?.couponCode || order.couponCode || null,
       workspace: tenant
         ? {
             tenantId: String(tenant._id),

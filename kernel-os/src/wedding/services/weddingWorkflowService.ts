@@ -25,6 +25,7 @@ import {
 } from '../adapters/events/WeddingEventBus';
 import { acquireLock, releaseLock } from '../../core/resilience/redisClient';
 import { resolveCountryIso2 } from '../utils/phoneUtils';
+import { readHouseholdFunctionGroupId } from '../utils/functionGroups';
 import {
   buildGuestPortalUrl,
   dispatchDueWeddingMessageJobs,
@@ -573,6 +574,11 @@ function evaluateWorkflowCondition(params: {
       );
     case 'is_outstation':
       return household?.guestOrigin === 'outstation' || household?.guestOrigin === 'nri' || household?.needsPickup === 'yes';
+    case 'function_group_is': {
+      const hhGroupId = readHouseholdFunctionGroupId(household).toLowerCase();
+      if (!val || val === '__unassigned__') return !hhGroupId;
+      return hhGroupId === val;
+    }
     case 'invited_to_ceremony':
       if (!targetCerId) return true;
       return members.some((m) =>
@@ -810,6 +816,15 @@ export async function executeWeddingWorkflow(input: {
           if (hh.side !== d.side && hh.side !== 'both') matched = false;
         }
         if (d.outstationOnly && hh.guestOrigin === 'local' && hh.needsPickup !== 'yes') matched = false;
+        if (d.functionGroupId) {
+          const hhGroupId = readHouseholdFunctionGroupId(hh);
+          const wantedFg = String(d.functionGroupId).trim();
+          if (wantedFg === '__unassigned__') {
+            if (hhGroupId) matched = false;
+          } else if (hhGroupId !== wantedFg) {
+            matched = false;
+          }
+        }
         if (d.tag) {
           const tags = Array.isArray(hh.customTags) ? hh.customTags.map(String) : [];
           if (!tags.includes(String(d.tag))) matched = false;

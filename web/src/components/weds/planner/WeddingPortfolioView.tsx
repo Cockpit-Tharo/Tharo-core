@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
+import { useWeddingFilterController, useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   matchesPortfolioLifecycleFilter,
@@ -47,7 +47,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -239,7 +238,7 @@ export function WeddingPortfolioView({
   const [accessFilter, setAccessFilter] = useState<'all' | 'edit' | 'view'>('all');
   const [sortBy, setSortBy] = useState<'upcoming' | 'title' | 'recent'>('upcoming');
   const [stageOpen, setStageOpen] = useState(true);
-  const [accessOpen, setAccessOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(true);
   const [sortOpen, setSortOpen] = useState(true);
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('grid');
   const [currentPage, setCurrentPage] = useState(1);
@@ -261,7 +260,7 @@ export function WeddingPortfolioView({
 
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const filterCtrl = useSalonFilterController(
+  const filterCtrl = useWeddingFilterController(
     'wedding_portfolio_filters',
     false,
     rightDrawer !== null,

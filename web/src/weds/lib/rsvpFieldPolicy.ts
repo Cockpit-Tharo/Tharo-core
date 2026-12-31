@@ -1,3 +1,8 @@
+import {
+  findWeddingFunctionGroupByIdClient,
+  readHouseholdFunctionGroupIdClient,
+} from './functionGroups';
+
 /**
  * Isomorphic frontend mirror of `kernel-os/src/wedding/utils/rsvpFieldPolicy.ts`.
  * Prefers server-resolved `rsvpFieldPolicy` from guest portal responses when present,
@@ -54,28 +59,25 @@ export function resolveFrontendRsvpFieldPolicy(
   if (serverPolicy) return serverPolicy;
 
   const cfg = wedding?.rsvpConfig || {};
-  const tiers = Array.isArray(wedding?.inviteTiers) ? wedding.inviteTiers : [];
-  const matchedTier =
-    household?.inviteTierId
-      ? tiers.find((t: any) => String(t?.tierId || '') === String(household.inviteTierId))
-      : null;
+  const hhGroupId = readHouseholdFunctionGroupIdClient(household);
+  const matchedGroup = hhGroupId ? findWeddingFunctionGroupByIdClient(wedding, hhGroupId) : null;
   const isLocal = String(household?.guestOrigin || 'outstation').toLowerCase() === 'local';
-  const tierVis = matchedTier?.questionVisibility || null;
+  const groupVis = matchedGroup?.questionVisibility || null;
 
   const stayEnabledGlobally = cfg.askHotelStay !== false;
   const pickupEnabledGlobally = cfg.askPickupNeed !== false;
 
   const showStayNeeded =
     stayEnabledGlobally &&
-    (tierVis?.showStayNeeded !== undefined ? Boolean(tierVis.showStayNeeded) : !isLocal);
+    (groupVis?.showStayNeeded !== undefined ? Boolean(groupVis.showStayNeeded) : !isLocal);
   const showPickupNeed =
     pickupEnabledGlobally &&
-    (tierVis?.showTravelArrival !== undefined ? Boolean(tierVis.showTravelArrival) : !isLocal);
+    (groupVis?.showTravelArrival !== undefined ? Boolean(groupVis.showTravelArrival) : !isLocal);
   const showTravelArrival = showPickupNeed;
   const allowTicketUploadInRsvp =
     cfg.allowTicketUploadInRsvp !== false && showPickupNeed;
   const showAccessibility =
-    tierVis?.showAccessibility !== undefined ? Boolean(tierVis.showAccessibility) : true;
+    groupVis?.showAccessibility !== undefined ? Boolean(groupVis.showAccessibility) : true;
   const requireIdProofForOutstation = Boolean(cfg.requireIdProofForOutstation) && !isLocal;
 
   const rawDeadline = cfg.rsvpDeadline ? new Date(cfg.rsvpDeadline) : null;

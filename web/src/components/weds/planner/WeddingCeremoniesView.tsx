@@ -30,7 +30,8 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
-import { useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
+import { readWeddingFunctionGroupsClient } from '@/weds/lib/functionGroups';
+import { useWeddingFilterController, useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   paginateSalonItems,
@@ -49,7 +50,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -252,10 +252,10 @@ export function WeddingCeremoniesView({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
-  const [phaseOpen, setPhaseOpen] = useState(false);
-  const [stateOpen, setStateOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(true);
+  const [phaseOpen, setPhaseOpen] = useState(true);
+  const [stateOpen, setStateOpen] = useState(true);
+  const [sortOpen, setSortOpen] = useState(true);
   const [highlightedCeremonyId, triggerCeremonyPulse] = useSalonAtlasReturnPulse();
 
   // Inline live control states
@@ -977,7 +977,7 @@ export function WeddingCeremoniesView({
     }
   };
 
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_ceremonies_filters_open',
     false,
     drawerMode !== null,
@@ -1076,11 +1076,11 @@ export function WeddingCeremoniesView({
     const headcount = cateringPerCeremonyById.get(cid);
     const invitedFams = ceremonyIndexMeta.invitedFamsMap.get(cid) || [];
     const invitedMembersCount = ceremonyIndexMeta.invitedMembersMap.get(cid) || 0;
-    const matchingTiers = (wedding?.inviteTiers || []).filter((t: any) =>
-      (t.ceremonyIds || []).some((id: any) => String(id) === cid)
+    const matchingGroups = readWeddingFunctionGroupsClient(wedding).filter((g) =>
+      (g.ceremonyIds || []).some((id: any) => String(id) === cid)
     );
-    return { viewCer, cid, headcount, invitedFams, invitedMembersCount, matchingTiers };
-  }, [drawerMode, editingId, ceremonies, cateringPerCeremonyById, ceremonyIndexMeta, wedding?.inviteTiers]);
+    return { viewCer, cid, headcount, invitedFams, invitedMembersCount, matchingGroups };
+  }, [drawerMode, editingId, ceremonies, cateringPerCeremonyById, ceremonyIndexMeta, wedding]);
 
   const ceremonyFormBlocks: WeddingPagedFormBlock[] = useMemo(() => [
     {
@@ -2588,7 +2588,7 @@ export function WeddingCeremoniesView({
         >
           {drawerMode === 'view' ? (() => {
             if (!viewCerMeta) return null;
-            const { viewCer, headcount, invitedFams, invitedMembersCount, matchingTiers } = viewCerMeta;
+            const { viewCer, headcount, invitedFams, invitedMembersCount, matchingGroups } = viewCerMeta;
             return (
               <div className="flex flex-col flex-1 min-h-0">
                 <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
@@ -2991,19 +2991,19 @@ export function WeddingCeremoniesView({
                     </div>
                   )}
 
-                  {matchingTiers.length > 0 && (
+                  {matchingGroups.length > 0 && (
                     <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 inline-flex items-center gap-1">
                         <Users className="w-3 h-3" />
-                        Linked Invite Tiers
+                        Linked Function Groups
                       </span>
                       <div className="flex flex-wrap gap-1">
-                        {matchingTiers.map((t: any) => (
+                        {matchingGroups.map((g) => (
                             <span
-                            key={t.tierId}
+                            key={g.groupId}
                             className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[11px] font-semibold"
                           >
-                            {t.label}
+                            {g.label}
                           </span>
                         ))}
                       </div>

@@ -31,6 +31,7 @@ import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
 } from './WeddingToolbarPrimitives';
@@ -52,7 +53,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -238,10 +238,10 @@ export function WeddingPickupsView({
   const [driverFilter, setDriverFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
   const [sortBy, setSortBy] = useState<'time' | 'label' | 'stops'>('time');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [statusSectionOpen, setStatusSectionOpen] = useState(false);
-  const [vehicleSectionOpen, setVehicleSectionOpen] = useState(false);
-  const [driverSectionOpen, setDriverSectionOpen] = useState(false);
-  const [sortSectionOpen, setSortSectionOpen] = useState(false);
+  const [statusSectionOpen, setStatusSectionOpen] = useState(true);
+  const [vehicleSectionOpen, setVehicleSectionOpen] = useState(true);
+  const [driverSectionOpen, setDriverSectionOpen] = useState(true);
+  const [sortSectionOpen, setSortSectionOpen] = useState(true);
 
   // Mode 2 (Guest Travel) state
   const [manifestRows, setManifestRows] = useState<GuestTravelManifestRow[]>([]);
@@ -261,9 +261,9 @@ export function WeddingPickupsView({
   const [travelOriginFilter, setTravelOriginFilter] = useState<'all' | 'local' | 'outstation' | 'nri'>('all');
   const [travelSortBy, setTravelSortBy] = useState<GuestTravelSortKey>('time_asc');
   const [travelBucketSectionOpen, setTravelBucketSectionOpen] = useState(true);
-  const [travelSideSectionOpen, setTravelSideSectionOpen] = useState(false);
-  const [travelOriginSectionOpen, setTravelOriginSectionOpen] = useState(false);
-  const [travelSortSectionOpen, setTravelSortSectionOpen] = useState(false);
+  const [travelSideSectionOpen, setTravelSideSectionOpen] = useState(true);
+  const [travelOriginSectionOpen, setTravelOriginSectionOpen] = useState(true);
+  const [travelSortSectionOpen, setTravelSortSectionOpen] = useState(true);
   const [selectedTravelRowKeys, setSelectedTravelRowKeys] = useState<string[]>([]);
   const [selectedTravelRowKey, setSelectedTravelRowKey] = useState<string | null>(null);
   const [bulkTargetBatchId, setBulkTargetBatchId] = useState<string>('');
@@ -348,7 +348,7 @@ export function WeddingPickupsView({
   const [quickAssignHhId, setQuickAssignHhId] = useState('');
 
   const isInspectorOpen = inspectorMode !== null;
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'wedding-pickups-filters-v24',
     false,
     isInspectorOpen,

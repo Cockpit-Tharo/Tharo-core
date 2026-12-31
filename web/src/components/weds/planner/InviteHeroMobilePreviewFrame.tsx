@@ -15,7 +15,7 @@ interface InviteHeroMobilePreviewFrameProps {
   draftVideo: InviteHeroVideoDraft | null;
   draftSlides: InviteHeroSlideDraft[];
   guestGroups: Array<{ _id: string; name: string }>;
-  inviteTiers: Array<{ tierId: string; label: string }>;
+  functionGroups: Array<{ groupId: string; label: string }>;
   /** Scales the rendered iPhone chassis proportionally so top-to-bottom bezels always fit the available stage height */
   fitToContainer?: boolean;
   /** Optional upper scale limit in full-height split slots so the phone enlarges crisply without overflowing */
@@ -43,8 +43,9 @@ type ResolvedPreviewState = {
 };
 
 const SOURCE_LABELS: Record<string, string> = {
-  guest_group: 'Group Override',
-  invite_tier: 'Tier Override',
+  guest_group: 'Guest Group Override',
+  function_group: 'Function Group Override',
+  invite_tier: 'Function Group Override',
   wedding_default: 'Saved Default',
   legacy_fallback: 'Saved Card',
   web_theme_fallback: 'Web Theme Fallback',
@@ -52,7 +53,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 /**
  * Writable Phase 3 wrapper around the live Guest preview.
- * Supports `Default | Tier X | Group Y` switching backed by `POST /invite-hero/preview-resolve`
+ * Supports `Default | Function Group X | Guest Group Y` switching backed by `POST /invite-hero/preview-resolve`
  * and keeps Zone 1B (`web/src/components/weds/themes/**`) 100% read-only.
  */
 export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrameProps> = ({
@@ -61,7 +62,7 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
   draftVideo,
   draftSlides,
   guestGroups,
-  inviteTiers,
+  functionGroups,
   fitToContainer = false,
   maxScale = 1,
   inlineHeaderTitle,
@@ -130,8 +131,8 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
     setLoading(true);
     try {
       const body: Record<string, string> = {};
-      if (selected.startsWith('tier:')) body.tierId = selected.slice(5);
-      if (selected.startsWith('group:')) body.groupId = selected.slice(6);
+      if (selected.startsWith('fg:')) body.functionGroupId = selected.slice(3);
+      if (selected.startsWith('group:')) body.guestGroupId = selected.slice(6);
       const res = await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(weddingId)}/invite-hero/preview-resolve`,
         {
@@ -177,14 +178,14 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
               className="h-7 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-[11.5px] font-medium"
             >
               <option value="default">Default (Live Draft)</option>
-              {inviteTiers.map((t) => (
-                <option key={`tier:${t.tierId}`} value={`tier:${t.tierId}`}>
-                  Tier: {t.label}
+              {functionGroups.map((t) => (
+                <option key={`fg:${t.groupId}`} value={`fg:${t.groupId}`}>
+                  Function Group: {t.label}
                 </option>
               ))}
               {guestGroups.map((g) => (
                 <option key={`group:${g._id}`} value={`group:${g._id}`}>
-                  Group: {g.name}
+                  Guest Group: {g.name}
                 </option>
               ))}
             </SalonSelect>

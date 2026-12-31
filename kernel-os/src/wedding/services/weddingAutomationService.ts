@@ -20,6 +20,7 @@ import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
 import { acquireLock, releaseLock } from '../../core/resilience/redisClient';
+import { readHouseholdFunctionGroupId } from '../utils/functionGroups';
 import {
   buildGuestPortalUrl,
   dispatchDueWeddingMessageJobs,
@@ -712,6 +713,16 @@ export async function previewWeddingAutomationAudience(input: {
     if (rsvpFilter === 'maybe' && hhNormRsvp !== 'pending') continue;
     if (rsvpFilter === 'confirmed' && hhNormRsvp !== 'confirmed') continue;
 
+    const targetGroupId = String(filter.functionGroupId || '').trim();
+    if (targetGroupId) {
+      const hhGroupId = readHouseholdFunctionGroupId(hh);
+      if (targetGroupId === '__unassigned__') {
+        if (hhGroupId) continue;
+      } else if (hhGroupId !== targetGroupId) {
+        continue;
+      }
+    }
+
     const members = Array.isArray(hh.members) ? hh.members : [];
 
     if (filter.outstationOnly || trigger === 'missing_travel_nudge') {
@@ -1051,6 +1062,16 @@ export async function executeWeddingAutomationRule(input: {
     if (rsvpFilter === 'pending' && hhNormRsvp !== 'pending') continue;
     if (rsvpFilter === 'maybe' && hhNormRsvp !== 'pending') continue;
     if (rsvpFilter === 'confirmed' && hhNormRsvp !== 'confirmed') continue;
+
+    const targetGroupId = String(filter.functionGroupId || '').trim();
+    if (targetGroupId) {
+      const hhGroupId = readHouseholdFunctionGroupId(hh);
+      if (targetGroupId === '__unassigned__') {
+        if (hhGroupId) continue;
+      } else if (hhGroupId !== targetGroupId) {
+        continue;
+      }
+    }
 
     const members = Array.isArray(hh.members) ? hh.members : [];
     if (filter.outstationOnly || rule.triggerType === 'missing_travel_nudge') {
