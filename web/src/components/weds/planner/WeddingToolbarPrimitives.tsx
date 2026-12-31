@@ -54,6 +54,7 @@ export interface WeddingToolbarActionButtonProps {
   isActive?: boolean;
   disabled?: boolean;
   tone?: 'default' | 'primary' | 'amber' | 'tealSoft';
+  mutating?: boolean;
   tooltip?: string;
   ariaLabel?: string;
   ariaHasPopup?: 'menu' | 'dialog';
@@ -81,6 +82,7 @@ export const WeddingToolbarActionButton: React.FC<WeddingToolbarActionButtonProp
   isActive = false,
   disabled = false,
   tone = 'default',
+  mutating = false,
   tooltip,
   ariaLabel,
   ariaHasPopup,
@@ -97,7 +99,7 @@ export const WeddingToolbarActionButton: React.FC<WeddingToolbarActionButtonProp
 
   const toneClasses =
     tone === 'primary'
-      ? 'bg-teal-700 text-white dark:bg-teal-600'
+      ? 'bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-600 dark:hover:bg-teal-500'
       : tone === 'amber'
       ? 'bg-amber-500/15 border border-amber-500/35 text-amber-900 dark:text-amber-200 hover:bg-amber-500/22'
       : tone === 'tealSoft'
@@ -121,6 +123,7 @@ export const WeddingToolbarActionButton: React.FC<WeddingToolbarActionButtonProp
       ref={buttonRef}
       type="button"
       disabled={disabled}
+      data-wedding-mutating={mutating ? 'true' : undefined}
       aria-haspopup={ariaHasPopup}
       aria-expanded={ariaExpanded}
       aria-controls={ariaControls}

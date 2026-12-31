@@ -2438,3 +2438,20 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 073 — 2026-12-31 — Pinned Toolbar & Top-to-Bottom Fitted Live iPhone Preview in Theme & Invite Card
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/PlannerThemeDesignTab.tsx`, `web/src/components/weds/planner/InviteHeroMobilePreviewFrame.tsx`, `web/src/components/weds/planner/RoyalHaveliInteractivePreview.tsx`, `web/src/components/weds/planner/WeddingToolbarPrimitives.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, Zone 1B (frozen `IPhone18ProFrame.tsx` / `ThemeMobilePreviewFrame.tsx`), `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Replaced the un-carded top action row in [`PlannerThemeDesignTab.tsx`](web/src/components/weds/planner/PlannerThemeDesignTab.tsx) with a pinned `<SalonToolbarBar>` directly beneath the `Theme & Invite Card` header housing `Active Format`, override count, `Refresh`, `Copy Public Invite Link`, `Preview as Guest`, and `Publish Invite Live`, backed by `useWeddingToolbarLayout` + `WeddingNoticeToast` feedback so questionnaires scroll smoothly underneath the toolbar.
+  - Restructured the split workspace below the toolbar with an explicit `grid-rows-[minmax(0,1fr)]` desktop container (`isSplitDesktop` at `>= 740px` measured via `ResizeObserver`), giving questionnaires independent scroll on the left and a full-height preview pane on the right that shifts natively alongside Pipo AI, WhatsApp Split View, and Guest Issues drawers with zero overlay hovering.
+  - Upgraded [`InviteHeroMobilePreviewFrame.tsx`](web/src/components/weds/planner/InviteHeroMobilePreviewFrame.tsx) with `fitToContainer` `ResizeObserver` scaling and tightened jump-bar spacing in [`RoyalHaveliInteractivePreview.tsx`](web/src/components/weds/planner/RoyalHaveliInteractivePreview.tsx) so the entire Titanium iPhone bezel (top Dynamic Island through bottom Home Indicator) fits top-to-bottom without clipping while preserving inner phone scrolling and interactive jump controls.
+  - Added `mutating?: boolean` support to `WeddingToolbarActionButton` in [`WeddingToolbarPrimitives.tsx`](web/src/components/weds/planner/WeddingToolbarPrimitives.tsx) so primary toolbar publish triggers respect `WeddingReadOnlyGuard`.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --cached --check`: **PASS (`EXIT=0`)**.

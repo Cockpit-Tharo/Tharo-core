@@ -40,7 +40,17 @@ import { CANVA_STARTER_TEMPLATES, CANVA_UPLOAD_MICRO_GUIDE } from '@/weds/lib/ca
 import { ThemeMobilePreviewFrame } from '../themes/ThemeMobilePreviewFrame';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
+import {
+  SalonToolbarBar,
+  SalonToolbarIconButton,
+} from '@/components/salon/shared/SalonToolbarPrimitives';
+import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
+import { WEDDING_SLATE_INPUT_CLASS, pluralize } from './WeddingFormControls';
+import {
+  useWeddingToolbarLayout,
+  WeddingToolbarActionButton,
+} from './WeddingToolbarPrimitives';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { openWeddingPreviewTab } from '@/weds/lib/weddingLifecycle';
 import {
   formatWeddingSideParentsLine,
@@ -204,6 +214,23 @@ export function PlannerThemeDesignTab({
   onPublished,
 }: PlannerThemeDesignTabProps) {
   const [localRefreshing, setLocalRefreshing] = useState(false);
+  const workspaceLayout = useAdaptiveWorkspaceLayout('wedding-os-workspace');
+  const themeToolbar = useWeddingToolbarLayout(workspaceLayout, 900);
+  const splitGridRef = useRef<HTMLDivElement | null>(null);
+  const [isSplitDesktop, setIsSplitDesktop] = useState<boolean>(true);
+
+  useEffect(() => {
+    const el = splitGridRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateSplit = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setIsSplitDesktop(w >= 740);
+    };
+    updateSplit();
+    const obs = new ResizeObserver(updateSplit);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
   const [inviteHeroMode, setInviteHeroMode] = useState<'video' | 'image_carousel' | 'web_theme'>(() => {
     if (wedding.inviteHeroMode === 'video' || wedding.inviteHeroMode === 'image_carousel' || wedding.inviteHeroMode === 'web_theme') {
       return wedding.inviteHeroMode;
@@ -845,22 +872,60 @@ export function PlannerThemeDesignTab({
       : 'Web Theme';
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      <div className="shrink-0 mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="px-2.5 py-1 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-            Active Format: {heroModeLabel}
+    <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+      <WeddingNoticeToast
+        notice={
+          error
+            ? { text: error, tone: 'error' }
+            : feedback
+            ? { text: feedback, tone: 'success' }
+            : null
+        }
+        onDismiss={() => {
+          setFeedback(null);
+          setError(null);
+        }}
+      />
+
+      <SalonToolbarBar
+        workspaceId="wedding-os-workspace"
+        compactThreshold={900}
+        compact={themeToolbar.isCompact}
+        nowrap={themeToolbar.useSingleRow}
+        onWidthChange={themeToolbar.setToolbarWidth}
+        className="shrink-0 mb-3"
+      >
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <span className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap truncate">
+            {!themeToolbar.isCompact && (
+              <span className="text-slate-500 dark:text-zinc-400 font-medium">
+                Active Format:
+              </span>
+            )}
+            <span>{heroModeLabel}</span>
           </span>
           {heroOverridesDraft.length > 0 && (
-            <span className="px-2.5 py-1 rounded-xl bg-teal-500/12 border border-teal-500/25 text-[11px] font-semibold text-teal-800 dark:text-teal-200 tabular-nums">
-              {heroOverridesDraft.length} custom override{heroOverridesDraft.length === 1 ? '' : 's'}
+            <span className="h-8 px-2.5 rounded-xl bg-teal-500/12 border border-teal-500/25 text-[11px] font-semibold text-teal-800 dark:text-teal-200 inline-flex items-center tabular-nums whitespace-nowrap shrink-0">
+              {heroOverridesDraft.length}{' '}
+              {themeToolbar.isCompact
+                ? pluralize(heroOverridesDraft.length, 'override')
+                : `custom ${pluralize(heroOverridesDraft.length, 'override')}`}
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+
+        <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full ml-auto">
           {onRefresh && (
-            <button
-              type="button"
+            <SalonToolbarIconButton
+              icon={
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    isRefreshing || localRefreshing ? 'animate-spin' : ''
+                  }`}
+                />
+              }
+              label="Refresh theme studio"
+              title="Refresh theme studio"
               onClick={async () => {
                 setLocalRefreshing(true);
                 try {
@@ -869,36 +934,37 @@ export function PlannerThemeDesignTab({
                   setLocalRefreshing(false);
                 }
               }}
-              aria-label="Refresh theme studio"
-              data-tahoe-tooltip="Refresh"
-              className="tahoe-touch-target relative h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || localRefreshing ? 'animate-spin' : ''}`} />
-            </button>
+            />
           )}
           {wedding?.subdomainSlug && (
             <>
-              <button
-                type="button"
+              <WeddingToolbarActionButton
+                icon={
+                  copyStatus === 'copied' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                  )
+                }
+                label={
+                  copyStatus === 'copied'
+                    ? 'Link Copied'
+                    : copyStatus === 'error'
+                    ? 'Copy Failed'
+                    : 'Copy Public Invite Link'
+                }
+                tooltip="Copy Public Invite Link"
+                tone={copyStatus === 'copied' ? 'tealSoft' : 'default'}
+                compact={themeToolbar.isCompact}
+                testId="theme-copy-invite-link-btn"
                 onClick={() => void handleCopyPublicInviteLink()}
-                className="tahoe-touch-target relative h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                {copyStatus === 'copied' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>Link Copied</span>
-                  </>
-                ) : copyStatus === 'error' ? (
-                  <span>Copy Failed</span>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Copy Public Invite Link</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
+              />
+              <WeddingToolbarActionButton
+                icon={<ExternalLink className="w-3.5 h-3.5 shrink-0" />}
+                label="Preview as Guest"
+                tooltip="Preview as Guest"
+                compact={themeToolbar.isCompact}
+                testId="theme-preview-guest-btn"
                 onClick={() =>
                   void openWeddingPreviewTab(
                     wedding,
@@ -906,105 +972,115 @@ export function PlannerThemeDesignTab({
                     'guest'
                   )
                 }
-                className="tahoe-touch-target relative h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>Preview as Guest</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
+              />
             </>
           )}
-          <button
-            type="button"
-            data-wedding-mutating="true"
+          <WeddingToolbarActionButton
+            icon={<Send className="w-3.5 h-3.5 shrink-0" />}
+            label={saving ? 'Publishing...' : 'Publish Invite Live'}
+            compactLabel={saving ? 'Saving' : 'Publish'}
+            tooltip={saving ? 'Publishing...' : 'Publish Invite Live'}
+            tone="primary"
+            mutating
             disabled={saving}
+            compact={themeToolbar.isCompact}
+            testId="theme-publish-invite-btn"
             onClick={() => void handlePublish()}
-            className="tahoe-touch-target relative h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>{saving ? 'Publishing...' : 'Publish Invite Live'}</span>
-          </button>
+          />
         </div>
-      </div>
+      </SalonToolbarBar>
 
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-4 lg:pb-2">
-        {wedding?.customInviteMedia?.status === 'host_draft' && (
-          <div className="rounded-2xl border border-teal-500/30 bg-teal-50/80 dark:bg-[#132220] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-teal-950 dark:text-teal-100 space-y-0.5">
-              <p className="font-semibold">Family Host uploaded a custom invite draft</p>
-              <p className="text-teal-800 dark:text-teal-200/80">
-                Review and publish it live when ready, or keep your current invitation active.
-              </p>
-            </div>
-            <button
-              type="button"
-              data-wedding-mutating="true"
-              disabled={publishingHostDraft}
-              onClick={() => void handlePublishHostDraft()}
-              className="tahoe-touch-target relative h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
-            >
-              {publishingHostDraft ? 'Publishing...' : 'Publish Host Draft'}
-            </button>
-          </div>
-        )}
-
-        {pendingHostReq && (
-          <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-[#231d12] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div className="text-xs text-amber-950 dark:text-amber-200 space-y-0.5">
-                <p className="font-semibold">
-                  Host Design Request Pending Approval ({pendingHostReq.requestedByName || 'Family Host'})
-                </p>
-                <p className="text-amber-900/90 dark:text-amber-200/85">
-                  Requested style: <span className="font-semibold">{getThemeCatalogEntry(pendingHostReq.themeKey).name}</span>
-                  {pendingHostReq.sacredCrest ? ` · Crest: "${pendingHostReq.sacredCrest}"` : ''}
-                  {pendingHostReq.note ? ` — "${pendingHostReq.note}"` : ''}
+      <div
+        ref={splitGridRef}
+        data-testid="theme-studio-split-grid"
+        className={
+          isSplitDesktop
+            ? 'flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_clamp(256px,31%,364px)] grid-rows-[minmax(0,1fr)] gap-3 items-stretch overflow-hidden'
+            : 'flex-1 min-h-0 grid grid-cols-1 gap-3 items-start overflow-y-auto scrollbar-none pb-4'
+        }
+      >
+        <div
+          className={
+            isSplitDesktop
+              ? 'min-w-0 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-6 pr-0.5'
+              : 'min-w-0 space-y-3'
+          }
+        >
+          {wedding?.customInviteMedia?.status === 'host_draft' && (
+            <div className="rounded-2xl border border-teal-500/30 bg-teal-50/80 dark:bg-[#132220] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-teal-950 dark:text-teal-100 space-y-0.5">
+                <p className="font-semibold">Family Host uploaded a custom invite draft</p>
+                <p className="text-teal-800 dark:text-teal-200/80">
+                  Review and publish it live when ready, or keep your current invitation active.
                 </p>
               </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  if (pendingHostReq.themeKey) setThemeKey(normalizeThemeKey(pendingHostReq.themeKey));
-                  if (pendingHostReq.sacredCrest !== undefined) setSacredCrest(pendingHostReq.sacredCrest);
-                  if (pendingHostReq.venueSetting) setVenueSetting(pendingHostReq.venueSetting);
-                }}
-                className="tahoe-touch-target relative h-8 px-3 rounded-xl border border-amber-400/70 dark:border-amber-500/35 bg-white dark:bg-[#17181b] text-xs font-semibold text-amber-950 dark:text-white cursor-pointer"
-              >
-                Load in Preview
-              </button>
               <button
                 type="button"
                 data-wedding-mutating="true"
-                disabled={saving || decliningHostReq}
-                onClick={() => void handleDeclineHostRequest()}
-                className="tahoe-touch-target relative h-8 px-3 rounded-xl border border-rose-300/80 dark:border-rose-500/35 bg-white dark:bg-[#231417] text-rose-700 dark:text-rose-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                disabled={publishingHostDraft}
+                onClick={() => void handlePublishHostDraft()}
+                className="tahoe-touch-target relative h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
               >
-                {decliningHostReq ? 'Declining' : 'Decline Request'}
-              </button>
-              <button
-                type="button"
-                data-wedding-mutating="true"
-                disabled={saving || decliningHostReq}
-                onClick={() =>
-                  handlePublish({
-                    themePresetKey: pendingHostReq.themeKey || themeKey,
-                    sacredCrest: pendingHostReq.sacredCrest,
-                    venueSetting: pendingHostReq.venueSetting || venueSetting,
-                    approveHostRequest: true,
-                  })
-                }
-                className="tahoe-touch-target relative h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                Approve &amp; Publish
+                {publishingHostDraft ? 'Publishing...' : 'Publish Host Draft'}
               </button>
             </div>
-          </div>
-        )}
+          )}
 
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_368px] gap-3 items-start">
-          <div className="space-y-3">
+          {pendingHostReq && (
+            <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-[#231d12] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="text-xs text-amber-950 dark:text-amber-200 space-y-0.5">
+                  <p className="font-semibold">
+                    Host Design Request Pending Approval ({pendingHostReq.requestedByName || 'Family Host'})
+                  </p>
+                  <p className="text-amber-900/90 dark:text-amber-200/85">
+                    Requested style: <span className="font-semibold">{getThemeCatalogEntry(pendingHostReq.themeKey).name}</span>
+                    {pendingHostReq.sacredCrest ? ` · Crest: "${pendingHostReq.sacredCrest}"` : ''}
+                    {pendingHostReq.note ? ` — "${pendingHostReq.note}"` : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingHostReq.themeKey) setThemeKey(normalizeThemeKey(pendingHostReq.themeKey));
+                    if (pendingHostReq.sacredCrest !== undefined) setSacredCrest(pendingHostReq.sacredCrest);
+                    if (pendingHostReq.venueSetting) setVenueSetting(pendingHostReq.venueSetting);
+                  }}
+                  className="tahoe-touch-target relative h-8 px-3 rounded-xl border border-amber-400/70 dark:border-amber-500/35 bg-white dark:bg-[#17181b] text-xs font-semibold text-amber-950 dark:text-white cursor-pointer"
+                >
+                  Load in Preview
+                </button>
+                <button
+                  type="button"
+                  data-wedding-mutating="true"
+                  disabled={saving || decliningHostReq}
+                  onClick={() => void handleDeclineHostRequest()}
+                  className="tahoe-touch-target relative h-8 px-3 rounded-xl border border-rose-300/80 dark:border-rose-500/35 bg-white dark:bg-[#231417] text-rose-700 dark:text-rose-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {decliningHostReq ? 'Declining' : 'Decline Request'}
+                </button>
+                <button
+                  type="button"
+                  data-wedding-mutating="true"
+                  disabled={saving || decliningHostReq}
+                  onClick={() =>
+                    handlePublish({
+                      themePresetKey: pendingHostReq.themeKey || themeKey,
+                      sacredCrest: pendingHostReq.sacredCrest,
+                      venueSetting: pendingHostReq.venueSetting || venueSetting,
+                      approveHostRequest: true,
+                    })
+                  }
+                  className="tahoe-touch-target relative h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Approve &amp; Publish
+                </button>
+              </div>
+            </div>
+          )}
             {/* 3-Mode Invite Studio Picker */}
             <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3.5">
               <div>
@@ -2112,41 +2188,19 @@ export function PlannerThemeDesignTab({
                   {error}
                 </p>
               )}
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                {wedding?.subdomainSlug && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void openWeddingPreviewTab(
-                        wedding,
-                        typeof window !== 'undefined' ? window.location.host : '',
-                        'guest'
-                      )
-                    }
-                    className="tahoe-touch-target relative h-9 px-4 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white dark:bg-[#17181b] text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-[#1f2128] transition cursor-pointer"
-                  >
-                    <span>Preview as Guest</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  data-wedding-mutating="true"
-                  disabled={saving}
-                  onClick={() => void handlePublish()}
-                  className="tahoe-touch-target relative h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{saving ? 'Publishing...' : 'Publish Invite Live'}</span>
-                </button>
-              </div>
             </section>
           </div>
 
-          {/* Right Live Mobile Phone Preview Slate Panel */}
-          <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-4 space-y-3 xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] xl:overflow-y-auto scrollbar-none">
-            <div className="space-y-0.5">
+          {/* Right Live Mobile Phone Preview Slate Panel — fills top-to-bottom below toolbar */}
+          <aside
+            data-testid="theme-live-preview-pane"
+            className={
+              isSplitDesktop
+                ? 'min-w-0 h-full min-h-0 flex flex-col rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-3 gap-2 overflow-hidden'
+                : 'min-w-0 flex flex-col rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-3.5 gap-2.5 overflow-hidden'
+            }
+          >
+            <div className="shrink-0 space-y-0.5">
               <h4 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                 <MousePointerClick className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Interactive Live Invite Preview</span>
@@ -2163,6 +2217,7 @@ export function PlannerThemeDesignTab({
               draftSlides={heroSlidesDraft}
               guestGroups={guestGroups}
               inviteTiers={inviteTiersList}
+              fitToContainer={isSplitDesktop}
               renderWebThemePreview={() =>
                 normalizeThemeKey(themeKey) === 'royal_haveli' ||
                 normalizeThemeKey(themeKey) === 'royal_aangan_story' ? (
@@ -2259,7 +2314,6 @@ export function PlannerThemeDesignTab({
               }
             />
           </aside>
-        </div>
       </div>
     </div>
   );
