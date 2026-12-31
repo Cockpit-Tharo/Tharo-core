@@ -2501,3 +2501,18 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 077 — 2026-12-31 — Ultra-Minimal Left Edge Margin & Flush Rail-to-Card Alignment in Theme & Invite Card
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingPlannerHubView.tsx`, `web/src/components/weds/planner/PlannerThemeDesignTab.tsx`, `web/src/components/weds/planner/WeddingSectionScrollRail.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, Zone 1B, `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Reduced the Theme & Invite Card outer left container padding in [`WeddingPlannerHubView.tsx`](web/src/components/weds/planner/WeddingPlannerHubView.tsx) to `md:pl-0.5` (`2px` edge margin) while aligning `<header>` (`md:pl-4` = `16px`) and `<SalonToolbarBar>` (`md:ml-3.5` = `2px + 14px = 16px`) with questionnaire cards (`2px + 12px + 2px = 16px`).
+  - Compacted [`WeddingSectionScrollRail.tsx`](web/src/components/weds/planner/WeddingSectionScrollRail.tsx) to `w-3` (`12px` track, `h-[16px]` tight row pitch) and reduced container gap in [`PlannerThemeDesignTab.tsx`](web/src/components/weds/planner/PlannerThemeDesignTab.tsx) to `gap-0.5` (`2px`) so the dot column hugs the left border tightly with zero wasted gap.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --cached --check`: **PASS (`EXIT=0`)**.

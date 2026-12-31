@@ -1075,7 +1075,7 @@ export function PlannerThemeDesignTab({
         compact={themeToolbar.isCompact}
         nowrap={themeToolbar.useSingleRow}
         onWidthChange={themeToolbar.setToolbarWidth}
-        className="shrink-0 mb-2.5"
+        className="shrink-0 mb-2.5 md:ml-3.5"
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <span className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap truncate">
@@ -1176,7 +1176,7 @@ export function PlannerThemeDesignTab({
         data-testid="theme-studio-split-grid"
         className={
           useFullHeightExternalSlot
-            ? 'flex-1 min-h-0 flex items-stretch gap-1.5 overflow-hidden'
+            ? 'flex-1 min-h-0 flex items-stretch gap-1 overflow-hidden'
             : isSplitDesktop
             ? 'flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_clamp(272px,33%,380px)] grid-rows-[minmax(0,1fr)] gap-3 items-stretch overflow-hidden'
             : 'flex-1 min-h-0 grid grid-cols-1 gap-3 items-start overflow-y-auto scrollbar-none pb-4'
@@ -1185,10 +1185,10 @@ export function PlannerThemeDesignTab({
         <div
           className={
             useFullHeightExternalSlot
-              ? 'flex-1 min-w-0 min-h-0 flex items-stretch gap-1.5 overflow-hidden'
+              ? 'flex-1 min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
               : isSplitDesktop
-              ? 'min-w-0 min-h-0 flex items-stretch gap-1.5 overflow-hidden'
-              : 'min-w-0 flex items-start gap-1.5'
+              ? 'min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
+              : 'min-w-0 flex items-start gap-1'
           }
         >
           <WeddingSectionScrollRail

@@ -220,7 +220,7 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
         onMouseLeave={() => {
           if (!isScrubbing) setHoveredItem(null);
         }}
-        className={`hidden md:flex flex-col items-center justify-center w-4 shrink-0 select-none self-stretch py-1 ${className}`}
+        className={`hidden md:flex flex-col items-center justify-center w-3 shrink-0 select-none self-stretch py-1 ${className}`}
       >
         <div
           ref={listRef}
@@ -290,7 +290,7 @@ export const WeddingSectionScrollRail: React.FC<WeddingSectionScrollRailProps> =
                     jumpTo(last);
                   }
                 }}
-                className="group relative w-4 h-[18px] flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#80ef80] rounded-full"
+                className="group relative w-3 h-[16px] flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#80ef80] rounded-full"
               >
                 <span
                   aria-hidden="true"

@@ -1460,6 +1460,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           className={
             currentSubTab === 'dashboard'
               ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 salon-tahoe-header flex flex-col @[700px]/wedhub:flex-row @[700px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+              : currentSubTab === 'theme_design' && Boolean(activeWedding)
+              ? 'px-3 md:pl-4 md:pr-3 pt-3 pb-0 bg-transparent flex flex-col @[780px]/wedhub:flex-row @[780px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0 overflow-visible'
               : 'px-3 sm:px-5 pt-3 pb-0 bg-transparent flex flex-col @[780px]/wedhub:flex-row @[780px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0 overflow-visible'
           }
         >
@@ -1621,7 +1623,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           <div
             className={
               currentSubTab !== 'dashboard'
-                ? `flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-3 ${
+                ? `flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col ${
+                    currentSubTab === 'theme_design' && Boolean(activeWedding)
+                      ? 'pl-3 md:pl-0.5 pr-3'
+                      : 'px-3 sm:px-5'
+                  } pt-3 ${
                     !standaloneMode ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-4'
                   } space-y-3 lg:space-y-0 scrollbar-none`
                 : `flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 ${
