@@ -1100,7 +1100,7 @@ export function GuestMyInfoSheet({
                           No Preference
                         </button>
                         {mealTagOptions.map((tag) => {
-                          const selected = draft.mealTag.toLowerCase() === tag.toLowerCase();
+                          const selected = (draft.mealTag || '').toLowerCase() === tag.toLowerCase();
                           return (
                             <button
                               key={tag}
@@ -1135,7 +1135,7 @@ export function GuestMyInfoSheet({
                         <div className="flex flex-wrap gap-1.5">
                           {policy.beverageConfig.options.map((opt) => {
                             const selected =
-                              draft.beverageChoice.toLowerCase() === opt.label.toLowerCase();
+                              (draft.beverageChoice || '').toLowerCase() === opt.label.toLowerCase();
                             return (
                               <button
                                 key={opt.key}

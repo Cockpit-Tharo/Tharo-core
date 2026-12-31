@@ -303,6 +303,7 @@ export interface ActiveWeddingBundleValue {
   canEditActiveWedding: boolean;
   reload: () => Promise<void>;
   silentReload: () => Promise<void>;
+  reloadChatTimeline: () => Promise<void>;
   subscribeToWeddingSse: (handler: WeddingSseEventHandler) => () => void;
 }
 
@@ -378,6 +379,33 @@ function useActiveWeddingBundleState(
   const requestSeqRef = useRef(0);
   const sseOpenRef = useRef(false);
   const sseDebounceTimerRef = useRef<number | null>(null);
+  const chatSseDebounceTimerRef = useRef<number | null>(null);
+  const activeWeddingIdRef = useRef<string | null>(null);
+  const lastEventIdRef = useRef<string | null>(null);
+  activeWeddingIdRef.current = wedding?._id ? String(wedding._id) : null;
+
+  const reloadChatTimeline = useCallback(async () => {
+    const wid = activeWeddingIdRef.current;
+    if (!wid || authStoppedRef.current) return;
+    try {
+      const ct = await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wid)}/chats/timeline`);
+      if (activeWeddingIdRef.current !== wid) return;
+      if (ct) {
+        setChatTimeline({
+          outboundMessages: ct.outboundMessages || [],
+          inboundMessages: ct.inboundMessages || [],
+          threadMeta: ct.threadMeta || {},
+        });
+      }
+    } catch (err) {
+      if (isUnauthorizedError(err)) {
+        authStoppedRef.current = true;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('tharo:wedding-auth-required'));
+        }
+      }
+    }
+  }, []);
   const sseSubscribersRef = useRef<Set<WeddingSseEventHandler>>(new Set());
   const inFlightRef = useRef<{ promise: Promise<void>; includesCore: boolean } | null>(null);
   const currentWeddingIdRef = useRef<string | null>(null);
@@ -444,6 +472,7 @@ function useActiveWeddingBundleState(
         if (criticalSucceeded) {
           setCoreDataLoaded(true);
         }
+        setLoading(false);
         return;
       }
     }
@@ -581,7 +610,7 @@ function useActiveWeddingBundleState(
         }
         setLoadFailed(true);
       } finally {
-        if (seq === requestSeqRef.current && !silent) setLoading(false);
+        if (seq === requestSeqRef.current) setLoading(false);
         if (run && inFlightRef.current?.promise === run) {
           inFlightRef.current = null;
         }
@@ -650,6 +679,10 @@ function useActiveWeddingBundleState(
         window.clearTimeout(sseDebounceTimerRef.current);
         sseDebounceTimerRef.current = null;
       }
+      if (chatSseDebounceTimerRef.current !== null) {
+        window.clearTimeout(chatSseDebounceTimerRef.current);
+        chatSseDebounceTimerRef.current = null;
+      }
     };
 
     const scheduleReconnect = () => {
@@ -666,8 +699,11 @@ function useActiveWeddingBundleState(
       if (disposed || authStoppedRef.current) return;
       try {
         const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+        const lastIdQuery = lastEventIdRef.current
+          ? `?lastEventId=${encodeURIComponent(lastEventIdRef.current)}`
+          : '';
         const nextEs = new EventSource(
-          `${sseBase}/api/wedding/planner/weddings/${wid}/events/stream`,
+          `${sseBase}/api/wedding/planner/weddings/${wid}/events/stream${lastIdQuery}`,
           { withCredentials: true }
         );
         es = nextEs;
@@ -680,6 +716,9 @@ function useActiveWeddingBundleState(
           backoffMs = 2000;
           sseOpenRef.current = true;
           setSseConnected(true);
+          if (lastEventIdRef.current) {
+            void reloadChatTimeline();
+          }
         };
 
         nextEs.onerror = () => {
@@ -707,14 +746,19 @@ function useActiveWeddingBundleState(
         };
 
         const dispatchSseEvent = (eventType: string) => (evt: Event) => {
-          let payload: unknown = null;
-          const raw = (evt as MessageEvent)?.data;
+          const msgEvt = evt as MessageEvent;
+          let payload: any = null;
+          const raw = msgEvt?.data;
           if (typeof raw === 'string' && raw) {
             try {
               payload = JSON.parse(raw);
             } catch {
               payload = raw;
             }
+          }
+          const evtId = msgEvt?.lastEventId || payload?.eventId;
+          if (typeof evtId === 'string' && evtId.trim()) {
+            lastEventIdRef.current = evtId.trim();
           }
           sseSubscribersRef.current.forEach((handler) => {
             try {
@@ -723,6 +767,27 @@ function useActiveWeddingBundleState(
               // Isolate subscriber errors
             }
           });
+          const isChatScopedEvent =
+            eventType.startsWith('chat.') || eventType.startsWith('reply.');
+          if (isChatScopedEvent) {
+            window.dispatchEvent(
+              new CustomEvent('tharo:wedding-chat-sse', { detail: { eventType, payload } })
+            );
+            const data = payload?.data || payload || {};
+            const needsFullBundleSync = Boolean(
+              data?.assignedWeddingId || data?.linkedHouseholdId
+            );
+            if (!needsFullBundleSync) {
+              if (chatSseDebounceTimerRef.current !== null) {
+                window.clearTimeout(chatSseDebounceTimerRef.current);
+              }
+              chatSseDebounceTimerRef.current = window.setTimeout(() => {
+                chatSseDebounceTimerRef.current = null;
+                void reloadChatTimeline();
+              }, 280);
+              return;
+            }
+          }
           if (sseDebounceTimerRef.current !== null) {
             window.clearTimeout(sseDebounceTimerRef.current);
           }
@@ -788,6 +853,7 @@ function useActiveWeddingBundleState(
       canEditActiveWedding,
       reload,
       silentReload,
+      reloadChatTimeline,
       subscribeToWeddingSse,
       coreDataLoaded,
       ensureCoreData,
@@ -810,6 +876,7 @@ function useActiveWeddingBundleState(
       canEditActiveWedding,
       reload,
       silentReload,
+      reloadChatTimeline,
       subscribeToWeddingSse,
       coreDataLoaded,
       ensureCoreData,

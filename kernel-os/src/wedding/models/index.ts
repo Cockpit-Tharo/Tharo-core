@@ -38,3 +38,4 @@ export {
   recordWeddingAiUsage,
 } from './WeddingAiUsageLedger';
 export { default as getWeddingGuestIssueModel } from './WeddingGuestIssue';
+export { default as getWeddingChatSnippetModel } from './WeddingChatSnippet';

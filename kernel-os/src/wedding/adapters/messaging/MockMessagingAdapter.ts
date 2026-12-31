@@ -128,7 +128,7 @@ export function parseMetaWebhookEventsZeroAudioDownload(payload: any): ParsedWeb
             : undefined;
           const fromE164 = normalizeToE164(String(msg.from || ''), 'IN') || `+${String(msg.from || '').replace(/[^0-9]/g, '')}`;
           const profileName = val.contacts?.[0]?.profile?.name || msg.profile?.name;
-          let messageType: 'text' | 'audio' | 'image' | 'document' | 'reaction' | 'other' = 'other';
+          let messageType: 'text' | 'audio' | 'image' | 'video' | 'document' | 'reaction' | 'other' = 'other';
           let textBody: string | undefined;
           let isVoiceNote = false;
           let audioMimeType: string | undefined;
@@ -148,10 +148,30 @@ export function parseMetaWebhookEventsZeroAudioDownload(payload: any): ParsedWeb
                 ''
             );
           } else if (msg.type === 'audio') {
-            // STRICT ZERO-AUDIO-DOWNLOAD: We NEVER read or fetch msg.audio.id or Meta CDN media URLs.
             messageType = 'audio';
             isVoiceNote = Boolean(msg.audio?.voice !== false);
             audioMimeType = msg.audio?.mime_type ? String(msg.audio.mime_type) : undefined;
+            if (msg.audio?.id) {
+              mediaMeta = {
+                mediaId: String(msg.audio.id),
+                mimeType: String(msg.audio?.mime_type || 'audio/ogg').trim().toLowerCase(),
+                fileName: 'voice-note.ogg',
+                sha256: msg.audio?.sha256 ? String(msg.audio.sha256) : undefined,
+              };
+            }
+          } else if (msg.type === 'video') {
+            messageType = 'video';
+            const vidMime = String(msg.video?.mime_type || 'video/mp4').trim().toLowerCase();
+            textBody = msg.video?.caption ? String(msg.video.caption) : '[Video Attachment]';
+            if (msg.video?.id) {
+              mediaMeta = {
+                mediaId: String(msg.video.id),
+                mimeType: vidMime,
+                fileName: msg.video?.filename ? String(msg.video.filename) : 'video.mp4',
+                caption: msg.video?.caption ? String(msg.video.caption) : undefined,
+                sha256: msg.video?.sha256 ? String(msg.video.sha256) : undefined,
+              };
+            }
           } else if (msg.type === 'image') {
             messageType = 'image';
             const imgMime = String(msg.image?.mime_type || 'image/jpeg').trim().toLowerCase();

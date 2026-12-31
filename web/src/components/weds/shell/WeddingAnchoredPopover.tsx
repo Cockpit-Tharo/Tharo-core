@@ -100,6 +100,9 @@ export const WeddingAnchoredPopover: React.FC<WeddingAnchoredPopoverProps> = ({
 }) => {
   const popoverRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<ComputedPopoverLayout | null>(null);
+  const [vvHeight, setVvHeight] = useState<number | null>(null);
+  const [vvOffsetBottom, setVvOffsetBottom] = useState<number>(0);
+  const wasOpenRef = useRef(false);
 
   useLayoutEffect(() => {
     if (!open || typeof window === 'undefined') {
@@ -305,6 +308,18 @@ export const WeddingAnchoredPopover: React.FC<WeddingAnchoredPopoverProps> = ({
       }
     };
 
+    const syncVisualViewport = () => {
+      const vv = window.visualViewport;
+      if (!vv) {
+        setVvHeight(null);
+        setVvOffsetBottom(0);
+        return;
+      }
+      setVvHeight(Math.round(vv.height * 0.84));
+      const obscured = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+      setVvOffsetBottom(obscured);
+    };
+
     const handlePointerDown = (e: PointerEvent) => {
       if (!closeOnOutsideClick) return;
       const target = e.target as Node | null;
@@ -315,6 +330,9 @@ export const WeddingAnchoredPopover: React.FC<WeddingAnchoredPopoverProps> = ({
       onClose();
     };
 
+    syncVisualViewport();
+    window.visualViewport?.addEventListener('resize', syncVisualViewport);
+    window.visualViewport?.addEventListener('scroll', syncVisualViewport);
     window.addEventListener('keydown', handleKeyDown, true);
     const frame = window.requestAnimationFrame(() => {
       document.addEventListener('pointerdown', handlePointerDown);
@@ -322,10 +340,23 @@ export const WeddingAnchoredPopover: React.FC<WeddingAnchoredPopoverProps> = ({
 
     return () => {
       window.cancelAnimationFrame(frame);
+      window.visualViewport?.removeEventListener('resize', syncVisualViewport);
+      window.visualViewport?.removeEventListener('scroll', syncVisualViewport);
       window.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('pointerdown', handlePointerDown);
     };
   }, [open, anchorEl, closeOnEscape, closeOnOutsideClick, onClose]);
+
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      if (anchorEl && anchorEl.isConnected && typeof anchorEl.focus === 'function') {
+        anchorEl.focus({ preventScroll: true });
+      }
+    }
+  }, [open, anchorEl]);
 
   if (typeof document === 'undefined') return null;
 
@@ -368,6 +399,14 @@ export const WeddingAnchoredPopover: React.FC<WeddingAnchoredPopoverProps> = ({
                   dragElastic={{ top: 0, bottom: 0.45 }}
                   onDragEnd={handleDragEnd}
                   onClick={(e) => e.stopPropagation()}
+                  style={
+                    vvHeight !== null
+                      ? {
+                          maxHeight: `${vvHeight}px`,
+                          marginBottom: vvOffsetBottom > 0 ? `${vvOffsetBottom}px` : undefined,
+                        }
+                      : undefined
+                  }
                   className={`w-full max-h-[84dvh] flex flex-col rounded-t-[24px] rounded-b-none salon-liquid-glass shadow-2xl overflow-hidden pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] ${className}`}
                 >
                   <div className="flex justify-center pt-2.5 pb-1 shrink-0 cursor-grab active:cursor-grabbing">
