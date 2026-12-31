@@ -120,6 +120,13 @@ export interface GuestTravelCounts {
   detailsMissing: number;
 }
 
+export function formatGuestTravelOriginLabel(origin?: string): string {
+  const clean = String(origin || '').toLowerCase();
+  if (clean === 'local') return 'Native';
+  if (clean === 'nri') return 'NRI';
+  return 'Domestic';
+}
+
 export function formatTravelDateTime(iso: string | Date | null | undefined, timeZone: string): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -483,7 +490,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                         )}
                         <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                           {row.side} · {row.partyCount} {pluralize(row.partyCount, 'guest')}
-                          {row.guestOrigin ? ` · ${row.guestOrigin.toUpperCase()}` : ''}
+                          {row.guestOrigin ? ` · ${formatGuestTravelOriginLabel(row.guestOrigin)}` : ''}
                         </p>
 
                         {/* @container zero-data-loss compact lines */}
@@ -1056,7 +1063,7 @@ export const WeddingGuestTravelInspector: React.FC<WeddingGuestTravelInspectorPr
               <option value="yes">Confirmed · Needs Airport/Station Pickup</option>
               <option value="unknown">Pending · Not Confirmed Yet</option>
               <option value="self_arranged">Declined Pickup · Own Transport</option>
-              <option value="not_needed">Declined Pickup · Local / No Pickup Needed</option>
+              <option value="not_needed">Declined Pickup · Native / No Pickup Needed</option>
             </SalonSelect>
           </label>
 

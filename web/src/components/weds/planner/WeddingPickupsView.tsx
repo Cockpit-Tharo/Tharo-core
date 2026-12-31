@@ -78,6 +78,7 @@ import { WeddingWabaDispatchDrawer } from './WeddingWabaDispatchDrawer';
 import {
   WeddingGuestTravelInspector,
   WeddingGuestTravelPanel,
+  formatGuestTravelOriginLabel,
   type GuestTravelBucketFilter,
   type GuestTravelCounts,
   type GuestTravelManifestRow,
@@ -1483,7 +1484,11 @@ export function WeddingPickupsView({
                     {hh.householdName} ({(hh.members || []).length || 1} pax)
                   </span>
                   <span className="shrink-0 inline-flex items-center gap-1 text-[10px] opacity-85">
-                    {hh.needsPickup === 'yes' ? 'Needs Pickup' : hh.guestOrigin || ''}
+                    {hh.needsPickup === 'yes'
+                      ? 'Needs Pickup'
+                      : hh.guestOrigin
+                      ? formatGuestTravelOriginLabel(hh.guestOrigin)
+                      : ''}
                     {selected && <Check className="w-3.5 h-3.5" />}
                   </span>
                 </button>
@@ -1653,18 +1658,20 @@ export function WeddingPickupsView({
             </SalonFilterDisclosureSection>
 
             <SalonFilterDisclosureSection
-              title="Guest Origin"
+              title="Guest Geography"
               isOpen={travelOriginSectionOpen}
               onToggle={() => setTravelOriginSectionOpen((v) => !v)}
-              summary={travelOriginFilter === 'all' ? 'All' : travelOriginFilter.toUpperCase()}
+              summary={
+                travelOriginFilter === 'all' ? 'All' : formatGuestTravelOriginLabel(travelOriginFilter)
+              }
             >
               <div className="space-y-1">
                 {(
                   [
-                    { value: 'all', label: 'All Origins' },
-                    { value: 'outstation', label: 'Outstation' },
+                    { value: 'all', label: 'All Geographies' },
+                    { value: 'outstation', label: 'Domestic' },
                     { value: 'nri', label: 'NRI / International' },
-                    { value: 'local', label: 'Local' },
+                    { value: 'local', label: 'Native' },
                   ] as const
                 ).map((opt) => (
                   <button
