@@ -2604,3 +2604,16 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
   - `git diff --check -- web/src/components/weds/themes/IPhone18ProFrame.tsx`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 083 — 2026-12-31 — Reorder `Invitation` Navigation (`RSVP & Rules` Above `Design & Preview`)
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Strictly inside `web/src/config/verticals/weddingConfig.tsx`, `web/src/components/weds/planner/WeddingSetupProgressStrip.tsx`, `web/src/components/weds/shell/WeddingCommandSearchModal.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, frozen Zone 1B, `kernel-os/**`, or `.agents/rules/**`.
+- **Changes Delivered:** Placed `RSVP & Rules` (`wedding_setup`) above `Design & Preview` (`theme_design`) across the single source of truth `weddingConfig.tsx` (automatically updating desktop rail, collapsed icon-only rail tooltips, and mobile nav drawer in `WeddingNavRail.tsx`), renumbered `WeddingSetupProgressStrip.tsx` (`1. RSVP & Rules` → `2. Design & Preview` → `3. Host Portal`) with semantic `rsvpRulesDone` / `designPreviewDone` / `hostPortalDone` flags preserving exact completion logic, and aligned `WeddingCommandSearchModal.tsx` (`wed-details` → `wed-theme` → `wed-team-hosts`). All internal route/tab IDs preserved.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.

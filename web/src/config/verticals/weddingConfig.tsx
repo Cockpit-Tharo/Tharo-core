@@ -74,16 +74,16 @@ export const weddingConfig: VerticalConfig = {
       icon: <Car className="w-4 h-4" />,
     },
     {
-      id: 'theme_design',
-      label: 'Design & Preview',
-      sublabel: 'Themes, Media & Live Preview',
-      icon: <MailOpen className="w-4 h-4" />,
-    },
-    {
       id: 'wedding_setup',
       label: 'RSVP & Rules',
       sublabel: 'Function Groups, Food & Privacy',
       icon: <SlidersHorizontal className="w-4 h-4" />,
+    },
+    {
+      id: 'theme_design',
+      label: 'Design & Preview',
+      sublabel: 'Themes, Media & Live Preview',
+      icon: <MailOpen className="w-4 h-4" />,
     },
     {
       id: 'team_hosts',
@@ -106,7 +106,7 @@ export const weddingConfig: VerticalConfig = {
     {
       id: 'wedding_setup_group',
       label: 'Invitation',
-      pageIds: ['theme_design', 'wedding_setup'],
+      pageIds: ['wedding_setup', 'theme_design'],
     },
     {
       id: 'wedding_portals_group',
