@@ -718,5 +718,8 @@
   "sub_pickup_travel_schedule_xlsx": "Full arrival/departure flights, times & headcounts",
   "cta_driver_dispatch_sheet_csv": "Driver Dispatch Sheet (.csv)",
   "sub_driver_dispatch_sheet_csv": "Vehicles, chauffeurs, plates & assigned families",
-  "msg_pickup_schedule_downloaded": "Downloaded Pickup & Travel Schedule (.xlsx)"
+  "msg_pickup_schedule_downloaded": "Downloaded Pickup & Travel Schedule (.xlsx)",
+  "label_hospitality_desk_widget": "Hospitality Desk",
+  "sub_hospitality_desk_portal": "Live hotel check-in portal",
+  "cta_open_desk": "Open Desk"
 }

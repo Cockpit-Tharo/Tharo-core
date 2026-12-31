@@ -408,6 +408,16 @@ export function WeddingRoomsView({
     'wedding-os-workspace'
   );
 
+  const stackHeaderRightControls =
+    filterController.isPipoOpen ||
+    filterController.isRightDocked ||
+    drawerMode !== null ||
+    filterController.canvasWidth < 980;
+
+  useEffect(() => {
+    setDeskMenuAnchorEl(null);
+  }, [stackHeaderRightControls]);
+
   useSalonGridZoomGesture({
     containerRef: listContainerRef,
     isGrid: viewMode === 'grid',
@@ -1429,6 +1439,9 @@ export function WeddingRoomsView({
   const deskStatusBadgeClass = `inline-flex items-center justify-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold border whitespace-nowrap shrink-0 leading-tight ${
     WEDDING_STATUS_TONE_CLASSES[activeDeskUrl ? 'emerald' : 'neutral']
   }`;
+  const deskMiniBadgeClass = `inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold border whitespace-nowrap shrink-0 leading-none ${
+    WEDDING_STATUS_TONE_CLASSES[activeDeskUrl ? 'emerald' : 'neutral']
+  }`;
   const deskWhatsAppHref = activeDeskUrl
     ? `https://wa.me/?text=${encodeURIComponent(
         `Namaste! Here is the live Hospitality Desk Check-In link${
@@ -1438,6 +1451,98 @@ export function WeddingRoomsView({
         }`
       )}`
     : '';
+
+  const deskHeaderMiniWidget = (
+    <div
+      data-testid="rooms-hospitality-desk-widget"
+      className="w-[188px] max-w-full rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/[0.11] shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:shadow-none px-2.5 py-2 flex flex-col justify-between gap-1 shrink-0"
+    >
+      <div className="flex items-center justify-between gap-1.5 min-w-0">
+        <div className="inline-flex items-center gap-1 min-w-0">
+          <Building2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+          <span className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
+            {t('label_hospitality_desk_widget')}
+          </span>
+        </div>
+        <span className={deskMiniBadgeClass}>
+          {activeDeskUrl ? t('label_link_on') : t('label_link_off')}
+        </span>
+      </div>
+
+      <p
+        className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 truncate leading-tight"
+        title={resolvedDeskHotel || t('sub_hospitality_desk_portal')}
+      >
+        {resolvedDeskHotel || t('sub_hospitality_desk_portal')}
+      </p>
+
+      <div className="flex items-stretch h-[26px] rounded-lg bg-slate-900/[0.04] dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/[0.09] overflow-hidden shrink-0">
+        {activeDeskUrl ? (
+          <a
+            href={activeDeskUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setDeskMenuAnchorEl(null)}
+            data-testid="rooms-hospitality-desk-open-btn"
+            data-tahoe-tooltip={t('cta_open_hospitality_desk')}
+            className="flex-1 min-w-0 px-2 rounded-l-lg inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+          >
+            <span className="truncate">{t('cta_open_desk')}</span>
+            <ExternalLink className="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0" />
+          </a>
+        ) : (
+          <button
+            type="button"
+            data-tahoe-popover-child={isDeskPopoverOpen ? 'true' : undefined}
+            onClick={() => {
+              const trigger = deskChevronRef.current;
+              if (!trigger) return;
+              setSheetsMenuAnchorEl(null);
+              setDeskMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+            }}
+            data-testid="rooms-hospitality-desk-open-btn"
+            data-tahoe-tooltip={t('msg_hospitality_desk_disabled_hint')}
+            className="flex-1 min-w-0 px-2 rounded-l-lg inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+          >
+            <span className="truncate">{t('cta_open_desk')}</span>
+            <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
+          </button>
+        )}
+        <div
+          aria-hidden="true"
+          className="w-px self-stretch bg-slate-200/80 dark:bg-white/[0.10] shrink-0"
+        />
+        <button
+          ref={stackHeaderRightControls ? undefined : deskChevronRef}
+          type="button"
+          disabled={busy}
+          aria-haspopup="menu"
+          aria-expanded={isDeskPopoverOpen}
+          aria-controls={isDeskPopoverOpen ? 'rooms-hospitality-desk-popover-menu' : undefined}
+          aria-label={t('tooltip_hospitality_desk_actions')}
+          data-tahoe-tooltip={t('tooltip_hospitality_desk_actions')}
+          data-testid="rooms-hospitality-desk-chevron-btn"
+          onClick={() => {
+            const trigger = deskChevronRef.current;
+            if (!trigger) return;
+            setSheetsMenuAnchorEl(null);
+            setDeskMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+          }}
+          className={`w-7 rounded-r-lg inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
+            isDeskPopoverOpen
+              ? 'bg-slate-900/[0.08] dark:bg-white/[0.12] text-slate-950 dark:text-white'
+              : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white'
+          }`}
+        >
+          <ChevronDown
+            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+              isDeskPopoverOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+      </div>
+    </div>
+  );
 
   const deskHeaderSplitPill = (
     <div
@@ -1482,7 +1587,7 @@ export function WeddingRoomsView({
         className="w-px self-stretch bg-slate-200/85 dark:bg-white/[0.10] shrink-0"
       />
       <button
-        ref={deskChevronRef}
+        ref={stackHeaderRightControls ? deskChevronRef : undefined}
         type="button"
         disabled={busy}
         aria-haspopup="menu"
@@ -1512,12 +1617,6 @@ export function WeddingRoomsView({
     </div>
   );
 
-  const stackHeaderRightControls =
-    filterController.isPipoOpen ||
-    filterController.isRightDocked ||
-    drawerMode !== null ||
-    filterController.canvasWidth < 980;
-
   const headerWidgetContent = (
     <div
       data-testid="rooms-header-right-controls"
@@ -1525,13 +1624,13 @@ export function WeddingRoomsView({
       className={
         stackHeaderRightControls
           ? 'flex flex-col items-start @[780px]/wedhub:items-end gap-2 max-w-full'
-          : 'flex flex-wrap items-center justify-end gap-2.5 max-w-full'
+          : 'flex flex-row items-stretch justify-end gap-2.5 max-w-full'
       }
     >
-      <div className={stackHeaderRightControls ? 'order-2 max-w-full' : 'order-1 max-w-full'}>
-        {deskHeaderSplitPill}
+      <div className={stackHeaderRightControls ? 'order-2 max-w-full' : 'order-1 flex max-w-full'}>
+        {stackHeaderRightControls ? deskHeaderSplitPill : deskHeaderMiniWidget}
       </div>
-      <div className={stackHeaderRightControls ? 'order-1 max-w-full' : 'order-2 max-w-full'}>
+      <div className={stackHeaderRightControls ? 'order-1 max-w-full' : 'order-2 flex items-center max-w-full'}>
         <WeddingHeaderSummaryWidget
           sectionKey="rooms"
           portalTarget={undefined}

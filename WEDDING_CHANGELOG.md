@@ -2377,3 +2377,18 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 069 — 2026-12-31 — Compact Hospitality Desk Bento Mini-Widget on Full Desktop (`Rooms & Keys`)
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingRoomsView.tsx`, `web/src/weds/locales/{en,hi}.json`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, Zone 1B, `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Replaced the overly wide single-row `Open Hospitality Desk Link` pill on full desktop (`!stackHeaderRightControls`) with a compact **`188px` Bento Mini-Widget** (`data-testid="rooms-hospitality-desk-widget"`) that stretches vertically to match the adjacent `Rooms` summary widget height (`items-stretch`), showing the dotless `Link On` / `Link Off` curved badge, active hotel/portal subtitle, and compact `Open Desk ↗ | ▾` action bar.
+  - Preserved the compact `Open Hospitality Desk Link ↗ | ▾` split pill below the widget whenever stacked under right drawers (`Pipo`, `WhatsApp`, `Issues`, or Rooms inspector) or narrow viewports, plus symmetric `en.json` ↔ `hi.json` locale keys (`722 / 722`).
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
+  - `en.json` ↔ `hi.json` parity: **722 / 722 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.

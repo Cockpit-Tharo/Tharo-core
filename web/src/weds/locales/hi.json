@@ -718,5 +718,8 @@
   "sub_pickup_travel_schedule_xlsx": "संपूर्ण आगमन/प्रस्थान फ़्लाइट, समय व सदस्य संख्या",
   "cta_driver_dispatch_sheet_csv": "ड्राइवर डिस्पैच शीट (.csv)",
   "sub_driver_dispatch_sheet_csv": "वाहन, ड्राइवर, नंबर प्लेट व आवंटित परिवार",
-  "msg_pickup_schedule_downloaded": "पिकअप व यात्रा शेड्यूल (.xlsx) डाउनलोड हो गया"
+  "msg_pickup_schedule_downloaded": "पिकअप व यात्रा शेड्यूल (.xlsx) डाउनलोड हो गया",
+  "label_hospitality_desk_widget": "हॉस्पिटैलिटी डेस्क",
+  "sub_hospitality_desk_portal": "लाइव होटल चेक-इन पोर्टल",
+  "cta_open_desk": "डेस्क खोलें"
 }
