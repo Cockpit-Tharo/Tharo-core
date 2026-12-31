@@ -2532,3 +2532,19 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 079 — 2026-12-31 — Scroll Rail Light/Dark Polarity (`#1d1c1a` Light / `#80ef80` Dark) & Faint Circle Borders Across Theme, Configure & Host Portal
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingSectionScrollRail.tsx` and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, Zone 1B, `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Updated [`WeddingSectionScrollRail.tsx`](web/src/components/weds/planner/WeddingSectionScrollRail.tsx) across `Theme & Invite Card`, `Configure`, and `Host Portal` with theme-aware contrast polarity:
+    - **Light Mode:** `#1d1c1a` hover pill with white text and `border-black/30`; `#1d1c1a` active/hovered dot with dark border/ring (`border-[#1d1c1a]` + `ring-[#1d1c1a]/25`), and faint `border-slate-900/20` rims + `w-px` vertical spine line (`bg-slate-900/[0.08]`) on resting circles.
+    - **Dark Mode:** `#80ef80` green hover pill + active/hovered dot highlighted with crisp white borders (`dark:border-white/85` / `dark:border-white/90` + `dark:ring-white/30`), plus subtle `dark:border-white/25` rims + `dark:bg-white/[0.12]` spine line on resting circles.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --cached --check`: **PASS (`EXIT=0`)**.
