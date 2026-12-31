@@ -1681,26 +1681,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                       Sync failed
                     </span>
                   )}
-                  {currentSubTab === 'wedding_setup' && activeWedding && (
-                    <button
-                      type="button"
-                      onClick={() => navigateSubTab('theme_design')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border border-slate-200/85 dark:border-white/15 bg-white/80 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200 hover:border-teal-500/45 hover:text-teal-700 dark:hover:text-teal-300 transition cursor-pointer shrink-0"
-                    >
-                      <span>Design &amp; Preview</span>
-                      <span aria-hidden="true">→</span>
-                    </button>
-                  )}
-                  {currentSubTab === 'theme_design' && activeWedding && (
-                    <button
-                      type="button"
-                      onClick={() => navigateSubTab('wedding_setup')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border border-slate-200/85 dark:border-white/15 bg-white/80 dark:bg-[#17181b] text-slate-700 dark:text-zinc-200 hover:border-teal-500/45 hover:text-teal-700 dark:hover:text-teal-300 transition cursor-pointer shrink-0"
-                    >
-                      <span>RSVP &amp; Rules</span>
-                      <span aria-hidden="true">→</span>
-                    </button>
-                  )}
                 </div>
                 <p
                   className={`${weddingBodyFont.className} hidden sm:block ${

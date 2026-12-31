@@ -14,9 +14,9 @@ import {
   Heart,
   ImagePlus,
   Layers,
+  LayoutTemplate,
   MapPin,
   MousePointerClick,
-  Palette,
   RefreshCw,
   Save,
   Send,
@@ -1329,7 +1329,7 @@ export function PlannerThemeDesignTab({
                     key: 'web_theme' as const,
                     title: 'Interactive Web Theme',
                     desc: 'Live illustrated story with custom names, crest, colors & music.',
-                    icon: Palette,
+                    icon: LayoutTemplate,
                   },
                 ].map((opt) => {
                   const Icon = opt.icon;
@@ -1871,7 +1871,7 @@ export function PlannerThemeDesignTab({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Palette className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    <LayoutTemplate className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                     Starter Interactive Web Themes
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">

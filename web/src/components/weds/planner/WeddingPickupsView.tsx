@@ -29,6 +29,7 @@ import { buildWeddingHref } from '@/weds/lib/routing';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
 } from './WeddingToolbarPrimitives';
@@ -50,7 +51,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -234,10 +234,10 @@ export function WeddingPickupsView({
   const [driverFilter, setDriverFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
   const [sortBy, setSortBy] = useState<'time' | 'label' | 'stops'>('time');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [statusSectionOpen, setStatusSectionOpen] = useState(false);
-  const [vehicleSectionOpen, setVehicleSectionOpen] = useState(false);
-  const [driverSectionOpen, setDriverSectionOpen] = useState(false);
-  const [sortSectionOpen, setSortSectionOpen] = useState(false);
+  const [statusSectionOpen, setStatusSectionOpen] = useState(true);
+  const [vehicleSectionOpen, setVehicleSectionOpen] = useState(true);
+  const [driverSectionOpen, setDriverSectionOpen] = useState(true);
+  const [sortSectionOpen, setSortSectionOpen] = useState(true);
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [queueBucketTab, setQueueBucketTab] = useState<'ready' | 'pending'>('ready');
   const [currentPage, setCurrentPage] = useState(1);
@@ -302,7 +302,7 @@ export function WeddingPickupsView({
   const [quickAssignHhId, setQuickAssignHhId] = useState('');
 
   const isInspectorOpen = inspectorMode !== null;
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'wedding-pickups-filters-v24',
     false,
     isInspectorOpen,

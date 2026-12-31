@@ -2570,3 +2570,19 @@
   - `kernel-os` targeted suites: `testPhase1StreamlinedBackend.ts`, `testPhase82WeddingAutomate.ts`, and `stressTestWeddingBackend.ts` (**PASS**, `EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --check` & `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 081 — 2026-12-31 — Default-Closed Filter Drawers with Expanded Sub-Sections, Remove Header Traverse Buttons & Update Invitation Icons
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** `develop` push to `origin` & `personal`
+- **Isolation:** Strictly inside `web/src/components/weds/planner/**`, `web/src/config/verticals/weddingConfig.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, Zone 1B, or `.agents/rules/**`.
+- **Changes Delivered:**
+  - **Default-Closed Outer Filter Drawers & Expanded Inner Sub-Sections:** Added [`useWeddingFilterController`](web/src/components/weds/planner/WeddingToolbarPrimitives.tsx) so all Wedding filter drawers start closed (`false`) by default in full-screen desktop, overlay, and mobile viewports (without auto-opening from stale `localStorage`), and defaulted all inner `SalonFilterDisclosureSection` / `SalonFilterSortSection` booleans to `true` across [`PlannerHouseholdsTab.tsx`](web/src/components/weds/planner/PlannerHouseholdsTab.tsx), [`WeddingRoomsView.tsx`](web/src/components/weds/planner/WeddingRoomsView.tsx), [`WeddingPickupsView.tsx`](web/src/components/weds/planner/WeddingPickupsView.tsx), [`WeddingCeremoniesView.tsx`](web/src/components/weds/planner/WeddingCeremoniesView.tsx), [`WeddingContactsView.tsx`](web/src/components/weds/planner/WeddingContactsView.tsx), [`WeddingBroadcastView.tsx`](web/src/components/weds/planner/WeddingBroadcastView.tsx), [`WeddingAutomateView.tsx`](web/src/components/weds/planner/WeddingAutomateView.tsx), [`WeddingPortfolioView.tsx`](web/src/components/weds/planner/WeddingPortfolioView.tsx), and [`WeddingTopBarViews.tsx`](web/src/components/weds/planner/WeddingTopBarViews.tsx).
+  - **Invitation Traverse Buttons & Icon Cleanup:** Removed the redundant header `Design & Preview ->` / `RSVP & Rules ->` cross-link buttons from [`WeddingPlannerHubView.tsx`](web/src/components/weds/planner/WeddingPlannerHubView.tsx), and replaced painter `Palette` icons with `MailOpen` (`Design & Preview` in [`weddingConfig.tsx`](web/src/config/verticals/weddingConfig.tsx) & [`WeddingSetupProgressStrip.tsx`](web/src/components/weds/planner/WeddingSetupProgressStrip.tsx)) and `LayoutTemplate` (`Interactive Web Theme` & `Starter Interactive Web Themes` in [`PlannerThemeDesignTab.tsx`](web/src/components/weds/planner/PlannerThemeDesignTab.tsx)).
+- **Verification Results (Observed 2026-12-31):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`).
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working, `--staged`, & `--range origin/develop..HEAD`): **PASS (`EXIT=0`)**.
+  - `git diff --check origin/develop..HEAD`: **PASS (`EXIT=0`)**.

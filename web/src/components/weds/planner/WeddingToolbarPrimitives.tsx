@@ -1,8 +1,115 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useToolbarCompact } from '@/components/shared/ToolbarCompactContext';
+import type { SalonWorkspaceMode } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  FLOATING_INSPECTOR_OPENED_EVENT,
+  useAdaptiveWorkspaceLayout,
+  type WorkspaceId,
+} from '@/hooks/useAdaptiveWorkspaceLayout';
+
+/**
+ * Isolated filter-rail controller for Wedding OS views:
+ * - Every filter drawer starts closed (`false`) by default across full-screen desktop,
+ *   narrow overlay, and mobile viewports (never auto-opening from stale `localStorage`).
+ * - Syncs with Pipo AI, right split drawers, and workspace width via `useAdaptiveWorkspaceLayout`.
+ */
+export function useWeddingFilterController(
+  storageKey: string,
+  _defaultOpen: boolean = false,
+  isRightInspectorOpen: boolean = false,
+  workspaceId: WorkspaceId = 'wedding-os-workspace'
+) {
+  const [isDockedOpen, setIsDockedOpen] = useState<boolean>(false);
+  const [isOverlayOpen, setIsOverlayOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !storageKey) return;
+    try {
+      window.localStorage.removeItem(`${storageKey}_v2`);
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [storageKey]);
+
+  const layout = useAdaptiveWorkspaceLayout(workspaceId, {
+    isRightInspectorOpen,
+    isLeftFilterDockedOpen: isDockedOpen,
+  });
+  const mode: SalonWorkspaceMode = layout.leftFilterMode;
+  const canvasWidth = layout.workspaceWidth;
+  const prevModeRef = useRef<SalonWorkspaceMode>(mode);
+
+  useEffect(() => {
+    if (prevModeRef.current !== mode && mode === 'docked') {
+      const rafId = window.requestAnimationFrame(() => setIsOverlayOpen(false));
+      prevModeRef.current = mode;
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    prevModeRef.current = mode;
+    return undefined;
+  }, [mode]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleFloatingInspectorOpened = (e: Event) => {
+      const detail = (e as CustomEvent<{ workspaceId?: string }>).detail;
+      if (detail?.workspaceId === workspaceId && !layout.canOverlaysCoexist) {
+        setIsOverlayOpen(false);
+      }
+    };
+    window.addEventListener(FLOATING_INSPECTOR_OPENED_EVENT, handleFloatingInspectorOpened);
+    return () => {
+      window.removeEventListener(FLOATING_INSPECTOR_OPENED_EVENT, handleFloatingInspectorOpened);
+    };
+  }, [layout.canOverlaysCoexist, workspaceId]);
+
+  const toggleDocked = useCallback(() => {
+    setIsDockedOpen((prev) => !prev);
+  }, []);
+
+  const closeOverlay = useCallback(() => setIsOverlayOpen(false), []);
+
+  const toggleFilters = useCallback(() => {
+    if (mode === 'docked') {
+      toggleDocked();
+    } else {
+      setIsOverlayOpen((prev) => !prev);
+    }
+  }, [mode, toggleDocked]);
+
+  const isInlineDocked = mode === 'docked' && isDockedOpen;
+  const isFilterVisible = mode === 'docked' ? isDockedOpen : isOverlayOpen;
+  const isToolbarCompact = layout.isToolbarCompact;
+  const isPipoOpen = layout.isPipoOpen;
+  const isDualDrawerSearchInToolbar = !isPipoOpen && isFilterVisible && isRightInspectorOpen;
+  const isPipoWithOverlayDrawers = isPipoOpen && (isFilterVisible || isRightInspectorOpen);
+  const isSearchCompact = Boolean(isPipoWithOverlayDrawers || canvasWidth < 680);
+  const showToolbarSearch = true;
+  const showDrawerSearch = false;
+
+  return {
+    mode,
+    canvasWidth,
+    isDockedOpen,
+    isInlineDocked,
+    isOverlayOpen,
+    isFilterVisible,
+    isToolbarCompact,
+    isPipoOpen,
+    isRightDocked: layout.isRightDocked,
+    rightInspectorMode: layout.rightInspectorMode,
+    isDualDrawerSearchInToolbar,
+    isPipoWithOverlayDrawers,
+    isSearchCompact,
+    showToolbarSearch,
+    showDrawerSearch,
+    toggleFilters,
+    closeOverlay,
+  };
+}
 
 /**
  * Collapses `[List | Grid]` view switcher into the `...` overflow button only

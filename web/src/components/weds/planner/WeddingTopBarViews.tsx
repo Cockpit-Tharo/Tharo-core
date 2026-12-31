@@ -55,6 +55,7 @@ import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover'
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import {
+  useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
 } from './WeddingToolbarPrimitives';
@@ -78,7 +79,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -191,7 +191,7 @@ export function WeddingTemplatesView({
 
   const [catOpen, setCatOpen] = useState(true);
   const [langOpen, setLangOpen] = useState(true);
-  const [statusOpen, setStatusOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(true);
   const [sortOpen, setSortOpen] = useState(true);
 
   const [selectedTemplate, setSelectedTemplate] = useState<WeddingTemplateItem | null>(null);
@@ -214,7 +214,7 @@ export function WeddingTemplatesView({
   } | null>(null);
 
   const inspectorOpen = !isCreateOpen && Boolean(selectedTemplate);
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_templates_filters_open',
     false,
     inspectorOpen,
@@ -1518,7 +1518,7 @@ export function WeddingConnectorsView({
   const [viewMode, setViewMode] = useState<'grid' | 'table' | 'atlas'>('grid');
   const [activePanel, setActivePanel] = useState<ConnectorPanelKey>(null);
   const [catSectionOpen, setCatSectionOpen] = useState(true);
-  const connectorFilterController = useSalonFilterController(
+  const connectorFilterController = useWeddingFilterController(
     'tharo_wedding_connectors_filters_open',
     false,
     activePanel !== null,

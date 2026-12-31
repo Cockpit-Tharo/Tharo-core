@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
 import { readWeddingFunctionGroupsClient } from '@/weds/lib/functionGroups';
-import { useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
+import { useWeddingFilterController, useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   paginateSalonItems,
@@ -50,7 +50,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -253,10 +252,10 @@ export function WeddingCeremoniesView({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
-  const [phaseOpen, setPhaseOpen] = useState(false);
-  const [stateOpen, setStateOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(true);
+  const [phaseOpen, setPhaseOpen] = useState(true);
+  const [stateOpen, setStateOpen] = useState(true);
+  const [sortOpen, setSortOpen] = useState(true);
   const [highlightedCeremonyId, triggerCeremonyPulse] = useSalonAtlasReturnPulse();
 
   // Inline live control states
@@ -978,7 +977,7 @@ export function WeddingCeremoniesView({
     }
   };
 
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_ceremonies_filters_open',
     false,
     drawerMode !== null,

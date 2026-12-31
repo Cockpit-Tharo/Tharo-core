@@ -35,6 +35,7 @@ import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
 } from './WeddingToolbarPrimitives';
@@ -56,7 +57,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -195,13 +195,13 @@ export function WeddingRoomsView({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
-  const [statusOpen, setStatusOpen] = useState(false);
-  const [hotelOpen, setHotelOpen] = useState(false);
-  const [wingOpen, setWingOpen] = useState(false);
-  const [unitTypeOpen, setUnitTypeOpen] = useState(false);
-  const [hamperOpen, setHamperOpen] = useState(false);
-  const [specialOpen, setSpecialOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(true);
+  const [hotelOpen, setHotelOpen] = useState(true);
+  const [wingOpen, setWingOpen] = useState(true);
+  const [unitTypeOpen, setUnitTypeOpen] = useState(true);
+  const [hamperOpen, setHamperOpen] = useState(true);
+  const [specialOpen, setSpecialOpen] = useState(true);
+  const [sortOpen, setSortOpen] = useState(true);
   const [highlightedRoomId, triggerRoomPulse] = useSalonAtlasReturnPulse();
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -405,7 +405,7 @@ export function WeddingRoomsView({
     });
   }, [rooms, debouncedSearch, hotelFilter, wingFilter, unitTypeFilter, hamperFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, sortBy, sortDir, householdById]);
 
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_rooms_filters_open',
     false,
     drawerMode !== null,

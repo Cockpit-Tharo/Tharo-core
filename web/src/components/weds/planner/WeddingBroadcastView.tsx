@@ -35,6 +35,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { WeddingSplitInspector } from './WeddingSplitInspector';
 import {
   WeddingToolbarSplitPrimaryButton,
+  useWeddingFilterController,
   useWeddingToolbarLayout,
 } from './WeddingToolbarPrimitives';
 import {
@@ -52,7 +53,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -185,7 +185,7 @@ export function WeddingBroadcastView({
   // Filter Drawer disclosure
   const [typeSectionOpen, setTypeSectionOpen] = useState(true);
   const [audienceSectionOpen, setAudienceSectionOpen] = useState(true);
-  const [sortSectionOpen, setSortSectionOpen] = useState(false);
+  const [sortSectionOpen, setSortSectionOpen] = useState(true);
 
   // Studio Composer State
   const [campaignTitle, setCampaignTitle] = useState('Ceremony & Hospitality Update');
@@ -307,7 +307,7 @@ export function WeddingBroadcastView({
 
   const inspectorOpen = viewMode === 'pipeline' && Boolean(selectedPipelineItem);
 
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_broadcast_filters_open',
     false,
     inspectorOpen,

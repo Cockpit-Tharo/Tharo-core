@@ -27,6 +27,7 @@ import {
 import { formatOriginLabel } from '../shared/consumerHelpers';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
 } from './WeddingToolbarPrimitives';
@@ -46,7 +47,6 @@ import {
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -113,11 +113,11 @@ export function WeddingContactsView({
   const [subTagFilter, setSubTagFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'az' | 'newest'>('az');
   const [statusOpen, setStatusOpen] = useState(true);
-  const [sideOpen, setSideOpen] = useState(false);
-  const [originOpen, setOriginOpen] = useState(false);
+  const [sideOpen, setSideOpen] = useState(true);
+  const [originOpen, setOriginOpen] = useState(true);
   const [sourceOpen, setSourceOpen] = useState(true);
-  const [tagOpen, setTagOpen] = useState(false);
-  const [subTagOpen, setSubTagOpen] = useState(false);
+  const [tagOpen, setTagOpen] = useState(true);
+  const [subTagOpen, setSubTagOpen] = useState(true);
   const [sortOpen, setSortOpen] = useState(true);
   const [highlightedContactId, triggerContactPulse] = useSalonAtlasReturnPulse();
 
@@ -250,7 +250,7 @@ export function WeddingContactsView({
     isAlreadyInActiveWedding,
   ]);
 
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_contacts_filters_open',
     false,
     drawerMode !== null,

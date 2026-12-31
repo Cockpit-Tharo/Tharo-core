@@ -26,7 +26,7 @@ import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import { useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
+import { useWeddingFilterController, useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
 import { SalonViewActionButton } from '@/components/salon/shared/SalonInspectorPrimitives';
 import {
   SalonAdaptiveFilterDrawer,
@@ -37,7 +37,6 @@ import {
   SalonToolbarIconButton,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import { useActiveWeddingBundle } from './weddingTopBarShared';
 import { readWeddingFunctionGroupsClient } from '@/weds/lib/functionGroups';
@@ -193,7 +192,7 @@ export function WeddingAutomateView({
   );
 
   const isInspectorOpen = inspectorMode !== null;
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_automate_filters_v2',
     false,
     isInspectorOpen,

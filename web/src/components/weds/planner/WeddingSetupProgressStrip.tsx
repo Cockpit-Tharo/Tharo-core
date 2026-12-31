@@ -7,7 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   Circle,
-  Palette,
+  MailOpen,
   SlidersHorizontal,
   UserCheck,
   X,
@@ -67,7 +67,7 @@ export function WeddingSetupProgressStrip({
       hint: step1Done ? 'Invite card & theme ready' : 'Choose invite theme, video or image deck',
       done: step1Done,
       targetTab: 'theme_design',
-      Icon: Palette,
+      Icon: MailOpen,
     },
     {
       id: 'configure',

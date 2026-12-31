@@ -44,6 +44,7 @@ import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
   WeddingToolbarSplitPrimaryButton,
@@ -68,7 +69,6 @@ import {
   SalonToolbarOverflowMenu,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
-  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
   SalonAtlasFilterSection,
@@ -206,13 +206,13 @@ export function PlannerHouseholdsTab({
   const identityDirtyRef = useRef(false);
   const lastSelectedIdRef = useRef<string | null>(null);
 
-  // Disclosure sections inside Left Filter Drawer (progressive disclosure: default closed)
-  const [sideOpen, setSideOpen] = useState(false);
-  const [originOpen, setOriginOpen] = useState(false);
-  const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(false);
-  const [functionGroupOpen, setFunctionGroupOpen] = useState(false);
-  const [subTagOpen, setSubTagOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
+  // Disclosure sections inside Left Filter Drawer (all expanded by default)
+  const [sideOpen, setSideOpen] = useState(true);
+  const [originOpen, setOriginOpen] = useState(true);
+  const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(true);
+  const [functionGroupOpen, setFunctionGroupOpen] = useState(true);
+  const [subTagOpen, setSubTagOpen] = useState(true);
+  const [sortOpen, setSortOpen] = useState(true);
 
   // Walk-in / +1 form state
   const [walkInMode, setWalkInMode] = useState<'new_walk_in' | 'add_plus_one'>('new_walk_in');
@@ -1176,7 +1176,7 @@ export function PlannerHouseholdsTab({
     }
   };
 
-  const filterController = useSalonFilterController(
+  const filterController = useWeddingFilterController(
     'tharo_wedding_households_filters_open',
     false,
     inspectorOpen,

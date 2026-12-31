@@ -4,7 +4,7 @@ import {
   Sparkles,
   CalendarDays,
   Users,
-  Palette,
+  MailOpen,
   BedDouble,
   Car,
   SlidersHorizontal,
@@ -77,7 +77,7 @@ export const weddingConfig: VerticalConfig = {
       id: 'theme_design',
       label: 'Design & Preview',
       sublabel: 'Themes, Media & Live Preview',
-      icon: <Palette className="w-4 h-4" />,
+      icon: <MailOpen className="w-4 h-4" />,
     },
     {
       id: 'wedding_setup',
