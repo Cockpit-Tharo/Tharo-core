@@ -392,7 +392,7 @@ export function IPhone18ProFrame({
         <svg
           aria-hidden="true"
           viewBox={`0 0 ${geom.w} ${geom.h}`}
-          className="pointer-events-none absolute inset-0 w-full h-full z-0 [filter:drop-shadow(0_18px_28px_rgba(15,23,42,0.22))_drop-shadow(0_4px_10px_rgba(15,23,42,0.12))] dark:[filter:drop-shadow(0_22px_36px_rgba(0,0,0,0.62))_drop-shadow(0_6px_14px_rgba(0,0,0,0.42))]"
+          className="pointer-events-none absolute inset-0 w-full h-full z-0 [filter:drop-shadow(0_0_22px_rgba(15,23,42,0.21))_drop-shadow(0_3px_12px_rgba(15,23,42,0.16))] dark:[filter:drop-shadow(0_0_27px_rgba(0,0,0,0.76))_drop-shadow(0_3px_14px_rgba(0,0,0,0.56))]"
         >
           <defs>
             {/* Outer Aluminum Body Clip (strictly constrains band strokes & antenna lines) */}

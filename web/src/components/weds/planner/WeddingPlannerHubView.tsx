@@ -1536,7 +1536,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         currentSubTab === 'team_hosts')
   );
   const isThemeRightSplitActive =
-    currentSubTab === 'theme_design' &&
+    (currentSubTab === 'theme_design' || currentSubTab === 'team_hosts') &&
     Boolean(activeWedding) &&
     isDesktopViewport &&
     wedHubWidth >= 840;
@@ -2026,6 +2026,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   host={host}
                   isSetupReadOnly={isSetupReadOnly}
                   isRefreshing={refreshing}
+                  rightPreviewSlot={themeRightPreviewSlot}
+                  isFullHeightRightSlot={isThemeRightSplitActive}
                   onRequestLeadControl={() => setEditReqModalOpen(true)}
                   onRefresh={async () => {
                     await loadPortfolio();
@@ -2212,11 +2214,18 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         </div>
         </div>
 
-        {currentSubTab === 'theme_design' && Boolean(activeWedding) && isThemeRightSplitActive && (
+        {(currentSubTab === 'theme_design' || currentSubTab === 'team_hosts') &&
+          Boolean(activeWedding) &&
+          isThemeRightSplitActive && (
           <div
+            key={`right-preview-slot-${currentSubTab}`}
             ref={setThemeRightPreviewSlot}
-            data-testid="theme-right-preview-slot"
-            className="w-[clamp(304px,34%,432px)] shrink-0 h-full min-h-0 flex flex-col p-2.5 sm:p-3 pl-0 overflow-hidden"
+            data-testid={
+              currentSubTab === 'team_hosts'
+                ? 'host-right-preview-slot'
+                : 'theme-right-preview-slot'
+            }
+            className="w-[clamp(304px,34%,432px)] shrink-0 h-full min-h-0 flex flex-col p-3.5 sm:p-4 pl-2.5 overflow-visible"
           />
         )}
 

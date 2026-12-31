@@ -2634,3 +2634,22 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 085 — 2026-12-31 — Locked Frosted Pixel Glass Preview Stage, Live Host Portal iPhone Preview, Monotonic Stack Order & Click-Only Sync
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Strictly inside Wedding OS (`kernel-os/src/wedding/routes/hostRoutes.ts`, `web/src/app/weds/[slug]/host/page.tsx`, `web/src/components/weds/**`, `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`) or `.agents/rules/**`.
+- **Changes Delivered:**
+  - **Reference Spec Saved:** Added `web/src/components/weds/PREVIEW_STAGE_DESIGN_SPEC.md` capturing exact frosted pixel glass CSS tokens, `IPhone18ProFrame` Figma `6204:9` geometry, 3D shadow hierarchy, anti-clipping layout rules, click-only sync, and cross-OS adaptation checklist.
+  - **Frosted Squared-Pixel Canvas (`WeddingPreviewCanvasGlass.module.css`):** Layered the `.salon-tahoe-canvas` `160x160` `3x3` pixel SVG on transparent `::before` with subtle per-pixel relief behind a `blur(1.1px)` frosted glass glaze (`::after`) in Light (`#f3f6f9`, `0.24–0.36`) and Neutral Obsidian Dark (`#0e0f13`, `0.22–0.38`), with `@supports not` and `prefers-reduced-transparency` / `prefers-contrast: more` fallbacks. Applied to both `Design & Preview` and `Host Portal` preview panes.
+  - **Balanced 3D Shadow Hierarchy (Unclipped All 4 Sides):** Centered & calibrated `IPhone18ProFrame.tsx` drop shadow (`22px/0.21` + `3px/12px/0.16` light; `27px/0.76` + `3px/14px/0.56` dark) above the lighter elevated canvas shadow, reserved `28px` breathing room + `overflow-visible py-3.5 px-3` inside `InviteHeroMobilePreviewFrame.tsx` and `HostPortalMobilePreviewFrame.tsx`, and set `overflow-visible p-3.5 sm:p-4 pl-2.5` on `theme-right-preview-slot` in `WeddingPlannerHubView.tsx`.
+  - **Live Host Portal iPhone Preview:** Added `HostPortalMobilePreviewFrame.tsx` with live planner `?previewSide` wiring in `hostRoutes.ts`, `web/src/app/weds/[slug]/host/page.tsx`, `HostCelebrationView.tsx`, `WeddingHostPortalTab.tsx`, and `WeddingPlannerHubView.tsx`.
+  - **Unified Phone Layout, Monotonic Stack Order & Click-Only Sync:** Removed the `Doors | Welcome | Story | Events | Shehnai | Finale` jump bar from `RoyalHaveliInteractivePreview.tsx` so Web Theme matches Video & PDF Deck dimensions 1:1; reordered all 12 `PlannerThemeDesignTab.tsx` editor stacks and `THEME_QUESTIONNAIRE_SECTIONS` monotonically (`doors -> welcome -> story -> events -> audio -> etiquette`); wired click-only preview scrolling (rail dots, section cards, specific ceremony cards via `offsetTop` + `scrollTo`, zero passive scroll-spy jitter); and enabled `WeddingSectionScrollRail` unconditionally on full desktop in both `WeddingHostPortalTab.tsx` and `WeddingInviteConfigPanel.tsx`.
+- **Verification Results (Observed 2026-12-31):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`).
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --check` & `git diff --cached --check`: **PASS (`EXIT=0`)**.

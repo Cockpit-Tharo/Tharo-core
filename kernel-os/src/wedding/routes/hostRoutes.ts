@@ -187,10 +187,17 @@ function getHostSideIsolationContext(
   req: Request,
   wedding: { hostSideIsolation?: boolean; hostSideIsolationEnabled?: boolean }
 ) {
+  const previewSideRaw =
+    req.weddingUser?.role === 'planner' && typeof req.query?.previewSide === 'string'
+      ? req.query.previewSide.trim().toLowerCase()
+      : '';
   const viewerHostSide: 'bride' | 'groom' | 'both' =
     req.weddingUser?.role === 'host' &&
     (req.weddingUser.hostSide === 'bride' || req.weddingUser.hostSide === 'groom')
       ? req.weddingUser.hostSide
+      : req.weddingUser?.role === 'planner' &&
+        (previewSideRaw === 'bride' || previewSideRaw === 'groom')
+      ? previewSideRaw
       : 'both';
   const isolateSide =
     Boolean(wedding.hostSideIsolation || wedding.hostSideIsolationEnabled) &&

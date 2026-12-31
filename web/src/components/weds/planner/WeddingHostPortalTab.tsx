@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CalendarDays,
   Check,
@@ -12,6 +13,7 @@ import {
   LayoutDashboard,
   Loader2,
   MessageCircle,
+  MousePointerClick,
   Pencil,
   Phone,
   Plus,
@@ -27,19 +29,29 @@ import {
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl, copyTextSafe } from '@/weds/lib/routing';
 import { openWeddingPreviewTab } from '@/weds/lib/weddingLifecycle';
+import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import {
+  SalonToolbarBar,
+  SalonToolbarIconButton,
+} from '@/components/salon/shared/SalonToolbarPrimitives';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
+import {
+  useWeddingToolbarLayout,
+  WeddingToolbarActionButton,
+} from './WeddingToolbarPrimitives';
 import {
   WEDDING_SLATE_INPUT_CLASS,
   WeddingTahoeToggle,
 } from './WeddingFormControls';
 import {
   WeddingSectionScrollRail,
-  useConditionalSectionScrollRail,
   useSectionHighlightPulse,
   type WeddingScrollRailSection,
 } from './WeddingSectionScrollRail';
+import { HostPortalMobilePreviewFrame } from './HostPortalMobilePreviewFrame';
+import previewGlassStyles from './WeddingPreviewCanvasGlass.module.css';
 
 const HOST_PORTAL_SECTIONS: WeddingScrollRailSection[] = [
   { id: 'host-sec-authorized', indexLabel: '01', title: 'Authorized Family Hosts', tier: 'major' },
@@ -206,6 +218,8 @@ export interface WeddingHostPortalTabProps {
   host: string;
   isSetupReadOnly: boolean;
   isRefreshing?: boolean;
+  rightPreviewSlot?: HTMLDivElement | null;
+  isFullHeightRightSlot?: boolean;
   onRequestLeadControl?: () => Promise<void> | void;
   onRefresh: () => Promise<void> | void;
 }
@@ -215,10 +229,31 @@ export function WeddingHostPortalTab({
   host,
   isSetupReadOnly,
   isRefreshing = false,
+  rightPreviewSlot = null,
+  isFullHeightRightSlot = false,
   onRequestLeadControl,
   onRefresh,
 }: WeddingHostPortalTabProps) {
   const [localRefreshing, setLocalRefreshing] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
+  const workspaceLayout = useAdaptiveWorkspaceLayout('wedding-os-workspace');
+  const hostToolbar = useWeddingToolbarLayout(workspaceLayout, 700);
+  const splitGridRef = useRef<HTMLDivElement | null>(null);
+  const [isSplitDesktop, setIsSplitDesktop] = useState<boolean>(true);
+  const useFullHeightExternalSlot = Boolean(isFullHeightRightSlot && rightPreviewSlot);
+
+  useEffect(() => {
+    const el = splitGridRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateSplit = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setIsSplitDesktop(w >= 740);
+    };
+    updateSplit();
+    const obs = new ResizeObserver(updateSplit);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [useFullHeightExternalSlot]);
   const weddingId = String(wedding?._id || '');
   const hostPortalUrl = wedding?.subdomainSlug
     ? buildWeddingAbsoluteUrl(String(wedding.subdomainSlug), 'host')
@@ -372,6 +407,7 @@ export function WeddingHostPortalTab({
       });
       notify(successMsg);
       await onRefresh();
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       setter(prevVal);
       notify(err?.message || 'Unable to update host portal setting.', 'error');
@@ -391,6 +427,7 @@ export function WeddingHostPortalTab({
       setSavedVisibilityJson(JSON.stringify(visibilityPerms));
       notify('Saved Host Portal visibility settings.');
       await onRefresh();
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Could not save visibility toggles.', 'error');
     } finally {
@@ -423,6 +460,7 @@ export function WeddingHostPortalTab({
       setShowAddHost(false);
       notify('Family Host authorized.');
       await Promise.all([loadHosts(), onRefresh()]);
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Unable to authorize host.', 'error');
     } finally {
@@ -450,6 +488,7 @@ export function WeddingHostPortalTab({
       setEditingHostId(null);
       notify('Host details updated.');
       await Promise.all([loadHosts(), onRefresh()]);
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Unable to update host.', 'error');
     } finally {
@@ -468,6 +507,7 @@ export function WeddingHostPortalTab({
       setRevokeTarget(null);
       notify('Host access revoked.');
       await Promise.all([loadHosts(), onRefresh()]);
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Unable to revoke host access.', 'error');
     } finally {
@@ -568,6 +608,7 @@ export function WeddingHostPortalTab({
       setDirectoryDirty(false);
       notify('Saved Host Support Directory.');
       await onRefresh();
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Unable to save Host Support Directory.', 'error');
     } finally {
@@ -578,94 +619,167 @@ export function WeddingHostPortalTab({
   const sideBadgeLabel = (side?: string) =>
     side === 'bride' ? 'Bride Side' : side === 'groom' ? 'Groom Side' : 'Both Sides';
 
-  const { shouldShowRail } = useConditionalSectionScrollRail(
-    hostScrollRef,
-    'wedding-os-workspace',
-    `${hosts.length}:${directoryEntries.length}:${showAddHost}:${isSetupReadOnly}`
-  );
-
   const highlightCard = (sectionId: string) =>
     pulsedId === sectionId
       ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-[#172322]'
       : '';
 
+  const enabledTabsCount = [
+    true,
+    visibilityPerms.showGuestsTab,
+    visibilityPerms.showSupportTab,
+    visibilityPerms.showSojournArrivals || visibilityPerms.showSojournRooms,
+    visibilityPerms.showEventsTab,
+  ].filter(Boolean).length;
+
+  const isSplitInlineDesktop = !useFullHeightExternalSlot && isSplitDesktop;
+  const railSections = useMemo(
+    () =>
+      useFullHeightExternalSlot || isSplitDesktop
+        ? HOST_PORTAL_SECTIONS
+        : [
+            ...HOST_PORTAL_SECTIONS,
+            {
+              id: 'host-sec-preview',
+              indexLabel: '08',
+              title: 'Live Preview',
+              tier: 'major' as const,
+            },
+          ],
+    [useFullHeightExternalSlot, isSplitDesktop]
+  );
+
+  const renderHostPreviewPanel = () => (
+    <aside
+      data-testid="host-live-preview-pane"
+      className={`${previewGlassStyles.previewCanvasGlass} ${
+        useFullHeightExternalSlot || isSplitDesktop
+          ? 'min-w-0 h-full min-h-0 flex flex-col rounded-2xl p-2.5 sm:p-3 gap-1.5 overflow-hidden'
+          : 'min-w-0 flex flex-col rounded-2xl p-3 gap-2 overflow-hidden'
+      }`}
+    >
+      <HostPortalMobilePreviewFrame
+        weddingId={weddingId}
+        slug={String(wedding?.subdomainSlug || '')}
+        host={host}
+        hostPortalEnabled={hostPortalEnabled}
+        hostSideIsolation={hostSideIsolation}
+        hidePendingGuestNames={hidePendingGuestNames}
+        visibilityPerms={visibilityPerms}
+        directoryEntries={directoryEntries}
+        syncVersion={syncVersion}
+        fitToContainer={useFullHeightExternalSlot || isSplitDesktop}
+        maxScale={useFullHeightExternalSlot ? 1.18 : 1.04}
+        inlineHeaderTitle={
+          <h4 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 whitespace-nowrap">
+            <MousePointerClick className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+            <span>Live Preview</span>
+          </h4>
+        }
+      />
+    </aside>
+  );
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Pinned Top Action Bar */}
-      <div
-        className={`shrink-0 mb-2.5 rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2.5 ${
-          shouldShowRail ? 'ml-3.5' : 'ml-3.5 sm:ml-4'
-        }`}
+      {useFullHeightExternalSlot && rightPreviewSlot
+        ? createPortal(renderHostPreviewPanel(), rightPreviewSlot)
+        : null}
+
+      {/* Pinned Unified Left Toolbar (mirrors Design & Preview) */}
+      <SalonToolbarBar
+        workspaceId="wedding-os-workspace"
+        compactThreshold={700}
+        compact={hostToolbar.isCompact}
+        nowrap={hostToolbar.useSingleRow}
+        onWidthChange={hostToolbar.setToolbarWidth}
+        className="shrink-0 mb-2.5 ml-3.5"
       >
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-            <span>Family Host Portal</span>
-          </h2>
-          <p className="hidden sm:block text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Authorize family hosts, control which view-only tabs appear, and publish key support contacts.
-          </p>
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <span className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap truncate">
+            <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+            <span>{hostPortalEnabled ? `${enabledTabsCount}/5 Host Tabs` : 'Portal Paused'}</span>
+          </span>
+          <span className="h-8 px-2 rounded-xl bg-teal-500/12 border border-teal-500/25 text-[11px] font-semibold text-teal-800 dark:text-teal-200 inline-flex items-center tabular-nums whitespace-nowrap shrink-0">
+            {hosts.length} {hosts.length === 1 ? 'host' : 'hosts'}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
+        <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full ml-auto">
+          <SalonToolbarIconButton
+            icon={
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${
+                  isRefreshing || localRefreshing || loading ? 'animate-spin' : ''
+                }`}
+              />
+            }
+            label="Refresh host portal data"
+            title="Refresh host portal data"
             onClick={async () => {
               setLocalRefreshing(true);
               try {
                 await Promise.all([loadHosts(), Promise.resolve(onRefresh())]);
+                setSyncVersion((v) => v + 1);
               } finally {
                 setLocalRefreshing(false);
               }
             }}
-            aria-label="Refresh host portal data"
-            data-tahoe-tooltip="Refresh"
-            className="tahoe-touch-target h-9 w-9 rounded-xl salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || localRefreshing || loading ? 'animate-spin' : ''}`} />
-          </button>
-          <button
-            type="button"
+          />
+          <WeddingToolbarActionButton
+            icon={
+              copiedPortal ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+              )
+            }
+            label={copiedPortal ? 'Copied' : 'Copy Host Link'}
+            tooltip="Copy Host Link"
+            tone={copiedPortal ? 'tealSoft' : 'default'}
             disabled={!hostPortalUrl}
+            compact={hostToolbar.isCompact}
             onClick={() => void handleCopyPortalLink()}
-            className="tahoe-touch-target h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            {copiedPortal ? (
-              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <Copy className="w-3.5 h-3.5" />
-            )}
-            <span>{copiedPortal ? 'Copied' : 'Copy Host Link'}</span>
-          </button>
-
-          <button
-            type="button"
+          />
+          <WeddingToolbarActionButton
+            icon={<ExternalLink className="w-3.5 h-3.5 shrink-0" />}
+            label="Preview as Host"
+            tooltip="Preview as Host"
+            tone="primary"
             disabled={!wedding?.subdomainSlug}
+            compact={hostToolbar.isCompact}
             onClick={() => void openWeddingPreviewTab(wedding, host, 'host')}
-            className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Preview as Host</span>
-          </button>
+          />
         </div>
-      </div>
+      </SalonToolbarBar>
 
-      <div className="flex-1 min-h-0 flex items-stretch gap-0.5 overflow-hidden">
-        {shouldShowRail && (
+      <div
+        ref={splitGridRef}
+        data-testid="host-portal-split-grid"
+        className={
+          isSplitInlineDesktop
+            ? 'flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_clamp(272px,33%,380px)] grid-rows-[minmax(0,1fr)] gap-3 items-stretch overflow-hidden'
+            : 'flex-1 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
+        }
+      >
+        <div
+          className={
+            isSplitInlineDesktop
+              ? 'min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
+              : 'flex-1 min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
+          }
+        >
           <WeddingSectionScrollRail
-            sections={HOST_PORTAL_SECTIONS}
+            sections={railSections}
             scrollContainerRef={hostScrollRef}
             externalActiveId={pulsedId}
             onJumpToSection={pulseSection}
           />
-        )}
-        <div
-          ref={hostScrollRef}
-          data-testid="host-portal-scroll-pane"
-          className={`flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-4 ${
-            shouldShowRail ? '' : 'pl-3.5 sm:pl-4'
-          }`}
-        >
+          <div
+            ref={hostScrollRef}
+            data-testid="host-portal-scroll-pane"
+            className="flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-4 pr-0.5"
+          >
       {isSetupReadOnly && (
         <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
@@ -1250,7 +1364,15 @@ export function WeddingHostPortalTab({
           </div>
         )}
       </section>
+
+            {!useFullHeightExternalSlot && !isSplitDesktop && (
+              <div id="host-sec-preview" className="pt-1">
+                {renderHostPreviewPanel()}
+              </div>
+            )}
+          </div>
         </div>
+        {isSplitInlineDesktop ? renderHostPreviewPanel() : null}
       </div>
 
       <TahoeConfirmPopover

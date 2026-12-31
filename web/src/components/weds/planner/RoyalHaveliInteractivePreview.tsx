@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Calendar,
   Camera,
@@ -65,21 +65,44 @@ interface RoyalHaveliInteractivePreviewProps {
   ceremonies: PreviewCeremonyDraft[];
   selectedCeremonyId?: string | null;
   activeSection?: RoyalHaveliEditorSectionId | null;
+  /** Monotonic click-only scroll trigger emitted by the side rail, section cards, or ceremony picks */
+  scrollRequest?: {
+    sectionId: string;
+    ceremonyId?: string;
+    seq: number;
+  } | null;
   onSelectSection: (sectionId: RoyalHaveliEditorSectionId, ceremonyId?: string) => void;
 }
 
-const JUMP_PILLS: Array<{
-  id: string;
-  label: string;
-  editorSection: RoyalHaveliEditorSectionId;
-}> = [
-  { id: 'prev-doors', label: 'Doors', editorSection: 'rh-editor-couple' },
-  { id: 'prev-welcome', label: 'Welcome', editorSection: 'rh-editor-couple' },
-  { id: 'prev-story', label: 'Story', editorSection: 'rh-editor-story-copy' },
-  { id: 'prev-events', label: 'Events', editorSection: 'rh-editor-ceremonies' },
-  { id: 'prev-shehnai', label: 'Shehnai', editorSection: 'rh-editor-story-copy' },
-  { id: 'prev-finale', label: 'Finale', editorSection: 'rh-editor-etiquette' },
-];
+const SECTION_TO_PREVIEW_DOM_ID: Record<string, string> = {
+  'theme-sec-format': 'prev-doors',
+  'theme-sec-overrides': 'prev-doors',
+  'rh-editor-couple': 'prev-welcome',
+  'rh-editor-story-copy': 'prev-story',
+  'rh-editor-ceremonies': 'prev-events',
+  'theme-sec-tone': 'prev-welcome',
+  'theme-sec-themes': 'prev-doors',
+  'theme-sec-artwork': 'prev-welcome',
+  'theme-sec-couple-story': 'prev-story',
+  'rh-editor-studio': 'prev-audio',
+  'rh-editor-etiquette': 'prev-etiquette',
+  'theme-sec-destination': 'prev-welcome',
+};
+
+function getRelativeOffsetTop(el: HTMLElement, container: HTMLElement): number {
+  let top = 0;
+  let cur: HTMLElement | null = el;
+  while (cur && cur !== container) {
+    top += cur.offsetTop;
+    cur = cur.offsetParent as HTMLElement | null;
+  }
+  if (cur !== container) {
+    const elRect = el.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    return elRect.top - containerRect.top + container.scrollTop;
+  }
+  return top;
+}
 
 function formatCompactDateTime(startIso?: string): { date: string; time: string } {
   if (!startIso) return { date: 'Date TBA', time: 'Time TBA' };
@@ -120,10 +143,38 @@ export function RoyalHaveliInteractivePreview({
   ceremonies,
   selectedCeremonyId,
   activeSection,
+  scrollRequest,
   onSelectSection,
 }: RoyalHaveliInteractivePreviewProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const [doorsOpenPreview, setDoorsOpenPreview] = useState(false);
+
+  // Sync phone viewport smoothly only on explicit clicks (side rail dots, left-pane section cards,
+  // or ceremony picks). Uses relative offsetTop + scrollTo (never scrollIntoView) so CSS transform
+  // scaling never scrolls the outer page.
+  useEffect(() => {
+    if (!scrollRequest?.sectionId) return;
+    const scroller = scrollContainerRef.current;
+    if (!scroller) return;
+
+    const ceremonyDomId = scrollRequest.ceremonyId
+      ? `prev-cer-${scrollRequest.ceremonyId}`
+      : null;
+    const fallbackDomId = SECTION_TO_PREVIEW_DOM_ID[scrollRequest.sectionId];
+    const targetDomId =
+      ceremonyDomId && scroller.querySelector(`#${CSS.escape(ceremonyDomId)}`)
+        ? ceremonyDomId
+        : fallbackDomId;
+    if (!targetDomId) return;
+
+    const node = scroller.querySelector(`#${CSS.escape(targetDomId)}`) as HTMLElement | null;
+    if (!node) return;
+
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const top = Math.max(0, getRelativeOffsetTop(node, scroller) - 6);
+    scroller.scrollTo({ top, behavior: reduced ? 'auto' : 'smooth' });
+  }, [scrollRequest?.seq, scrollRequest?.sectionId, scrollRequest?.ceremonyId]);
 
   const p1 = partner1.trim() || 'Aarav';
   const p2 = partner2.trim() || 'Diya';
@@ -160,15 +211,6 @@ export function RoyalHaveliInteractivePreview({
   const shehnaiBody = (etiquette.shehnaiPreludeBody?.trim() || SHEHNAI_PRELUDE.body(p1, p2))
     .replace(/\{partner1\}/g, p1)
     .replace(/\{partner2\}/g, p2);
-
-  const scrollToPreviewBlock = (domId: string, sectionId: RoyalHaveliEditorSectionId) => {
-    const scroller = scrollContainerRef.current;
-    const node = scroller?.querySelector(`#${domId}`) as HTMLElement | null;
-    if (scroller && node) {
-      node.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    onSelectSection(sectionId);
-  };
 
   const renderSectionFrame = (
     domId: string,
@@ -215,43 +257,20 @@ export function RoyalHaveliInteractivePreview({
   };
 
   return (
-    <div className="space-y-1.5">
-      {/* Mini Chapter Jump Bar — kept single-row to give the live phone maximum vertical height */}
-      <div className="flex flex-nowrap items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
-        {JUMP_PILLS.map((pill) => (
-          <button
-            key={pill.id}
-            type="button"
-            onClick={() => scrollToPreviewBlock(pill.id, pill.editorSection)}
-            className="px-1.5 py-0.5 rounded-md bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 hover:border-teal-500/60 hover:text-teal-700 dark:hover:text-teal-300 cursor-pointer transition whitespace-nowrap shrink-0"
-          >
-            {pill.label}
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => setDoorsOpenPreview((v) => !v)}
-          className="ml-auto px-1.5 py-0.5 rounded-md bg-[#8B1E24]/10 text-[#8B1E24] dark:text-amber-300 text-[10px] font-semibold cursor-pointer hover:bg-[#8B1E24]/15 transition whitespace-nowrap shrink-0"
-        >
-          {doorsOpenPreview ? 'Show Doors' : 'Open Doors'}
-        </button>
-      </div>
-
-      <IPhone18ProFrame
-        maxWidthClass="max-w-[330px]"
-        statusTone="dark"
-        screenClassName="h-[590px] bg-[#FAF6EE] text-[#2E1402]"
+    <IPhone18ProFrame
+      maxWidthClass="max-w-[294px]"
+      statusTone="dark"
+      screenClassName="h-[600px] bg-[#FAF6EE] text-[#2E1402]"
+    >
+      <div
+        ref={scrollContainerRef}
+        className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none bg-[#FAF6EE] px-2.5 py-2 space-y-3"
       >
-        <div
-          ref={scrollContainerRef}
-          className="relative flex-1 min-h-0 overflow-y-auto scrollbar-none bg-[#FAF6EE] px-2.5 py-2 space-y-3"
-        >
-          {/* BEAT 0 — Haveli Entrance Doors */}
-          {!doorsOpenPreview &&
-            renderSectionFrame(
-              'prev-doors',
-              'rh-editor-couple',
-              'Edit Door Crest',
+        {/* BEAT 0 — Haveli Entrance Doors */}
+        {renderSectionFrame(
+          'prev-doors',
+          'rh-editor-couple',
+          'Edit Door Crest',
               <div className="relative h-[220px] rounded-2xl overflow-hidden bg-[#1D120D]">
                 <img
                   src={ROYAL_HAVELI_ASSETS.posters.aanganMobile}
@@ -730,6 +749,5 @@ export function RoyalHaveliInteractivePreview({
           </div>
         </div>
       </IPhone18ProFrame>
-    </div>
   );
 }

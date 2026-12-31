@@ -35,7 +35,6 @@ import {
 } from './PlannerRsvpQuestionsEditor';
 import {
   WeddingSectionScrollRail,
-  useConditionalSectionScrollRail,
   useSectionHighlightPulse,
   type WeddingScrollRailSection,
 } from './WeddingSectionScrollRail';
@@ -816,12 +815,6 @@ export function WeddingInviteConfigPanel({
     ];
   }, [activeTab, tiers]);
 
-  const { shouldShowRail } = useConditionalSectionScrollRail(
-    configScrollRef,
-    'wedding-os-workspace',
-    `${activeTab}:${tiers.length}:${beverageEnabled}:${extraHelpdeskRows.length}:${rsvpConfig?.questions?.length || 0}`
-  );
-
   const highlightCard = (sectionId: string) =>
     pulsedId === sectionId
       ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-[#172322]'
@@ -832,9 +825,7 @@ export function WeddingInviteConfigPanel({
       {/* Pinned 3-Tab Segmented Bar + Primary Save */}
       <div
         ref={configBarRef}
-        className={`shrink-0 mb-2.5 salon-tahoe-grid-card rounded-2xl p-2 flex items-center justify-between gap-2 min-w-0 ${
-          shouldShowRail ? 'ml-3.5' : 'ml-3.5 sm:ml-4'
-        }`}
+        className="shrink-0 mb-2.5 ml-3.5 salon-tahoe-grid-card rounded-2xl p-2 flex items-center justify-between gap-2 min-w-0"
       >
         <div className="min-w-0 shrink-0">
           <SalonSegmentedControl
@@ -899,20 +890,16 @@ export function WeddingInviteConfigPanel({
       </div>
 
       <div className="flex-1 min-h-0 flex items-stretch gap-0.5 overflow-hidden">
-        {shouldShowRail && (
-          <WeddingSectionScrollRail
-            sections={configureSections}
-            scrollContainerRef={configScrollRef}
-            externalActiveId={pulsedId}
-            onJumpToSection={pulseSection}
-          />
-        )}
+        <WeddingSectionScrollRail
+          sections={configureSections}
+          scrollContainerRef={configScrollRef}
+          externalActiveId={pulsedId}
+          onJumpToSection={pulseSection}
+        />
         <div
           ref={configScrollRef}
           data-testid="configure-scroll-pane"
-          className={`flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-3 ${
-            shouldShowRail ? '' : 'pl-3.5 sm:pl-4'
-          }`}
+          className="flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-3"
         >
       <fieldset disabled={isReadOnly} className="space-y-3 min-w-0">
         {activeTab === 'rsvp_meals' && (

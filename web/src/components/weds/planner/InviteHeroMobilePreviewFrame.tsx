@@ -116,14 +116,15 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
     if (!stageEl || !contentEl) return;
 
     const recompute = () => {
-      const stageW = stageEl.clientWidth;
-      const stageH = stageEl.clientHeight;
+      // Reserve comfortable even breathing room on all 4 sides so the phone's 3D shadow never clips.
+      const availW = Math.max(120, stageEl.clientWidth - 28);
+      const availH = Math.max(120, stageEl.clientHeight - 28);
       const natW = contentEl.offsetWidth || 294;
       const natH = contentEl.offsetHeight || 628;
       if (natW <= 0 || natH <= 0) return;
 
-      const scaleX = stageW > 0 ? stageW / natW : 1;
-      const scaleY = fitToContainer && stageH > 0 ? stageH / natH : 1;
+      const scaleX = availW > 0 ? availW / natW : 1;
+      const scaleY = fitToContainer && availH > 0 ? availH / natH : 1;
       const upperScale = fitToContainer ? Math.max(1, maxScale) : 1;
       const nextScale = Math.max(0.45, Math.min(upperScale, scaleX, scaleY));
       const nextWidth = Math.max(1, Math.floor(natW * nextScale));
@@ -329,8 +330,8 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
         data-testid="invite-preview-phone-stage"
         className={
           fitToContainer
-            ? 'flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden'
-            : 'w-full flex items-start justify-center overflow-hidden'
+            ? 'flex-1 min-h-0 w-full flex items-center justify-center overflow-visible py-3.5 px-3'
+            : 'w-full flex items-start justify-center overflow-visible py-4 px-3'
         }
       >
         <div
