@@ -36,15 +36,8 @@ export function WeddingSetupProgressStrip({
     return null;
   }
 
-  const step1Done = Boolean(
-    wedding.themeConfirmedByHost ||
-      wedding.customCoverBannerUrl ||
-      wedding.customInviteMedia?.status === 'published' ||
-      wedding.inviteHeroVideo?.storageKey ||
-      (Array.isArray(wedding.inviteHeroSlides) && wedding.inviteHeroSlides.length > 0)
-  );
   const parentSides = getWeddingParentSides(wedding);
-  const step2Done = Boolean(
+  const rsvpRulesDone = Boolean(
     (parentSides.brideDisplay || parentSides.groomDisplay) &&
       wedding.venueCity &&
       ceremoniesCount > 0 &&
@@ -53,7 +46,14 @@ export function WeddingSetupProgressStrip({
         wedding.privacyContactEmail ||
         wedding.privacyContactPhoneE164)
   );
-  const step3Done = Boolean(
+  const designPreviewDone = Boolean(
+    wedding.themeConfirmedByHost ||
+      wedding.customCoverBannerUrl ||
+      wedding.customInviteMedia?.status === 'published' ||
+      wedding.inviteHeroVideo?.storageKey ||
+      (Array.isArray(wedding.inviteHeroSlides) && wedding.inviteHeroSlides.length > 0)
+  );
+  const hostPortalDone = Boolean(
     wedding.leadPartnerName ||
       wedding.leadPartnerUserId ||
       (Array.isArray(wedding.hostSupportDirectory) && wedding.hostSupportDirectory.length > 0)
@@ -61,29 +61,29 @@ export function WeddingSetupProgressStrip({
 
   const steps = [
     {
-      id: 'theme',
-      num: 1,
-      title: 'Design & Preview',
-      hint: step1Done ? 'Invite card & theme ready' : 'Choose invite theme, video or image deck',
-      done: step1Done,
-      targetTab: 'theme_design',
-      Icon: MailOpen,
-    },
-    {
       id: 'configure',
-      num: 2,
+      num: 1,
       title: 'RSVP & Rules',
-      hint: step2Done ? 'Function groups, meals & ID purge set' : 'Add function groups, helpdesk & dietary rules',
-      done: step2Done,
+      hint: rsvpRulesDone ? 'Function groups, meals & ID purge set' : 'Add function groups, helpdesk & dietary rules',
+      done: rsvpRulesDone,
       targetTab: 'wedding_setup',
       Icon: SlidersHorizontal,
+    },
+    {
+      id: 'theme',
+      num: 2,
+      title: 'Design & Preview',
+      hint: designPreviewDone ? 'Invite card & theme ready' : 'Choose invite theme, video or image deck',
+      done: designPreviewDone,
+      targetTab: 'theme_design',
+      Icon: MailOpen,
     },
     {
       id: 'host_portal',
       num: 3,
       title: 'Host Portal',
-      hint: step3Done ? 'Lead planner & host access ready' : 'Assign lead planner & configure host access',
-      done: step3Done,
+      hint: hostPortalDone ? 'Lead planner & host access ready' : 'Assign lead planner & configure host access',
+      done: hostPortalDone,
       targetTab: 'team_hosts',
       Icon: UserCheck,
     },

@@ -519,7 +519,7 @@ export function WeddingFamilyDrawer({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
                       <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                      {pluralize(members.length, 'Member')} · {pluralize(billableCount, 'phone')}
+                      {members.length} {pluralize(members.length, 'Member')} · {billableCount} {pluralize(billableCount, 'phone')}
                     </span>
                     <button
                       type="button"

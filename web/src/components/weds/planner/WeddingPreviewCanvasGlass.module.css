@@ -1,0 +1,231 @@
+/*
+ * Scoped Wedding OS Apple Frosted Liquid Glass material for the outer iPhone preview canvas.
+ * Balances the exact .salon-tahoe-canvas squared-pixel SVG tile (160x160, 3x3 micro-squares)
+ * on ::before with a gentle 1.1px frosted glass veil on ::after so squares stay quietly visible
+ * and crisp-edged without overpowering the floating iPhone 18 Pro.
+ * Note: -webkit-backdrop-filter precedes backdrop-filter for LightningCSS preservation.
+ */
+
+.previewCanvasGlass {
+  position: relative;
+  isolation: isolate;
+  transform: translateZ(0);
+  background-color: #f3f6f9;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.05),
+    0 0 0 1px rgba(255, 255, 255, 0.50),
+    0 0 22px -4px rgba(15, 23, 42, 0.10),
+    0 12px 30px -10px rgba(15, 23, 42, 0.15),
+    0 3px 9px -2px rgba(15, 23, 42, 0.08);
+}
+
+/* Layer 0: Calm, mid-opacity squared-pixel wallpaper (Light mode shades) */
+.previewCanvasGlass::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  z-index: -2;
+  pointer-events: none;
+  border-radius: inherit;
+  background-color: transparent;
+  background-image:
+    url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22160%22%20height=%22160%22%20viewBox=%220%200%20160%20160%22%3E%3Cpath%20fill=%22%2386efac%22%20fill-opacity=%220.24%22%20d=%22M102%206h3v3h-3zM118%206h3v3h-3zM118%2038h3v3h-3zM102%2054h3v3h-3zM150%2054h3v3h-3zM6%2070h3v3h-3zM38%2070h3v3h-3zM6%2086h3v3h-3zM70%2086h3v3h-3zM118%2086h3v3h-3zM38%20102h3v3h-3zM150%20118h3v3h-3zM54%20134h3v3h-3z%22/%3E%3Cpath%20fill=%22%2334d399%22%20fill-opacity=%220.26%22%20d=%22M6%2022h3v3h-3zM22%2022h3v3h-3zM38%2022h3v3h-3zM118%2022h3v3h-3zM54%2038h3v3h-3zM70%2038h3v3h-3zM86%2038h3v3h-3zM134%2038h3v3h-3zM6%2054h3v3h-3zM38%2054h3v3h-3zM54%2054h3v3h-3zM54%2070h3v3h-3zM70%2070h3v3h-3zM86%2070h3v3h-3zM102%2070h3v3h-3zM150%2070h3v3h-3zM54%2086h3v3h-3zM86%2086h3v3h-3zM102%2086h3v3h-3zM150%2086h3v3h-3zM54%20102h3v3h-3zM70%20102h3v3h-3zM86%20102h3v3h-3zM102%20102h3v3h-3zM150%20102h3v3h-3zM6%20118h3v3h-3zM38%20118h3v3h-3zM118%20118h3v3h-3zM6%20134h3v3h-3zM22%20134h3v3h-3zM150%20134h3v3h-3zM6%20150h3v3h-3zM70%20150h3v3h-3zM118%20150h3v3h-3zM150%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2310b981%22%20fill-opacity=%220.28%22%20d=%22M22%206h3v3h-3zM38%206h3v3h-3zM150%206h3v3h-3zM86%2022h3v3h-3zM22%2038h3v3h-3zM150%2038h3v3h-3zM22%2070h3v3h-3zM118%2070h3v3h-3zM134%20102h3v3h-3zM70%20118h3v3h-3zM86%20118h3v3h-3zM102%20118h3v3h-3zM38%20134h3v3h-3zM70%20134h3v3h-3zM86%20134h3v3h-3zM118%20134h3v3h-3zM54%20150h3v3h-3zM102%20150h3v3h-3zM134%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%23008069%22%20fill-opacity=%220.32%22%20d=%22M6%206h3v3h-3zM54%206h3v3h-3zM86%206h3v3h-3zM134%206h3v3h-3zM54%2022h3v3h-3zM102%2022h3v3h-3zM134%2022h3v3h-3zM150%2022h3v3h-3zM6%2038h3v3h-3zM38%2038h3v3h-3zM102%2038h3v3h-3zM22%2054h3v3h-3zM86%2054h3v3h-3zM118%2054h3v3h-3zM134%2054h3v3h-3zM134%2070h3v3h-3zM22%2086h3v3h-3zM38%2086h3v3h-3zM134%2086h3v3h-3zM22%20102h3v3h-3zM134%20118h3v3h-3zM102%20134h3v3h-3zM134%20134h3v3h-3zM38%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%23065f46%22%20fill-opacity=%220.36%22%20d=%22M70%206h3v3h-3zM70%2022h3v3h-3zM70%2054h3v3h-3zM6%20102h3v3h-3zM118%20102h3v3h-3zM22%20118h3v3h-3zM54%20118h3v3h-3zM22%20150h3v3h-3zM86%20150h3v3h-3z%22/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+  background-repeat: repeat;
+  background-position: 0 0;
+  filter: drop-shadow(0 0.5px 0.8px rgba(6, 78, 59, 0.14));
+}
+
+/* Layer 1: Balanced frosted liquid glass glaze — subtle softness, crisp recognizable squares */
+.previewCanvasGlass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-color: rgba(246, 248, 251, 0.36);
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.06) 52%,
+    rgba(226, 232, 240, 0.12) 100%
+  );
+  -webkit-backdrop-filter: blur(1.1px) saturate(140%);
+  backdrop-filter: blur(1.1px) saturate(140%);
+}
+
+/* Neutral Obsidian Dark Mode */
+:global(.dark) .previewCanvasGlass {
+  background-color: #0e0f13;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.44),
+    0 0 0 1px rgba(0, 0, 0, 0.38),
+    0 0 26px -4px rgba(0, 0, 0, 0.44),
+    0 14px 36px -10px rgba(0, 0, 0, 0.62),
+    0 4px 10px -2px rgba(0, 0, 0, 0.42);
+}
+
+/* Layer 0: Calm, mid-opacity squared-pixel wallpaper (Dark mode shades) */
+:global(.dark) .previewCanvasGlass::before {
+  background-color: transparent;
+  background-image:
+    url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22160%22%20height=%22160%22%20viewBox=%220%200%20160%20160%22%3E%3Cpath%20fill=%22%23065f46%22%20fill-opacity=%220.22%22%20d=%22M102%206h3v3h-3zM118%206h3v3h-3zM118%2038h3v3h-3zM102%2054h3v3h-3zM150%2054h3v3h-3zM6%2070h3v3h-3zM38%2070h3v3h-3zM6%2086h3v3h-3zM70%2086h3v3h-3zM118%2086h3v3h-3zM38%20102h3v3h-3zM150%20118h3v3h-3zM54%20134h3v3h-3z%22/%3E%3Cpath%20fill=%22%23059669%22%20fill-opacity=%220.24%22%20d=%22M6%2022h3v3h-3zM22%2022h3v3h-3zM38%2022h3v3h-3zM118%2022h3v3h-3zM54%2038h3v3h-3zM70%2038h3v3h-3zM86%2038h3v3h-3zM134%2038h3v3h-3zM6%2054h3v3h-3zM38%2054h3v3h-3zM54%2054h3v3h-3zM54%2070h3v3h-3zM70%2070h3v3h-3zM86%2070h3v3h-3zM102%2070h3v3h-3zM150%2070h3v3h-3zM54%2086h3v3h-3zM86%2086h3v3h-3zM102%2086h3v3h-3zM150%2086h3v3h-3zM54%20102h3v3h-3zM70%20102h3v3h-3zM86%20102h3v3h-3zM102%20102h3v3h-3zM150%20102h3v3h-3zM6%20118h3v3h-3zM38%20118h3v3h-3zM118%20118h3v3h-3zM6%20134h3v3h-3zM22%20134h3v3h-3zM150%20134h3v3h-3zM6%20150h3v3h-3zM70%20150h3v3h-3zM118%20150h3v3h-3zM150%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2300a884%22%20fill-opacity=%220.28%22%20d=%22M22%206h3v3h-3zM38%206h3v3h-3zM150%206h3v3h-3zM86%2022h3v3h-3zM22%2038h3v3h-3zM150%2038h3v3h-3zM22%2070h3v3h-3zM118%2070h3v3h-3zM134%20102h3v3h-3zM70%20118h3v3h-3zM86%20118h3v3h-3zM102%20118h3v3h-3zM38%20134h3v3h-3zM70%20134h3v3h-3zM86%20134h3v3h-3zM118%20134h3v3h-3zM54%20150h3v3h-3zM102%20150h3v3h-3zM134%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2334d399%22%20fill-opacity=%220.32%22%20d=%22M6%206h3v3h-3zM54%206h3v3h-3zM86%206h3v3h-3zM134%206h3v3h-3zM54%2022h3v3h-3zM102%2022h3v3h-3zM134%2022h3v3h-3zM150%2022h3v3h-3zM6%2038h3v3h-3zM38%2038h3v3h-3zM102%2038h3v3h-3zM22%2054h3v3h-3zM86%2054h3v3h-3zM118%2054h3v3h-3zM134%2054h3v3h-3zM134%2070h3v3h-3zM22%2086h3v3h-3zM38%2086h3v3h-3zM134%2086h3v3h-3zM22%20102h3v3h-3zM134%20118h3v3h-3zM102%20134h3v3h-3zM134%20134h3v3h-3zM38%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%236ee7b7%22%20fill-opacity=%220.38%22%20d=%22M70%206h3v3h-3zM70%2022h3v3h-3zM70%2054h3v3h-3zM6%20102h3v3h-3zM118%20102h3v3h-3zM22%20118h3v3h-3zM54%20118h3v3h-3zM22%20150h3v3h-3zM86%20150h3v3h-3z%22/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+  background-repeat: repeat;
+  background-position: 0 0;
+  filter: drop-shadow(0 0.5px 1px rgba(0, 0, 0, 0.45));
+}
+
+/* Layer 1: Balanced Obsidian frosted glaze */
+:global(.dark) .previewCanvasGlass::after {
+  background-color: rgba(17, 18, 23, 0.36);
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.015) 52%,
+    rgba(0, 0, 0, 0.12) 100%
+  );
+  -webkit-backdrop-filter: blur(1.1px) saturate(135%);
+  backdrop-filter: blur(1.1px) saturate(135%);
+}
+
+/* Fallback 1: Browsers without backdrop-filter still show softly blurred pixel wallpaper */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .previewCanvasGlass::before {
+    filter: blur(1px) drop-shadow(0 0.5px 0.8px rgba(6, 78, 59, 0.14));
+  }
+
+  .previewCanvasGlass::after {
+    background-color: rgba(246, 248, 251, 0.44);
+  }
+
+  :global(.dark) .previewCanvasGlass::before {
+    filter: blur(1px) drop-shadow(0 0.5px 1px rgba(0, 0, 0, 0.45));
+  }
+
+  :global(.dark) .previewCanvasGlass::after {
+    background-color: rgba(17, 18, 23, 0.46);
+  }
+}
+
+/* Fallback 2: Accessibility Reduce Transparency & Increase Contrast */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .previewCanvasGlass::before {
+    display: none;
+  }
+
+  .previewCanvasGlass::after {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-image: none;
+    background-color: #ffffff;
+  }
+
+  .previewCanvasGlass {
+    border-color: rgba(15, 23, 42, 0.24);
+    box-shadow:
+      inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+      0 12px 28px rgba(15, 23, 42, 0.14);
+  }
+
+  :global(.dark) .previewCanvasGlass::after {
+    background-color: #14151a;
+  }
+
+  :global(.dark) .previewCanvasGlass {
+    border-color: rgba(255, 255, 255, 0.26);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+      0 12px 28px rgba(0, 0, 0, 0.54);
+  }
+}
+
+/* Apple curved-cornered rectangular Live toggle pill (Liquid Glass + HIG fallbacks) */
+.liveSyncPill {
+  -webkit-backdrop-filter: blur(12px) saturate(145%);
+  backdrop-filter: blur(12px) saturate(145%);
+}
+
+.liveSyncPillOn {
+  background-color: rgba(255, 255, 255, 0.88);
+  color: #1d1c1a;
+  border: 1px solid rgba(15, 23, 42, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 1px 2px rgba(15, 23, 42, 0.07);
+}
+
+.liveSyncPillOn:hover {
+  background-color: rgba(255, 255, 255, 0.96);
+}
+
+.liveSyncPillOff {
+  background-color: rgba(15, 23, 42, 0.045);
+  color: #475569; /* 6.33:1 on #e8ebee blended light canvas */
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.liveSyncPillOff:hover {
+  background-color: rgba(15, 23, 42, 0.075);
+  color: #1e293b;
+}
+
+:global(.dark) .liveSyncPillOn {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.20);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+:global(.dark) .liveSyncPillOn:hover {
+  background-color: rgba(255, 255, 255, 0.20);
+}
+
+:global(.dark) .liveSyncPillOff {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: #a1a1aa; /* 6.71:1 on #1a1b1f blended dark canvas */
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+:global(.dark) .liveSyncPillOff:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+  color: #e4e4e7;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .liveSyncPill {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .liveSyncPillOn {
+    background-color: #ffffff;
+    border-color: rgba(15, 23, 42, 0.38);
+  }
+
+  .liveSyncPillOff {
+    background-color: #e5e9ee;
+    color: #1e293b;
+    border-color: rgba(15, 23, 42, 0.32);
+  }
+
+  :global(.dark) .liveSyncPillOn {
+    background-color: #272830;
+    border-color: rgba(255, 255, 255, 0.48);
+  }
+
+  :global(.dark) .liveSyncPillOff {
+    background-color: #181920;
+    color: #d4d4d8;
+    border-color: rgba(255, 255, 255, 0.32);
+  }
+}

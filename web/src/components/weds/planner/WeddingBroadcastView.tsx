@@ -443,7 +443,7 @@ export function WeddingBroadcastView({
           index,
           title: row.title,
           subtitle: row.audienceLabel,
-          metric: pluralize(row.count, 'recipient'),
+          metric: `${row.count} ${pluralize(row.count, 'recipient')}`,
           statusLabel: row.status,
           statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
           domainGroup: row.kind === 'sent' ? 'Dispatched Campaigns' : 'Saved Segments',
@@ -1140,7 +1140,7 @@ export function WeddingBroadcastView({
                               </div>
                               <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
                                 <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                  {pluralize(row.count, 'recipient')}
+                                  {row.count} {pluralize(row.count, 'recipient')}
                                 </span>
                                 <div className="flex items-center gap-1.5">
                                   {row.kind === 'group' && (
@@ -1255,7 +1255,7 @@ export function WeddingBroadcastView({
                       <SalonInspectorKvRow
                         label="Estimated Reach"
                         tabular
-                        value={pluralize(selectedPipelineItem.count, 'recipient')}
+                        value={`${selectedPipelineItem.count} ${pluralize(selectedPipelineItem.count, 'recipient')}`}
                       />
                       <SalonInspectorKvRow label="Message / Criteria" value={selectedPipelineItem.subtitle} />
                     </SalonInspectorOverviewCard>
@@ -1770,7 +1770,8 @@ export function WeddingBroadcastView({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums pt-1 border-t border-slate-200/60 dark:border-white/[0.06]">
                   <span>
-                    Estimated billable: {pluralize(estimatedRecipientCount, 'phone')} · ₹
+                    Estimated billable: {estimatedRecipientCount}{' '}
+                    {pluralize(estimatedRecipientCount, 'phone')} · ₹
                     {costForecast.exGstTotal.toFixed(2)} + 18% GST ={' '}
                     <strong className="text-slate-900 dark:text-white">
                       ₹{costForecast.inclGstTotal.toFixed(2)}

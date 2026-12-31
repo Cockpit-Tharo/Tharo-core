@@ -15,17 +15,19 @@ import {
   PanelLeftClose,
   Pencil,
   Phone,
+  Plane,
   Plus,
   RefreshCw,
+  Send,
   Sparkles,
   Trash2,
+  Upload,
   UserMinus,
   Users,
   X,
 } from 'lucide-react';
 import { weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
-import { buildWeddingHref } from '@/weds/lib/routing';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
@@ -72,6 +74,16 @@ import {
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WeddingSplitInspector } from './WeddingSplitInspector';
 import { WeddingOcrReviewPanel } from './WeddingOcrReviewPanel';
+import { WeddingWabaDispatchDrawer } from './WeddingWabaDispatchDrawer';
+import {
+  WeddingGuestTravelInspector,
+  WeddingGuestTravelPanel,
+  formatGuestTravelOriginLabel,
+  type GuestTravelBucketFilter,
+  type GuestTravelCounts,
+  type GuestTravelManifestRow,
+  type GuestTravelSortKey,
+} from './WeddingGuestTravelPanel';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
@@ -101,7 +113,15 @@ export interface WeddingPickupsViewProps {
 
 type VehicleType = 'sedan' | 'suv' | 'tempo_traveller' | 'bus' | 'coach' | 'other';
 type BatchStatus = 'scheduled' | 'en_route' | 'picked_up' | 'dropped';
-type PickupInspectorMode = null | 'view_batch' | 'create_batch' | 'edit_batch' | 'ocr_review';
+type PickupInspectorMode =
+  | null
+  | 'view_batch'
+  | 'create_batch'
+  | 'edit_batch'
+  | 'ocr_review'
+  | 'view_travel'
+  | 'bulk_assign_travel'
+  | 'waba_dispatch';
 
 interface PickupQueueItem {
   householdId: string;
@@ -189,22 +209,6 @@ function toDatetimeLocalValue(raw?: string | Date | null): string {
   )}`;
 }
 
-function normalizeWaPhone(phone?: string): string {
-  const digits = String(phone || '').replace(/\D/g, '');
-  if (!digits) return '';
-  return digits.length === 10 ? `91${digits}` : digits;
-}
-
-function formatCoupleTitle(wedding: any): string {
-  const cn = wedding?.coupleNames;
-  if (typeof cn === 'string' && cn.trim()) return cn.trim();
-  if (cn && typeof cn === 'object') {
-    const joined = [cn.partner1, cn.partner2].filter((s) => typeof s === 'string' && s.trim()).join(' & ');
-    if (joined) return joined;
-  }
-  return wedding?.title || 'the wedding';
-}
-
 export function WeddingPickupsView({
   wedding,
   host,
@@ -226,6 +230,7 @@ export function WeddingPickupsView({
   const [notice, setNotice] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'arrivals' | 'departures'>('arrivals');
+  const [studioMode, setStudioMode] = useState<'vehicles' | 'travel'>('vehicles');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('grid');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -238,6 +243,39 @@ export function WeddingPickupsView({
   const [vehicleSectionOpen, setVehicleSectionOpen] = useState(true);
   const [driverSectionOpen, setDriverSectionOpen] = useState(true);
   const [sortSectionOpen, setSortSectionOpen] = useState(true);
+
+  // Mode 2 (Guest Travel) state
+  const [manifestRows, setManifestRows] = useState<GuestTravelManifestRow[]>([]);
+  const [manifestCounts, setManifestCounts] = useState<GuestTravelCounts>({
+    total: 0,
+    confirmed: 0,
+    pending: 0,
+    declined: 0,
+    readyToAssign: 0,
+    assigned: 0,
+    detailsMissing: 0,
+  });
+  const [manifestLoading, setManifestLoading] = useState(false);
+  const [travelBucketFilter, setTravelBucketFilter] = useState<GuestTravelBucketFilter>('all');
+  const [travelReasonFilter, setTravelReasonFilter] = useState<string>('all');
+  const [travelSideFilter, setTravelSideFilter] = useState<'all' | 'Bride' | 'Groom' | 'Both'>('all');
+  const [travelOriginFilter, setTravelOriginFilter] = useState<'all' | 'local' | 'outstation' | 'nri'>('all');
+  const [travelSortBy, setTravelSortBy] = useState<GuestTravelSortKey>('time_asc');
+  const [travelBucketSectionOpen, setTravelBucketSectionOpen] = useState(true);
+  const [travelSideSectionOpen, setTravelSideSectionOpen] = useState(true);
+  const [travelOriginSectionOpen, setTravelOriginSectionOpen] = useState(true);
+  const [travelSortSectionOpen, setTravelSortSectionOpen] = useState(true);
+  const [selectedTravelRowKeys, setSelectedTravelRowKeys] = useState<string[]>([]);
+  const [selectedTravelRowKey, setSelectedTravelRowKey] = useState<string | null>(null);
+  const [bulkTargetBatchId, setBulkTargetBatchId] = useState<string>('');
+  const [wabaConfig, setWabaConfig] = useState<{
+    mode: 'travel_reminder' | 'driver_card';
+    batch?: any;
+    householdIds: string[];
+  } | null>(null);
+  const [importingVehicles, setImportingVehicles] = useState(false);
+  const [downloadingSample, setDownloadingSample] = useState(false);
+  const vehicleFileInputRef = useRef<HTMLInputElement | null>(null);
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [queueBucketTab, setQueueBucketTab] = useState<'ready' | 'pending'>('ready');
   const [currentPage, setCurrentPage] = useState(1);
@@ -281,9 +319,18 @@ export function WeddingPickupsView({
   useEffect(() => {
     setExportMenuAnchorEl(null);
     setSelectedBatchId(null);
+    setSelectedTravelRowKey(null);
+    setSelectedTravelRowKeys([]);
+    setWabaConfig(null);
+    setBulkTargetBatchId('');
     setInspectorMode(null);
     setConfirmDeleteOpen(false);
   }, [wedding?._id]);
+
+  useEffect(() => {
+    setSelectedTravelRowKeys([]);
+    setSelectedTravelRowKey(null);
+  }, [activeTab]);
 
   // Create / Edit Vehicle form state
   const [vehDirection, setVehDirection] = useState<'arrival' | 'departure'>('arrival');
@@ -334,6 +381,30 @@ export function WeddingPickupsView({
   useEffect(() => {
     void fetchQueues();
   }, [fetchQueues, batches.length, households.length]);
+
+  const fetchTravelManifest = useCallback(async () => {
+    if (!wedding?._id) return;
+    setManifestLoading(true);
+    try {
+      const res = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/travel-manifest?direction=${activeDirection}`
+      );
+      if (res && Array.isArray(res.rows)) {
+        setManifestRows(res.rows);
+        if (res.counts) {
+          setManifestCounts(res.counts);
+        }
+      }
+    } catch {
+      // Non-fatal; retains prior manifest rows if transient failure
+    } finally {
+      setManifestLoading(false);
+    }
+  }, [wedding?._id, activeDirection]);
+
+  useEffect(() => {
+    void fetchTravelManifest();
+  }, [fetchTravelManifest, batches.length, households.length]);
 
   // Client fallback queue computation while loading or offline
   const computedFallbackQueues = useMemo(() => {
@@ -536,7 +607,7 @@ export function WeddingPickupsView({
   });
 
   const pageSize = useSalonDynamicPageSize({
-    layoutKey: `wedding-pickups-${activeTab}`,
+    layoutKey: `wedding-pickups-${studioMode}-${activeTab}`,
     viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: filterController.isRightDocked,
@@ -553,7 +624,21 @@ export function WeddingPickupsView({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, debouncedSearch, statusFilter, vehicleTypeFilter, driverFilter, sortBy, sortDir]);
+  }, [
+    studioMode,
+    activeTab,
+    debouncedSearch,
+    statusFilter,
+    vehicleTypeFilter,
+    driverFilter,
+    sortBy,
+    sortDir,
+    travelBucketFilter,
+    travelReasonFilter,
+    travelSideFilter,
+    travelOriginFilter,
+    travelSortBy,
+  ]);
 
   const hhMemberCountById = useMemo(() => {
     const map = new Map<string, number>();
@@ -563,10 +648,107 @@ export function WeddingPickupsView({
     return map;
   }, [households]);
 
+  // Mode 2 filtered & chronologically sorted Guest Travel rows
+  const filteredTravelRows = useMemo(() => {
+    const q = debouncedSearch.trim().toLowerCase();
+    return manifestRows.filter((row) => {
+      if (travelBucketFilter !== 'all' && row.pickupBucket !== travelBucketFilter) return false;
+      if (travelReasonFilter !== 'all' && row.bucketReason !== travelReasonFilter) return false;
+      if (travelSideFilter !== 'all' && row.side !== travelSideFilter) return false;
+      if (
+        travelOriginFilter !== 'all' &&
+        String(row.guestOrigin || 'outstation').toLowerCase() !== travelOriginFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        String(row.householdName || '').toLowerCase().includes(q) ||
+        String(row.memberName || '').toLowerCase().includes(q) ||
+        String(row.primaryPhoneE164 || '').toLowerCase().includes(q) ||
+        String(row.carrierCode || '').toLowerCase().includes(q) ||
+        String(row.originCity || '').toLowerCase().includes(q) ||
+        String(row.destinationCity || '').toLowerCase().includes(q) ||
+        String(row.terminalOrStation || '').toLowerCase().includes(q) ||
+        String(row.assignedVehicleLabel || '').toLowerCase().includes(q) ||
+        String(row.assignedDriverName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [
+    manifestRows,
+    travelBucketFilter,
+    travelReasonFilter,
+    travelSideFilter,
+    travelOriginFilter,
+    debouncedSearch,
+  ]);
+
+  const sortedTravelRows = useMemo(() => {
+    const bucketRank: Record<string, number> = { confirmed: 0, pending: 1, declined: 2 };
+    return [...filteredTravelRows].sort((a, b) => {
+      if (travelSortBy === 'name_asc') {
+        return String(a.householdName || '').localeCompare(String(b.householdName || ''));
+      }
+      if (travelSortBy === 'status') {
+        const diff = (bucketRank[a.pickupBucket] ?? 9) - (bucketRank[b.pickupBucket] ?? 9);
+        if (diff !== 0) return diff;
+      }
+      const hasA = Boolean(a.scheduledTime);
+      const hasB = Boolean(b.scheduledTime);
+      if (hasA !== hasB) return hasA ? -1 : 1;
+      if (hasA && hasB) {
+        const ta = new Date(a.scheduledTime!).getTime();
+        const tb = new Date(b.scheduledTime!).getTime();
+        if (ta !== tb) return travelSortBy === 'time_desc' ? tb - ta : ta - tb;
+      }
+      return String(a.householdName || '').localeCompare(String(b.householdName || ''));
+    });
+  }, [filteredTravelRows, travelSortBy]);
+
+  const selectedTravelRow = useMemo(
+    () => manifestRows.find((r) => r.rowKey === selectedTravelRowKey) || null,
+    [manifestRows, selectedTravelRowKey]
+  );
+
+  const selectedTravelHouseholdIds = useMemo(() => {
+    const keySet = new Set(selectedTravelRowKeys);
+    const ids = new Set<string>();
+    for (const r of manifestRows) {
+      if (keySet.has(r.rowKey)) ids.add(r.householdId);
+    }
+    return Array.from(ids);
+  }, [manifestRows, selectedTravelRowKeys]);
+
+  const pendingTravelRowKeys = useMemo(
+    () => sortedTravelRows.filter((r) => r.pickupBucket === 'pending').map((r) => r.rowKey),
+    [sortedTravelRows]
+  );
+
+  const missingTimingHouseholdIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          manifestRows
+            .filter(
+              (r) =>
+                (r.bucketReason === 'flight_details_pending' ||
+                  r.bucketReason === 'pickup_intent_pending') &&
+                !r.whatsappOptOut
+            )
+            .map((r) => r.householdId)
+        )
+      ),
+    [manifestRows]
+  );
+
   const activeItems = sortedBatches;
   const paginated = useMemo(
     () => paginateSalonItems(activeItems, currentPage, pageSize),
     [activeItems, currentPage, pageSize]
+  );
+  const travelPaginated = useMemo(
+    () => paginateSalonItems(sortedTravelRows, currentPage, pageSize),
+    [sortedTravelRows, currentPage, pageSize]
   );
 
   useSalonAnchorPage({
@@ -594,7 +776,7 @@ export function WeddingPickupsView({
         id: String(b._id),
         index,
         title: b.vehicleLabel || b.batchLabel,
-        subtitle: `${formatVehicleType(b.vehicleType)} · ${b.pickupGate || 'Main Arrival Gate'} · ${pluralize(stops.length, 'stop')}`,
+        subtitle: `${formatVehicleType(b.vehicleType)} · ${b.pickupGate || 'Main Arrival Gate'} · ${stops.length} ${pluralize(stops.length, 'stop')}`,
         metric: formatDateTime(b.windowStart, venueTimezone),
         statusLabel: meta.label,
         statusBadgeClass: meta.badgeClass,
@@ -607,11 +789,19 @@ export function WeddingPickupsView({
   }, [sortedBatches, selectedBatchId, isInspectorOpen, venueTimezone]);
 
   const resetAllPickupFilters = () => {
-    setStatusFilter('all');
-    setVehicleTypeFilter('all');
-    setDriverFilter('all');
-    setSortBy('time');
-    setSortDir('asc');
+    if (studioMode === 'travel') {
+      setTravelBucketFilter('all');
+      setTravelReasonFilter('all');
+      setTravelSideFilter('all');
+      setTravelOriginFilter('all');
+      setTravelSortBy('time_asc');
+    } else {
+      setStatusFilter('all');
+      setVehicleTypeFilter('all');
+      setDriverFilter('all');
+      setSortBy('time');
+      setSortDir('asc');
+    }
     setSearch('');
     setDebouncedSearch('');
     setCurrentPage(1);
@@ -620,12 +810,32 @@ export function WeddingPickupsView({
   // KPI metrics
   const activeFilterCount = useMemo(() => {
     let c = 0;
-    if (statusFilter !== 'all') c++;
-    if (vehicleTypeFilter !== 'all') c++;
-    if (driverFilter !== 'all') c++;
-    if (sortBy !== 'time' || sortDir !== 'asc') c++;
+    if (studioMode === 'travel') {
+      if (travelBucketFilter !== 'all') c++;
+      if (travelReasonFilter !== 'all') c++;
+      if (travelSideFilter !== 'all') c++;
+      if (travelOriginFilter !== 'all') c++;
+      if (travelSortBy !== 'time_asc') c++;
+    } else {
+      if (statusFilter !== 'all') c++;
+      if (vehicleTypeFilter !== 'all') c++;
+      if (driverFilter !== 'all') c++;
+      if (sortBy !== 'time' || sortDir !== 'asc') c++;
+    }
     return c;
-  }, [statusFilter, vehicleTypeFilter, driverFilter, sortBy, sortDir]);
+  }, [
+    studioMode,
+    statusFilter,
+    vehicleTypeFilter,
+    driverFilter,
+    sortBy,
+    sortDir,
+    travelBucketFilter,
+    travelReasonFilter,
+    travelSideFilter,
+    travelOriginFilter,
+    travelSortBy,
+  ]);
 
   // Households eligible for vehicle assignment (prioritize needsPickup !== 'not_needed')
   const assignableHouseholds = useMemo(() => {
@@ -691,7 +901,7 @@ export function WeddingPickupsView({
     setBusy(true);
     setNotice(null);
     try {
-      const parsedCap = Math.max(1, Math.min(80, Number(vehCapacity) || VEHICLE_DEFAULT_CAPACITY[vehType] || 6));
+      const parsedCap = Math.max(1, Math.min(100, Number(vehCapacity) || VEHICLE_DEFAULT_CAPACITY[vehType] || 6));
       const payload: Record<string, any> = {
         direction: vehDirection,
         vehicleType: vehType,
@@ -741,6 +951,7 @@ export function WeddingPickupsView({
 
       await onRefresh();
       await fetchQueues();
+      await fetchTravelManifest();
     } catch (err: any) {
       setNotice(err?.message || 'Could not save vehicle details');
     } finally {
@@ -759,6 +970,7 @@ export function WeddingPickupsView({
       setNotice(successMsg);
       await onRefresh();
       await fetchQueues();
+      await fetchTravelManifest();
     } catch (err: any) {
       setNotice(err?.message || 'Unable to update vehicle dispatch');
     } finally {
@@ -781,6 +993,7 @@ export function WeddingPickupsView({
       setInspectorMode(null);
       await onRefresh();
       await fetchQueues();
+      await fetchTravelManifest();
     } catch (err: any) {
       setNotice(err?.message || 'Could not delete vehicle');
     } finally {
@@ -788,53 +1001,126 @@ export function WeddingPickupsView({
     }
   };
 
-  const buildGuestPortalUrl = () => {
-    const path = buildWeddingHref(host, wedding.subdomainSlug, '');
-    return typeof window !== 'undefined' ? `${window.location.origin}${path}` : path;
+  const openWabaReminder = (householdIds: string[]) => {
+    setWabaConfig({ mode: 'travel_reminder', householdIds });
+    setInspectorMode('waba_dispatch');
   };
 
-  const openWhatsAppFlightReminder = (item: PickupQueueItem) => {
-    const waPhone = normalizeWaPhone(item.primaryPhoneE164);
-    const coupleTitle = formatCoupleTitle(wedding);
-    const portalUrl = buildGuestPortalUrl();
-    const text = [
-      `Namaste ${item.householdName},`,
-      `We are arranging your ${activeDirection === 'departure' ? 'airport/station drop' : 'chauffeur pickup'} for ${coupleTitle}.`,
-      `Could you please add your flight/train number and timing on your wedding invite portal so we can confirm your car & driver?`,
-      portalUrl,
-    ].join('\n');
-    const url = waPhone
-      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`
-      : `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const openWabaDriverCard = (batch: any, stop?: any) => {
+    const ids = stop?.householdId
+      ? [String(stop.householdId)]
+      : Array.from(
+          new Set<string>(
+            (Array.isArray(batch?.memberStops) ? batch.memberStops : [])
+              .map((s: any) => String(s?.householdId || ''))
+              .filter(Boolean)
+          )
+        );
+    setWabaConfig({ mode: 'driver_card', batch, householdIds: ids });
+    setInspectorMode('waba_dispatch');
   };
 
-  const openWhatsAppDriverCard = (batch: any, stop: any) => {
-    const hh = stop?.householdId ? hhMap.get(String(stop.householdId)) : null;
-    const waPhone = normalizeWaPhone(stop?.phoneE164 || hh?.primaryPhoneE164);
-    const coupleTitle = formatCoupleTitle(wedding);
-    const driverLabel =
-      batch.driverName && String(batch.driverName).toLowerCase() !== 'unassigned driver'
-        ? batch.driverName
-        : 'Chauffeur (to be confirmed)';
-    const vehicleDesc = [formatVehicleType(batch.vehicleType), batch.vehicleLabel, batch.vehiclePlate]
-      .filter(Boolean)
-      .join(' · ');
-    const text = [
-      `Namaste ${stop.householdName || stop.memberName || 'Guest'},`,
-      `Here are your ${batch.direction === 'departure' ? 'drop-off' : 'pickup'} vehicle details for ${coupleTitle}:`,
-      `Vehicle: ${vehicleDesc}`,
-      `Driver: ${driverLabel}${batch.driverPhoneE164 ? ` (${batch.driverPhoneE164})` : ''}`,
-      `Pickup Point: ${batch.pickupGate || 'Main Arrival Gate'}`,
-      batch.windowStart ? `Scheduled Time: ${formatDateTime(batch.windowStart, venueTimezone)}` : null,
-      `Have a comfortable journey!`,
-    ]
-      .filter(Boolean)
-      .join('\n');
-    const url = waPhone
-      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`
-      : `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const handleQuickAssignVehicle = (householdId: string, batchId: string) => {
+    const targetBatch = batches.find((b) => String(b._id) === String(batchId));
+    const hh = hhMap.get(String(householdId));
+    void handlePatchBatchQuick(
+      batchId,
+      { addHouseholdIds: [householdId] },
+      `Assigned ${hh?.householdName || 'family'} to ${targetBatch?.vehicleLabel || 'vehicle'}.`
+    );
+  };
+
+  const handleBulkAssignToVehicle = async () => {
+    if (!bulkTargetBatchId || selectedTravelHouseholdIds.length === 0 || isReadOnly || busy) return;
+    const targetBatch = batches.find((b) => String(b._id) === String(bulkTargetBatchId));
+    setBusy(true);
+    setNotice(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickup-batches/${encodeURIComponent(bulkTargetBatchId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ addHouseholdIds: selectedTravelHouseholdIds }),
+        }
+      );
+      setNotice(
+        `Assigned ${selectedTravelHouseholdIds.length} ${pluralize(
+          selectedTravelHouseholdIds.length,
+          'family',
+          'families'
+        )} to ${targetBatch?.vehicleLabel || 'vehicle'}.`
+      );
+      setSelectedTravelRowKeys([]);
+      setBulkTargetBatchId('');
+      if (targetBatch?._id) {
+        setSelectedBatchId(String(targetBatch._id));
+        setInspectorMode('view_batch');
+      } else {
+        setInspectorMode(null);
+      }
+      await onRefresh();
+      await fetchQueues();
+      await fetchTravelManifest();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to assign selected families');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadVehicleSample = async () => {
+    if (!wedding?._id || downloadingSample) return;
+    setDownloadingSample(true);
+    setNotice(null);
+    try {
+      const slugSafe =
+        String(wedding?.subdomainSlug || wedding?.title || 'wedding')
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/^-|-$/g, '') || 'wedding';
+      await weddingApiDownload(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/import-sample`,
+        `${slugSafe}-vehicles-sample.csv`
+      );
+      setExportMenuAnchorEl(null);
+      setNotice('Downloaded Vehicles & Drivers Sample Sheet (.csv).');
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not download sample vehicle sheet');
+    } finally {
+      setDownloadingSample(false);
+    }
+  };
+
+  const handleUploadVehicleFile = async (file: File) => {
+    if (!wedding?._id || isReadOnly || importingVehicles) return;
+    setImportingVehicles(true);
+    setNotice(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('defaultDirection', activeDirection);
+      const res = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/import-file`,
+        { method: 'POST', body: fd }
+      );
+      const created = Number(res?.createdCount || 0);
+      const skipped = Number(res?.skippedCount || 0);
+      const errPreview =
+        Array.isArray(res?.errors) && res.errors[0]?.reason ? ` (${res.errors[0].reason})` : '';
+      setExportMenuAnchorEl(null);
+      setNotice(
+        created > 0
+          ? `Imported ${created} ${pluralize(created, 'vehicle')}${skipped > 0 ? ` · ${skipped} skipped${errPreview}` : ''}.`
+          : `No new vehicles imported (${skipped} skipped${errPreview}).`
+      );
+      await onRefresh();
+      await fetchQueues();
+      await fetchTravelManifest();
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not import vehicle sheet');
+    } finally {
+      setImportingVehicles(false);
+    }
   };
 
   const handleDownloadPickupXlsx = async () => {
@@ -1022,7 +1308,7 @@ export function WeddingPickupsView({
             <input
               type="number"
               min={1}
-              max={80}
+              max={100}
               value={vehCapacity}
               onChange={(e) => setVehCapacity(e.target.value)}
               className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
@@ -1198,7 +1484,11 @@ export function WeddingPickupsView({
                     {hh.householdName} ({(hh.members || []).length || 1} pax)
                   </span>
                   <span className="shrink-0 inline-flex items-center gap-1 text-[10px] opacity-85">
-                    {hh.needsPickup === 'yes' ? 'Needs Pickup' : hh.guestOrigin || ''}
+                    {hh.needsPickup === 'yes'
+                      ? 'Needs Pickup'
+                      : hh.guestOrigin
+                      ? formatGuestTravelOriginLabel(hh.guestOrigin)
+                      : ''}
                     {selected && <Check className="w-3.5 h-3.5" />}
                   </span>
                 </button>
@@ -1265,13 +1555,159 @@ export function WeddingPickupsView({
 
       <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
         <SalonAtlasFilterSection
-          layoutId={`wedding-pickups-atlas-${activeTab}`}
-          domainLabel="Status"
+          layoutId={`wedding-pickups-atlas-${studioMode}-${activeTab}`}
+          domainLabel={studioMode === 'travel' ? 'Readiness' : 'Status'}
           hasDateValues
           isVisible={viewMode === 'atlas'}
         />
 
-        <>
+        {studioMode === 'travel' ? (
+          <>
+            <SalonFilterDisclosureSection
+              title="Travel & RSVP Status"
+              isOpen={travelBucketSectionOpen}
+              onToggle={() => setTravelBucketSectionOpen((v) => !v)}
+              summary={
+                travelReasonFilter !== 'all'
+                  ? travelReasonFilter.replace(/_/g, ' ')
+                  : travelBucketFilter === 'all'
+                  ? 'All'
+                  : travelBucketFilter === 'confirmed'
+                  ? 'Confirmed'
+                  : travelBucketFilter === 'pending'
+                  ? 'Pending'
+                  : 'Declined'
+              }
+            >
+              <div className="space-y-1">
+                {(
+                  [
+                    { value: 'all', label: `All Families (${manifestCounts.total})` },
+                    { value: 'confirmed', label: `Confirmed Pickup (${manifestCounts.confirmed})` },
+                    { value: 'pending', label: `Pending (${manifestCounts.pending})` },
+                    { value: 'declined', label: `Declined / No Pickup (${manifestCounts.declined})` },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setTravelBucketFilter(opt.value);
+                      setTravelReasonFilter('all');
+                    }}
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                      travelBucketFilter === opt.value && travelReasonFilter === 'all'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                <div className="pt-1.5 mt-1.5 border-t border-slate-200/70 dark:border-white/[0.08] space-y-1">
+                  {(
+                    [
+                      { value: 'ready_to_assign', label: 'Ready for Vehicle' },
+                      { value: 'flight_details_pending', label: 'Timing Missing' },
+                      { value: 'self_arranged', label: 'Own Transport' },
+                      { value: 'rsvp_declined', label: 'RSVP Declined' },
+                    ] as const
+                  ).map((sub) => (
+                    <button
+                      key={sub.value}
+                      type="button"
+                      onClick={() => {
+                        setTravelReasonFilter((prev) => (prev === sub.value ? 'all' : sub.value));
+                        setTravelBucketFilter('all');
+                      }}
+                      className={`tahoe-touch-target relative w-full min-h-[36px] lg:min-h-[28px] px-2.5 py-1 rounded-xl flex items-center justify-between text-left text-[11.5px] transition cursor-pointer ${
+                        travelReasonFilter === sub.value
+                          ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold'
+                          : 'text-slate-600 dark:text-zinc-400 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection
+              title="Guest Side"
+              isOpen={travelSideSectionOpen}
+              onToggle={() => setTravelSideSectionOpen((v) => !v)}
+              summary={travelSideFilter === 'all' ? 'All' : travelSideFilter}
+            >
+              <div className="space-y-1">
+                {(['all', 'Bride', 'Groom', 'Both'] as const).map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    onClick={() => setTravelSideFilter(side)}
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                      travelSideFilter === side
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {side === 'all' ? 'All Sides' : side === 'Both' ? 'Both / Common' : `${side} Side`}
+                  </button>
+                ))}
+              </div>
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection
+              title="Guest Geography"
+              isOpen={travelOriginSectionOpen}
+              onToggle={() => setTravelOriginSectionOpen((v) => !v)}
+              summary={
+                travelOriginFilter === 'all' ? 'All' : formatGuestTravelOriginLabel(travelOriginFilter)
+              }
+            >
+              <div className="space-y-1">
+                {(
+                  [
+                    { value: 'all', label: 'All Geographies' },
+                    { value: 'outstation', label: 'Domestic' },
+                    { value: 'nri', label: 'NRI / International' },
+                    { value: 'local', label: 'Native' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setTravelOriginFilter(opt.value)}
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                      travelOriginFilter === opt.value
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterSortSection
+              title="Sort By"
+              isOpen={travelSortSectionOpen}
+              onToggle={() => setTravelSortSectionOpen((v) => !v)}
+              activeValue={travelSortBy}
+              activeDirection={travelSortBy === 'time_desc' ? 'desc' : 'asc'}
+              defaultValue="time_asc"
+              options={[
+                { value: 'time_asc', label: 'Earliest Timing First', direction: 'asc' },
+                { value: 'time_desc', label: 'Latest Timing First', direction: 'desc' },
+                { value: 'name_asc', label: 'Family Name (A–Z)', direction: 'asc' },
+                { value: 'status', label: 'Readiness Priority', direction: 'asc' },
+              ]}
+              onSelect={(val) => setTravelSortBy(val as GuestTravelSortKey)}
+            />
+          </>
+        ) : (
+          <>
           <SalonFilterDisclosureSection
               title="Dispatch Status"
               isOpen={statusSectionOpen}
@@ -1393,6 +1829,7 @@ export function WeddingPickupsView({
               onSelect={(val) => toggleSort(val as 'time' | 'label' | 'stops')}
             />
           </>
+        )}
       </div>
     </div>
   );
@@ -1405,91 +1842,170 @@ export function WeddingPickupsView({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
-      <WeddingHeaderSummaryWidget
-        sectionKey="pickups"
-        portalTarget={headerWidgetSlot}
-        title={activeTab === 'departures' ? 'Departure Vehicles' : 'Arrival Vehicles'}
-        total={directionBatches.length}
-        subtitle={`${batches.length} total fleet`}
-        isAllActive={statusFilter === 'all'}
-        onResetFilter={() => {
-          setStatusFilter('all');
-          setCurrentPage(1);
+      <input
+        ref={vehicleFileInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void handleUploadVehicleFile(f);
         }}
-        secondaryAction={
-          queues.flightDetailsPending.length > 0
-            ? {
-                label: 'Pending Flights',
-                count: queues.flightDetailsPending.length,
-                tone: 'amber',
-                isActive: showQueuePanel && queueBucketTab === 'pending',
-                onClick: () => {
-                  const shouldClose = showQueuePanel && queueBucketTab === 'pending';
-                  setQueueBucketTab('pending');
-                  setShowQueuePanel(!shouldClose);
-                },
-              }
-            : queues.readyToCluster.length > 0
+      />
+
+      {studioMode === 'travel' ? (
+        <WeddingHeaderSummaryWidget
+          sectionKey="pickups"
+          portalTarget={headerWidgetSlot}
+          title={activeTab === 'departures' ? 'Departure Travel List' : 'Arrival Travel List'}
+          total={manifestCounts.total}
+          subtitle={`${manifestCounts.readyToAssign} ready · ${manifestCounts.detailsMissing} timing pending`}
+          isAllActive={travelBucketFilter === 'all' && travelReasonFilter === 'all'}
+          onResetFilter={() => {
+            setTravelBucketFilter('all');
+            setTravelReasonFilter('all');
+            setCurrentPage(1);
+          }}
+          secondaryAction={
+            !isReadOnly && missingTimingHouseholdIds.length > 0
               ? {
-                  label: 'Ready to Assign',
-                  count: queues.readyToCluster.length,
-                  tone: 'teal',
-                  isActive: showQueuePanel && queueBucketTab === 'ready',
-                  onClick: () => {
-                    const shouldClose = showQueuePanel && queueBucketTab === 'ready';
-                    setQueueBucketTab('ready');
-                    setShowQueuePanel(!shouldClose);
-                  },
+                  label: 'Remind Missing',
+                  count: missingTimingHouseholdIds.length,
+                  tone: 'amber',
+                  isActive: inspectorMode === 'waba_dispatch' && wabaConfig?.mode === 'travel_reminder',
+                  onClick: () => openWabaReminder(missingTimingHouseholdIds),
                 }
               : undefined
-        }
-        segments={[
-          {
-            id: 'scheduled',
-            label: 'Scheduled',
-            count: dirScheduledCount,
-            tone: 'slate',
-            isActive: statusFilter === 'scheduled',
-            onSelect: () => {
-              setStatusFilter((prev) => (prev === 'scheduled' ? 'all' : 'scheduled'));
-              setCurrentPage(1);
+          }
+          segments={[
+            {
+              id: 'confirmed',
+              label: 'Confirmed',
+              count: manifestCounts.confirmed,
+              tone: 'emerald',
+              isActive: travelBucketFilter === 'confirmed',
+              onSelect: () => {
+                setTravelReasonFilter('all');
+                setTravelBucketFilter((prev) => (prev === 'confirmed' ? 'all' : 'confirmed'));
+                setCurrentPage(1);
+              },
             },
-          },
-          {
-            id: 'en_route',
-            label: 'En Route',
-            count: dirEnRouteCount,
-            tone: 'amber',
-            isActive: statusFilter === 'en_route',
-            onSelect: () => {
-              setStatusFilter((prev) => (prev === 'en_route' ? 'all' : 'en_route'));
-              setCurrentPage(1);
+            {
+              id: 'pending',
+              label: 'Pending',
+              count: manifestCounts.pending,
+              tone: 'amber',
+              isActive: travelBucketFilter === 'pending',
+              onSelect: () => {
+                setTravelReasonFilter('all');
+                setTravelBucketFilter((prev) => (prev === 'pending' ? 'all' : 'pending'));
+                setCurrentPage(1);
+              },
             },
-          },
-          {
-            id: 'picked_up',
-            label: 'Picked Up',
-            count: dirPickedUpCount,
-            tone: 'sky',
-            isActive: statusFilter === 'picked_up',
-            onSelect: () => {
-              setStatusFilter((prev) => (prev === 'picked_up' ? 'all' : 'picked_up'));
-              setCurrentPage(1);
+            {
+              id: 'declined',
+              label: 'Declined',
+              count: manifestCounts.declined,
+              tone: 'rose',
+              isActive: travelBucketFilter === 'declined',
+              onSelect: () => {
+                setTravelReasonFilter('all');
+                setTravelBucketFilter((prev) => (prev === 'declined' ? 'all' : 'declined'));
+                setCurrentPage(1);
+              },
             },
-          },
-          {
-            id: 'dropped',
-            label: 'Dropped Off',
-            count: dirDroppedCount,
-            tone: 'emerald',
-            isActive: statusFilter === 'dropped',
-            onSelect: () => {
-              setStatusFilter((prev) => (prev === 'dropped' ? 'all' : 'dropped'));
-              setCurrentPage(1);
+          ]}
+        />
+      ) : (
+        <WeddingHeaderSummaryWidget
+          sectionKey="pickups"
+          portalTarget={headerWidgetSlot}
+          title={activeTab === 'departures' ? 'Departure Vehicles' : 'Arrival Vehicles'}
+          total={directionBatches.length}
+          subtitle={`${batches.length} total fleet`}
+          isAllActive={statusFilter === 'all'}
+          onResetFilter={() => {
+            setStatusFilter('all');
+            setCurrentPage(1);
+          }}
+          secondaryAction={
+            queues.flightDetailsPending.length > 0
+              ? {
+                  label: 'Pending Flights',
+                  count: queues.flightDetailsPending.length,
+                  tone: 'amber',
+                  isActive: false,
+                  onClick: () => {
+                    setStudioMode('travel');
+                    setTravelBucketFilter('pending');
+                    setTravelReasonFilter('flight_details_pending');
+                    setCurrentPage(1);
+                  },
+                }
+              : queues.readyToCluster.length > 0
+                ? {
+                    label: 'Ready to Assign',
+                    count: queues.readyToCluster.length,
+                    tone: 'teal',
+                    isActive: false,
+                    onClick: () => {
+                      setStudioMode('travel');
+                      setTravelBucketFilter('confirmed');
+                      setTravelReasonFilter('ready_to_assign');
+                      setCurrentPage(1);
+                    },
+                  }
+                : undefined
+          }
+          segments={[
+            {
+              id: 'scheduled',
+              label: 'Scheduled',
+              count: dirScheduledCount,
+              tone: 'slate',
+              isActive: statusFilter === 'scheduled',
+              onSelect: () => {
+                setStatusFilter((prev) => (prev === 'scheduled' ? 'all' : 'scheduled'));
+                setCurrentPage(1);
+              },
             },
-          },
-        ]}
-      />
+            {
+              id: 'en_route',
+              label: 'En Route',
+              count: dirEnRouteCount,
+              tone: 'amber',
+              isActive: statusFilter === 'en_route',
+              onSelect: () => {
+                setStatusFilter((prev) => (prev === 'en_route' ? 'all' : 'en_route'));
+                setCurrentPage(1);
+              },
+            },
+            {
+              id: 'picked_up',
+              label: 'Picked Up',
+              count: dirPickedUpCount,
+              tone: 'sky',
+              isActive: statusFilter === 'picked_up',
+              onSelect: () => {
+                setStatusFilter((prev) => (prev === 'picked_up' ? 'all' : 'picked_up'));
+                setCurrentPage(1);
+              },
+            },
+            {
+              id: 'dropped',
+              label: 'Dropped Off',
+              count: dirDroppedCount,
+              tone: 'emerald',
+              isActive: statusFilter === 'dropped',
+              onSelect: () => {
+                setStatusFilter((prev) => (prev === 'dropped' ? 'all' : 'dropped'));
+                setCurrentPage(1);
+              },
+            },
+          ]}
+        />
+      )}
 
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
@@ -1523,8 +2039,30 @@ export function WeddingPickupsView({
                     />
                   )}
                   <SalonSegmentedControl
+                    layoutId="wedding-pickups-studio-mode"
+                    ariaLabel="Pickups and guest travel mode"
+                    equalWidth={false}
+                    className="shrink-0 [@media(pointer:coarse)]:!h-[40px]"
+                    buttonClassName="px-2.5 sm:px-3"
+                    value={studioMode}
+                    onChange={(v) => {
+                      setStudioMode(v as 'vehicles' | 'travel');
+                      setCurrentPage(1);
+                    }}
+                    options={[
+                      {
+                        value: 'vehicles',
+                        label: `Vehicles (${directionBatches.length})`,
+                      },
+                      {
+                        value: 'travel',
+                        label: `Guest Travel (${manifestCounts.total || households.length})`,
+                      },
+                    ]}
+                  />
+                  <SalonSegmentedControl
                     layoutId="wedding-pickups-2tabs-v25"
-                    ariaLabel="Pickups and vehicles tab"
+                    ariaLabel="Arrivals or departures direction"
                     equalWidth={false}
                     className="shrink-0 [@media(pointer:coarse)]:!h-[40px]"
                     buttonClassName="px-2.5 sm:px-3"
@@ -1533,12 +2071,12 @@ export function WeddingPickupsView({
                     options={[
                       {
                         value: 'arrivals',
-                        label: `Arrivals (${arrivalBatches.length})`,
+                        label: 'Arrivals',
                         onDoubleClick: () => setActiveTab('departures'),
                       },
                       {
                         value: 'departures',
-                        label: `Departures (${departureBatches.length})`,
+                        label: 'Departures',
                         onDoubleClick: () => setActiveTab('arrivals'),
                       },
                     ]}
@@ -1547,9 +2085,64 @@ export function WeddingPickupsView({
                     value={search}
                     onChange={setSearch}
                     compact={pickupsToolbar.isCompact}
-                    placeholder="Search vehicle, plate, driver, family"
-                    className="flex-1 min-w-0 max-w-[300px]"
+                    placeholder={
+                      studioMode === 'travel'
+                        ? 'Search family, flight, train, phone'
+                        : 'Search vehicle, plate, driver, family'
+                    }
+                    className="flex-1 min-w-0 max-w-[260px]"
                   />
+                  {studioMode === 'travel' && !isReadOnly && (
+                    <>
+                      <WeddingToolbarActionButton
+                        icon={
+                          selectedTravelRowKeys.length > 0 ? (
+                            <X className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                          )
+                        }
+                        label={selectedTravelRowKeys.length > 0 ? 'Clear' : 'Select Pending'}
+                        badgeCount={
+                          selectedTravelRowKeys.length > 0
+                            ? selectedTravelRowKeys.length
+                            : pendingTravelRowKeys.length
+                        }
+                        compact={pickupsToolbar.isCompact}
+                        tone={selectedTravelRowKeys.length > 0 ? 'tealSoft' : 'default'}
+                        onClick={() =>
+                          setSelectedTravelRowKeys(
+                            selectedTravelRowKeys.length > 0 ? [] : pendingTravelRowKeys
+                          )
+                        }
+                      />
+                      {selectedTravelRowKeys.length > 0 && (
+                        <>
+                          <WeddingToolbarActionButton
+                            icon={<Car className="w-3.5 h-3.5 shrink-0" />}
+                            label="Assign Vehicle"
+                            badgeCount={selectedTravelHouseholdIds.length}
+                            compact={pickupsToolbar.isCompact}
+                            tone="primary"
+                            onClick={() => {
+                              setBulkTargetBatchId(
+                                directionBatches[0]?._id ? String(directionBatches[0]._id) : ''
+                              );
+                              setInspectorMode('bulk_assign_travel');
+                            }}
+                          />
+                          <WeddingToolbarActionButton
+                            icon={<Send className="w-3.5 h-3.5 shrink-0" />}
+                            label="Remind"
+                            badgeCount={selectedTravelHouseholdIds.length}
+                            compact={pickupsToolbar.isCompact}
+                            tone="tealSoft"
+                            onClick={() => openWabaReminder(selectedTravelHouseholdIds)}
+                          />
+                        </>
+                      )}
+                    </>
+                  )}
                   {hasNeedsReview && (
                     <WeddingToolbarActionButton
                       icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
@@ -1562,11 +2155,13 @@ export function WeddingPickupsView({
                   )}
                 </div>
 
-                {/* Trailing Group: Pagination -> Refresh -> Export -> List | Grid -> + Add Vehicle */}
+                {/* Trailing Group: Pagination -> Refresh -> Sheets & Exports -> List | Grid -> + Add Vehicle */}
                 <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
                   <SalonListPagination
-                    totalItems={activeItems.length}
-                    currentPage={paginated.safePage}
+                    totalItems={studioMode === 'travel' ? sortedTravelRows.length : activeItems.length}
+                    currentPage={
+                      studioMode === 'travel' ? travelPaginated.safePage : paginated.safePage
+                    }
                     pageSize={pageSize}
                     onPageChange={setCurrentPage}
                     onOpenAtlas={() => setViewMode('atlas')}
@@ -1575,7 +2170,9 @@ export function WeddingPickupsView({
                     icon={
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${
-                          isRefreshing || localRefreshing || queuesLoading ? 'animate-spin' : ''
+                          isRefreshing || localRefreshing || queuesLoading || manifestLoading
+                            ? 'animate-spin'
+                            : ''
                         }`}
                       />
                     }
@@ -1584,7 +2181,11 @@ export function WeddingPickupsView({
                     onClick={async () => {
                       setLocalRefreshing(true);
                       try {
-                        await Promise.resolve(onRefresh());
+                        await Promise.all([
+                          Promise.resolve(onRefresh()),
+                          fetchQueues(),
+                          fetchTravelManifest(),
+                        ]);
                       } finally {
                         setLocalRefreshing(false);
                       }
@@ -1593,15 +2194,15 @@ export function WeddingPickupsView({
                   <WeddingToolbarActionButton
                     buttonRef={exportMenuBtnRef}
                     icon={
-                      downloadingExportKey !== null ? (
+                      downloadingExportKey !== null || downloadingSample || importingVehicles ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
                       ) : (
-                        <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
                       )
                     }
-                    label={t('cta_export')}
+                    label={t('cta_sheets_exports')}
                     tooltip={t('cta_export_pickups_tooltip')}
-                    ariaLabel={t('cta_export')}
+                    ariaLabel={t('cta_sheets_exports')}
                     ariaHasPopup="menu"
                     ariaExpanded={Boolean(exportMenuAnchorEl)}
                     ariaControls={exportMenuAnchorEl ? 'pickups-export-menu' : undefined}
@@ -1692,7 +2293,7 @@ export function WeddingPickupsView({
                                 {item.householdName}
                               </p>
                               <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums shrink-0 whitespace-nowrap">
-                                {pluralize(guestCount, 'guest')}
+                                {guestCount} {pluralize(guestCount, 'guest')}
                               </span>
                             </div>
                             <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums truncate">
@@ -1764,7 +2365,7 @@ export function WeddingPickupsView({
                               {item.householdName}
                             </p>
                             <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 tabular-nums shrink-0 whitespace-nowrap">
-                              {pluralize(guestCount, 'guest')}
+                              {guestCount} {pluralize(guestCount, 'guest')}
                             </span>
                           </div>
                           <p className="text-[11px] text-amber-900/85 dark:text-amber-200/85 inline-flex items-center gap-1">
@@ -1775,7 +2376,7 @@ export function WeddingPickupsView({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => openWhatsAppFlightReminder(item)}
+                            onClick={() => openWabaReminder([item.householdId])}
                             className="flex-1 h-8 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <MessageCircle className="w-3 h-3 shrink-0" />
@@ -1805,21 +2406,80 @@ export function WeddingPickupsView({
             </section>
           )}
 
-          {/* Main Area: Single Visible Scroll Canvas (Table, Grid & Atlas) */}
+          {/* Main Area: Single Visible Scroll Canvas (Vehicles Fleet OR Guest Travel Manifest) */}
           <div
             ref={listContainerRef}
             data-salon-scroll-canvas="true"
             className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
-              activeItems.length > 0 && viewMode === 'table'
+              (studioMode === 'travel' ? sortedTravelRows.length > 0 : activeItems.length > 0) &&
+              viewMode === 'table'
                 ? 'lg:flex lg:flex-col lg:overflow-hidden'
                 : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
-                    activeItems.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                    (studioMode === 'travel' ? sortedTravelRows.length > 0 : activeItems.length > 0) &&
+                    (viewMode === 'grid' || viewMode === 'atlas')
                       ? 'salon-grid-shadow-canvas'
                       : ''
                   }`
             }`}
           >
-            {directionBatches.length === 0 ? (
+            {studioMode === 'travel' ? (
+              <WeddingGuestTravelPanel
+                rows={sortedTravelRows}
+                pagedRows={travelPaginated.pagedItems}
+                direction={activeDirection}
+                viewMode={viewMode}
+                pageSize={pageSize}
+                venueTimezone={venueTimezone}
+                availableVehicles={directionBatches}
+                selectedRowKeys={selectedTravelRowKeys}
+                selectedInspectKey={selectedTravelRowKey}
+                isInspectorOpen={isInspectorOpen && inspectorMode === 'view_travel'}
+                isReadOnly={isReadOnly}
+                busy={busy}
+                onToggleRowKey={(rowKey) =>
+                  setSelectedTravelRowKeys((prev) =>
+                    prev.includes(rowKey) ? prev.filter((k) => k !== rowKey) : [...prev, rowKey]
+                  )
+                }
+                onToggleSelectPage={(keys) => {
+                  const allSelected =
+                    keys.length > 0 && keys.every((k) => selectedTravelRowKeys.includes(k));
+                  if (allSelected) {
+                    setSelectedTravelRowKeys((prev) => prev.filter((k) => !keys.includes(k)));
+                  } else {
+                    setSelectedTravelRowKeys((prev) => Array.from(new Set([...prev, ...keys])));
+                  }
+                }}
+                onInspectRow={(row) => {
+                  setSelectedTravelRowKey(row.rowKey);
+                  setInspectorMode('view_travel');
+                }}
+                onViewVehicle={(batchId) => {
+                  const found = batches.find((b) => String(b._id) === String(batchId));
+                  if (found) {
+                    setSelectedBatchId(String(found._id));
+                    setInspectorMode('view_batch');
+                  }
+                }}
+                onQuickAssignVehicle={handleQuickAssignVehicle}
+                onOpenWabaReminder={openWabaReminder}
+                sortBy={travelSortBy}
+                onSortBy={(nextSort) => setTravelSortBy(nextSort)}
+                onAtlasSelectItem={(item, targetPage) => {
+                  const target = sortedTravelRows[item.index];
+                  setCurrentPage(targetPage);
+                  setViewMode('grid');
+                  if (target) {
+                    setSelectedTravelRowKey(target.rowKey);
+                    setInspectorMode('view_travel');
+                  }
+                }}
+                onAtlasFocusGroup={() => setViewMode('grid')}
+                onExitAtlas={() => setViewMode('grid')}
+                onResetFilters={resetAllPickupFilters}
+                totalUnfilteredCount={manifestRows.length}
+              />
+            ) : directionBatches.length === 0 ? (
               <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-xl mx-auto my-6 text-center space-y-4">
                 <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/50 border border-teal-500/20 mx-auto flex items-center justify-center text-teal-700 dark:text-teal-300">
                   <Car className="w-6 h-6" />
@@ -1829,7 +2489,7 @@ export function WeddingPickupsView({
                     No {activeTab === 'departures' ? 'departure' : 'arrival'} vehicles dispatched yet
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-zinc-300 max-w-md mx-auto">
-                    Add your hired cars, tempo travellers, and drivers manually to assign families who submitted flight or train timings.
+                    Add your hired cars, tempo travellers, buses, and drivers manually or upload your fleet sheet to assign guests.
                   </p>
                 </div>
                 {!isReadOnly && (
@@ -1841,6 +2501,22 @@ export function WeddingPickupsView({
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add Vehicle &amp; Driver</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => vehicleFileInputRef.current?.click()}
+                      className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>Upload Vehicle Sheet (.xlsx/.csv)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadVehicleSample()}
+                      className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Sample Sheet</span>
                     </button>
                   </div>
                 )}
@@ -1973,11 +2649,13 @@ export function WeddingPickupsView({
                                         : 'text-slate-800 dark:text-zinc-200'
                                     }`}
                                   >
-                                    {b.capacity ? `${paxCount}/${b.capacity} seats` : pluralize(paxCount, 'guest')}
+                                    {b.capacity
+                                      ? `${paxCount}/${b.capacity} seats`
+                                      : `${paxCount} ${pluralize(paxCount, 'guest')}`}
                                     {b.capacity && paxCount > Number(b.capacity) ? ' (Over cap)' : ''}
                                   </p>
                                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                                    {pluralize(stops.length, 'stop')}
+                                    {stops.length} {pluralize(stops.length, 'stop')}
                                   </p>
                                 </td>
                                 <td className="py-2.5 px-3 align-middle text-center">
@@ -2097,7 +2775,8 @@ export function WeddingPickupsView({
 
                           <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
                             <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {pluralize(stops.length, 'stop')} · {pluralize(paxCount, 'guest')}
+                              {stops.length} {pluralize(stops.length, 'stop')} · {paxCount}{' '}
+                              {pluralize(paxCount, 'guest')}
                             </span>
                             <div className="flex items-center gap-1.5">
                               {b.driverPhoneE164 && (
@@ -2140,6 +2819,12 @@ export function WeddingPickupsView({
               ? `view-batch-${selectedBatch?._id}`
               : inspectorMode === 'edit_batch'
               ? `edit-batch-${selectedBatch?._id}`
+              : inspectorMode === 'view_travel'
+              ? `view-travel-${selectedTravelRow?.rowKey}`
+              : inspectorMode === 'bulk_assign_travel'
+              ? `bulk-assign-${selectedTravelHouseholdIds.join(',')}`
+              : inspectorMode === 'waba_dispatch'
+              ? `waba-${wabaConfig?.mode}-${wabaConfig?.batch?._id || 'rem'}-${wabaConfig?.householdIds.join(',')}`
               : inspectorMode === 'ocr_review'
               ? 'ocr-review'
               : 'create-batch'
@@ -2155,12 +2840,139 @@ export function WeddingPickupsView({
               ? 'Vehicle and dispatch details'
               : inspectorMode === 'edit_batch'
               ? 'Edit vehicle and driver'
+              : inspectorMode === 'view_travel'
+              ? 'Guest travel and manual pickup editor'
+              : inspectorMode === 'bulk_assign_travel'
+              ? 'Bulk assign families to vehicle'
+              : inspectorMode === 'waba_dispatch'
+              ? 'Official Wedding WhatsApp dispatch'
               : inspectorMode === 'ocr_review'
               ? 'Document scan review queue'
               : 'Add vehicle and driver'
           }
         >
-          {inspectorMode === 'ocr_review' ? (
+          {inspectorMode === 'waba_dispatch' && wabaConfig ? (
+            <WeddingWabaDispatchDrawer
+              weddingId={wedding._id}
+              mode={wabaConfig.mode}
+              direction={activeDirection}
+              batch={wabaConfig.batch}
+              householdIds={wabaConfig.householdIds}
+              isReadOnly={isReadOnly}
+              onClose={() => setInspectorMode(null)}
+              onDispatched={async (msg) => {
+                setNotice(msg);
+                setInspectorMode(null);
+                setSelectedTravelRowKeys([]);
+                await Promise.all([onRefresh(), fetchQueues(), fetchTravelManifest()]);
+              }}
+            />
+          ) : inspectorMode === 'view_travel' && selectedTravelRow ? (
+            <WeddingGuestTravelInspector
+              weddingId={wedding._id}
+              row={selectedTravelRow}
+              venueTimezone={venueTimezone}
+              availableVehicles={directionBatches}
+              isReadOnly={isReadOnly}
+              onClose={() => setInspectorMode(null)}
+              onSaved={async (msg) => {
+                setNotice(msg);
+                await Promise.all([onRefresh(), fetchQueues(), fetchTravelManifest()]);
+              }}
+              onViewVehicle={(batchId) => {
+                const found = batches.find((b) => String(b._id) === String(batchId));
+                if (found) {
+                  setSelectedBatchId(String(found._id));
+                  setInspectorMode('view_batch');
+                }
+              }}
+              onOpenWabaReminder={(ids) => openWabaReminder(ids)}
+              onQuickAssignVehicle={handleQuickAssignVehicle}
+            />
+          ) : inspectorMode === 'bulk_assign_travel' ? (
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Assign Selected Families ({selectedTravelHouseholdIds.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    {activeDirection === 'departure' ? 'Departure Drop-Off' : 'Arrival Pickup'} · Pick a vehicle or create a new one
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close bulk assign"
+                  onClick={() => setInspectorMode(null)}
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 scrollbar-none">
+                <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+                    Selected Families ({selectedTravelHouseholdIds.length})
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedTravelHouseholdIds.map((hid) => {
+                      const hh = hhMap.get(hid);
+                      return (
+                        <span
+                          key={hid}
+                          className={getWeddingStatusClass('teal')}
+                        >
+                          {hh?.householdName || 'Family'} ({hhMemberCountById.get(hid) || 1})
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {directionBatches.length > 0 ? (
+                  <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Choose Existing Vehicle
+                      </span>
+                      <SalonSelect
+                        aria-label="Choose existing vehicle"
+                        value={bulkTargetBatchId}
+                        onChange={(e) => setBulkTargetBatchId(e.target.value)}
+                        className="w-full h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                      >
+                        <option value="">Select a vehicle...</option>
+                        {directionBatches.map((b) => (
+                          <option key={String(b._id)} value={String(b._id)}>
+                            {b.vehicleLabel || b.batchLabel} ({b.capacity || 4} seats ·{' '}
+                            {(b.memberStops || []).length} stops)
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!bulkTargetBatchId || busy}
+                      onClick={() => void handleBulkAssignToVehicle()}
+                      className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Assign to Chosen Vehicle</span>
+                    </button>
+                  </div>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => openCreateVehicle(selectedTravelHouseholdIds)}
+                  className="w-full h-9 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span>Create New Vehicle for These {selectedTravelHouseholdIds.length} Families</span>
+                </button>
+              </div>
+            </div>
+          ) : inspectorMode === 'ocr_review' ? (
             <WeddingOcrReviewPanel
               weddingId={wedding._id}
               venueTimezone={wedding?.venueTimezone || 'Asia/Kolkata'}
@@ -2310,12 +3122,22 @@ export function WeddingPickupsView({
                   {selectedBatch.notes && <SalonInspectorKvRow label="Notes" value={selectedBatch.notes} />}
                 </SalonInspectorOverviewCard>
 
-                {/* Assigned Guest Stops + 1-Tap WhatsApp Driver Share */}
+                {/* Assigned Guest Stops + Official Wedding WABA Driver Card Dispatch */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                       Assigned Families ({(selectedBatch.memberStops || []).length})
                     </span>
+                    {!isReadOnly && (selectedBatch.memberStops || []).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => openWabaDriverCard(selectedBatch)}
+                        className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>Send Driver Card to All</span>
+                      </button>
+                    )}
                   </div>
                   {(selectedBatch.memberStops || []).length > 0 ? (
                     <div className="space-y-1.5">
@@ -2330,15 +3152,17 @@ export function WeddingPickupsView({
                             </p>
                             <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
                               {stop.carrierCode ? `${stop.carrierCode} · ` : ''}
-                              {stop.scheduledArrival ? formatDateTime(stop.scheduledArrival, venueTimezone) : 'Assigned stop'}
+                              {stop.arrivalTime || stop.scheduledArrival
+                                ? formatDateTime(stop.arrivalTime || stop.scheduledArrival, venueTimezone)
+                                : 'Assigned stop'}
                             </p>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              onClick={() => openWhatsAppDriverCard(selectedBatch, stop)}
+                              onClick={() => openWabaDriverCard(selectedBatch, stop)}
                               aria-label={`Send driver details to ${stop.householdName || stop.memberName}`}
-                              data-tahoe-tooltip="Send Driver & Cab Details on WhatsApp"
+                              data-tahoe-tooltip="Send Driver Card via Wedding WhatsApp"
                               className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                             >
                               <MessageCircle className="w-3 h-3" />
@@ -2491,12 +3315,69 @@ export function WeddingPickupsView({
         mobileMode="popover"
         showArrow
         width={304}
-        maxHeight={320}
+        maxHeight={380}
         zIndex={270}
         role="menu"
         ariaLabel={t('cta_export_pickups_tooltip')}
       >
         <div id="pickups-export-menu" className="p-2.5 space-y-1">
+          {!isReadOnly && (
+            <>
+              <div className="px-2 pt-0.5 pb-1">
+                <span className="text-[10.5px] font-semibold tracking-wide uppercase text-slate-500 dark:text-zinc-400">
+                  {t('section_import')}
+                </span>
+              </div>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={importingVehicles}
+                data-testid="pickups-menu-upload-vehicles-btn"
+                onClick={() => {
+                  setExportMenuAnchorEl(null);
+                  vehicleFileInputRef.current?.click();
+                }}
+                className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors disabled:opacity-55"
+              >
+                {importingVehicles ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+                ) : (
+                  <Upload className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                    {t('cta_upload_vehicle_sheet')}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                    {t('sub_upload_vehicle_sheet')}
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={downloadingSample}
+                data-testid="pickups-menu-download-sample-btn"
+                onClick={() => void handleDownloadVehicleSample()}
+                className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors disabled:opacity-55"
+              >
+                {downloadingSample ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-slate-700 dark:text-zinc-200 shrink-0 mt-0.5" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4 text-slate-700 dark:text-zinc-200 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                    {t('cta_download_vehicles_sample')}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                    {t('sub_download_vehicles_sample')}
+                  </div>
+                </div>
+              </button>
+              <div className="my-1.5 border-t border-slate-200/75 dark:border-white/[0.08]" />
+            </>
+          )}
           <div className="px-2 pt-0.5 pb-1">
             <span className="text-[10.5px] font-semibold tracking-wide uppercase text-slate-500 dark:text-zinc-400">
               {t('section_export')}

@@ -69,8 +69,8 @@ export const InviteHeroImageDeck: React.FC<InviteHeroImageDeckProps> = ({
       <div
         ref={scrollerRef}
         onScroll={handleScroll}
-        className="w-full flex overflow-x-auto snap-x snap-mandatory scrollbar-none"
-        style={{ scrollSnapType: 'x mandatory' }}
+        className="w-full flex overflow-x-auto snap-x snap-mandatory scrollbar-none overscroll-x-contain"
+        style={{ scrollSnapType: 'x mandatory', touchAction: 'pan-x pan-y' }}
       >
         {slides.map((slide, idx) => (
           <div

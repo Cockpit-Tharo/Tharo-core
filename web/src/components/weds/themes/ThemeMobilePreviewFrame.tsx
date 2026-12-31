@@ -59,6 +59,8 @@ interface ThemeMobilePreviewFrameProps {
   previewEnvelopeSeal?: boolean;
   onBreakPreviewSeal?: () => void;
   coupleStoryPreview?: CoupleStoryPreviewBadge | null;
+  /** Render inner screen content only when mounted inside the persistent shared iPhone stage */
+  embedded?: boolean;
 }
 
 const PHASE_LABELS: Record<CeremonyPhaseKey, string> = {
@@ -93,6 +95,7 @@ export function ThemeMobilePreviewFrame({
   previewEnvelopeSeal = false,
   onBreakPreviewSeal,
   coupleStoryPreview,
+  embedded = false,
 }: ThemeMobilePreviewFrameProps) {
   const entry = getThemeCatalogEntry(themeKey);
   const baseTokens = getThemeTokensForPhase(themeKey, phase);
@@ -101,16 +104,7 @@ export function ThemeMobilePreviewFrame({
   const effectiveCrest = sacredCrest !== undefined ? sacredCrest : entry.defaultSacredCrest;
   const monogramVariant = resolveThemeMonogramVariant(themeKey);
 
-  return (
-    <IPhone18ProFrame
-      screenStyle={{
-        ...vars,
-        backgroundColor: 'var(--wed-bg)',
-        color: 'var(--wed-ink)',
-      }}
-      screenClassName="text-center"
-    >
-      {previewEnvelopeSeal ? (
+  const innerContent = previewEnvelopeSeal ? (
         <WeddingEnvelopeSeal
           compact
           showLocaleSwitch={false}
@@ -336,7 +330,33 @@ export function ThemeMobilePreviewFrame({
           Enter Celebration
         </div>
       </div>
-      )}
+  );
+
+  if (embedded) {
+    return (
+      <div
+        style={{
+          ...vars,
+          backgroundColor: 'var(--wed-bg)',
+          color: 'var(--wed-ink)',
+        }}
+        className="flex-1 min-h-0 flex flex-col text-center overflow-hidden"
+      >
+        {innerContent}
+      </div>
+    );
+  }
+
+  return (
+    <IPhone18ProFrame
+      screenStyle={{
+        ...vars,
+        backgroundColor: 'var(--wed-bg)',
+        color: 'var(--wed-ink)',
+      }}
+      screenClassName="text-center"
+    >
+      {innerContent}
     </IPhone18ProFrame>
   );
 }

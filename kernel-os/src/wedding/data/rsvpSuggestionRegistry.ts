@@ -390,6 +390,9 @@ export function buildDefaultRsvpConfig(tonePackKey?: string): IWeddingRsvpConfig
     allowDeclinedGuestMomentsAccess: src.allowDeclinedGuestMomentsAccess,
     allowMaybeRsvp: (src as any).allowMaybeRsvp !== undefined ? Boolean((src as any).allowMaybeRsvp) : true,
     allowDanceOptIn: (src as any).allowDanceOptIn !== undefined ? Boolean((src as any).allowDanceOptIn) : false,
+    askHotelStay: true,
+    askPickupNeed: true,
+    allowTicketUploadInRsvp: true,
     allowPlusOneRequests: (src as any).allowPlusOneRequests !== undefined ? Boolean((src as any).allowPlusOneRequests) : true,
     autoRsvpNudgeEnabled:
       (src as any).autoRsvpNudgeEnabled !== undefined ? Boolean((src as any).autoRsvpNudgeEnabled) : true,
@@ -477,15 +480,39 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
     .map((d) => String(d.label || '').trim())
     .filter(Boolean);
 
+  const hasExplicitQuestions = Array.isArray(cfg.questions);
+  const resolvedQuestions = hasExplicitQuestions
+    ? cfg.questions!
+    : fallback.questions;
+  const normalizedGiftPolicy =
+    cfg.giftPolicy === 'none' ||
+    cfg.giftPolicy === 'blessings_only' ||
+    cfg.giftPolicy === 'no_boxed_gifts' ||
+    cfg.giftPolicy === 'registry' ||
+    cfg.giftPolicy === 'custom'
+      ? cfg.giftPolicy
+      : fallback.giftPolicy || 'none';
+  const safeUrl = (raw: unknown): string | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim().slice(0, 500);
+    if (!trimmed) return undefined;
+    return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
+  };
+
   return {
     presetSource: cfg.presetSource || fallback.presetSource,
     rsvpDeadline: cfg.rsvpDeadline ?? null,
+    lockRsvpAfterDeadline: Boolean(cfg.lockRsvpAfterDeadline),
+    askMeals: cfg.askMeals !== undefined ? Boolean(cfg.askMeals) : true,
+    mealQuestionLabel:
+      typeof cfg.mealQuestionLabel === 'string' && cfg.mealQuestionLabel.trim()
+        ? cfg.mealQuestionLabel.trim().slice(0, 80)
+        : 'Meal & Dietary Preference',
+    askFoodAllergies:
+      cfg.askFoodAllergies !== undefined ? Boolean(cfg.askFoodAllergies) : true,
     dietaryOptions: resolvedDietaryOptions,
     beverageConfig: resolvedBeverageConfig,
-    questions:
-      Array.isArray(cfg.questions) && cfg.questions.length > 0
-        ? cfg.questions.filter((q) => q.key !== 'allergy_note')
-        : fallback.questions,
+    questions: resolvedQuestions,
     mealTags:
       Array.isArray(cfg.dietaryOptions)
         ? derivedMealTags
@@ -495,23 +522,37 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
     songRequestEnabled:
       cfg.songRequestEnabled !== undefined
         ? Boolean(cfg.songRequestEnabled)
-        : Boolean(cfg.questions?.some((q) => q.key === 'song_request' && q.enabled)),
+        : Boolean(resolvedQuestions.some((q) => q.key === 'song_request' && q.enabled)),
     wheelchairToggleEnabled:
       cfg.wheelchairToggleEnabled !== undefined
         ? Boolean(cfg.wheelchairToggleEnabled)
-        : Boolean(cfg.questions?.some((q) => q.key === 'wheelchair_assist' && q.enabled) ?? true),
+        : Boolean(
+            resolvedQuestions.some((q) => q.key === 'wheelchair_assist' && q.enabled)
+          ),
     cribToggleEnabled:
       cfg.cribToggleEnabled !== undefined
         ? Boolean(cfg.cribToggleEnabled)
-        : Boolean(cfg.questions?.some((q) => (q.key === 'baby_crib' || q.key === 'high_chair') && q.enabled)),
+        : Boolean(
+            resolvedQuestions.some(
+              (q) => (q.key === 'baby_crib' || q.key === 'high_chair') && q.enabled
+            )
+          ),
     allowMomentsViewerSharing: Boolean(cfg.allowMomentsViewerSharing),
     momentsViewerCapPerHousehold: Number(cfg.momentsViewerCapPerHousehold || 10),
     allowDeclinedGuestMomentsAccess:
       cfg.allowDeclinedGuestMomentsAccess !== undefined
         ? Boolean(cfg.allowDeclinedGuestMomentsAccess)
         : true,
+    collectDeclineBlessings:
+      cfg.collectDeclineBlessings !== undefined
+        ? Boolean(cfg.collectDeclineBlessings)
+        : true,
+    livestreamUrl: safeUrl(cfg.livestreamUrl) || '',
     allowMaybeRsvp: cfg.allowMaybeRsvp !== undefined ? Boolean(cfg.allowMaybeRsvp) : true,
-    allowDanceOptIn: cfg.allowDanceOptIn !== undefined ? Boolean(cfg.allowDanceOptIn) : false,
+    allowDanceOptIn:
+      cfg.allowDanceOptIn !== undefined
+        ? Boolean(cfg.allowDanceOptIn)
+        : Boolean(resolvedQuestions.some((q) => q.key === 'sangeet_dance' && q.enabled)),
     allowPlusOneRequests:
       cfg.allowPlusOneRequests !== undefined
         ? Boolean(cfg.allowPlusOneRequests)
@@ -521,6 +562,11 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
         ? Boolean(cfg.requireIdProofForOutstation)
         : Boolean(fallback.requireIdProofForOutstation),
     hidePrivateVenuesUntilRsvp: Boolean(cfg.hidePrivateVenuesUntilRsvp),
+    functionGroupsConfigured: Boolean(cfg.functionGroupsConfigured),
+    askHotelStay: cfg.askHotelStay !== undefined ? Boolean(cfg.askHotelStay) : true,
+    askPickupNeed: cfg.askPickupNeed !== undefined ? Boolean(cfg.askPickupNeed) : true,
+    allowTicketUploadInRsvp:
+      cfg.allowTicketUploadInRsvp !== undefined ? Boolean(cfg.allowTicketUploadInRsvp) : true,
     autoRsvpNudgeEnabled:
       cfg.autoRsvpNudgeEnabled !== undefined
         ? Boolean(cfg.autoRsvpNudgeEnabled)
@@ -569,11 +615,12 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
       typeof cfg.hotelCheckoutNote === 'string' && cfg.hotelCheckoutNote.trim()
         ? cfg.hotelCheckoutNote.trim().slice(0, 240)
         : undefined,
-    giftPolicy: cfg.giftPolicy || fallback.giftPolicy || 'none',
+    giftPolicy: normalizedGiftPolicy,
     giftPolicyNote:
       typeof cfg.giftPolicyNote === 'string'
         ? cfg.giftPolicyNote.trim().slice(0, 300)
         : fallback.giftPolicyNote || '',
+    giftRegistryUrl: safeUrl(cfg.giftRegistryUrl) || '',
   };
 }
 

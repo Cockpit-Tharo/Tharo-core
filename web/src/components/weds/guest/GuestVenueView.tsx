@@ -55,6 +55,10 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
   const publishedRooms: any[] = data?.unlockedDetails?.publishedRooms || [];
   const primaryRoom = publishedRooms[0] || null;
   const isLocal = isLocalGuestOrigin(household);
+  const showStayVenue =
+    data?.rsvpFieldPolicy?.showStayNeeded !== undefined
+      ? Boolean(data.rsvpFieldPolicy.showStayNeeded) || publishedRooms.length > 0
+      : !isLocal;
 
   const venueOptions = useMemo<VenueOption[]>(() => {
     const options: VenueOption[] = [];
@@ -108,7 +112,7 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
     }
 
     // 2. Outstation Hotel Stay (if distinct from ceremony venues)
-    if (!isLocal && primaryRoom?.hotelName) {
+    if (showStayVenue && primaryRoom?.hotelName) {
       const hotelKey = primaryRoom.hotelName.trim().toLowerCase();
       if (!seenNames.has(hotelKey)) {
         options.push({

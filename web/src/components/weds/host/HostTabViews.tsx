@@ -966,9 +966,16 @@ export const HostGuestsTab = React.memo(function HostGuestsTab({
                             <p className="host-fs-body font-medium text-[#1C1917] break-words">
                               {isMaskedPending ? `Invited Guest ${idx + 1}` : m?.fullName || 'Guest'}
                             </p>
-                            {dietaryTags.length > 0 && (
+                            {(dietaryTags.length > 0 || (permissions.showGuestDietary && m?.beverageChoice)) && (
                               <p className="host-fs-meta text-[#78716C] break-words">
-                                {dietaryTags.join(' · ')}
+                                {[
+                                  ...dietaryTags,
+                                  permissions.showGuestDietary && m?.beverageChoice
+                                    ? String(m.beverageChoice)
+                                    : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
                               </p>
                             )}
                           </div>
@@ -1135,7 +1142,10 @@ export const HostSupportTab = React.memo(function HostSupportTab({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div
+          id="host-support-directory"
+          className="grid grid-cols-1 md:grid-cols-2 gap-3 scroll-mt-16"
+        >
           {entries.map((entry) => {
             const Icon = getSupportDeskIcon(entry.category);
             return (

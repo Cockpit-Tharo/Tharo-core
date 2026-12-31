@@ -150,6 +150,7 @@ export interface IHospQuestionConfig {
   sortOrder: number;
   ceremonyIds?: string[];
   helperText?: string;
+  groupHeading?: string;
 }
 
 export interface IRoyalHaveliMediaSlotItem {
@@ -267,6 +268,10 @@ export const DEFAULT_HOST_PERMISSIONS: IHostPermissions = {
 export interface IWeddingRsvpConfig {
   presetSource?: string;
   rsvpDeadline?: Date | null;
+  lockRsvpAfterDeadline?: boolean;
+  askMeals?: boolean;
+  mealQuestionLabel?: string;
+  askFoodAllergies?: boolean;
   dietaryOptions: IDietaryOptionConfig[];
   beverageConfig: {
     enabled: boolean;
@@ -277,6 +282,8 @@ export interface IWeddingRsvpConfig {
   allowMomentsViewerSharing: boolean;
   momentsViewerCapPerHousehold: number;
   allowDeclinedGuestMomentsAccess: boolean;
+  collectDeclineBlessings?: boolean;
+  livestreamUrl?: string;
   prepReminderEnabled?: boolean;
   prepReminderLeadMinutes?: number;
   gate3TravelFilterEnabled?: boolean;
@@ -285,10 +292,15 @@ export interface IWeddingRsvpConfig {
   songRequestEnabled?: boolean;
   wheelchairToggleEnabled?: boolean;
   cribToggleEnabled?: boolean;
-  giftPolicy?: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
+  giftPolicy?: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'registry' | 'custom';
   giftPolicyNote?: string;
+  giftRegistryUrl?: string;
   requireIdProofForOutstation?: boolean;
   hidePrivateVenuesUntilRsvp?: boolean;
+  functionGroupsConfigured?: boolean;
+  askHotelStay?: boolean;
+  askPickupNeed?: boolean;
+  allowTicketUploadInRsvp?: boolean;
   allowPlusOneRequests?: boolean;
   allowMaybeRsvp?: boolean;
   allowDanceOptIn?: boolean;
@@ -327,6 +339,7 @@ export interface IHelpdeskContact {
   phoneE164: string;
   deskLocation?: string;
   notes?: string;
+  enabled?: boolean;
 }
 
 export interface IToneCopyLocaleBlock {
@@ -432,6 +445,7 @@ export interface IWedding extends Document {
   hostSideIsolation?: boolean;
   hostSideIsolationEnabled?: boolean;
   hostPortalEnabled?: boolean;
+  hostPortalPublishedAt?: Date | null;
   hostOtpRequired?: boolean;
   hidePendingGuestNames?: boolean;
   hostSupportDirectory?: IHostSupportDirectoryItem[];
@@ -748,6 +762,7 @@ const WeddingSchema = new Schema<IWedding>(
           phoneE164: { type: String, required: true, trim: true },
           deskLocation: { type: String, trim: true },
           notes: { type: String, trim: true },
+          enabled: { type: Boolean, default: true },
         },
       ],
       default: [],
@@ -810,6 +825,7 @@ const WeddingSchema = new Schema<IWedding>(
     hostSideIsolation: { type: Boolean, default: false },
     hostSideIsolationEnabled: { type: Boolean, default: false },
     hostPortalEnabled: { type: Boolean, default: true },
+    hostPortalPublishedAt: { type: Date, default: null },
     hostOtpRequired: { type: Boolean, default: true },
     hidePendingGuestNames: { type: Boolean, default: false },
     hostSupportDirectory: { type: [Schema.Types.Mixed], default: [] },

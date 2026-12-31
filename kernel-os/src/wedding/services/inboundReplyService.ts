@@ -10,7 +10,7 @@ import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { submitGuestRsvp } from './householdImportExportService';
 import { cacheDel, cacheGet, cacheSet } from '../../core/resilience/redisClient';
 import { findCoreWeddingTenantByPhoneNumberId } from './coreBridgeService';
-import { processWhatsAppInboundMediaOcr } from './weddingOcrService';
+import { processWhatsAppInboundMediaOcr, processWhatsAppInboundTravelText } from './weddingOcrService';
 import { normalizeWeddingPortfolioLimit } from './messagingOrchestrator';
 import getCeremonyModel from '../models/Ceremony';
 import {
@@ -1159,18 +1159,32 @@ export async function processWeddingInboundWebhook(payload: any) {
       });
 
       if (resolvedHouseholdId && replyType === 'text' && ev.textBody) {
-        await handleWeddingGuestConciergeInbound({
+        const travelTextPromise = processWhatsAppInboundTravelText({
           agencyId: String(resolvedAgencyId),
           weddingId: String(resolvedWeddingId),
           householdId: String(resolvedHouseholdId),
-          memberId: resolvedMemberId ? String(resolvedMemberId) : null,
-          fromPhoneE164,
           replyId: String(replyDoc._id),
-          wamid: ev.wamid,
           textBody: ev.textBody,
-          replyType,
-          receivedAt: ev.timestamp,
-        }).catch(() => null);
+        }).catch((err: any) => {
+          console.warn('[Wedding Travel Text Extract Warning]', String(err?.message || err).slice(0, 200));
+          return null;
+        });
+
+        await Promise.all([
+          process.env.NODE_ENV !== 'production' ? travelTextPromise : Promise.resolve(null),
+          handleWeddingGuestConciergeInbound({
+            agencyId: String(resolvedAgencyId),
+            weddingId: String(resolvedWeddingId),
+            householdId: String(resolvedHouseholdId),
+            memberId: resolvedMemberId ? String(resolvedMemberId) : null,
+            fromPhoneE164,
+            replyId: String(replyDoc._id),
+            wamid: ev.wamid,
+            textBody: ev.textBody,
+            replyType,
+            receivedAt: ev.timestamp,
+          }).catch(() => null),
+        ]);
       }
     }
 

@@ -1198,6 +1198,14 @@ export default function LiveCatererSheetPage() {
                                 .join(' · ')}
                             </div>
                           )}
+                          {Array.isArray(row.allergySummary) && row.allergySummary.length > 0 && (
+                            <div className="text-[10.5px] font-semibold text-amber-900 mt-0.5">
+                              Special Prep:{' '}
+                              {row.allergySummary
+                                .map((a) => `${a.label}: ${a.count}`)
+                                .join(', ')}
+                            </div>
+                          )}
                         </td>
                         <td className="px-2.5 py-2 text-right font-bold align-top">{c.confirmed}</td>
                         <td className="px-2.5 py-2 text-right align-top">{c.pending}</td>

@@ -101,6 +101,17 @@ const ALLOWED_ID_DOC_TYPES = new Set([
   'other',
 ]);
 
+function sanitizePickupBatchesForGuest(batches: any[], householdId: any) {
+  const hhIdStr = String(householdId || '');
+  return (Array.isArray(batches) ? batches : []).map((b: any) => ({
+    ...b,
+    direction: b.direction === 'departure' ? 'departure' : 'arrival',
+    memberStops: Array.isArray(b.memberStops)
+      ? b.memberStops.filter((s: any) => String(s?.householdId || '') === hhIdStr)
+      : [],
+  }));
+}
+
 function sanitizeMemberForGuest(hh: any, rawMember: any, idx: number) {
   const m = typeof rawMember?.toObject === 'function' ? rawMember.toObject() : { ...rawMember };
   const isPrimary = isMemberPrimaryInHousehold(hh, m, idx);
@@ -542,7 +553,11 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         customPaletteOverrides: wedding.customPaletteOverrides || null,
         hospitalityDeskPhoneE164: isVerifiedSession ? wedding.hospitalityDeskPhoneE164 : undefined,
         hospitalityDirectory: isVerifiedSession ? wedding.hospitalityDirectory || null : null,
-        helpdeskContacts: isVerifiedSession ? wedding.helpdeskContacts || [] : [],
+        helpdeskContacts: isVerifiedSession
+          ? (wedding.helpdeskContacts || []).filter((c: any) => c?.enabled !== false)
+          : [],
+        weddingGuideItems: isVerifiedSession ? wedding.weddingGuideItems || [] : [],
+        maskSensitiveIds: wedding.maskSensitiveIds !== false,
         privacyContactEmail: isVerifiedSession ? wedding.privacyContactEmail || '' : undefined,
         privacyContactPhoneE164: isVerifiedSession ? wedding.privacyContactPhoneE164 || '' : undefined,
         officialAlbumUrl:
@@ -630,7 +645,9 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
           weddingId: wedding._id,
           'memberStops.householdId': household._id,
         })
-        .select('batchLabel vehicleLabel vehiclePlate driverName driverPhoneE164 pickupGate status windowStart')
+        .select(
+          'batchLabel direction vehicleLabel vehiclePlate driverName driverPhoneE164 pickupGate status windowStart memberStops.householdId memberStops.memberName memberStops.paxCount'
+        )
         .lean(),
     ]);
 
@@ -663,7 +680,7 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         }),
         members: household.members.map((m: any, idx: number) => sanitizeMemberForGuest(household, m, idx)),
         publishedRooms,
-        pickupBatches,
+        pickupBatches: sanitizePickupBatchesForGuest(pickupBatches as any[], household._id),
         btsFeed: [],
         guestUpdates,
         games: [],
@@ -944,7 +961,47 @@ router.post(
       }
     }
 
+    const rawPendingTickets = Array.isArray(req.body?.pendingTickets)
+      ? req.body.pendingTickets.slice(0, 4)
+      : [];
+    const expectedTicketPrefix = `wedding/${String(wedding.agencyId)}/${String(wedding._id)}/private-sensitive/travel_ticket/`;
+    const cleanPendingTickets: Array<{
+      storageKey: string;
+      fileName: string;
+      mimeType: string;
+      direction: 'arrival' | 'departure' | 'roundtrip';
+    }> = [];
+    for (const pt of rawPendingTickets) {
+      const cleanKey = String(pt?.storageKey || '').trim();
+      if (!cleanKey || !cleanKey.startsWith(expectedTicketPrefix) || cleanKey.includes('..')) {
+        return res.status(400).json({
+          error: 'Invalid travel ticket upload reference.',
+          code: 'INVALID_STORAGE_KEY',
+        });
+      }
+      cleanPendingTickets.push({
+        storageKey: cleanKey,
+        fileName: String(pt?.fileName || 'travel-ticket.pdf').trim().slice(0, 180),
+        mimeType: String(pt?.mimeType || 'application/pdf').trim().slice(0, 120),
+        direction: ['arrival', 'departure', 'roundtrip'].includes(String(pt?.direction || ''))
+          ? pt.direction
+          : 'arrival',
+      });
+    }
+
     try {
+      if (cleanPendingTickets.length > 0) {
+        await claimPendingGuestUploadKeys({
+          agencyId: String(wedding.agencyId),
+          weddingId: String(wedding._id),
+          householdId: String(household._id),
+          keys: cleanPendingTickets.map((t) => ({
+            storageKey: t.storageKey,
+            expectedCategories: ['travel_ticket' as const],
+          })),
+        });
+      }
+
       const updated = await submitGuestRsvp({
         agencyId: String(wedding.agencyId),
         weddingId: String(wedding._id),
@@ -974,6 +1031,25 @@ router.post(
         applyFirstTravelToAllMembers: req.body.applyFirstTravelToAllMembers,
         source: 'portal',
       });
+
+      if (cleanPendingTickets.length > 0) {
+        const memberObjectIds = (updated.members || []).map((m: any) => m._id);
+        const ticketDocs = cleanPendingTickets.map((t) => ({
+          _id: new Types.ObjectId(),
+          storageKey: t.storageKey,
+          fileName: t.fileName,
+          mimeType: t.mimeType,
+          direction: t.direction,
+          appliesToMemberIds: memberObjectIds,
+          uploadedAt: new Date(),
+          uploadedByRole: 'guest' as const,
+          sourceChannel: 'portal' as const,
+        }));
+        await getHouseholdModel().findByIdAndUpdate(updated._id, {
+          $push: { ticketAttachments: { $each: ticketDocs } },
+        });
+        await markPendingUploadsAttached(cleanPendingTickets.map((t) => t.storageKey)).catch(() => null);
+      }
 
       if (isVerified) {
         return res.json({
@@ -1221,6 +1297,130 @@ router.post(
       hasIdDoc: true,
       idDocumentType: member.idDocumentType,
     });
+  }
+);
+
+/**
+ * Write-Only Pending Travel Ticket Upload & Auto-Fill OCR Preview (Pre-OTP RSVP):
+ * Strictly scoped to `household.rsvpStatus === 'pending'` (or active verified guest session),
+ * validates MIME (JPG/PNG/WebP/PDF) & 8 MB size, and returns zero stored family files pre-OTP.
+ */
+router.post(
+  '/portal/:slug/g/:accessToken/pending-ticket-upload-url',
+  weddingPendingIdUploadLimiter,
+  async (req: Request, res: Response) => {
+    if (rejectPreviewMutation(req, res)) return;
+    const { wedding } = await resolveWeddingForGuestOrPlannerPreview(req, String(req.params.slug));
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+
+    const household = await getHouseholdModel().findOne({
+      weddingId: wedding._id,
+      accessToken: String(req.params.accessToken),
+    });
+    if (!household) return res.status(404).json({ error: 'Household not found.' });
+
+    const session = await resolveGuestSessionFromRequest(
+      req,
+      String(wedding._id),
+      String(household._id)
+    );
+    if (!session && household.rsvpStatus !== 'pending') {
+      return res.status(409).json({
+        error: 'This RSVP has already been submitted. Please verify via mobile OTP to upload travel tickets.',
+        code: 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED',
+      });
+    }
+    const policy = buildRsvpFieldPolicy(wedding, household);
+    if (!session && !policy.allowTicketUploadInRsvp) {
+      return res.status(403).json({
+        error: 'Travel ticket upload is disabled in this invitation configuration.',
+        code: 'TICKET_UPLOAD_DISABLED',
+      });
+    }
+
+    const mimeType = String(req.body?.mimeType || 'application/pdf').trim().toLowerCase();
+    const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+    if (!allowedMimes.has(mimeType)) {
+      return res.status(400).json({
+        error: 'Only JPG, PNG, WebP images or PDF tickets up to 8 MB are supported.',
+        code: 'INVALID_TICKET_MIME_TYPE',
+      });
+    }
+    const sizeBytes =
+      req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined;
+    if (sizeBytes !== undefined && (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > 8 * 1024 * 1024)) {
+      return res.status(400).json({
+        error: 'Ticket file must be smaller than 8 MB.',
+        code: 'INVALID_TICKET_FILE_SIZE',
+      });
+    }
+
+    try {
+      const signed = await issuePresignedUploadUrl({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        householdId: String(household._id),
+        category: 'travel_ticket',
+        fileName: String(req.body?.fileName || 'travel-ticket.pdf').slice(0, 120),
+        mimeType,
+        fileSizeBytes: sizeBytes,
+      });
+      return res.json(signed);
+    } catch (err: any) {
+      return res
+        .status(err.status || 400)
+        .json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    }
+  }
+);
+
+router.post(
+  '/portal/:slug/g/:accessToken/pending-ticket-ocr-preview',
+  weddingPendingIdUploadLimiter,
+  async (req: Request, res: Response) => {
+    if (rejectPreviewMutation(req, res)) return;
+    const { wedding } = await resolveWeddingForGuestOrPlannerPreview(req, String(req.params.slug));
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+    if (wedding.aiOcrEnabled === false) {
+      return res.status(403).json({
+        error: 'Smart ticket auto-fill is disabled for this wedding.',
+        code: 'OCR_DISABLED',
+      });
+    }
+
+    const household = await getHouseholdModel().findOne({
+      weddingId: wedding._id,
+      accessToken: String(req.params.accessToken),
+    });
+    if (!household) return res.status(404).json({ error: 'Household not found.' });
+
+    const session = await resolveGuestSessionFromRequest(
+      req,
+      String(wedding._id),
+      String(household._id)
+    );
+    if (!session && household.rsvpStatus !== 'pending') {
+      return res.status(409).json({
+        error: 'This RSVP has already been submitted. Please verify via mobile OTP to scan tickets.',
+        code: 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED',
+      });
+    }
+
+    try {
+      const out = await previewPortalTicketOcr({
+        wedding,
+        household,
+        storageKey: String(req.body?.storageKey || '').trim(),
+        fileName: typeof req.body?.fileName === 'string' ? req.body.fileName : undefined,
+        mimeType: typeof req.body?.mimeType === 'string' ? req.body.mimeType : undefined,
+      });
+      return res.json(out);
+    } catch (err: any) {
+      return res.status(err.status || 400).json({
+        error: err.message,
+        ...(err.code ? { code: err.code } : {}),
+      });
+    }
   }
 );
 
@@ -1564,7 +1764,7 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
   const isMomentsViewer = role === 'MOMENTS_VIEWER';
 
   const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean();
-  const ceremonyView = isMomentsViewer
+    const ceremonyViewRaw = isMomentsViewer
     ? {
         phaseMode: wedding.status === 'post_wedding' || wedding.status === 'archived' ? 'post_wedding' : 'pre_wedding',
         activeThemeTokens: wedding.baseThemeTokens,
@@ -1575,6 +1775,31 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
         ceremonyPrivacyApplied: true,
       }
     : await resolvePortalCeremonyStateForHousehold(wedding, ceremonies as any, household);
+
+  // Enforce `rsvpConfig.hidePrivateVenuesUntilRsvp` identically on `/me` (no pre-RSVP leak).
+  const requireConfirmedForPrivateMe = Boolean(wedding?.rsvpConfig?.hidePrivateVenuesUntilRsvp);
+  const { hasHouseholdAttendedCeremony: hasAttendedMe } = await import('../utils/weddingStatusCanonical');
+  const canRevealPrivateMe = (c: any): boolean => {
+    if (!c?.isPrivate) return true;
+    if (isMomentsViewer) return false;
+    if (!requireConfirmedForPrivateMe) return true;
+    return hasAttendedMe(household, String(c._id));
+  };
+  const ceremonyView = {
+    ...ceremonyViewRaw,
+    visibleCeremonies: (ceremonyViewRaw.visibleCeremonies || []).filter(canRevealPrivateMe),
+    ongoingCeremony:
+      !ceremonyViewRaw.ongoingCeremony || canRevealPrivateMe(ceremonyViewRaw.ongoingCeremony)
+        ? ceremonyViewRaw.ongoingCeremony
+        : null,
+    upNextCeremony:
+      !ceremonyViewRaw.upNextCeremony || canRevealPrivateMe(ceremonyViewRaw.upNextCeremony)
+        ? ceremonyViewRaw.upNextCeremony
+        : null,
+    ceremonyPrivacyApplied:
+      Boolean(ceremonyViewRaw.ceremonyPrivacyApplied) ||
+      (ceremonyViewRaw.visibleCeremonies || []).some((c: any) => !canRevealPrivateMe(c)),
+  };
 
   const { activeLocale, uiScript } = resolveActiveGuestLocale({
     cookieLocale: (req.query.locale as string) || req.cookies?.wed_locale,
@@ -1612,7 +1837,9 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
             weddingId: wedding._id,
             'memberStops.householdId': household._id,
           })
-          .select('batchLabel vehicleLabel vehiclePlate driverName driverPhoneE164 pickupGate status windowStart')
+          .select(
+            'batchLabel direction vehicleLabel vehiclePlate driverName driverPhoneE164 pickupGate status windowStart memberStops.householdId memberStops.memberName memberStops.paxCount'
+          )
           .lean(),
   ]);
 
@@ -1725,8 +1952,11 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
       hospitalityDeskPhoneE164: isMomentsViewer ? undefined : wedding.hospitalityDeskPhoneE164,
       hospitalityDirectory: isMomentsViewer ? null : wedding.hospitalityDirectory || null,
-      helpdeskContacts: isMomentsViewer ? [] : wedding.helpdeskContacts || [],
+      helpdeskContacts: isMomentsViewer
+        ? []
+        : (wedding.helpdeskContacts || []).filter((c: any) => c?.enabled !== false),
       weddingGuideItems: isMomentsViewer ? [] : wedding.weddingGuideItems || [],
+      maskSensitiveIds: wedding.maskSensitiveIds !== false,
       privacyContactEmail: isMomentsViewer ? undefined : wedding.privacyContactEmail || '',
       privacyContactPhoneE164: isMomentsViewer ? undefined : wedding.privacyContactPhoneE164 || '',
       officialAlbumUrl: wedding.officialAlbumUrl || null,
@@ -1809,7 +2039,7 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
               createdAt: i.createdAt,
             })),
       publishedRooms,
-      pickupBatches,
+      pickupBatches: sanitizePickupBatchesForGuest(pickupBatches as any[], household._id),
       btsFeed,
       blessingsFeed,
       guestUpdates,
@@ -2660,8 +2890,16 @@ router.get('/portal/:slug/me/calendar.ics', async (req: Request, res: Response) 
     ceremonies as any,
     ctx.household
   );
+  // Enforce `hidePrivateVenuesUntilRsvp` on `/me/calendar.ics` identically to `/g/:accessToken/calendar.ics`.
+  const requireConfirmedForPrivateIcs = Boolean(ctx.wedding?.rsvpConfig?.hidePrivateVenuesUntilRsvp);
+  const { hasHouseholdAttendedCeremony: hasAttendedIcs } = await import('../utils/weddingStatusCanonical');
+  const icsCeremonies = (state.visibleCeremonies || []).filter((c: any) => {
+    if (!c?.isPrivate) return true;
+    if (!requireConfirmedForPrivateIcs) return true;
+    return hasAttendedIcs(ctx.household, String(c._id));
+  });
   const attendingOnly = req.query.attendingOnly === '1' || req.query.attendingOnly === 'true';
-  const ics = buildHouseholdIcsCalendar(ctx.wedding, state.visibleCeremonies, {
+  const ics = buildHouseholdIcsCalendar(ctx.wedding, icsCeremonies, {
     household: ctx.household as any,
     attendingOnly,
   });

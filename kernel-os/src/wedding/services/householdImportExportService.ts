@@ -837,6 +837,69 @@ export async function submitGuestRsvp(input: {
   });
   if (!household) throw new Error('Household not found.');
 
+  const weddingDoc = await getWeddingModelDef()
+    .findOne({ _id: input.weddingId, agencyId: input.agencyId })
+    .select('rsvpConfig helpdeskContacts')
+    .lean();
+  const effectiveRsvpPolicy = resolveEffectiveRsvpConfigForWedding(weddingDoc || {});
+  const isGuestPortalWrite = (input.source || 'portal') === 'portal';
+
+  if (
+    isGuestPortalWrite &&
+    effectiveRsvpPolicy.lockRsvpAfterDeadline &&
+    effectiveRsvpPolicy.rsvpDeadline
+  ) {
+    const deadlineDt = new Date(effectiveRsvpPolicy.rsvpDeadline);
+    if (!Number.isNaN(deadlineDt.getTime()) && Date.now() > deadlineDt.getTime()) {
+      const err: any = new Error(
+        'RSVPs are now closed because the deadline has passed. Please contact the wedding helpdesk to request changes.'
+      );
+      err.status = 403;
+      err.code = 'RSVP_DEADLINE_LOCKED';
+      err.rsvpDeadline = deadlineDt.toISOString();
+      err.helpdeskContacts = (weddingDoc?.helpdeskContacts || []).filter(
+        (c: any) => c?.enabled !== false
+      );
+      throw err;
+    }
+  }
+
+  if (isGuestPortalWrite && effectiveRsvpPolicy.allowMaybeRsvp === false) {
+    const hasMaybeCeremony = Array.isArray(input.memberUpdates) && input.memberUpdates.some((mu) => {
+      if (Array.isArray(mu?.maybeCeremonyIds) && mu.maybeCeremonyIds.length > 0) return true;
+      return Array.isArray(mu?.ceremonyRsvps) && mu.ceremonyRsvps.some((cr) => String(cr?.status) === 'maybe');
+    });
+    if (input.mode === 'maybe' || hasMaybeCeremony) {
+      const err: any = new Error('"Maybe" responses are disabled for this wedding. Please select Attending or Declined.');
+      err.status = 400;
+      err.code = 'MAYBE_RSVP_DISABLED';
+      throw err;
+    }
+  }
+
+  if (
+    isGuestPortalWrite &&
+    input.mode !== 'declined' &&
+    input.mode !== 'preserve' &&
+    input.customQuestionAnswers &&
+    typeof input.customQuestionAnswers === 'object'
+  ) {
+    const requiredMissing = (effectiveRsvpPolicy.questions || []).filter((q: any) => {
+      if (!q || q.enabled === false || !q.required) return false;
+      const val = (input.customQuestionAnswers as Record<string, any>)[q.key];
+      if (val === undefined || val === null) return true;
+      if (typeof val === 'string') return !val.trim();
+      if (Array.isArray(val)) return val.length === 0;
+      return false;
+    });
+    if (requiredMissing.length > 0) {
+      const err: any = new Error(`Please answer required question: ${requiredMissing[0].label}`);
+      err.status = 400;
+      err.code = 'REQUIRED_QUESTION_MISSING';
+      throw err;
+    }
+  }
+
   if (input.requirePendingStatus && household.rsvpStatus !== 'pending') {
     const err: any = new Error(
       "Your family's RSVP has already been submitted. Please verify with your mobile number to view or update it."
@@ -861,7 +924,9 @@ export async function submitGuestRsvp(input: {
   if (input.mode === 'declined') {
     household.rsvpStatus = 'declined';
     household.rsvpSource = input.source || 'portal';
-    household.declineBlessingNote = input.declineBlessingNote?.trim() || undefined;
+    if (effectiveRsvpPolicy.collectDeclineBlessings !== false) {
+      household.declineBlessingNote = input.declineBlessingNote?.trim() || undefined;
+    }
     for (const member of household.members) {
       const seenCids = new Set<string>();
       for (const r of member.ceremonyRsvps) {
@@ -1008,7 +1073,9 @@ export async function submitGuestRsvp(input: {
 
       if (upd?.dietaryTags) member.dietaryTags = upd.dietaryTags;
       if (upd?.accessibilityTags) member.accessibilityTags = upd.accessibilityTags;
-      if (upd?.beverageChoice !== undefined) member.beverageChoice = upd.beverageChoice;
+      if (upd?.beverageChoice !== undefined && effectiveRsvpPolicy.beverageConfig?.enabled !== false) {
+        member.beverageChoice = upd.beverageChoice;
+      }
       if (upd?.rsvpAnswers && typeof upd.rsvpAnswers === 'object') {
         const cleanedAnswers: Record<string, string | boolean | string[]> = {};
         for (const [k, rawVal] of Object.entries(upd.rsvpAnswers)) {
@@ -1146,18 +1213,20 @@ export async function submitGuestRsvp(input: {
     }
   }
   let normalizedHouseholdDrinks: string[] | undefined;
-  if (Array.isArray(input.beverageSelections)) {
-    normalizedHouseholdDrinks = Array.from(
-      new Set(input.beverageSelections.map((b) => String(b || '').trim().slice(0, 60)).filter(Boolean))
-    ).slice(0, 12);
-    household.beverageSelections = normalizedHouseholdDrinks;
-  } else if (input.beverageSelections && typeof input.beverageSelections === 'object') {
-    const objVals = Object.values(input.beverageSelections)
-      .flatMap((v) => (Array.isArray(v) ? v : [v]))
-      .map((b) => String(b || '').trim().slice(0, 60))
-      .filter(Boolean);
-    normalizedHouseholdDrinks = Array.from(new Set(objVals)).slice(0, 12);
-    household.beverageSelections = normalizedHouseholdDrinks;
+  if (effectiveRsvpPolicy.beverageConfig?.enabled !== false) {
+    if (Array.isArray(input.beverageSelections)) {
+      normalizedHouseholdDrinks = Array.from(
+        new Set(input.beverageSelections.map((b) => String(b || '').trim().slice(0, 60)).filter(Boolean))
+      ).slice(0, 12);
+      household.beverageSelections = normalizedHouseholdDrinks;
+    } else if (input.beverageSelections && typeof input.beverageSelections === 'object') {
+      const objVals = Object.values(input.beverageSelections)
+        .flatMap((v) => (Array.isArray(v) ? v : [v]))
+        .map((b) => String(b || '').trim().slice(0, 60))
+        .filter(Boolean);
+      normalizedHouseholdDrinks = Array.from(new Set(objVals)).slice(0, 12);
+      household.beverageSelections = normalizedHouseholdDrinks;
+    }
   }
   if (normalizedHouseholdDrinks && normalizedHouseholdDrinks.length > 0 && input.mode !== 'declined') {
     for (const member of household.members) {
@@ -1190,6 +1259,41 @@ export async function submitGuestRsvp(input: {
       ...cleanedCustom,
     };
     household.markModified('customQuestionAnswers');
+
+    // Bridge unified preset question answers into canonical household operational fields.
+    if (cleanedCustom.wheelchair_assist !== undefined || cleanedCustom.wheelchair_need !== undefined) {
+      const val = cleanedCustom.wheelchair_assist ?? cleanedCustom.wheelchair_need;
+      if (typeof val === 'boolean' && input.wheelchairNeeded === undefined) {
+        household.wheelchairNeeded = val;
+      }
+    }
+    if (cleanedCustom.baby_crib !== undefined || cleanedCustom.crib_need !== undefined) {
+      const val = cleanedCustom.baby_crib ?? cleanedCustom.crib_need;
+      if (typeof val === 'boolean' && input.cribNeeded === undefined) {
+        household.cribNeeded = val;
+      }
+    }
+    if (cleanedCustom.sangeet_dance !== undefined && input.sangeetPerformanceOptIn === undefined) {
+      if (typeof cleanedCustom.sangeet_dance === 'boolean') {
+        household.sangeetPerformanceOptIn = cleanedCustom.sangeet_dance;
+      }
+    }
+    if (cleanedCustom.song_request !== undefined && input.songRequest === undefined) {
+      if (typeof cleanedCustom.song_request === 'string' && cleanedCustom.song_request.trim()) {
+        household.songRequest = cleanedCustom.song_request.trim().slice(0, 160);
+      }
+    }
+    if (cleanedCustom.allergy_note !== undefined && typeof cleanedCustom.allergy_note === 'string') {
+      const allergyStr = cleanedCustom.allergy_note.trim();
+      if (allergyStr && !input.importantNotes) {
+        const existingNotes = String(household.importantNotes || '').trim();
+        if (!existingNotes.toLowerCase().includes(allergyStr.toLowerCase())) {
+          household.importantNotes = existingNotes
+            ? `${existingNotes}; Allergy: ${allergyStr}`.slice(0, 600)
+            : allergyStr.slice(0, 600);
+        }
+      }
+    }
   }
 
   const cleanSubmittedMemberId = String(input.submittedByMemberId || '').trim();
@@ -2148,7 +2252,14 @@ export async function generateSafeOperationalExport(input: {
       ...dynamicTagKeys.map((k) => sanitizeSpreadsheetCell(k)),
       ...dynamicBeverageKeys.map((b) => sanitizeSpreadsheetCell(`Drink: ${b}`)),
       'Dietary Split Summary',
+      'Allergies / Special Prep',
     ];
+    const formatAllergySummary = (items: any[] | undefined): string =>
+      (Array.isArray(items) ? items : [])
+        .map((a: any) => (a?.label ? `${a.label}: ${Number(a.count || 0)}` : ''))
+        .filter(Boolean)
+        .join(' | ');
+    const globalAllergyText = formatAllergySummary(summary.allergySummary);
     rows = summary.perCeremony.map((c) => [
       sanitizeSpreadsheetCell(c.title),
       sanitizeSpreadsheetCell(c.phaseKey),
@@ -2162,6 +2273,9 @@ export async function generateSafeOperationalExport(input: {
         Object.entries(c.dietarySplit)
           .map(([k, v]) => `${k}: ${v}`)
           .join(', ')
+      ),
+      sanitizeSpreadsheetCell(
+        formatAllergySummary((c as any).allergySummary) || globalAllergyText
       ),
     ]);
   } else if (input.exportType === 'hotel' || input.exportType === 'hamper') {
@@ -2227,7 +2341,10 @@ export async function generateSafeOperationalExport(input: {
       'Primary',
       'Attending Ceremonies',
       'Dietary',
+      'Food Allergies / Notes',
       'Accessibility',
+      'Wheelchair Needed',
+      'Baby Crib Needed',
       'Beverage',
       'Needs Room',
       'Needs Pickup',
@@ -2240,6 +2357,7 @@ export async function generateSafeOperationalExport(input: {
     ];
     for (const hh of households as any[]) {
       const membersList = Array.isArray(hh.members) && hh.members.length > 0 ? hh.members : [{}];
+      const hhCustomObj = (hh.customQuestionAnswers || {}) as Record<string, any>;
       for (const m of membersList) {
         const attendingTitles = (m.ceremonyRsvps || [])
           .filter((r: any) => r.status === 'attending')
@@ -2256,7 +2374,10 @@ export async function generateSafeOperationalExport(input: {
           m.isPrimary ? 'Yes' : 'No',
           sanitizeSpreadsheetCell(attendingTitles),
           sanitizeSpreadsheetCell((m.dietaryTags || []).join(', ')),
+          sanitizeSpreadsheetCell(hh.importantNotes || ''),
           sanitizeSpreadsheetCell((m.accessibilityTags || []).join(', ')),
+          hh.wheelchairNeeded ? 'Yes' : 'No',
+          hh.cribNeeded ? 'Yes' : 'No',
           sanitizeSpreadsheetCell(m.beverageChoice || ''),
           sanitizeSpreadsheetCell(hh.needsRoom || 'unknown'),
           sanitizeSpreadsheetCell(hh.needsPickup || 'unknown'),
@@ -2268,7 +2389,7 @@ export async function generateSafeOperationalExport(input: {
             : 'No',
           sanitizeSpreadsheetCell(hh.declineBlessingNote || ''),
           ...questions.map((q) => {
-            const val = ansObj[q.key];
+            const val = ansObj[q.key] !== undefined ? ansObj[q.key] : hhCustomObj[q.key];
             if (Array.isArray(val)) return sanitizeSpreadsheetCell(val.join(', '));
             if (typeof val === 'boolean') return val ? 'Yes' : 'No';
             return sanitizeSpreadsheetCell(val ?? '');

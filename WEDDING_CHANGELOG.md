@@ -2586,3 +2586,92 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working, `--staged`, & `--range origin/develop..HEAD`): **PASS (`EXIT=0`)**.
   - `git diff --check origin/develop..HEAD`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 082 — 2026-12-31 — Refine `IPhone18ProFrame` Hardware Chassis from Figma Node `6204:9`
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Strictly inside `web/src/components/weds/themes/IPhone18ProFrame.tsx` and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, unrelated Wedding files, or `.agents/rules/**`.
+- **Source:** Figma MCP `get_design_context` + `get_metadata` on node `6204:9` (`iPhone 18 Pro Glacier`, `439x916`, `432x904` aluminum band, `402x874` OLED screen). All geometry/gradients extracted inline (0 external temporary Figma URLs, 0 extra repo asset files).
+- **Changes Delivered:**
+  - Replaced CSS `border-radius` phone shell with `ResizeObserver`-backed inline SVG hardware geometry using Figma's exact `cornerSmoothing=0.6` continuous superellipse cubic-Bezier coefficients (`r=76/70/68/63` concentric layers for Aluminum, Rim+Shading, Ceramic Shield Bezel, and OLED Screen cutout + hairline bezel seam).
+  - Reproduced Glacier Aluminum vertical metallic gradient, masked-then-blurred `#FBFEFF` specular band highlight, chamfer edge shade, 4-corner `#1E2836` radial vignettes + bottom gravity darkening, 4 antenna breaks, top-center curved speaker cutout, and Action/Volume+/Volume-/Power side hardware keys with vertical specular gradients (with compact-height button repositioning).
+  - Matched Figma `6204:9` Dynamic Island proportions (`94x36` at `top=14` on `402px` screen) with 5-layer TrueDepth camera optics (halo, ring, glint, coated optical glass, pupil), non-overlapping `shrink-0` iOS status bar (`9:41`, cellular, Wi-Fi, rounded capsule battery), `overscroll-contain` content slot, bottom Home Indicator, and light/Obsidian dark ambient drop shadows.
+  - Preserved 100% of `IPhone18ProFrame` export name and `IPhone18ProFrameProps` interface (zero breaking changes for callers).
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
+  - `git diff --check -- web/src/components/weds/themes/IPhone18ProFrame.tsx`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 083 — 2026-12-31 — Reorder `Invitation` Navigation (`RSVP & Rules` Above `Design & Preview`)
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Strictly inside `web/src/config/verticals/weddingConfig.tsx`, `web/src/components/weds/planner/WeddingSetupProgressStrip.tsx`, `web/src/components/weds/shell/WeddingCommandSearchModal.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, frozen Zone 1B, `kernel-os/**`, or `.agents/rules/**`.
+- **Changes Delivered:** Placed `RSVP & Rules` (`wedding_setup`) above `Design & Preview` (`theme_design`) across the single source of truth `weddingConfig.tsx` (automatically updating desktop rail, collapsed icon-only rail tooltips, and mobile nav drawer in `WeddingNavRail.tsx`), renumbered `WeddingSetupProgressStrip.tsx` (`1. RSVP & Rules` → `2. Design & Preview` → `3. Host Portal`) with semantic `rsvpRulesDone` / `designPreviewDone` / `hostPortalDone` flags preserving exact completion logic, and aligned `WeddingCommandSearchModal.tsx` (`wed-details` → `wed-theme` → `wed-team-hosts`). All internal route/tab IDs preserved.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 084 — 2026-12-31 — Wrap Video & PDF Deck Previews in `IPhone18ProFrame` with Continuous Scrollable RSVP & Info Flow
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/InviteRsvpScrollableSection.tsx` (new), `web/src/components/weds/planner/InviteHeroMobilePreviewFrame.tsx`, `web/src/components/weds/planner/PlannerThemeDesignTab.tsx`, `web/src/components/weds/shared/InviteHeroImageDeck.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, frozen Zone 1B (`themes/**`, `IPhone18ProFrame.tsx`, `RoyalHaveli*`, `WeddingEnvelopeSeal.tsx`), `kernel-os/**`, or `.agents/rules/**`.
+- **Changes Delivered:**
+  - Replaced the black rounded placeholder boxes in `InviteHeroMobilePreviewFrame.tsx` for `video`, `image_carousel`, and `loading` states with the exact read-only `IPhone18ProFrame` (`max-w-[294px]`, `h-[600px]`, `statusTone="auto"` for Light & Neutral Obsidian Dark parity).
+  - Created `InviteRsvpScrollableSection.tsx` rendered directly beneath the Video / PDF Deck hero inside one continuous `overscroll-contain` vertical scroll container (even with 0 media uploaded), powered by `resolveFrontendRsvpFieldPolicy()` (`Native` / `Domestic` / `NRI`, Function Group ceremony & custom question filtering, live `hidePrivateVenuesUntilRsvp` mask/unlock using `isPrivate`, Meals & Beverages, all 4 custom question types, Hotel Check-In/Out times with minutes via `formatHour12`, Gift Policy, Helpdesk Contacts, and read-only sandbox validation with zero DB writes).
+  - Added smooth-scroll *"Scroll down for RSVP & Info"* cue using `scroller.scrollTo({ top: target.offsetTop })` (safe inside CSS `transform: scale(...)`), guarded stale `audienceKey` cross-wedding `preview-resolve` fetches via `prevWeddingIdRef`, and updated `InviteHeroImageDeck.tsx` with `touchAction: 'pan-x pan-y'` + `overscroll-x-contain` so both horizontal slide swiping and vertical scrolling work smoothly.
+  - Preserved `isPrivate` on `previewCeremonies` passed from `PlannerThemeDesignTab.tsx` without modifying `RoyalHaveliInteractivePreview.tsx`.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 085 — 2026-12-31 — Locked Frosted Pixel Glass Preview Stage, Live Host Portal iPhone Preview, Monotonic Stack Order & Click-Only Sync
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Strictly inside Wedding OS (`kernel-os/src/wedding/routes/hostRoutes.ts`, `web/src/app/weds/[slug]/host/page.tsx`, `web/src/components/weds/**`, `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`) or `.agents/rules/**`.
+- **Changes Delivered:**
+  - **Reference Spec Saved:** Added `web/src/components/weds/PREVIEW_STAGE_DESIGN_SPEC.md` capturing exact frosted pixel glass CSS tokens, `IPhone18ProFrame` Figma `6204:9` geometry, 3D shadow hierarchy, anti-clipping layout rules, click-only sync, and cross-OS adaptation checklist.
+  - **Frosted Squared-Pixel Canvas (`WeddingPreviewCanvasGlass.module.css`):** Layered the `.salon-tahoe-canvas` `160x160` `3x3` pixel SVG on transparent `::before` with subtle per-pixel relief behind a `blur(1.1px)` frosted glass glaze (`::after`) in Light (`#f3f6f9`, `0.24–0.36`) and Neutral Obsidian Dark (`#0e0f13`, `0.22–0.38`), with `@supports not` and `prefers-reduced-transparency` / `prefers-contrast: more` fallbacks. Applied to both `Design & Preview` and `Host Portal` preview panes.
+  - **Balanced 3D Shadow Hierarchy (Unclipped All 4 Sides):** Centered & calibrated `IPhone18ProFrame.tsx` drop shadow (`22px/0.21` + `3px/12px/0.16` light; `27px/0.76` + `3px/14px/0.56` dark) above the lighter elevated canvas shadow, reserved `28px` breathing room + `overflow-visible py-3.5 px-3` inside `InviteHeroMobilePreviewFrame.tsx` and `HostPortalMobilePreviewFrame.tsx`, and set `overflow-visible p-3.5 sm:p-4 pl-2.5` on `theme-right-preview-slot` in `WeddingPlannerHubView.tsx`.
+  - **Live Host Portal iPhone Preview:** Added `HostPortalMobilePreviewFrame.tsx` with live planner `?previewSide` wiring in `hostRoutes.ts`, `web/src/app/weds/[slug]/host/page.tsx`, `HostCelebrationView.tsx`, `WeddingHostPortalTab.tsx`, and `WeddingPlannerHubView.tsx`.
+  - **Unified Phone Layout, Monotonic Stack Order & Click-Only Sync:** Removed the `Doors | Welcome | Story | Events | Shehnai | Finale` jump bar from `RoyalHaveliInteractivePreview.tsx` so Web Theme matches Video & PDF Deck dimensions 1:1; reordered all 12 `PlannerThemeDesignTab.tsx` editor stacks and `THEME_QUESTIONNAIRE_SECTIONS` monotonically (`doors -> welcome -> story -> events -> audio -> etiquette`); wired click-only preview scrolling (rail dots, section cards, specific ceremony cards via `offsetTop` + `scrollTo`, zero passive scroll-spy jitter); and enabled `WeddingSectionScrollRail` unconditionally on full desktop in both `WeddingHostPortalTab.tsx` and `WeddingInviteConfigPanel.tsx`.
+- **Verification Results (Observed 2026-12-31):**
+  - `kernel-os`: `npm run type-check` (`EXIT=0`).
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --check` & `git diff --cached --check`: **PASS (`EXIT=0`)**.
+
+
+---
+
+## Entry 086 — 2026-12-31 — Single-Page Apple-HIG `RSVP & Rules` Studio, Privacy/Security Hardening & End-to-End Sync
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Strictly inside Wedding OS (`kernel-os/src/wedding/**`, `kernel-os/src/core/pipo/wedding/weddingPipoTools.ts`, `web/src/weds/lib/rsvpFieldPolicy.ts`, `web/src/components/weds/{planner,guest,shared}/**`, `web/src/app/weds/[slug]/caterer/page.tsx`, `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`, `Salon*`), frozen Zone 1B (`themes/**`, `IPhone18ProFrame.tsx`, `RoyalHaveli*`, `WeddingEnvelopeSeal.tsx`), or `.agents/rules/**`.
+- **Changes Delivered:**
+  - **Backend Schema, Security & Exports Hardening:** Added `askMeals`, `mealQuestionLabel`, `askFoodAllergies`, `lockRsvpAfterDeadline`, `collectDeclineBlessings`, `livestreamUrl`, `giftRegistryUrl`, `functionGroupsConfigured`, `questions[].groupHeading`, and `helpdeskContacts[].enabled` across `Wedding.ts`, `rsvpSuggestionRegistry.ts`, `coupleStoryService.ts`, and `rsvpFieldPolicy.ts`; replaced raw `{ ...current, ...nextCfg }` spread in `PATCH /invite-config` with explicit typed allowlist coercion, `isNaN` date rejection (`400`), `giftPolicy` enum validation, strict `http(s)://` URL validation (blocking `javascript:`), and automatic Zone 1B alias sync (`mealTags`, `wheelchairToggleEnabled`, `cribToggleEnabled`, `allowDanceOptIn`, `songRequestEnabled`).
+  - **Critical Privacy & Enforcement Fixes:** Enforced `hidePrivateVenuesUntilRsvp` on `GET /guest/portal/:slug/me` and `GET /guest/portal/:slug/me/calendar.ics`; filtered disabled helpdesk contacts on `/g/:accessToken`, `/me`, Host API, Hotel Desk API, and `buildHospitalityEntries`; returned `weddingGuideItems` on `/g/:accessToken`; enforced `lockRsvpAfterDeadline` (`403 RSVP_DEADLINE_LOCKED`), `allowMaybeRsvp` (blocks `'maybe'` in `memberUpdates[].ceremonyRsvps` with `400 MAYBE_RSVP_DISABLED`), `beverageConfig.enabled`, `collectDeclineBlessings`, and required enabled custom questions in `submitGuestRsvp`; bridged preset `customQuestionAnswers` into `wheelchairNeeded`/`cribNeeded`/`sangeetPerformanceOptIn`/`songRequest`/`importantNotes`.
+  - **Agency Catalog & Downstream Ops Wiring:** Fixed `Agency.ts` `rsvpQuestionPresets` keys (`wheelchair_need`/`crib_need` → `wheelchair_assist`/`baby_crib`); wired `agency.catalogs.defaultFunctionGroups` into `POST /weddings`; enriched `rsvp_answers` export (`Food Allergies / Notes`, `Wheelchair Needed`, `Baby Crib Needed`, merged `hh.customQuestionAnswers` + `m.rsvpAnswers`) and `caterer` CSV/XLSX export + print table (`Allergies / Special Prep`); enriched `hostRoutes.ts` (`sangeetPerformanceNote`, `beverageChoice`, `rsvpAnswers`, `customQuestionAnswers`, `drinkBreakdown`, `allergySummary`, `wheelchairCount`, `cribCount`, `maskSensitiveIds`), Hotel Desk API (`hotelCheckIn/Out`, `hotelCheckoutNote`, enabled `helpdeskContacts`, care needs), `weddingPipoTools.ts` (`beverageTotals`, `allergyCount`, `allergySummary`), `demoWeddingSeeder.ts`, `PlannerHouseholdsTab.tsx`, `WeddingRoomsView.tsx`, and `HostTabViews.tsx`.
+  - **Single-Page `RSVP & Rules` Studio (`WeddingInviteConfigPanel.tsx` & `PlannerRsvpQuestionsEditor.tsx`):** Unified 3 tabs into 1 dense 4-section scrollable page (`Meals & Drinks` · `RSVP & Questions` · `Function Groups` · `Support & Privacy`) with `WeddingSectionScrollRail`, deep-link scrolling (`#section-function-groups`), hairline-divided borderless `InsetSwitchRow` controls (zero nested boxes, zero AI-slop icons/emojis), 6 starter presets (fixing Cocktail active state & surfacing `dietaryPreset` PATCH errors), auto-hiding quick-add chips, collapsible custom question composer, `showAccessibility` toggle, unified Helpdesk CRUD, and nested/dimmed `Auto-Mask Sensitive ID Digits`.
+  - **Preview & Live Guest Mobile Sync:** Aligned `InviteRsvpScrollableSection.tsx` dietary/beverage tracking to `label` (matching live guest & Zone 1B); fixed ID-proof gating bugs in `GuestMyInfoSheet.tsx` (`!isLocal && policy.requireIdProofForOutstation`) and `GuestHomeView.tsx`; updated `GuestVenueView.tsx` to honor `showStayNeeded`; wired `askMeals`/`mealQuestionLabel`, `askFoodAllergies` (`importantNotes`), `collectDeclineBlessings`, `livestreamUrl`, `giftPolicy`/`giftRegistryUrl`, `lockRsvpAfterDeadline`, `hotelCheckoutNote`, and care/song inputs across `PublicInviteExperience.tsx` and `GuestMyInfoSheet.tsx`.
+- **Verification Results (Observed 2026-12-31):**
+  - `kernel-os`: `npm run type-check` → **PASS (`EXIT=0`)**.
+  - `kernel-os`: `testPhase1StreamlinedBackend.ts` → **PASS (`EXIT=0`, 13/13 checks)** + targeted 5-contract security/enforcement/export suite (`Invalid Date`/`javascript:` `400`, `/me` + `/me/calendar.ics` privacy, `MAYBE_RSVP_DISABLED`, `rsvp_answers` + `caterer` CSV columns, `403 RSVP_DEADLINE_LOCKED`) → **PASS (`EXIT=0`)**.
+  - `web`: `npx tsc --noEmit` → **PASS (`EXIT=0`)**.
+  - Locale parity: `en.json` (`722`) ↔ `hi.json` (`722`), `0` missing keys.
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.

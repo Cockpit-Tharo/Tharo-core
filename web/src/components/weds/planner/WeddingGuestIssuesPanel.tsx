@@ -450,7 +450,7 @@ export function WeddingGuestIssuesPanel({
         <div className="px-4 py-3 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-white/70 dark:bg-[#14151a]/85">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-[#ff746c] shrink-0" />
               <span>Guest Issues</span>
               {weddingId && (
                 <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-500/14 text-amber-900 dark:text-amber-200 tabular-nums">
@@ -503,7 +503,7 @@ export function WeddingGuestIssuesPanel({
         {!weddingId ? (
           <div className="flex-1 flex items-center justify-center p-6">
             <div className="w-full max-w-xs rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-[#17181b] p-6 text-center space-y-2">
-              <AlertCircle className="w-6 h-6 text-amber-600 dark:text-amber-400 mx-auto" />
+              <AlertCircle className="w-6 h-6 text-[#ff746c] mx-auto" />
               <p className="text-xs font-semibold text-slate-900 dark:text-white">
                 No Active Wedding Selected
               </p>

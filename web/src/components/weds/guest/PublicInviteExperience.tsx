@@ -109,6 +109,7 @@ export function PublicInviteExperience({
   );
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
   const [blessingNote, setBlessingNote] = useState('');
+  const [oneShotAllergies, setOneShotAllergies] = useState('');
   const [declineSaved, setDeclineSaved] = useState(personalized?.rsvpStatus === 'declined');
   const [oneShotRsvpSaved, setOneShotRsvpSaved] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -364,6 +365,9 @@ export function PublicInviteExperience({
             ...(resolvedPolicy.showStayNeeded
               ? { stayNeeded: oneShotStayNeeded }
               : {}),
+            ...(resolvedPolicy.askFoodAllergies && oneShotAllergies.trim()
+              ? { importantNotes: oneShotAllergies.trim() }
+              : {}),
             ...(resolvedPolicy.beverageConfig.enabled && oneShotBeverage
               ? { beverageSelections: { household: oneShotBeverage } }
               : {}),
@@ -581,6 +585,38 @@ export function PublicInviteExperience({
                 : t('msg_decline_thanks')}
             </span>
           </div>
+          {declineSaved && resolvedPolicy.livestreamUrl && (
+            <a
+              href={resolvedPolicy.livestreamUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto min-h-[44px] px-5 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-sm font-semibold text-[color:var(--wed-primary)] inline-flex items-center justify-center gap-2"
+            >
+              <span>Join Livestream</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+          )}
+          {oneShotRsvpSaved && resolvedPolicy.giftPolicy !== 'none' && (
+            <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3 text-xs text-[color:var(--wed-ink)] space-y-1">
+              <p className="font-semibold">
+                {resolvedPolicy.giftPolicy === 'blessings_only'
+                  ? 'Your blessings are the greatest gift'
+                  : resolvedPolicy.giftPolicy === 'no_boxed_gifts'
+                  ? 'No boxed gifts, please'
+                  : resolvedPolicy.giftPolicyNote || 'Gift Policy'}
+              </p>
+              {resolvedPolicy.giftPolicy === 'registry' && resolvedPolicy.giftRegistryUrl && (
+                <a
+                  href={resolvedPolicy.giftRegistryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block font-semibold text-[color:var(--wed-primary)] underline"
+                >
+                  Open Gift Registry
+                </a>
+              )}
+            </div>
+          )}
           {oneShotRsvpSaved && (
             <button
               type="button"
@@ -683,18 +719,20 @@ export function PublicInviteExperience({
           onSubmit={handleZeroOtpDecline}
           className="mt-3 text-left rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 p-4 space-y-3"
         >
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-              {t('label_blessing_note')}
-            </span>
-            <textarea
-              rows={2}
-              value={blessingNote}
-              onChange={(e) => setBlessingNote(e.target.value)}
-              placeholder={t('ph_blessing_wishes')}
-              className="w-full rounded-xl p-3 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] focus:outline-none"
-            />
-          </label>
+          {resolvedPolicy.collectDeclineBlessings && (
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                {t('label_blessing_note')}
+              </span>
+              <textarea
+                rows={2}
+                value={blessingNote}
+                onChange={(e) => setBlessingNote(e.target.value)}
+                placeholder={t('ph_blessing_wishes')}
+                className="w-full rounded-xl p-3 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] focus:outline-none"
+              />
+            </label>
+          )}
           {declineError && (
             <p className="text-xs rounded-xl px-3 py-2 bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)] font-medium">
               {declineError}
@@ -1089,30 +1127,39 @@ export function PublicInviteExperience({
                   </div>
                 </div>
 
-                {cur.status !== 'declined' && resolvedPolicy.dietaryOptions.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {resolvedPolicy.dietaryOptions.map((opt) => {
-                      const active = cur.mealKey === opt.label;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() =>
-                            setMemberResponses((prev) => ({
-                              ...prev,
-                              [mId]: { ...cur, mealKey: opt.label },
-                            }))
-                          }
-                          className={`min-h-[44px] px-3 rounded-full text-xs font-semibold border cursor-pointer ${
-                            active
-                              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                              : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
+                {cur.status !== 'declined' &&
+                  resolvedPolicy.askMeals &&
+                  resolvedPolicy.dietaryOptions.length > 0 && (
+                  <div className="space-y-1">
+                    {resolvedPolicy.mealQuestionLabel && (
+                      <p className="text-[11px] font-semibold text-[color:var(--wed-muted-ink)]">
+                        {resolvedPolicy.mealQuestionLabel}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      {resolvedPolicy.dietaryOptions.map((opt) => {
+                        const active = cur.mealKey === opt.label;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() =>
+                              setMemberResponses((prev) => ({
+                                ...prev,
+                                [mId]: { ...cur, mealKey: opt.label },
+                              }))
+                            }
+                            className={`min-h-[44px] px-3 rounded-full text-xs font-semibold border cursor-pointer ${
+                              active
+                                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -1207,6 +1254,21 @@ export function PublicInviteExperience({
                 ))}
               </div>
             </div>
+          )}
+
+          {resolvedPolicy.askFoodAllergies && (
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                Food Allergies / Special Dietary Notes (Optional)
+              </span>
+              <textarea
+                rows={2}
+                value={oneShotAllergies}
+                onChange={(e) => setOneShotAllergies(e.target.value)}
+                placeholder="e.g. Nut allergy, no garlic, lactose-free..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+              />
+            </label>
           )}
 
           {resolvedPolicy.songRequestEnabled && (
