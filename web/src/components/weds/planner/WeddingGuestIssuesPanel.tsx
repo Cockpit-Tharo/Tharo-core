@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
@@ -575,23 +576,6 @@ export function WeddingGuestIssuesPanel({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3 [scrollbar-width:thin]">
-          {error && (
-            <div className="rounded-xl px-3 py-2 text-xs bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
-              <span>{error}</span>
-              <button type="button" onClick={() => setError(null)} className="cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-          {notice && (
-            <div className="rounded-xl px-3 py-2 text-xs bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-2">
-              <span>{notice}</span>
-              <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
           {showForm && !isReadOnly && (
             <form
               onSubmit={handleSaveIssue}
@@ -1001,6 +985,13 @@ export function WeddingGuestIssuesPanel({
         tone="danger"
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => void handleConfirmDelete()}
+      />
+      <WeddingNoticeToast
+        notice={error ? { message: error, tone: 'error' } : notice}
+        onDismiss={() => {
+          setError(null);
+          setNotice(null);
+        }}
       />
     </>
   );

@@ -39,6 +39,7 @@ import {
 import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -2157,15 +2158,6 @@ export function PlannerHouseholdsTab({
               )}
             </div>
           </SalonToolbarBar>
-
-          {statusMsg && (
-            <div className="shrink-0 rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
-              <span>{statusMsg}</span>
-              <button type="button" onClick={() => setStatusMsg(null)} className="cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
 
           <div
             ref={listContainerRef}
@@ -4818,6 +4810,7 @@ export function PlannerHouseholdsTab({
         onConfirm={() => void handleResetInitialRsvp()}
         onCancel={() => setResetRsvpTarget(null)}
       />
+      <WeddingNoticeToast notice={statusMsg} onDismiss={() => setStatusMsg(null)} />
     </div>
   );
 }

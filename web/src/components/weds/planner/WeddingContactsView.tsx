@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -93,7 +94,7 @@ export function WeddingContactsView({
   isRefreshing = false,
   onRefresh,
   onPromotedToWedding,
-  onNavigateHouseholds,
+  onNavigateHouseholds: _onNavigateHouseholds,
 }: WeddingContactsViewProps) {
   const [allContacts, setAllContacts] = useState<any[]>([]);
   const [sourceFiles, setSourceFiles] = useState<string[]>([]);
@@ -1100,26 +1101,6 @@ export function WeddingContactsView({
           },
         ]}
       />
-
-      {notice && (
-        <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
-          <span>{notice}</span>
-          <div className="flex items-center gap-2 shrink-0">
-            {onNavigateHouseholds && (
-              <button
-                type="button"
-                onClick={onNavigateHouseholds}
-                className="text-[11px] font-semibold underline cursor-pointer"
-              >
-                Open Households →
-              </button>
-            )}
-            <button type="button" onClick={() => setNotice(null)} className="tahoe-touch-target relative cursor-pointer opacity-70 hover:opacity-100">
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
 
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
@@ -2367,6 +2348,7 @@ export function WeddingContactsView({
           </div>
         </div>
       )}
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }

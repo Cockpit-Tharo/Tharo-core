@@ -13,9 +13,9 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { buildWeddingAbsoluteUrl } from '@/weds/lib/routing';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
 import { buildWeddingThemeCssVars, resolveThemeTokens } from '@/weds/lib/themeEngine';
@@ -535,21 +535,6 @@ export function WeddingRetentionArchiveView({
         />
       </SalonKpiStrip>
 
-      {notice && (
-        <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
-          <span>{notice}</span>
-          <button
-            type="button"
-            aria-label="Dismiss notice"
-            data-tahoe-tooltip="Dismiss"
-            onClick={() => setNotice(null)}
-            className="tahoe-touch-target relative cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
         {/* Left: Retention Timers + Official Photographer Album Link */}
         <form
@@ -973,6 +958,7 @@ export function WeddingRetentionArchiveView({
           void handlePublishMemories();
         }}
       />
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }

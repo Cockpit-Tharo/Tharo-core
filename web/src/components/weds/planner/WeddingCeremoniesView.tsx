@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -2270,15 +2271,6 @@ export function WeddingCeremoniesView({
             </div>
           </SalonToolbarBar>
 
-          {notice && (
-            <div className="rounded-xl bg-white/85 dark:bg-[#1c1c22]/90 border border-amber-300/70 dark:border-amber-500/30 px-3.5 py-2 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0 leading-snug">
-              <span>{notice}</span>
-              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice" className="tahoe-touch-target relative cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
           <div
             ref={listContainerRef}
             data-salon-scroll-canvas="true"
@@ -3429,6 +3421,7 @@ export function WeddingCeremoniesView({
           }}
           onCancel={() => setLiveConfirmTarget(null)}
         />
+        <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
       </div>
     </div>
   );

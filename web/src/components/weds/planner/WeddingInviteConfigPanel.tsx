@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
@@ -557,28 +558,6 @@ export function WeddingInviteConfigPanel({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-4 lg:pb-6 space-y-3">
-      {notice && (
-        <div
-          className={`rounded-xl px-3.5 py-2 text-xs font-medium flex items-center justify-between gap-2 border ${
-            notice.tone === 'error'
-              ? 'bg-rose-50 dark:bg-[#241317] border-rose-200 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
-              : notice.tone === 'success'
-              ? 'bg-emerald-50 dark:bg-[#11221b] border-emerald-200 dark:border-emerald-500/30 text-emerald-950 dark:text-emerald-200'
-              : 'bg-amber-50 dark:bg-[#231d12] border-amber-200 dark:border-amber-500/30 text-amber-950 dark:text-amber-200'
-          }`}
-        >
-          <span>{notice.text}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            aria-label="Dismiss notice"
-            className="tahoe-touch-target relative w-6 h-6 rounded-lg inline-flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Clean 3-Tab Segmented Bar + Primary Save */}
       <div className="salon-tahoe-grid-card rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 overflow-x-auto scrollbar-none">
@@ -1644,6 +1623,7 @@ export function WeddingInviteConfigPanel({
           </div>
         )}
       </fieldset>
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }

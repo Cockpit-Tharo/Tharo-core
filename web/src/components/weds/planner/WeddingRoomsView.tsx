@@ -34,6 +34,7 @@ import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -1609,15 +1610,6 @@ export function WeddingRoomsView({
       />
 
       {headerWidgetPortal}
-
-      {notice && (
-        <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
-          <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
 
       {swapMode && (
         <div className="rounded-xl bg-teal-50/90 dark:bg-teal-950/35 border border-teal-200/80 dark:border-teal-500/30 px-3.5 py-2 text-xs text-teal-950 dark:text-teal-200 flex items-center justify-between gap-2 shrink-0">
@@ -3203,6 +3195,7 @@ export function WeddingRoomsView({
         }}
         onCancel={() => setDeskConfirmTarget(null)}
       />
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }

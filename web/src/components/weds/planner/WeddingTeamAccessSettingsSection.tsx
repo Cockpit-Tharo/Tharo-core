@@ -14,9 +14,9 @@ import {
   ShieldCheck,
   Trash2,
   UserPlus,
-  X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
@@ -345,25 +345,6 @@ export function WeddingTeamAccessSettingsSection() {
 
   return (
     <div data-wedding-surface="true" className="space-y-4">
-      {notice && (
-        <div
-          className={`rounded-xl px-3.5 py-2.5 text-xs font-medium flex items-center justify-between gap-2 border ${
-            notice.tone === 'error'
-              ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-200 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
-              : 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/30 text-emerald-950 dark:text-emerald-200'
-          }`}
-        >
-          <span>{notice.text}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="opacity-70 hover:opacity-100 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Active Role & Plan Seat Quota */}
       <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14151a] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5 min-w-0">
@@ -996,6 +977,7 @@ export function WeddingTeamAccessSettingsSection() {
           ))
         )}
       </div>
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }

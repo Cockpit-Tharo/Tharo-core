@@ -21,6 +21,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { launchMetaEmbeddedSignupV5 } from '@/lib/metaEmbeddedSignup';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -449,27 +450,6 @@ export function WeddingSenderSetupPanel({
 
   return (
     <div data-salon-mint-selects="true" className="space-y-4">
-      {notice && (
-        <div
-          className={`rounded-xl px-3.5 py-2 text-xs font-medium border flex items-center justify-between gap-2 ${
-            notice.tone === 'error'
-              ? 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
-              : notice.tone === 'success'
-              ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-500/30 text-emerald-950 dark:text-emerald-200'
-              : 'bg-amber-50/90 dark:bg-amber-950/35 border-amber-200 dark:border-amber-500/30 text-amber-950 dark:text-amber-200'
-          }`}
-        >
-          <span>{notice.text}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-xs font-semibold hover:underline cursor-pointer shrink-0"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
       {senderData?.connectionStatus === 'offboarded_reconnecting' && (
         <div className="rounded-2xl border border-rose-300/80 dark:border-rose-500/40 bg-rose-50/95 dark:bg-rose-950/45 p-3.5 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-300 shrink-0 mt-0.5" />
@@ -1022,6 +1002,7 @@ export function WeddingSenderSetupPanel({
           </button>
         </div>
       </section>
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }

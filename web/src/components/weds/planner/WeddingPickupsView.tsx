@@ -29,6 +29,7 @@ import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -1662,21 +1663,6 @@ export function WeddingPickupsView({
             );
           })()}
 
-          {notice && (
-            <div className="shrink-0 rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
-              <span>{notice}</span>
-              <button
-                type="button"
-                aria-label="Dismiss notice"
-                data-tahoe-tooltip="Dismiss"
-                onClick={() => setNotice(null)}
-                className="tahoe-touch-target relative cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
           {/* Two-Bucket Guest Queue Strip (`Ready to Assign` vs `Flight Details Pending`) with Horizontal Scroll */}
           {showQueuePanel && totalQueueCount > 0 && (
             <section className="@container shrink-0 salon-tahoe-grid-card rounded-2xl p-3 space-y-2.5">
@@ -2583,6 +2569,7 @@ export function WeddingPickupsView({
           </button>
         </div>
       </WeddingAnchoredPopover>
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }

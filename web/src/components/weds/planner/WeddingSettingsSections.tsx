@@ -31,7 +31,6 @@ import {
   Utensils,
   Wallet,
   Wine,
-  X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { copyTextSafe } from '@/weds/lib/routing';
@@ -48,6 +47,7 @@ import {
   pluralize,
 } from './WeddingFormControls';
 import { WeddingBillingCheckoutPanel } from './WeddingBillingCheckoutPanel';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 
 const INDIAN_GST_STATE_OPTIONS: ReadonlyArray<{ code: string; name: string }> = [
@@ -93,23 +93,7 @@ function SectionNoticeBanner({
   notice: { text: string; tone: 'success' | 'error' | 'info' } | null;
   onDismiss: () => void;
 }) {
-  if (!notice) return null;
-  return (
-    <div
-      className={`rounded-xl px-3.5 py-2.5 text-xs font-medium flex items-center justify-between gap-2 border ${
-        notice.tone === 'error'
-          ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-200 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
-          : notice.tone === 'info'
-          ? 'bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border-amber-500/25 text-amber-900 dark:text-amber-200'
-          : 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/30 text-emerald-950 dark:text-emerald-200'
-      }`}
-    >
-      <span>{notice.text}</span>
-      <button type="button" onClick={onDismiss} className="opacity-70 hover:opacity-100 cursor-pointer shrink-0">
-        <X className="w-3.5 h-3.5" />
-      </button>
-    </div>
-  );
+  return <WeddingNoticeToast notice={notice} onDismiss={onDismiss} />;
 }
 
 function buildHalfHourTimeOptions(): Array<{ value: string; label: string }> {

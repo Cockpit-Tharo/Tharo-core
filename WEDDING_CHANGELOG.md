@@ -2324,3 +2324,24 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 066 — 2026-12-31 — Replace Inline Toolbar Notification Bars Across Event Planner OS & Align Flip Clock With Active Light/Dark Theme
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside writable Wedding OS scope (`web/src/components/weds/planner/**`, `web/src/components/weds/shell/WeddingDemoDataPanel.tsx`, `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`, `SalonConfirmPopover.tsx`, `globals.css`, `tharo-platform.css`), Zone 1B (frozen `web_theme`), `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  1. **Unified Floating Action Feedback (`WeddingNoticeToast.tsx`):** Added a shared Event Planner OS toast wrapper over `SalonNoticeToast` that normalizes `string`, `{ text, tone }`, `{ kind, text }`, and `{ message, tone }` notices, infers `'error'` tone for failure/validation strings, stabilizes `onDismiss` callbacks against timer resets, and renders floating top-right Liquid Glass alerts (`z-[130]`) with auto-dismiss — matching `Broadcast`, `Automate`, `Templates`, `Connectors`, `Chats`, `Host Portal`, and `Team & Hosts` cleanly without pushing down toolbars or tables.
+  2. **Removed Inline Toolbar / Header Notice Banners Across Event Planner OS:**
+     - **Toolbar Views:** Removed inline `{notice && ...}` / `{statusMsg && ...}` banners in `WeddingCeremoniesView.tsx`, `PlannerHouseholdsTab.tsx`, `WeddingPickupsView.tsx`, `WeddingRoomsView.tsx` (preserving interactive Swap Mode action bar), `WeddingPortfolioView.tsx` (preserving zero-credits Create blocker CTA), `WeddingContactsView.tsx`, and `WeddingRetentionArchiveView.tsx`.
+     - **Setup, Settings & Drawers:** Converted inline notices in `WeddingInviteConfigPanel.tsx`, `WeddingSenderSetupPanel.tsx`, `WeddingTeamAccessSettingsSection.tsx`, `WeddingSettingsSections.tsx` (`SectionNoticeBanner` across all 6 settings tabs), `WeddingOcrReviewPanel.tsx`, `WeddingGuestIssuesPanel.tsx`, `WeddingShareLinksDrawer.tsx`, and `WeddingDemoDataPanel.tsx` to `WeddingNoticeToast`.
+  3. **Theme-Matched Dashboard Flip Clock (`WeddingFlipClock.tsx`, `WeddingFlipClock.module.css`):**
+     - Switched clock polarity from inverted to matching (`isDarkMode ? styles.bezelDark : styles.bezelLight`, `data-clock-polarity={isDarkMode ? 'dark' : 'light'}`).
+     - Tuned Light Mode (`.bezelLight`) cards to `#ffffff` / soft slate surfaces with hairline border `rgba(15, 23, 42, 0.08)`, gentle elevation shadow, dark `#111113` digits & bottom date caption, and refined `rgba(15, 23, 42, 0.14)` center hinge seam.
+     - Tuned Dark Mode (`.bezelDark`) cards to Neutral Obsidian (`#1b1c20`, `#27282e`→`#1f2025` / `#1a1b20`→`#15161a`), specular `1px` rim, `#f5f5f7` digits & bottom date caption.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.

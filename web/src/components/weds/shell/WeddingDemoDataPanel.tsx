@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Database, Loader2, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingNoticeToast } from '../planner/WeddingNoticeToast';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 
 export const WEDDING_DEMO_UPDATED_EVENT = 'tharo:wedding-demo-updated';
@@ -239,19 +240,6 @@ export const WeddingDemoDataPanel: React.FC<WeddingDemoDataPanelProps> = ({
         </p>
       )}
 
-      {notice && (
-        <p
-          role="status"
-          className={`px-2 py-1.5 rounded-lg text-[11px] font-medium ${
-            notice.kind === 'ok'
-              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-500/12 text-rose-800 dark:text-rose-300'
-          }`}
-        >
-          {notice.text}
-        </p>
-      )}
-
       <div className="space-y-1.5">
         <button
           type="button"
@@ -329,6 +317,7 @@ export const WeddingDemoDataPanel: React.FC<WeddingDemoDataPanelProps> = ({
           if (confirmAction) void runAction(confirmAction);
         }}
       />
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 };

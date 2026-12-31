@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { WEDDING_API_BASE, weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
@@ -427,15 +428,6 @@ export function WeddingOcrReviewPanel({
           </button>
         </div>
       </div>
-
-      {notice && (
-        <div className="mx-4 mb-2 rounded-xl bg-amber-500/[0.09] border border-amber-500/25 px-3 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
-          <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
 
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 pb-6 space-y-2.5 text-xs">
         {loading && items.length === 0 ? (
@@ -1005,6 +997,7 @@ export function WeddingOcrReviewPanel({
           })
         )}
       </div>
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }

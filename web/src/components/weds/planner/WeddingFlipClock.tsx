@@ -437,8 +437,8 @@ export const WeddingFlipClock: React.FC<WeddingFlipClockProps> = ({
       aria-live="off"
       aria-label={snapshot.ariaLabel}
       data-testid="dashboard-wedding-flip-clock"
-      data-clock-polarity={isDarkMode ? 'light' : 'dark'}
-      className={`${styles.bezel} ${isDarkMode ? styles.bezelLight : styles.bezelDark} ${className}`}
+      data-clock-polarity={isDarkMode ? 'dark' : 'light'}
+      className={`${styles.bezel} ${isDarkMode ? styles.bezelDark : styles.bezelLight} ${className}`}
     >
       <div className={styles.tilesRow}>
         <FlipDigitCard

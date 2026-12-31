@@ -20,6 +20,7 @@ import {
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl, buildWeddingHref } from '@/weds/lib/routing';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { WeddingSplitInspector } from './WeddingSplitInspector';
 
 interface WeddingShareLinksDrawerProps {
@@ -242,23 +243,6 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-3.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-3.5 scrollbar-none">
-          {notice && (
-            <div
-              className={`rounded-xl border px-3 py-2 text-xs flex items-center justify-between gap-2 ${
-                notice.tone === 'error'
-                  ? 'border-rose-200/90 dark:border-rose-500/35 bg-rose-50/95 dark:bg-rose-950/40 text-rose-950 dark:text-rose-100'
-                  : notice.tone === 'success'
-                  ? 'border-teal-200/90 dark:border-teal-500/35 bg-teal-50/95 dark:bg-teal-950/40 text-teal-950 dark:text-teal-100'
-                  : 'border-amber-200/80 dark:border-amber-500/30 bg-amber-50/95 dark:bg-amber-950/40 text-amber-950 dark:text-amber-100'
-              }`}
-            >
-              <span>{notice.text}</span>
-              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice" className="tahoe-touch-target relative cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
           {/* 1. Public Guest Invite + Printable QR (All Viewports) */}
           <section className="rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white/95 dark:bg-[#17181b] p-3.5 space-y-3">
             <div className="flex items-start gap-2 min-w-0">
@@ -611,6 +595,7 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
           </section>
         </div>
       </div>
+      <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
     </WeddingSplitInspector>
   );
 };

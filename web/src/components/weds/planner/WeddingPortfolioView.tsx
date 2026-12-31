@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   matchesPortfolioLifecycleFilter,
   openWeddingPreviewTab,
@@ -1965,20 +1966,6 @@ export function WeddingPortfolioView({
             </div>
           </SalonToolbarBar>
 
-          {notice && rightDrawer !== 'create' && rightDrawer !== 'edit' && (
-            <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
-              <span>{notice}</span>
-              <button
-                type="button"
-                onClick={() => setNotice(null)}
-                aria-label="Dismiss notice"
-                className="tahoe-touch-target relative cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
           <div
             ref={listContainerRef}
             data-salon-scroll-canvas="true"
@@ -2722,13 +2709,6 @@ export function WeddingPortfolioView({
                 submitDisabled={!partner1.trim() || !partner2.trim()}
                 bodyClassName="px-4 py-2"
                 footerClassName="!bg-transparent !border-t-0 px-4 py-3"
-                topBanner={
-                  notice ? (
-                    <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
-                      {notice}
-                    </div>
-                  ) : undefined
-                }
               />
             </WeddingReadOnlyGuard>
           ) : rightDrawer === 'create' ? (
@@ -2790,10 +2770,6 @@ export function WeddingPortfolioView({
                         Open Billing &amp; Credits in Settings
                       </button>
                     </div>
-                  ) : notice ? (
-                    <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
-                      {notice}
-                    </div>
                   ) : undefined
                 }
               />
@@ -2825,6 +2801,7 @@ export function WeddingPortfolioView({
           onConfirm={() => discardConfirm?.onDiscard()}
           onCancel={() => setDiscardConfirm(null)}
         />
+        <WeddingNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
       </div>
     </div>
   );
