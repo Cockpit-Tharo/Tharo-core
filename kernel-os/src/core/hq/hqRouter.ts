@@ -28,6 +28,8 @@ import WebsiteLead from '../leads/WebsiteLead';
 import Customer from '../messaging/Customer';
 import MetaDataDeletionRequest from '../meta/MetaDataDeletionRequest';
 import SaasCheckoutOrder from '../billing/SaasCheckoutOrder';
+import SaasCoupon from '../billing/SaasCoupon';
+import { normalizeCouponCode } from '../billing/saasCouponService';
 import WalletTransaction from '../wallet/WalletTransaction';
 import AiUsageLog from '../ai/AiUsageLog';
 import { isRedisAvailable, acquireLock, releaseLock } from '../resilience/redisClient';
@@ -3545,7 +3547,7 @@ router.get('/billing/orders', requireHqAuth, async (req: Request, res: Response)
       const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       filter.$and = [
         ...(filter.$and || []),
-        { $or: [{ orderId: rx }, { cfPaymentId: rx }, { workspaceName: rx }, { packId: rx }] },
+        { $or: [{ orderId: rx }, { cfPaymentId: rx }, { workspaceName: rx }, { packId: rx }, { couponCode: rx }] },
       ];
     }
 
@@ -3567,6 +3569,7 @@ router.get('/billing/orders', requireHqAuth, async (req: Request, res: Response)
         _id: String(o._id),
         orderId: o.orderId,
         orderType: o.orderType || 'new_workspace',
+        provider: o.provider || 'cashfree',
         workspaceName: ws?.name || o.workspaceName || 'New Workspace',
         workspaceSlug: ws?.slug || null,
         tenantId: ws?._id ? String(ws._id) : null,
@@ -3575,6 +3578,9 @@ router.get('/billing/orders', requireHqAuth, async (req: Request, res: Response)
         packId: o.packId || null,
         credits: o.credits || null,
         amountInr: Number(o.amountInr || 0),
+        originalAmountInr: Number(o.originalAmountInr ?? o.amountInr ?? 0),
+        discountInr: Number(o.discountInr || 0),
+        couponCode: o.couponCode || null,
         currency: o.currency || 'INR',
         status: o.status,
         paymentStatus: o.paymentStatus || null,
@@ -3755,6 +3761,368 @@ router.get('/workspaces/:tenantId/wallet-ledger', requireHqAuth, async (req: Req
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Failed to load workspace wallet ledger.' });
+  }
+});
+
+// =============================================================================
+// HQ SAAS PROMO COUPONS (CRUD & USAGE TELEMETRY)
+// =============================================================================
+
+const HqCouponBaseSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(3, 'Coupon code must be at least 3 characters.')
+    .max(32, 'Coupon code cannot exceed 32 characters.')
+    .transform((v) => normalizeCouponCode(v))
+    .refine((v) => /^[A-Z0-9_-]{3,32}$/.test(v), {
+      message: 'Code may contain only A-Z, 0-9, hyphens, and underscores.',
+    }),
+  title: z.string().trim().max(120).optional().default(''),
+  internalNote: z.string().trim().max(500).optional().default(''),
+  discountType: z.enum(['percent', 'flat_inr']),
+  discountValue: z.number().min(1).max(500000),
+  maxDiscountInr: z.number().min(1).max(500000).nullable().optional(),
+  minOrderInr: z.number().min(0).max(500000).nullable().optional(),
+  applicableVerticals: z.array(z.string().trim().min(1).max(40)).optional().default(['all']),
+  applicablePlans: z.array(z.string().trim().min(1).max(40)).optional().default(['all']),
+  applicableOrderTypes: z
+    .array(
+      z.enum([
+        'new_workspace',
+        'plan_upgrade',
+        'pipo_credit_pack',
+        'calling_credit_pack',
+        'india_did_activation',
+      ])
+    )
+    .optional()
+    .default(['new_workspace', 'plan_upgrade']),
+  restrictedEmail: z
+    .union([z.string().trim().email('Invalid restricted email address.').toLowerCase(), z.literal(''), z.null()])
+    .optional()
+    .transform((v) => (v && String(v).trim() ? String(v).trim().toLowerCase() : null)),
+  validFrom: z.string().trim().nullable().optional(),
+  validUntil: z.string().trim().nullable().optional(),
+  maxTotalUses: z.number().int().min(1).max(1000000).nullable().optional(),
+  maxUsesPerUser: z.number().int().min(1).max(1000).optional().default(1),
+  allowFreeActivation: z.boolean().optional().default(false),
+  isActive: z.boolean().optional().default(true),
+});
+
+function validateHqCouponBusinessRules(data: {
+  discountType: 'percent' | 'flat_inr';
+  discountValue: number;
+  allowFreeActivation?: boolean;
+  restrictedEmail?: string | null;
+  maxTotalUses?: number | null;
+  validFrom?: Date | null;
+  validUntil?: Date | null;
+}): string | null {
+  if (data.discountType === 'percent' && data.discountValue > 100) {
+    return 'Percentage discount cannot exceed 100%.';
+  }
+  if (data.validFrom && data.validUntil && data.validUntil <= data.validFrom) {
+    return 'Expiry date must be later than start date.';
+  }
+  if (data.allowFreeActivation) {
+    const hasEmailLock = Boolean(data.restrictedEmail && data.restrictedEmail.trim().length > 0);
+    const hasMaxCap = typeof data.maxTotalUses === 'number' && data.maxTotalUses >= 1;
+    if (!hasEmailLock && !hasMaxCap) {
+      return 'Free 0-INR activation coupons must specify either a Restricted Email or a Total Max Uses cap.';
+    }
+  }
+  return null;
+}
+
+/**
+ * GET /api/hq/coupons
+ * List SaaS promo coupons and aggregate discount telemetry.
+ */
+router.get('/coupons', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    const status = String(req.query.status || 'all').trim();
+
+    const filter: Record<string, any> = {};
+    if (status === 'active') filter.isActive = true;
+    if (status === 'paused') filter.isActive = false;
+    if (search) {
+      const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ code: rx }, { title: rx }, { restrictedEmail: rx }, { internalNote: rx }];
+    }
+
+    const [coupons, allStats, discountAgg] = await Promise.all([
+      SaasCoupon.find(filter).sort({ createdAt: -1 }).lean(),
+      SaasCoupon.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalCount: { $sum: 1 },
+            activeCount: { $sum: { $cond: ['$isActive', 1, 0] } },
+            totalRedemptions: { $sum: { $ifNull: ['$usedCount', 0] } },
+          },
+        },
+      ]),
+      SaasCheckoutOrder.aggregate([
+        { $match: { status: 'paid', discountInr: { $gt: 0 } } },
+        {
+          $group: {
+            _id: null,
+            totalDiscountInr: { $sum: '$discountInr' },
+            discountedOrders: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
+
+    const couponSummary = (allStats as any[])[0] || {
+      totalCount: 0,
+      activeCount: 0,
+      totalRedemptions: 0,
+    };
+    const discountSummary = (discountAgg as any[])[0] || {
+      totalDiscountInr: 0,
+      discountedOrders: 0,
+    };
+
+    return res.status(200).json({
+      success: true,
+      summary: {
+        totalCount: Number(couponSummary.totalCount || 0),
+        activeCount: Number(couponSummary.activeCount || 0),
+        totalRedemptions: Number(couponSummary.totalRedemptions || 0),
+        totalDiscountInr: Number(discountSummary.totalDiscountInr || 0),
+        discountedOrders: Number(discountSummary.discountedOrders || 0),
+      },
+      coupons,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load HQ coupons.' });
+  }
+});
+
+/**
+ * POST /api/hq/coupons
+ * Create a new SaaS promo coupon.
+ */
+router.post('/coupons', requireHqAuth, async (req: Request, res: Response) => {
+  const parse = HqCouponBaseSchema.safeParse(req.body || {});
+  if (!parse.success) {
+    return res.status(400).json({
+      error: 'Invalid coupon configuration.',
+      details: parse.error.flatten().fieldErrors,
+    });
+  }
+
+  try {
+    const validFrom = parse.data.validFrom ? new Date(parse.data.validFrom) : null;
+    const validUntil = parse.data.validUntil ? new Date(parse.data.validUntil) : null;
+    if (validFrom && Number.isNaN(validFrom.getTime())) {
+      return res.status(400).json({ error: 'Invalid validFrom date.' });
+    }
+    if (validUntil && Number.isNaN(validUntil.getTime())) {
+      return res.status(400).json({ error: 'Invalid validUntil date.' });
+    }
+
+    const ruleError = validateHqCouponBusinessRules({
+      discountType: parse.data.discountType,
+      discountValue: parse.data.discountValue,
+      allowFreeActivation: parse.data.allowFreeActivation,
+      restrictedEmail: parse.data.restrictedEmail,
+      maxTotalUses: parse.data.maxTotalUses ?? null,
+      validFrom,
+      validUntil,
+    });
+    if (ruleError) {
+      return res.status(400).json({ error: ruleError });
+    }
+
+    const existing = await SaasCoupon.findOne({ code: parse.data.code }).select('_id').lean();
+    if (existing) {
+      return res.status(409).json({ error: `Coupon code "${parse.data.code}" already exists.` });
+    }
+
+    const actorEmail = req.hqOwner?.email || 'founder@tharo.tech';
+    const created = await SaasCoupon.create({
+      code: parse.data.code,
+      title: parse.data.title,
+      internalNote: parse.data.internalNote,
+      discountType: parse.data.discountType,
+      discountValue: parse.data.discountValue,
+      maxDiscountInr:
+        parse.data.discountType === 'percent' && parse.data.maxDiscountInr
+          ? parse.data.maxDiscountInr
+          : null,
+      minOrderInr: parse.data.minOrderInr ?? null,
+      applicableVerticals:
+        parse.data.applicableVerticals.length > 0 ? parse.data.applicableVerticals : ['all'],
+      applicablePlans:
+        parse.data.applicablePlans.length > 0 ? parse.data.applicablePlans : ['all'],
+      applicableOrderTypes:
+        parse.data.applicableOrderTypes.length > 0
+          ? parse.data.applicableOrderTypes
+          : ['new_workspace', 'plan_upgrade'],
+      restrictedEmail: parse.data.restrictedEmail ?? null,
+      validFrom,
+      validUntil,
+      maxTotalUses: parse.data.maxTotalUses ?? null,
+      maxUsesPerUser: parse.data.maxUsesPerUser,
+      allowFreeActivation: parse.data.allowFreeActivation,
+      isActive: parse.data.isActive,
+      createdByEmail: actorEmail,
+      updatedByEmail: actorEmail,
+    });
+
+    return res.status(201).json({ success: true, coupon: created });
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ error: 'A coupon with this code already exists.' });
+    }
+    return res.status(500).json({ error: err?.message || 'Failed to create coupon.' });
+  }
+});
+
+const HqCouponPatchSchema = HqCouponBaseSchema.partial();
+
+/**
+ * PATCH /api/hq/coupons/:id
+ * Update coupon status, validity, limits, or offer parameters.
+ */
+router.patch('/coupons/:id', requireHqAuth, async (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ error: 'Invalid coupon id.' });
+  }
+
+  const parse = HqCouponPatchSchema.safeParse(req.body || {});
+  if (!parse.success) {
+    return res.status(400).json({
+      error: 'Invalid coupon update payload.',
+      details: parse.error.flatten().fieldErrors,
+    });
+  }
+
+  try {
+    const existing = await SaasCoupon.findById(id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Coupon not found.' });
+    }
+
+    if (parse.data.code && parse.data.code !== existing.code) {
+      if (existing.usedCount > 0) {
+        return res.status(400).json({
+          error: 'Coupon code cannot be renamed after it has already been redeemed.',
+        });
+      }
+      const collision = await SaasCoupon.findOne({ code: parse.data.code, _id: { $ne: existing._id } })
+        .select('_id')
+        .lean();
+      if (collision) {
+        return res.status(409).json({ error: `Coupon code "${parse.data.code}" already exists.` });
+      }
+      existing.code = parse.data.code;
+    }
+
+    if (parse.data.title !== undefined) existing.title = parse.data.title;
+    if (parse.data.internalNote !== undefined) existing.internalNote = parse.data.internalNote;
+    if (parse.data.discountType !== undefined) existing.discountType = parse.data.discountType;
+    if (parse.data.discountValue !== undefined) existing.discountValue = parse.data.discountValue;
+    if (parse.data.maxDiscountInr !== undefined) {
+      existing.maxDiscountInr =
+        existing.discountType === 'percent' ? parse.data.maxDiscountInr : null;
+    }
+    if (parse.data.minOrderInr !== undefined) existing.minOrderInr = parse.data.minOrderInr;
+    if (parse.data.applicableVerticals !== undefined) {
+      existing.applicableVerticals =
+        parse.data.applicableVerticals.length > 0 ? parse.data.applicableVerticals : ['all'];
+    }
+    if (parse.data.applicablePlans !== undefined) {
+      existing.applicablePlans =
+        parse.data.applicablePlans.length > 0 ? parse.data.applicablePlans : ['all'];
+    }
+    if (parse.data.applicableOrderTypes !== undefined) {
+      existing.applicableOrderTypes =
+        parse.data.applicableOrderTypes.length > 0
+          ? parse.data.applicableOrderTypes
+          : ['new_workspace', 'plan_upgrade'];
+    }
+    if (parse.data.restrictedEmail !== undefined) existing.restrictedEmail = parse.data.restrictedEmail;
+    if (parse.data.validFrom !== undefined) {
+      const d = parse.data.validFrom ? new Date(parse.data.validFrom) : null;
+      if (d && Number.isNaN(d.getTime())) return res.status(400).json({ error: 'Invalid validFrom date.' });
+      existing.validFrom = d;
+    }
+    if (parse.data.validUntil !== undefined) {
+      const d = parse.data.validUntil ? new Date(parse.data.validUntil) : null;
+      if (d && Number.isNaN(d.getTime())) return res.status(400).json({ error: 'Invalid validUntil date.' });
+      existing.validUntil = d;
+    }
+    if (parse.data.maxTotalUses !== undefined) existing.maxTotalUses = parse.data.maxTotalUses;
+    if (parse.data.maxUsesPerUser !== undefined) existing.maxUsesPerUser = parse.data.maxUsesPerUser;
+    if (parse.data.allowFreeActivation !== undefined) {
+      existing.allowFreeActivation = parse.data.allowFreeActivation;
+    }
+    if (parse.data.isActive !== undefined) existing.isActive = parse.data.isActive;
+
+    const ruleError = validateHqCouponBusinessRules({
+      discountType: existing.discountType,
+      discountValue: existing.discountValue,
+      allowFreeActivation: existing.allowFreeActivation,
+      restrictedEmail: existing.restrictedEmail ?? null,
+      maxTotalUses: existing.maxTotalUses ?? null,
+      validFrom: existing.validFrom ?? null,
+      validUntil: existing.validUntil ?? null,
+    });
+    if (ruleError) {
+      return res.status(400).json({ error: ruleError });
+    }
+
+    existing.updatedByEmail = req.hqOwner?.email || 'founder@tharo.tech';
+    await existing.save();
+
+    return res.status(200).json({ success: true, coupon: existing });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update coupon.' });
+  }
+});
+
+/**
+ * DELETE /api/hq/coupons/:id
+ * Hard-delete unused coupons; soft-archive (isActive = false) coupons that already have redemptions.
+ */
+router.delete('/coupons/:id', requireHqAuth, async (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ error: 'Invalid coupon id.' });
+  }
+
+  try {
+    const existing = await SaasCoupon.findById(id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Coupon not found.' });
+    }
+
+    if (existing.usedCount > 0) {
+      existing.isActive = false;
+      existing.updatedByEmail = req.hqOwner?.email || 'founder@tharo.tech';
+      await existing.save();
+      return res.status(200).json({
+        success: true,
+        archived: true,
+        message: 'Coupon has past redemptions, so it was paused and archived instead of deleted.',
+        coupon: existing,
+      });
+    }
+
+    await SaasCoupon.deleteOne({ _id: existing._id });
+    return res.status(200).json({
+      success: true,
+      archived: false,
+      message: 'Unused coupon deleted.',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to delete coupon.' });
   }
 });
 

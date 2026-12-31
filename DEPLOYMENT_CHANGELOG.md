@@ -15,6 +15,27 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.32-dev (31 December 2026)
+
+### HQ-Managed SaaS Promo Coupons, Plan Upgrade Discounts & Meta Embedded Signup v5 Pre-Flight Modal (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 31 December 2026
+* **Feature / Modification (`kernel-os` + `web`)**:
+  - **SaaS Coupon Schema & Service (`kernel-os/src/core/billing/SaasCoupon.ts`, `saasCouponService.ts`, `SaasCheckoutOrder.ts`, `kernel-os/src/core/tenant/Tenant.ts`):** Added the `saas_coupons` collection and centralized coupon evaluation service supporting percentage discounts (with optional `maxDiscountInr` caps), flat INR discounts, minimum order thresholds, vertical/plan/order-type scopes, private email locks (`restrictedEmail`), start/expiry timestamps, global `maxTotalUses`, per-user `maxUsesPerUser`, and explicit `allowFreeActivation` (`provider: 'coupon_comp'`) for server-verified 0-INR workspace activation. Standard coupons clamp minimum payable to INR 1 for Cashfree PG. Pass-through WhatsApp wallet recharges (`meta_wallet_recharge`) explicitly reject promo coupons.
+  - **Checkout & Fulfillment Atomicity (`kernel-os/src/core/billing/saasCheckoutRouter.ts`):** Added `POST /api/saas/coupons/validate` (deriving `baseAmountInr` strictly server-side from `PLAN_CATALOG` / credit packs) and wired `couponCode` into `POST /api/saas/checkout` and `POST /api/saas/addons/checkout`. For `coupon_comp` orders, acquires a per-user lock and atomically increments `usedCount` prior to provisioning (with rollback on error and synthetic `COMP_` payment IDs to avoid unique `cfPaymentId` collisions). For Cashfree orders, settles workspace provisioning unconditionally and stamps `couponCountedAt` idempotently.
+  - **Founder HQ Coupon Management (`kernel-os/src/core/hq/hqRouter.ts`, `web/src/components/hq/HqCouponsTab.tsx`, `HqBillingAndWalletsPanel.tsx`):** Added `GET/POST/PATCH/DELETE /api/hq/coupons` under `requireHqAuth` (requiring either `restrictedEmail` or `maxTotalUses` whenever `allowFreeActivation` is enabled), coupon columns/search in `GET /api/hq/billing/orders` and CSV exports, the new **Promo Coupons** sub-tab with quick presets and shareable `tharo.tech/onboarding?coupon=CODE` links, and fixed duplicate `/api/hq` path prefixes inside `HqBillingAndWalletsPanel.tsx`.
+  - **Onboarding & Upgrade Checkout Coupon UI (`web/src/app/onboarding/page.tsx`, `web/src/lib/cashfreeClient.ts`, `web/src/components/profile/UpgradePlanModal.tsx`):** Added `?coupon=` URL + `sessionStorage` persistence across sign-in, collapsible coupon input with `Total due today` billing copy, and `coupon_comp` instant activation support across workspace onboarding and `UpgradePlanModal`.
+  - **Meta Embedded Signup v5 Pre-Flight Confirm Modal (`web/src/components/profile/MetaPreflightConfirmModal.tsx`, `TeamRoutingChannelsCard.tsx`):** Added a single-click Pre-Flight Check dialog clearly separating universal requirements (Facebook Business admin session + 2FA, clean phone number) from optional WhatsApp Business App Coexistence requirements (`Settings > Account > Business Platform`, Automatic Events/Labels, locked chat history choice), plus a mobile-only desktop nudge while invoking `launchMetaEmbeddedSignupV5()` synchronously on confirmation.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=salon npm run verify:zone`)**: PASS (`60` files checked, zero protected zone edits).
+  - **Coupon & Checkout Suite (`npx ts-node src/scripts/testSaasCouponsAndCheckout.ts`)**: PASS (11 scenarios: percent cap, flat INR, `minOrderInr`, `restrictedEmail`, paused/expired, wallet recharge rejection, INR 1 floor, `coupon_comp` concurrency + status polling, Cashfree webhook `maxTotalUses` race safety + idempotency, plan upgrade comp, HQ CRUD).
+  - **Billing & HQ Regression Suites (`testCashfreeBillingAndAddons.ts`, `testHqBillingAndCogs.ts`, `testSharedWebsiteLeadsAndDynamicPricing.ts`)**: PASS (`0` failures).
+  - **Type-Checks & Production Builds (`kernel-os` `type-check` + `build`, `web` `next build` + `tsc --noEmit`)**: PASS (`0` errors).
+* **Why Added / Business Necessity**: Enables founders to configure launch offers, negotiated 1-on-1 client rates, and partner free pilots cleanly from HQ without editing hardcoded catalog pricing, while reducing Meta Embedded Signup drop-offs during WhatsApp onboarding.
+* **Decision Rationale & Architecture**: Centralizing coupon math on the backend preserves strict Cashfree order-amount verification and prevents client-side price tampering; keeping per-user lock + conditional atomic `usedCount` update on `coupon_comp` blocks duplicate free workspace provisioning while keeping paid Cashfree settlement resilient.
+
+---
+
 ## Release: v3.14.31-dev (30 December 2026)
 
 ### Remove WhatsApp | Pipo AI Toggle from Pipo AI Drawer Header (`web`)

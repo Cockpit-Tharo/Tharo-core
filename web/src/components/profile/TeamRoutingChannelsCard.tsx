@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { launchMetaEmbeddedSignupV5 } from '@/lib/metaEmbeddedSignup';
+import { MetaPreflightConfirmModal } from '@/components/profile/MetaPreflightConfirmModal';
 import { generateQrMatrix } from '@/lib/qrCode';
 import type { Tenant } from '@/types';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
@@ -250,6 +251,8 @@ export function TeamRoutingChannelsCard({
   const [newAssignedAgentId, setNewAssignedAgentId] = useState('');
   const [submittingChannel, setSubmittingChannel] = useState(false);
   const [launchingEmbeddedSignup, setLaunchingEmbeddedSignup] = useState(false);
+  const [preflightOpen, setPreflightOpen] = useState(false);
+  const [preflightOverrideLabel, setPreflightOverrideLabel] = useState<string | undefined>(undefined);
 
   // Lead Links, QR Code & Website Chat Widget state
   const [selectedLeadChannelId, setSelectedLeadChannelId] = useState<string>('');
@@ -1585,7 +1588,10 @@ export function TeamRoutingChannelsCard({
                 <button
                   type="button"
                   disabled={launchingEmbeddedSignup || !metaAppId || !metaConfigId}
-                  onClick={() => void handleLaunchMetaEmbeddedSignup()}
+                  onClick={() => {
+                    setPreflightOverrideLabel(undefined);
+                    setPreflightOpen(true);
+                  }}
                   data-tahoe-tooltip={
                     metaAppId && metaConfigId
                       ? 'Launch Meta Embedded Signup v5 (QR / OAuth)'
@@ -1597,19 +1603,36 @@ export function TeamRoutingChannelsCard({
                 </button>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+              <div className="p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-[11px] text-amber-900 dark:text-amber-200 space-y-1.5">
                 <div className="font-semibold flex items-center gap-1.5">
                   <Info className="w-3.5 h-3.5 shrink-0" />
-                  <span>Pre-Flight Checklist for WhatsApp Business App Coexistence QR</span>
+                  <span>Pre-Flight Checklist (Cloud API &amp; Coexistence)</span>
+                </div>
+                <div className="sm:hidden rounded-md bg-white/80 dark:bg-black/25 px-2 py-1 text-[10.5px] font-medium">
+                  Best completed on desktop or laptop, or keep WhatsApp Business open on a second phone.
                 </div>
                 <ul className="list-disc pl-5 space-y-0.5 text-[10.5px]">
-                  <li>WhatsApp Business App on mobile is updated to the latest version and actively used.</li>
                   <li>
-                    Phone <strong>Settings &gt; Account &gt; Business Platform</strong> is empty (not linked to Meta Business Suite Inbox or another provider).
+                    <strong>All numbers:</strong> Confirm you are signed into your Facebook Business admin account in this browser (with 2FA ready).
                   </li>
-                  <li>Automatic Events and Automatic Labels are turned off before scanning the QR code.</li>
+                  <li>
+                    <strong>If keeping your existing WhatsApp Business App (Coexistence):</strong> Update the app, ensure <strong>Settings &gt; Account &gt; Business Platform</strong> is empty, and turn off Automatic Events and Automatic Labels before scanning the QR.
+                  </li>
+                  <li>
+                    Chat history sync preference chosen during Coexistence setup is locked once connected.
+                  </li>
                 </ul>
               </div>
+
+              <MetaPreflightConfirmModal
+                isOpen={preflightOpen}
+                onClose={() => setPreflightOpen(false)}
+                launching={launchingEmbeddedSignup}
+                onConfirmLaunch={() => {
+                  setPreflightOpen(false);
+                  void handleLaunchMetaEmbeddedSignup(preflightOverrideLabel);
+                }}
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>

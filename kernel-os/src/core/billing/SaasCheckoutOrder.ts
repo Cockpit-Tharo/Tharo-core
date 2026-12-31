@@ -3,6 +3,7 @@ import { TenantVertical } from '../tenant/Tenant';
 
 export type SaasPlanTier = 'basic' | 'pro' | 'ultra' | 'custom' | 'standard_pro' | 'enterprise';
 export type SaasCheckoutStatus = 'pending' | 'paid' | 'failed';
+export type SaasCheckoutProvider = 'cashfree' | 'coupon_comp';
 export type SaasOrderType =
   | 'new_workspace'
   | 'plan_upgrade'
@@ -24,8 +25,13 @@ export interface ISaasCheckoutOrder extends Document {
   didCount?: number;
   phoneNumber?: string;
   amountInr: number;
+  originalAmountInr?: number;
+  discountInr?: number;
+  couponId?: mongoose.Types.ObjectId;
+  couponCode?: string;
+  couponCountedAt?: Date;
   currency: string;
-  provider: 'cashfree';
+  provider: SaasCheckoutProvider;
   status: SaasCheckoutStatus;
   paymentSessionId?: string;
   checkoutUrl?: string;
@@ -75,9 +81,14 @@ const SaasCheckoutOrderSchema = new Schema<ISaasCheckoutOrder>(
     credits: { type: Number },
     didCount: { type: Number },
     phoneNumber: { type: String, trim: true },
-    amountInr: { type: Number, required: true, min: 1 },
+    amountInr: { type: Number, required: true, min: 0 },
+    originalAmountInr: { type: Number, min: 0 },
+    discountInr: { type: Number, min: 0, default: 0 },
+    couponId: { type: Schema.Types.ObjectId, ref: 'SaasCoupon', index: true },
+    couponCode: { type: String, uppercase: true, trim: true, index: true },
+    couponCountedAt: { type: Date },
     currency: { type: String, default: 'INR' },
-    provider: { type: String, enum: ['cashfree'], default: 'cashfree' },
+    provider: { type: String, enum: ['cashfree', 'coupon_comp'], default: 'cashfree' },
     status: { type: String, enum: ['pending', 'paid', 'failed'], default: 'pending', index: true },
     paymentSessionId: { type: String },
     checkoutUrl: { type: String },
@@ -104,6 +115,9 @@ SaasCheckoutOrderSchema.index(
     partialFilterExpression: { cfPaymentId: { $type: 'string', $gt: '' } },
   }
 );
+
+// Fast per-user coupon redemption counting
+SaasCheckoutOrderSchema.index({ userId: 1, couponCode: 1, status: 1 });
 
 // Auto-cleanup unpaid checkout intents after 30 days
 SaasCheckoutOrderSchema.index(

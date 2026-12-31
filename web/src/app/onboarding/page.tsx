@@ -136,12 +136,26 @@ function OnboardingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const returnedOrderId = searchParams.get('orderId') || '';
+  const couponParam = (searchParams.get('coupon') || '').trim().toUpperCase();
 
   const [workspaceName, setWorkspaceName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [vertical, setVertical] = useState<string>('salon');
   const [planTier, setPlanTier] = useState<string>('pro');
   const [showIndustryPicker, setShowIndustryPicker] = useState(false);
+
+  const [pendingCouponCode, setPendingCouponCode] = useState<string>('');
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    originalAmountInr: number;
+    discountInr: number;
+    finalAmountInr: number;
+    isFreeCouponActivation: boolean;
+  } | null>(null);
+  const [couponValidating, setCouponValidating] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
 
   const [catalogs, setCatalogs] = useState<VerticalCatalog[]>([DEFAULT_SALON_CATALOG]);
   const [cashfreeConfigured, setCashfreeConfigured] = useState<boolean>(true);
@@ -159,15 +173,34 @@ function OnboardingContent() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      if (typeof window !== 'undefined' && couponParam) {
+        window.sessionStorage.setItem('tharo_pending_coupon', couponParam);
+        setPendingCouponCode(couponParam);
+        setCouponInput(couponParam);
+        setCouponOpen(true);
+      } else if (typeof window !== 'undefined') {
+        const stored = (window.sessionStorage.getItem('tharo_pending_coupon') || '').trim().toUpperCase();
+        if (stored) {
+          setPendingCouponCode(stored);
+          setCouponInput(stored);
+          setCouponOpen(true);
+        }
+      }
       const token = await getAuthToken();
       if (!token && !cancelled) {
-        router.replace('/login?next=/onboarding');
+        const activeCoupon =
+          couponParam ||
+          (typeof window !== 'undefined' ? window.sessionStorage.getItem('tharo_pending_coupon') || '' : '');
+        const nextUrl = activeCoupon
+          ? `/onboarding?coupon=${encodeURIComponent(activeCoupon)}`
+          : '/onboarding';
+        router.replace(`/login?next=${encodeURIComponent(nextUrl)}`);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [router, couponParam]);
 
   useEffect(() => {
     let active = true;
@@ -252,6 +285,75 @@ function OnboardingContent() {
     activeCatalog.plans.find((p) => p.id === planTier) || activeCatalog.plans[0];
   const isSalesOnly = isComingSoon || selectedPlan?.priceInr === null;
 
+  const validateCouponCode = async (rawCode: string, targetVertical: string, targetPlan: string) => {
+    const clean = rawCode.trim().replace(/\s+/g, '').toUpperCase();
+    if (!clean) {
+      setAppliedCoupon(null);
+      setCouponError(null);
+      return;
+    }
+    setCouponValidating(true);
+    setCouponError(null);
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        valid: boolean;
+        coupon?: {
+          code: string;
+          originalAmountInr: number;
+          discountInr: number;
+          finalAmountInr: number;
+          isFreeCouponActivation: boolean;
+        };
+        error?: string;
+      }>('/api/saas/coupons/validate', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: clean,
+          orderType: 'new_workspace',
+          vertical: targetVertical,
+          planTier: targetPlan,
+        }),
+      });
+      if (res?.coupon) {
+        setAppliedCoupon(res.coupon);
+        setCouponInput(res.coupon.code);
+        setPendingCouponCode(res.coupon.code);
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.setItem('tharo_pending_coupon', res.coupon.code);
+        }
+      }
+    } catch (err: unknown) {
+      setAppliedCoupon(null);
+      setCouponError(err instanceof Error ? err.message : 'Coupon code could not be applied.');
+    } finally {
+      setCouponValidating(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!pendingCouponCode || isSalesOnly) return;
+    let active = true;
+    (async () => {
+      const token = await getAuthToken();
+      if (!token || !active) return;
+      await validateCouponCode(pendingCouponCode, vertical, planTier);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [pendingCouponCode, isSalesOnly, vertical, planTier]);
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setPendingCouponCode('');
+    setCouponError(null);
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem('tharo_pending_coupon');
+    }
+  };
+
   const handleRequestSalesOrFallback = async (
     source: 'waitlist' | 'custom_quote' | 'billing_fallback'
   ) => {
@@ -290,6 +392,7 @@ function OnboardingContent() {
     setIsSubmitting(true);
     try {
       const res = await apiClient<{
+        freeActivation?: boolean;
         orderId: string;
         paymentSessionId?: string;
         environment?: 'sandbox' | 'production';
@@ -303,6 +406,7 @@ function OnboardingContent() {
           workspaceName: workspaceName.trim(),
           vertical,
           planTier,
+          ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
           returnUrl:
             typeof window !== 'undefined' ? `${window.location.origin}/onboarding` : undefined,
         }),
@@ -312,8 +416,16 @@ function OnboardingContent() {
         checkoutUrl: res.checkoutUrl || '',
         amountInr: res.amountInr,
         redirectUrl: res.redirectUrl,
-        status: 'pending',
+        status: res.freeActivation ? 'paid' : 'pending',
       });
+
+      if (res.freeActivation) {
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.removeItem('tharo_pending_coupon');
+        }
+        router.replace(`/onboarding?orderId=${encodeURIComponent(res.orderId)}`);
+        return;
+      }
 
       if (res.simulated) {
         await apiClient(`/api/saas/checkout/${encodeURIComponent(res.orderId)}/dev-complete`, {
@@ -649,6 +761,73 @@ function OnboardingContent() {
                 </span>
               </div>
 
+              {!isSalesOnly && selectedPlan.priceInr !== null && (
+                <div className="rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#111318] p-3 space-y-2">
+                  {!couponOpen && !appliedCoupon ? (
+                    <button
+                      type="button"
+                      onClick={() => setCouponOpen(true)}
+                      className="text-[12px] font-semibold text-[#0d3b2e] dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      Have a coupon code?
+                    </button>
+                  ) : appliedCoupon ? (
+                    <div className="space-y-1.5 text-[12px]">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-semibold text-[#0d3b2e] dark:text-emerald-400">
+                          {appliedCoupon.code}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleRemoveCoupon}
+                          className="text-[11.5px] font-medium text-[#5a5a58] dark:text-[#9ca3af] hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <div className="flex justify-between text-[#5a5a58] dark:text-[#9ca3af] tabular-nums">
+                        <span>Subtotal</span>
+                        <span>₹{appliedCoupon.originalAmountInr.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex justify-between text-[#0d3b2e] dark:text-emerald-400 tabular-nums">
+                        <span>Discount</span>
+                        <span>-₹{appliedCoupon.discountInr.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex justify-between font-semibold text-[13px] pt-1 border-t border-black/[0.07] dark:border-white/[0.08] tabular-nums">
+                        <span>Total due today</span>
+                        <span>₹{appliedCoupon.finalAmountInr.toLocaleString('en-IN')}</span>
+                      </div>
+                      <p className="text-[11px] text-[#6b7280] dark:text-[#9ca3af] leading-snug">
+                        Standard monthly renewal (₹{selectedPlan.priceInr.toLocaleString('en-IN')}/{selectedPlan.billingUnit}) applies after this payment.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={couponInput}
+                          onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                          placeholder="COUPON CODE"
+                          className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-black/[0.12] dark:border-white/[0.14] bg-transparent font-mono text-[12px] uppercase"
+                        />
+                        <button
+                          type="button"
+                          disabled={couponValidating || couponInput.trim().length < 2}
+                          onClick={() => void validateCouponCode(couponInput, vertical, planTier)}
+                          className="h-8 px-3 rounded-lg bg-[#0d3b2e] dark:bg-white text-[#f7f6ec] dark:text-[#111827] text-[12px] font-semibold disabled:opacity-45 cursor-pointer"
+                        >
+                          {couponValidating ? '...' : 'Apply'}
+                        </button>
+                      </div>
+                      {couponError && (
+                        <p className="text-[11.5px] text-rose-600 dark:text-rose-400">{couponError}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {highlights.length > 0 && (
                 <ul className="space-y-2">
                   {highlights.slice(0, 4).map((h, i) => (
@@ -696,7 +875,11 @@ function OnboardingContent() {
                       ? 'Submitting...'
                       : isSalesOnly
                         ? 'Talk to Sales'
-                        : `Pay ₹${Number(selectedPlan.priceInr).toLocaleString('en-IN')} & Launch`}
+                        : appliedCoupon?.isFreeCouponActivation
+                          ? 'Activate Workspace (₹0)'
+                          : `Pay ₹${Number(
+                              appliedCoupon ? appliedCoupon.finalAmountInr : selectedPlan.priceInr
+                            ).toLocaleString('en-IN')} & Launch`}
                   </span>
                   {!isSubmitting && <ArrowRight className="w-4 h-4" />}
                 </button>
