@@ -110,7 +110,11 @@ export const WeddingToolbarActionButton: React.FC<WeddingToolbarActionButtonProp
   const resolvedAriaLabel = ariaLabel || resolvedTooltip;
 
   const sizeClass =
-    isCompact && !hasCompactCount && !compactLabel ? 'w-8 px-0 justify-center' : 'px-2.5 gap-1.5';
+    isCompact && !hasCompactCount && !compactLabel && !hasDropdown
+      ? 'w-8 px-0 justify-center'
+      : isCompact && hasDropdown && !hasCompactCount && !compactLabel
+      ? 'px-2 gap-1 justify-center'
+      : 'px-2.5 gap-1.5';
 
   return (
     <button
@@ -134,19 +138,17 @@ export const WeddingToolbarActionButton: React.FC<WeddingToolbarActionButtonProp
           <span className="text-[11px] font-semibold leading-none whitespace-nowrap">{compactLabel}</span>
         ) : null
       ) : (
-        <>
-          <span className="whitespace-nowrap">
-            {label}
-            {typeof badgeCount === 'number' ? ` (${badgeCount})` : ''}
-          </span>
-          {hasDropdown && (
-            <ChevronDown
-              className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 shrink-0 ${
-                ariaExpanded ? 'rotate-180' : ''
-              }`}
-            />
-          )}
-        </>
+        <span className="whitespace-nowrap">
+          {label}
+          {typeof badgeCount === 'number' ? ` (${badgeCount})` : ''}
+        </span>
+      )}
+      {hasDropdown && (
+        <ChevronDown
+          className={`${isCompact ? 'w-3 h-3' : 'w-3.5 h-3.5'} opacity-70 transition-transform duration-150 shrink-0 ${
+            ariaExpanded ? 'rotate-180' : ''
+          }`}
+        />
       )}
     </button>
   );

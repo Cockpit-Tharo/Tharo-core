@@ -2423,3 +2423,18 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 072 — 2026-12-31 — Preserve Rooms Desk Header Beside Add/Edit Drawer & Keep Dropdown Chevrons on Compact Toolbar Menus
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingRoomsView.tsx`, `web/src/components/weds/planner/WeddingToolbarPrimitives.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, Zone 1B, `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Updated `stackHeaderRightControls` in [`WeddingRoomsView.tsx`](web/src/components/weds/planner/WeddingRoomsView.tsx) to `filterController.isPipoOpen || filterController.canvasWidth < 880` (removing `filterController.isRightDocked` and `drawerMode !== null`), so local Add/Edit/Swap/Needs-Room inspectors keep the `Hospitality Desk` mini-widget side-by-side above the toolbar beside the `Rooms` summary widget while Pipo AI, WhatsApp Split View, and Guest Issues (`filterController.isPipoOpen`), or genuinely narrow workspaces (`< 880px`), stack `Open Hospitality Desk Link` cleanly below the summary widget.
+  - Updated `WeddingToolbarActionButton` in [`WeddingToolbarPrimitives.tsx`](web/src/components/weds/planner/WeddingToolbarPrimitives.tsx) so `hasDropdown` controls always retain their `ChevronDown` (`▾`) affordance alongside the icon in compact mode (`Export ▾` in `WeddingPickupsView`, `CSV & Export ▾` in `PlannerHouseholdsTab`, and `Sheets & Exports ▾` in `WeddingRoomsView`) with balanced `px-2 gap-1` pill spacing.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --cached --check`: **PASS (`EXIT=0`)**.

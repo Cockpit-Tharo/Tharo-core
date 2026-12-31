@@ -413,11 +413,12 @@ export function WeddingRoomsView({
   );
   const roomsToolbar = useWeddingToolbarLayout(filterController, 1020);
 
+  // Only stack Hospitality Desk below the Rooms widget when a shell-level right companion
+  // (Pipo AI, WhatsApp Split View, or Guest Issues) or genuinely narrow workspace shrinks the page header;
+  // local Add/Edit/Swap room drawers sit below the header and leave full header width intact.
   const stackHeaderRightControls =
     filterController.isPipoOpen ||
-    filterController.isRightDocked ||
-    drawerMode !== null ||
-    filterController.canvasWidth < 980;
+    filterController.canvasWidth < 880;
 
   useEffect(() => {
     setDeskMenuAnchorEl(null);
