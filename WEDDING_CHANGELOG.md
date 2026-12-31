@@ -2406,3 +2406,20 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 071 — 2026-12-31 — Salon OS-Parity Responsive Compaction Across All Event Planner OS Toolbars & Headers
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside Wedding OS (`web/src/components/weds/planner/**`, `web/src/components/weds/shell/WeddingHeader.tsx`, `web/src/components/weds/chats/WeddingChatsView.tsx`, and `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`SalonToolbarPrimitives.tsx`, `ToolbarCompactContext.tsx`, `Header.tsx`, `globals.css`), Zone 1B (frozen `web_theme`), `.agents/rules/**`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered:**
+  - Created [`WeddingToolbarPrimitives.tsx`](web/src/components/weds/planner/WeddingToolbarPrimitives.tsx) (`useWeddingToolbarLayout`, `isWeddingToolbarOverflowCompact`, `WeddingToolbarActionButton`, `WeddingToolbarSplitPrimaryButton`) to drive Salon OS-parity toolbar compaction synchronously whenever Pipo AI, WhatsApp Split View, Guest Issues, right inspector drawers, or constrained tablet/foldable/mobile viewports reduce horizontal canvas width.
+  - Updated [`WeddingPickupsView.tsx`](web/src/components/weds/planner/WeddingPickupsView.tsx) so `Arrivals | Departures` collapses into Salon OS's clickable/double-click-cycling `Layers` segmented switcher (`SalonSegmentedControl`), `Search` collapses to an icon trigger, and `Export` / `Needs Review` collapse to icon/badge controls alongside overflow menu collapse (`< 430px`) and `flex-wrap` trailing bounds.
+  - Applied uniform `useWeddingToolbarLayout` compaction, compact icon-only `Search`, icon-collapsed secondary action/export pills, `< 430px` view-switcher overflow compaction, and `flex-wrap max-w-full` trailing guards across [`PlannerHouseholdsTab.tsx`](web/src/components/weds/planner/PlannerHouseholdsTab.tsx), [`WeddingRoomsView.tsx`](web/src/components/weds/planner/WeddingRoomsView.tsx), [`WeddingContactsView.tsx`](web/src/components/weds/planner/WeddingContactsView.tsx), [`WeddingCeremoniesView.tsx`](web/src/components/weds/planner/WeddingCeremoniesView.tsx), [`WeddingPortfolioView.tsx`](web/src/components/weds/planner/WeddingPortfolioView.tsx), [`WeddingBroadcastView.tsx`](web/src/components/weds/planner/WeddingBroadcastView.tsx), [`WeddingTopBarViews.tsx`](web/src/components/weds/planner/WeddingTopBarViews.tsx) (`Templates` & `Connectors`), and [`WeddingAutomateView.tsx`](web/src/components/weds/planner/WeddingAutomateView.tsx) (moving `All | Active | Paused` into the leading toolbar so it collapses into the `Layers` double-click switcher rather than disappearing on narrow screens).
+  - Hardened [`WeddingHeader.tsx`](web/src/components/weds/shell/WeddingHeader.tsx) (collapsing `WHATSAPP_TABS` to icons below `lg` whenever expanded search is open on `768px` iPads and tightening `< 380px` tab pill geometry), [`WeddingInviteConfigPanel.tsx`](web/src/components/weds/planner/WeddingInviteConfigPanel.tsx) (`ResizeObserver` `< 520px` collapsing Invite Configure tabs into the `Layers` double-click switcher), [`WeddingAutomateCanvasView.tsx`](web/src/components/weds/planner/WeddingAutomateCanvasView.tsx) (`flex-wrap` header action protection), and [`WeddingChatsView.tsx`](web/src/components/weds/chats/WeddingChatsView.tsx) (`276px` `md` sidebar queue tab sizing).
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` (working & `--staged`): **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.

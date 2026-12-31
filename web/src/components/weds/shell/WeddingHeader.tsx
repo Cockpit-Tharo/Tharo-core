@@ -288,11 +288,11 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
         <button
           type="button"
           onClick={() => setIsWorkspaceOpen(true)}
-          className="tahoe-touch-target relative lg:hidden w-7 h-7 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+          className="tahoe-touch-target relative lg:hidden w-[26px] h-[26px] min-[380px]:w-7 min-[380px]:h-7 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           title="Open Navigation"
           aria-label="Open Navigation"
         >
-          <Menu className="w-[18px] h-[18px] sm:w-4 sm:h-4" />
+          <Menu className="w-[17px] h-[17px] sm:w-4 sm:h-4" />
         </button>
 
         {canGoBack && onGoBack && (
@@ -316,7 +316,7 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
             aria-label={isWhatsAppExpanded ? 'Collapse WhatsApp suite' : 'Expand WhatsApp suite'}
             title={isWhatsAppExpanded ? 'Collapse WhatsApp tools' : 'Expand WhatsApp tools'}
             data-testid="whatsapp-pill-toggle"
-            className={`w-[28px] h-[28px] sm:w-[30px] sm:h-[30px] rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
+            className={`w-[26px] h-[26px] min-[380px]:w-[28px] min-[380px]:h-[28px] sm:w-[30px] sm:h-[30px] rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
               isDarkMode
                 ? 'shadow-[0_3px_10px_-2px_rgba(0,0,0,0.68)]'
                 : 'shadow-[0_2px_7px_-1px_rgba(20,182,78,0.36)]'
@@ -370,9 +370,11 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
                           if (!isLocked) onTabChange(tab.id);
                         }}
                         data-testid={`top-tab-${tab.id}`}
-                        className={`relative w-7 h-7 sm:w-auto sm:h-auto ${
-                          showExpandedSearchInput ? 'sm:px-2 lg:px-3' : 'sm:px-2.5 lg:px-3'
-                        } sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
+                        className={`relative w-[26px] h-[26px] min-[380px]:w-7 min-[380px]:h-7 ${
+                          showExpandedSearchInput
+                            ? 'lg:w-auto lg:h-auto lg:px-3 lg:py-1'
+                            : 'sm:w-auto sm:h-auto sm:px-2.5 lg:px-3 sm:py-1'
+                        } rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
                           isLocked
                             ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
                             : isActive
@@ -395,11 +397,13 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
                         )}
                         <span className="relative z-10 flex items-center justify-center">
                           <IconComp
-                            className={`w-4 h-4 sm:hidden ${
-                              isActive ? 'text-[#008069] dark:text-[#25D366]' : ''
-                            }`}
+                            className={`w-4 h-4 ${
+                              showExpandedSearchInput ? 'lg:hidden' : 'sm:hidden'
+                            } ${isActive ? 'text-[#008069] dark:text-[#25D366]' : ''}`}
                           />
-                          <span className="hidden sm:inline">{tab.label}</span>
+                          <span className={showExpandedSearchInput ? 'hidden lg:inline' : 'hidden sm:inline'}>
+                            {tab.label}
+                          </span>
                         </span>
                       </button>
                     );

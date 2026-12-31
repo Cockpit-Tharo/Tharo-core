@@ -26,6 +26,7 @@ import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
 import { SalonViewActionButton } from '@/components/salon/shared/SalonInspectorPrimitives';
 import {
   SalonAdaptiveFilterDrawer,
@@ -197,6 +198,7 @@ export function WeddingAutomateView({
     isInspectorOpen,
     'wedding-os-workspace'
   );
+  const automateToolbar = useWeddingToolbarLayout(filterController, 860);
 
   const activeRulesCount = useMemo(
     () => (rules.length > 0 ? rules.filter((r) => r.enabled).length : kpis.activeRules),
@@ -507,42 +509,56 @@ export function WeddingAutomateView({
           {/* Main Workspace Column */}
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
             {/* Unified Toolbar Bar (Filters drawer already holds Category & Rule Status filters) */}
-            <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={780}>
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+            <SalonToolbarBar
+              workspaceId="wedding-os-workspace"
+              compact={automateToolbar.isCompact}
+              nowrap={automateToolbar.useSingleRow}
+              onWidthChange={automateToolbar.setToolbarWidth}
+            >
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                 {!filterController.isInlineDocked && (
                   <SalonFiltersToggleButton
                     isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
-                    compact={filterController.isToolbarCompact}
+                    compact={automateToolbar.isCompact}
                     onClick={filterController.toggleFilters}
                     activeCount={activeFilterCount}
                   />
                 )}
+                <SalonSegmentedControl
+                  layoutId="wedding-automate-state"
+                  ariaLabel="Filter rules by active state"
+                  equalWidth={false}
+                  className="shrink-0"
+                  value={stateFilter}
+                  onChange={(v) => setStateFilter(v as any)}
+                  options={[
+                    {
+                      value: 'all',
+                      label: 'All',
+                      onDoubleClick: () => setStateFilter('enabled'),
+                    },
+                    {
+                      value: 'enabled',
+                      label: 'Active',
+                      onDoubleClick: () => setStateFilter('paused'),
+                    },
+                    {
+                      value: 'paused',
+                      label: 'Paused',
+                      onDoubleClick: () => setStateFilter('all'),
+                    },
+                  ]}
+                />
                 <SalonToolbarSearch
                   value={search}
                   onChange={setSearch}
                   placeholder="Search rules or triggers"
-                  compact={filterController.isSearchCompact}
-                  className="flex-1 min-w-[160px] max-w-[320px]"
+                  compact={automateToolbar.isCompact}
+                  className="flex-1 min-w-0 max-w-[320px]"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
-                {!filterController.isRightDocked && (
-                  <div className="hidden xl:block shrink-0">
-                    <SalonSegmentedControl
-                      layoutId="wedding-automate-state"
-                      ariaLabel="Filter rules by active state"
-                      equalWidth={false}
-                      value={stateFilter}
-                      onChange={(v) => setStateFilter(v as any)}
-                      options={[
-                        { value: 'all', label: 'All' },
-                        { value: 'enabled', label: 'Active' },
-                        { value: 'paused', label: 'Paused' },
-                      ]}
-                    />
-                  </div>
-                )}
+              <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
                 <SalonToolbarIconButton
                   icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
                   label="Refresh rules"

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Clock,
@@ -253,6 +253,18 @@ export function WeddingInviteConfigPanel({
   const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'success' | 'error' } | null>(
     null
   );
+  const configBarRef = useRef<HTMLDivElement | null>(null);
+  const [isConfigBarCompact, setIsConfigBarCompact] = useState(false);
+
+  useEffect(() => {
+    const el = configBarRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setIsConfigBarCompact(el.getBoundingClientRect().width < 520);
+    measure();
+    const obs = new ResizeObserver(measure);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   useEffect(() => {
     setTiers(Array.isArray(wedding?.inviteTiers) ? wedding.inviteTiers : []);
@@ -559,19 +571,35 @@ export function WeddingInviteConfigPanel({
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-4 lg:pb-6 space-y-3">
       {/* Clean 3-Tab Segmented Bar + Primary Save */}
-      <div className="salon-tahoe-grid-card rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 overflow-x-auto scrollbar-none">
+      <div
+        ref={configBarRef}
+        className="salon-tahoe-grid-card rounded-2xl p-2 flex items-center justify-between gap-2 min-w-0"
+      >
+        <div className="min-w-0 shrink-0">
           <SalonSegmentedControl
             layoutId="wedding-configure-3tabs"
             ariaLabel="Wedding configure sections"
             equalWidth={false}
+            compact={isConfigBarCompact}
             buttonClassName="px-3.5 whitespace-nowrap"
             value={activeTab}
             onChange={(next) => setActiveTab(next as ConfigureSubTab)}
             options={[
-              { value: 'rsvp_meals', label: 'RSVP & Meals' },
-              { value: 'tiers', label: 'Guest Tiers' },
-              { value: 'support_privacy', label: 'Support & ID Privacy' },
+              {
+                value: 'rsvp_meals',
+                label: 'RSVP & Meals',
+                onDoubleClick: () => setActiveTab('tiers'),
+              },
+              {
+                value: 'tiers',
+                label: 'Guest Tiers',
+                onDoubleClick: () => setActiveTab('support_privacy'),
+              },
+              {
+                value: 'support_privacy',
+                label: 'Support & ID Privacy',
+                onDoubleClick: () => setActiveTab('rsvp_meals'),
+              },
             ]}
           />
         </div>
@@ -599,10 +627,11 @@ export function WeddingInviteConfigPanel({
             data-wedding-mutating="true"
             disabled={saving || isReadOnly}
             onClick={() => void handleSaveAll()}
-            className="tahoe-touch-target relative h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            className="tahoe-touch-target relative h-8 px-3 sm:px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
           >
-            <Save className="w-3.5 h-3.5" />
-            <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
+            <Save className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">{saving ? 'Saving...' : 'Save'}</span>
+            <span className="hidden sm:inline">{saving ? 'Saving...' : 'Save Configuration'}</span>
           </button>
         </div>
       </div>

@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import {
   ArrowLeft,
   CalendarDays,
-  ChevronDown,
   ChevronUp,
   Clock,
   Copy,
@@ -34,6 +33,10 @@ import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { WeddingSplitInspector } from './WeddingSplitInspector';
+import {
+  WeddingToolbarSplitPrimaryButton,
+  useWeddingToolbarLayout,
+} from './WeddingToolbarPrimitives';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -403,6 +406,7 @@ export function WeddingBroadcastView({
     () => paginateSalonItems(pipelineRows, page, pageSize),
     [pipelineRows, page, pageSize]
   );
+  const broadcastToolbar = useWeddingToolbarLayout(filterController, 880);
 
   useSalonAnchorPage({
     items: pipelineRows,
@@ -871,12 +875,18 @@ export function WeddingBroadcastView({
             </SalonAdaptiveFilterDrawer>
 
             <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-              <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={860}>
+              <SalonToolbarBar
+                workspaceId="wedding-os-workspace"
+                compactThreshold={880}
+                compact={broadcastToolbar.isCompact}
+                nowrap={broadcastToolbar.useSingleRow}
+                onWidthChange={broadcastToolbar.setToolbarWidth}
+              >
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   {!filterController.isInlineDocked && (
                     <SalonFiltersToggleButton
                       isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
-                      compact={filterController.isToolbarCompact}
+                      compact={broadcastToolbar.isCompact}
                       onClick={filterController.toggleFilters}
                       activeCount={activeBroadcastFilterCount}
                     />
@@ -885,12 +895,16 @@ export function WeddingBroadcastView({
                     value={search}
                     onChange={setSearch}
                     placeholder="Search campaigns, groups"
-                    compact={filterController.isSearchCompact}
-                    className="flex-1 min-w-0 max-w-[320px]"
+                    compact={broadcastToolbar.isCompact}
+                    className={
+                      broadcastToolbar.isCompact
+                        ? 'w-auto shrink-0'
+                        : 'flex-1 min-w-0 max-w-[320px]'
+                    }
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full ml-auto">
                   <SalonListPagination
                     totalItems={pipelineRows.length}
                     currentPage={safePage}
@@ -905,7 +919,7 @@ export function WeddingBroadcastView({
                     onClick={() => void (onRefresh ? onRefresh() : bundle.reload())}
                   />
                   <SalonToolbarOverflowMenu
-                    compact={false}
+                    compact={broadcastToolbar.isOverflowCompact}
                     viewToggle={{
                       layoutId: 'wedding-broadcast-layout',
                       ariaLabel: 'Broadcast pipeline view',
@@ -922,68 +936,34 @@ export function WeddingBroadcastView({
                     <SalonToolbarPrimaryButton
                       label="New Broadcast"
                       mobileLabel="Studio"
-                      compact={filterController.isToolbarCompact || filterController.isRightDocked}
+                      compact={broadcastToolbar.isCompact}
                       icon={<Plus className="w-3.5 h-3.5" />}
                       onClick={() => setViewMode('composer')}
                     />
                   ) : (
-                    <div
-                      data-testid="broadcast-add-split-btn"
-                      className="inline-flex items-stretch h-8 rounded-xl bg-teal-700 dark:bg-teal-600 text-white shadow-2xs shrink-0"
-                    >
-                      <button
-                        type="button"
-                        data-wedding-mutating="true"
-                        data-tahoe-tooltip="New Broadcast"
-                        data-testid="broadcast-add-primary-btn"
-                        onClick={() => {
-                          setBroadcastMenuAnchorEl(null);
-                          setViewMode('composer');
-                        }}
-                        className={`tahoe-touch-target relative focus:z-10 h-8 ${
-                          filterController.isToolbarCompact || filterController.isRightDocked
-                            ? 'px-2.5'
-                            : 'px-3'
-                        } rounded-l-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-teal-800 dark:hover:bg-teal-700 transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60`}
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" />
-                        {!(filterController.isToolbarCompact || filterController.isRightDocked) && (
-                          <>
-                            <span className="hidden sm:inline">New Broadcast</span>
-                            <span className="sm:hidden">Studio</span>
-                          </>
-                        )}
-                      </button>
-                      <div aria-hidden="true" className="w-px self-stretch bg-white/25 shrink-0" />
-                      <button
-                        ref={broadcastSplitChevronRef}
-                        type="button"
-                        disabled={sending}
-                        data-wedding-mutating="true"
-                        aria-haspopup="menu"
-                        aria-expanded={Boolean(broadcastMenuAnchorEl)}
-                        aria-controls={broadcastMenuAnchorEl ? 'broadcast-add-options-menu' : undefined}
-                        aria-label="More broadcast options"
-                        data-tahoe-tooltip="More broadcast options"
-                        data-testid="broadcast-add-chevron-btn"
-                        onClick={() => {
-                          const trigger = broadcastSplitChevronRef.current;
-                          if (!trigger) return;
-                          setBroadcastMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
-                        }}
-                        className={`tahoe-touch-target relative focus:z-10 h-8 w-8 [@media(pointer:coarse)]:min-w-[44px] rounded-r-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
-                          broadcastMenuAnchorEl
-                            ? 'bg-teal-800 dark:bg-teal-700'
-                            : 'hover:bg-teal-800 dark:hover:bg-teal-700'
-                        }`}
-                      >
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                            broadcastMenuAnchorEl ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                    </div>
+                    <WeddingToolbarSplitPrimaryButton
+                      rootTestId="broadcast-add-split-btn"
+                      primaryTestId="broadcast-add-primary-btn"
+                      chevronTestId="broadcast-add-chevron-btn"
+                      chevronRef={broadcastSplitChevronRef}
+                      disabled={sending}
+                      icon={<Plus className="w-3.5 h-3.5 shrink-0" />}
+                      label="New Broadcast"
+                      mobileLabel="Studio"
+                      compact={broadcastToolbar.isCompact}
+                      isMenuOpen={Boolean(broadcastMenuAnchorEl)}
+                      menuId={broadcastMenuAnchorEl ? 'broadcast-add-options-menu' : undefined}
+                      menuAriaLabel="More broadcast options"
+                      onPrimaryClick={() => {
+                        setBroadcastMenuAnchorEl(null);
+                        setViewMode('composer');
+                      }}
+                      onChevronClick={() => {
+                        const trigger = broadcastSplitChevronRef.current;
+                        if (!trigger) return;
+                        setBroadcastMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+                      }}
+                    />
                   )}
                 </div>
               </SalonToolbarBar>

@@ -34,6 +34,10 @@ import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
+import {
+  useWeddingToolbarLayout,
+  WeddingToolbarActionButton,
+} from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   paginateSalonItems,
@@ -407,6 +411,7 @@ export function WeddingRoomsView({
     drawerMode !== null,
     'wedding-os-workspace'
   );
+  const roomsToolbar = useWeddingToolbarLayout(filterController, 1020);
 
   const stackHeaderRightControls =
     filterController.isPipoOpen ||
@@ -1967,12 +1972,17 @@ export function WeddingRoomsView({
         </SalonAdaptiveFilterDrawer>
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <SalonToolbarBar
+            workspaceId="wedding-os-workspace"
+            compact={roomsToolbar.isCompact}
+            nowrap={roomsToolbar.useSingleRow}
+            onWidthChange={roomsToolbar.setToolbarWidth}
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
-                  compact={filterController.isToolbarCompact}
+                  compact={roomsToolbar.isCompact}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFiltersCount + (sortBy !== 'room' ? 1 : 0)}
                 />
@@ -1981,12 +1991,12 @@ export function WeddingRoomsView({
                 value={search}
                 onChange={setSearch}
                 placeholder="Search room, hotel, family"
-                compact={filterController.isSearchCompact}
+                compact={roomsToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[300px]"
               />
               {statusFilter !== 'all' && (
                 <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize shrink-0">
-                  <span>
+                  <span className={roomsToolbar.isCompact ? 'hidden sm:inline max-w-[96px] truncate' : ''}>
                     {statusFilter === 'allocated'
                       ? CANONICAL_ROOM_VISIBILITY_LABELS.published
                       : statusFilter.replace(/_/g, ' ')}
@@ -2003,7 +2013,7 @@ export function WeddingRoomsView({
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filteredRooms.length}
                 currentPage={safePage}
@@ -2031,76 +2041,46 @@ export function WeddingRoomsView({
                 }}
               />
               {!isReadOnly && rooms.length >= 2 && (
-                <button
-                  type="button"
-                  data-wedding-mutating="true"
-                  data-tahoe-tooltip={swapMode ? 'Exit Swap Mode' : 'Swap 2 assigned rooms'}
-                  data-testid="rooms-swap-mode-btn"
+                <WeddingToolbarActionButton
+                  icon={<ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />}
+                  label={swapMode ? `Swapping (${swapSelection.length}/2)` : 'Swap Rooms'}
+                  compactLabel={swapMode ? `${swapSelection.length}/2` : undefined}
+                  compact={roomsToolbar.isCompact}
+                  tone={swapMode ? 'primary' : 'default'}
+                  tooltip={swapMode ? 'Exit Swap Mode' : 'Swap 2 assigned rooms'}
+                  testId="rooms-swap-mode-btn"
                   onClick={() => {
                     setSwapMode((v) => !v);
                     setSwapSelection([]);
                   }}
-                  className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
-                    swapMode
-                      ? 'bg-teal-700 text-white dark:bg-teal-600'
-                      : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
-                  }`}
-                >
-                  <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                  <span
-                    className={
-                      filterController.isToolbarCompact || filterController.isRightDocked
-                        ? 'hidden'
-                        : 'hidden sm:inline whitespace-nowrap tabular-nums'
-                    }
-                  >
-                    {swapMode ? `Swapping (${swapSelection.length}/2)` : 'Swap Rooms'}
-                  </span>
-                </button>
+                />
               )}
-              <button
-                ref={sheetsMenuBtnRef}
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={Boolean(sheetsMenuAnchorEl)}
-                aria-controls={sheetsMenuAnchorEl ? 'rooms-sheets-exports-menu' : undefined}
-                aria-label={t('cta_sheets_exports')}
-                data-tahoe-tooltip={t('cta_sheets_exports')}
-                data-testid="rooms-sheets-exports-btn"
+              <WeddingToolbarActionButton
+                buttonRef={sheetsMenuBtnRef}
+                icon={
+                  downloadingRooming || zipDownloading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
+                  ) : (
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                  )
+                }
+                label={t('cta_sheets_exports')}
+                ariaHasPopup="menu"
+                ariaExpanded={Boolean(sheetsMenuAnchorEl)}
+                ariaControls={sheetsMenuAnchorEl ? 'rooms-sheets-exports-menu' : undefined}
+                testId="rooms-sheets-exports-btn"
+                hasDropdown
+                compact={roomsToolbar.isCompact}
+                isActive={Boolean(sheetsMenuAnchorEl)}
                 onClick={() => {
                   const trigger = sheetsMenuBtnRef.current;
                   if (!trigger) return;
                   setDeskMenuAnchorEl(null);
                   setSheetsMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
                 }}
-                className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
-                  sheetsMenuAnchorEl
-                    ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white'
-                    : 'text-slate-800 dark:text-zinc-100'
-                }`}
-              >
-                {downloadingRooming || zipDownloading ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
-                ) : (
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
-                )}
-                <span
-                  className={
-                    filterController.isToolbarCompact || filterController.isRightDocked
-                      ? 'hidden'
-                      : 'hidden sm:inline whitespace-nowrap'
-                  }
-                >
-                  {t('cta_sheets_exports')}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 shrink-0 ${
-                    sheetsMenuAnchorEl ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
+              />
               <SalonToolbarOverflowMenu
-                compact={false}
+                compact={roomsToolbar.isOverflowCompact}
                 label="Rooms layout"
                 viewToggle={{
                   value: viewMode,
@@ -2118,7 +2098,7 @@ export function WeddingRoomsView({
                 <SalonToolbarPrimaryButton
                   label="Add Room Range"
                   mobileLabel="Add"
-                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
+                  compact={roomsToolbar.isCompact}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => setDrawerMode('add_range')}
                 />

@@ -21,6 +21,10 @@ import {
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
+import {
+  useWeddingToolbarLayout,
+  WeddingToolbarActionButton,
+} from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   paginateSalonItems,
@@ -255,6 +259,7 @@ export function WeddingContactsView({
     drawerMode !== null,
     'wedding-os-workspace'
   );
+  const contactsToolbar = useWeddingToolbarLayout(filterController, 940);
 
   useSalonGridZoomGesture({
     containerRef: listContainerRef,
@@ -1334,12 +1339,17 @@ export function WeddingContactsView({
         </SalonAdaptiveFilterDrawer>
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <SalonToolbarBar
+            workspaceId="wedding-os-workspace"
+            compact={contactsToolbar.isCompact}
+            nowrap={contactsToolbar.useSingleRow}
+            onWidthChange={contactsToolbar.setToolbarWidth}
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
-                  compact={filterController.isToolbarCompact}
+                  compact={contactsToolbar.isCompact}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFilterCount}
                 />
@@ -1348,20 +1358,27 @@ export function WeddingContactsView({
                 value={search}
                 onChange={setSearch}
                 placeholder="Search contacts, phone, or tag"
-                compact={filterController.isSearchCompact}
+                compact={contactsToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[320px]"
               />
               {!isReadOnly && filteredReadyCount > 0 && (
-                <button
-                  type="button"
+                <WeddingToolbarActionButton
+                  icon={
+                    selectedIds.length > 0 ? (
+                      <X className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                    )
+                  }
+                  label={selectedIds.length > 0 ? 'Clear' : 'Select Ready'}
+                  badgeCount={selectedIds.length > 0 ? selectedIds.length : filteredReadyCount}
+                  compact={contactsToolbar.isCompact}
+                  tone={selectedIds.length > 0 ? 'tealSoft' : 'default'}
                   onClick={selectedIds.length > 0 ? () => setSelectedIds([]) : selectAllReady}
-                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0 tabular-nums whitespace-nowrap"
-                >
-                  {selectedIds.length > 0 ? `Clear (${selectedIds.length})` : `Select Ready (${filteredReadyCount})`}
-                </button>
+                />
               )}
             </div>
-            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={contacts.length}
                 currentPage={safePage}
@@ -1387,7 +1404,7 @@ export function WeddingContactsView({
                 }}
               />
               <SalonToolbarOverflowMenu
-                compact={false}
+                compact={contactsToolbar.isOverflowCompact}
                 viewToggle={{
                   layoutId: 'wedding-contacts-view',
                   ariaLabel: 'Contacts layout',
@@ -1401,38 +1418,24 @@ export function WeddingContactsView({
                 items={[]}
               />
               {!isReadOnly && (
-                <button
-                  type="button"
-                  data-wedding-mutating="true"
-                  data-tahoe-tooltip="Import .vcf / CSV / Excel"
-                  data-testid="contacts-import-btn"
+                <WeddingToolbarActionButton
+                  icon={<Upload className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />}
+                  label="Import"
+                  tooltip="Import .vcf / CSV / Excel"
+                  testId="contacts-import-btn"
+                  compact={contactsToolbar.isCompact}
+                  isActive={drawerMode === 'import'}
                   onClick={() => {
                     setStagedImport(null);
                     setDrawerMode('import');
                   }}
-                  className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
-                    drawerMode === 'import'
-                      ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white salon-tahoe-control-pill'
-                      : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
-                  }`}
-                >
-                  <Upload className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
-                  <span
-                    className={
-                      filterController.isToolbarCompact || filterController.isRightDocked
-                        ? 'hidden'
-                        : 'hidden sm:inline whitespace-nowrap'
-                    }
-                  >
-                    Import
-                  </span>
-                </button>
+                />
               )}
               {!isReadOnly && (selectedIds.length > 0 && activeWedding ? (
                 <SalonToolbarPrimaryButton
                   label={`Promote (${selectedIds.length})`}
                   mobileLabel="Promote"
-                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
+                  compact={contactsToolbar.isCompact}
                   icon={<Send className="w-3.5 h-3.5" />}
                   onClick={() => setDrawerMode('promote')}
                 />
@@ -1440,7 +1443,7 @@ export function WeddingContactsView({
                 <SalonToolbarPrimaryButton
                   label="Add Contact"
                   mobileLabel="Add"
-                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
+                  compact={contactsToolbar.isCompact}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => setDrawerMode('add')}
                 />

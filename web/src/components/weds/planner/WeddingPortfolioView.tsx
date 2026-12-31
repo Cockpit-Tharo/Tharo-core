@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   matchesPortfolioLifecycleFilter,
@@ -266,6 +267,7 @@ export function WeddingPortfolioView({
     rightDrawer !== null,
     'wedding-os-workspace'
   );
+  const portfolioToolbar = useWeddingToolbarLayout(filterCtrl, 840);
   const activeFilterCount =
     (statusFilter !== 'all' ? 1 : 0) +
     (accessFilter !== 'all' ? 1 : 0) +
@@ -1884,12 +1886,17 @@ export function WeddingPortfolioView({
         </SalonAdaptiveFilterDrawer>
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={840}>
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <SalonToolbarBar
+            workspaceId="wedding-os-workspace"
+            compact={portfolioToolbar.isCompact}
+            nowrap={portfolioToolbar.useSingleRow}
+            onWidthChange={portfolioToolbar.setToolbarWidth}
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               {!filterCtrl.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterCtrl.mode !== 'docked' && filterCtrl.isOverlayOpen}
-                  compact={filterCtrl.isToolbarCompact}
+                  compact={portfolioToolbar.isCompact}
                   onClick={filterCtrl.toggleFilters}
                   activeCount={activeFilterCount}
                 />
@@ -1897,12 +1904,12 @@ export function WeddingPortfolioView({
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
-                compact={filterCtrl.isSearchCompact}
+                compact={portfolioToolbar.isCompact}
                 placeholder="Search couple, hashtag, city, slug"
                 className="flex-1 min-w-0 max-w-[320px]"
               />
             </div>
-            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <div className={viewMode === 'grid' ? 'hidden md:flex items-center' : 'flex items-center'}>
                 <SalonListPagination
                   totalItems={filtered.length}
@@ -1934,7 +1941,7 @@ export function WeddingPortfolioView({
                 }}
               />
               <SalonToolbarOverflowMenu
-                compact={false}
+                compact={portfolioToolbar.isOverflowCompact}
                 viewToggle={{
                   layoutId: 'wedding-portfolio-view',
                   ariaLabel: 'Weddings layout',
@@ -1958,7 +1965,7 @@ export function WeddingPortfolioView({
                 <SalonToolbarPrimaryButton
                   label="New Wedding"
                   mobileLabel="Add"
-                  compact={filterCtrl.isToolbarCompact || filterCtrl.isRightDocked}
+                  compact={portfolioToolbar.isCompact}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => openCreateDrawer()}
                 />

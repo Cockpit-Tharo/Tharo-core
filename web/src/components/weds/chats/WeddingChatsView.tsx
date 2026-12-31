@@ -510,7 +510,7 @@ export function WeddingChatsView({
             compact={false}
             equalWidth
             className="w-full [@media(pointer:coarse)]:!h-[40px]"
-            buttonClassName="px-0.5 text-[10.5px] sm:text-[11px] whitespace-nowrap"
+            buttonClassName="px-1 text-[10px] sm:text-[11px] whitespace-nowrap"
             value={queueTab}
             onChange={(val) => setQueueTab(val)}
             options={[

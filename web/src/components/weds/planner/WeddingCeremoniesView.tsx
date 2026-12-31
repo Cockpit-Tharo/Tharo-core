@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
+import { useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
   paginateSalonItems,
@@ -990,6 +991,8 @@ export function WeddingCeremoniesView({
     onZoomOut: () => setViewMode('atlas'),
     onZoomIn: () => setViewMode('grid'),
   });
+
+  const ceremoniesToolbar = useWeddingToolbarLayout(filterController, 820);
 
   const pageSize = useSalonDynamicPageSize({
     layoutKey: 'wedding-ceremonies',
@@ -2187,12 +2190,17 @@ export function WeddingCeremoniesView({
         </SalonAdaptiveFilterDrawer>
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={680}>
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <SalonToolbarBar
+            workspaceId="wedding-os-workspace"
+            compact={ceremoniesToolbar.isCompact}
+            nowrap={ceremoniesToolbar.useSingleRow}
+            onWidthChange={ceremoniesToolbar.setToolbarWidth}
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
-                  compact={filterController.isToolbarCompact}
+                  compact={ceremoniesToolbar.isCompact}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFiltersCount}
                 />
@@ -2201,24 +2209,24 @@ export function WeddingCeremoniesView({
                 value={search}
                 onChange={setSearch}
                 placeholder="Search ceremony, venue, dress code"
-                compact={filterController.isSearchCompact}
+                compact={ceremoniesToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[320px]"
               />
               {privacyFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold shrink-0">
-                  <span>{privacyFilter === 'public' ? 'All Guests' : 'Selected Families'}</span>
+                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold shrink-0 max-w-[140px]">
+                  <span className="truncate">{privacyFilter === 'public' ? 'All Guests' : 'Selected Families'}</span>
                   <button
                     type="button"
                     onClick={() => setPrivacyFilter('all')}
                     aria-label="Clear privacy filter"
-                    className="tahoe-touch-target relative w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer"
+                    className="tahoe-touch-target relative w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer shrink-0"
                   >
                     <X className="w-3 h-3" />
                   </button>
                 </span>
               )}
             </div>
-            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filtered.length}
                 currentPage={safePage}
@@ -2246,7 +2254,7 @@ export function WeddingCeremoniesView({
                 }}
               />
               <SalonToolbarOverflowMenu
-                compact={false}
+                compact={ceremoniesToolbar.isOverflowCompact}
                 viewToggle={{
                   layoutId: 'wedding-ceremonies-view',
                   ariaLabel: 'Ceremonies layout',
@@ -2263,7 +2271,7 @@ export function WeddingCeremoniesView({
                 <SalonToolbarPrimaryButton
                   label="Add Ceremony"
                   mobileLabel="Add"
-                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
+                  compact={ceremoniesToolbar.isCompact}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => openCreate()}
                 />

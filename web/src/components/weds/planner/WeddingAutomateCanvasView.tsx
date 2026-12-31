@@ -870,7 +870,7 @@ export function WeddingAutomateCanvasView({
               </button>
 
               {activeDraft && (
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   <input
                     type="text"
                     disabled={effectiveReadOnly}

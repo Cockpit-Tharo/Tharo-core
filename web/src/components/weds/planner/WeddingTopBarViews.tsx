@@ -54,6 +54,10 @@ import { IPhone18ProFrame } from '@/components/weds/themes/IPhone18ProFrame';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import {
+  useWeddingToolbarLayout,
+  WeddingToolbarActionButton,
+} from './WeddingToolbarPrimitives';
 import { WeddingSplitInspector } from './WeddingSplitInspector';
 import {
   SalonValidationPopover,
@@ -216,6 +220,7 @@ export function WeddingTemplatesView({
     inspectorOpen,
     'wedding-os-workspace'
   );
+  const templatesToolbar = useWeddingToolbarLayout(filterController, 920);
 
   const availableLanguages = useMemo(() => {
     const langs = Array.from(new Set(templates.map((t) => (t.language || 'en').toLowerCase())));
@@ -727,12 +732,17 @@ export function WeddingTemplatesView({
         </SalonAdaptiveFilterDrawer>
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880}>
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <SalonToolbarBar
+            workspaceId="wedding-os-workspace"
+            compact={templatesToolbar.isCompact}
+            nowrap={templatesToolbar.useSingleRow}
+            onWidthChange={templatesToolbar.setToolbarWidth}
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
-                  compact={filterController.isToolbarCompact}
+                  compact={templatesToolbar.isCompact}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFiltersCount}
                 />
@@ -744,12 +754,12 @@ export function WeddingTemplatesView({
                   setPage(1);
                 }}
                 placeholder="Search templates"
-                compact={filterController.isSearchCompact}
+                compact={templatesToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[320px]"
               />
             </div>
 
-            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filtered.length}
                 currentPage={safePage}
@@ -775,7 +785,7 @@ export function WeddingTemplatesView({
                 }}
               />
               <SalonToolbarOverflowMenu
-                compact={false}
+                compact={templatesToolbar.isOverflowCompact}
                 viewToggle={{
                   layoutId: 'wedding-templates-layout',
                   ariaLabel: 'Templates layout',
@@ -789,36 +799,27 @@ export function WeddingTemplatesView({
                 items={[]}
               />
               {!effectiveReadOnly && (
-                <button
-                  type="button"
+                <WeddingToolbarActionButton
+                  icon={
+                    <CloudDownload
+                      className={`w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0 ${
+                        savingTpl ? 'animate-pulse' : ''
+                      }`}
+                    />
+                  }
+                  label={savingTpl ? 'Syncing...' : 'Sync Meta'}
                   disabled={savingTpl}
-                  data-wedding-mutating="true"
-                  data-tahoe-tooltip={savingTpl ? 'Syncing Meta template statuses...' : 'Sync approval statuses from Meta'}
-                  data-testid="templates-sync-meta-btn"
+                  tooltip={savingTpl ? 'Syncing Meta template statuses...' : 'Sync approval statuses from Meta'}
+                  testId="templates-sync-meta-btn"
+                  compact={templatesToolbar.isCompact}
                   onClick={() => void handleSyncMetaTemplates()}
-                  className="tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors disabled:opacity-55"
-                >
-                  <CloudDownload
-                    className={`w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0 ${
-                      savingTpl ? 'animate-pulse' : ''
-                    }`}
-                  />
-                  <span
-                    className={
-                      filterController.isToolbarCompact || filterController.isRightDocked
-                        ? 'hidden'
-                        : 'hidden sm:inline whitespace-nowrap'
-                    }
-                  >
-                    {savingTpl ? 'Syncing...' : 'Sync Meta'}
-                  </span>
-                </button>
+                />
               )}
               {!effectiveReadOnly && (
                 <SalonToolbarPrimaryButton
                   label="Create Template"
                   mobileLabel="Create"
-                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
+                  compact={templatesToolbar.isCompact}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => {
                     setEditingTemplateId(null);
@@ -1523,6 +1524,7 @@ export function WeddingConnectorsView({
     activePanel !== null,
     'wedding-os-workspace'
   );
+  const connectorsToolbar = useWeddingToolbarLayout(connectorFilterController, 860);
   const formDirtyRef = useRef(false);
   const connectorsScrollRef = useRef<HTMLDivElement | null>(null);
   const [highlightedConnectorId, triggerConnectorPulse] = useSalonAtlasReturnPulse();
@@ -2066,12 +2068,18 @@ export function WeddingConnectorsView({
         </SalonAdaptiveFilterDrawer>
 
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880} className="shrink-0">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <SalonToolbarBar
+            workspaceId="wedding-os-workspace"
+            compact={connectorsToolbar.isCompact}
+            nowrap={connectorsToolbar.useSingleRow}
+            onWidthChange={connectorsToolbar.setToolbarWidth}
+            className="shrink-0"
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               {!connectorFilterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={connectorFilterController.mode !== 'docked' && connectorFilterController.isOverlayOpen}
-                  compact={connectorFilterController.isToolbarCompact}
+                  compact={connectorsToolbar.isCompact}
                   onClick={connectorFilterController.toggleFilters}
                   activeCount={category !== 'all' ? 1 : 0}
                 />
@@ -2080,12 +2088,12 @@ export function WeddingConnectorsView({
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Search connectors"
-                compact={connectorFilterController.isSearchCompact}
+                compact={connectorsToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[320px]"
               />
             </div>
 
-            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarIconButton
                 icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
                 label="Refresh connector status"
@@ -2096,7 +2104,7 @@ export function WeddingConnectorsView({
                 }}
               />
               <SalonToolbarOverflowMenu
-                compact={false}
+                compact={connectorsToolbar.isOverflowCompact}
                 viewToggle={{
                   layoutId: 'wedding-connectors-view',
                   ariaLabel: 'Connectors view layout',

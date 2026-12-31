@@ -28,7 +28,6 @@ import {
   Sparkles,
   RotateCcw,
   AlertCircle,
-  ChevronDown,
   Loader2,
 } from 'lucide-react';
 import { WEDDING_API_BASE, weddingApiDownload, weddingApiFetch } from '@/weds/lib/apiClient';
@@ -39,6 +38,11 @@ import {
 import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
+import {
+  useWeddingToolbarLayout,
+  WeddingToolbarActionButton,
+  WeddingToolbarSplitPrimaryButton,
+} from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
@@ -1161,6 +1165,7 @@ export function PlannerHouseholdsTab({
     inspectorOpen,
     'wedding-os-workspace'
   );
+  const householdsToolbar = useWeddingToolbarLayout(filterController, 980);
 
   useSalonGridZoomGesture({
     containerRef: listContainerRef,
@@ -1975,12 +1980,17 @@ export function PlannerHouseholdsTab({
 
         {/* Center Operational Workspace Column */}
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={840}>
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <SalonToolbarBar
+            workspaceId="wedding-os-workspace"
+            compact={householdsToolbar.isCompact}
+            nowrap={householdsToolbar.useSingleRow}
+            onWidthChange={householdsToolbar.setToolbarWidth}
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
-                  compact={filterController.isToolbarCompact}
+                  compact={householdsToolbar.isCompact}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFiltersCount}
                 />
@@ -1989,32 +1999,32 @@ export function PlannerHouseholdsTab({
                 value={search}
                 onChange={setSearch}
                 placeholder="Search family, member, code"
-                compact={filterController.isSearchCompact}
+                compact={householdsToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[300px]"
               />
               {pendingHostRequests.length > 0 && activeDrawer !== 'host_requests' && (
-                <button
-                  type="button"
+                <WeddingToolbarActionButton
+                  icon={<UserPlus className="w-3.5 h-3.5 shrink-0" />}
+                  label="Host Requests"
+                  badgeCount={pendingHostRequests.length}
+                  compact={householdsToolbar.isCompact}
+                  tone="amber"
                   onClick={() => setActiveDrawer('host_requests')}
-                  className="h-8 px-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums shrink-0"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Host Requests ({pendingHostRequests.length})</span>
-                </button>
+                />
               )}
               {ocrNeedsReviewCount > 0 && activeDrawer !== 'ocr_review' && (
-                <button
-                  type="button"
+                <WeddingToolbarActionButton
+                  icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
+                  label="Needs Review"
+                  badgeCount={ocrNeedsReviewCount}
+                  compact={householdsToolbar.isCompact}
+                  tone="amber"
                   onClick={() => setActiveDrawer('ocr_review')}
-                  className="h-8 px-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums shrink-0"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Needs Review ({ocrNeedsReviewCount})</span>
-                </button>
+                />
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filtered.length}
                 currentPage={safePage}
@@ -2041,49 +2051,32 @@ export function PlannerHouseholdsTab({
                   }
                 }}
               />
-              <button
-                ref={csvMenuBtnRef}
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={Boolean(csvMenuAnchorEl)}
-                aria-controls={csvMenuAnchorEl ? 'households-csv-export-menu' : undefined}
-                aria-label={t('cta_csv_export')}
-                data-tahoe-tooltip={t('cta_csv_export')}
-                data-testid="households-csv-export-btn"
+              <WeddingToolbarActionButton
+                buttonRef={csvMenuBtnRef}
+                icon={
+                  downloadingKey !== null ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
+                  ) : (
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                  )
+                }
+                label={t('cta_csv_export')}
+                ariaHasPopup="menu"
+                ariaExpanded={Boolean(csvMenuAnchorEl)}
+                ariaControls={csvMenuAnchorEl ? 'households-csv-export-menu' : undefined}
+                testId="households-csv-export-btn"
+                hasDropdown
+                compact={householdsToolbar.isCompact}
+                isActive={Boolean(csvMenuAnchorEl)}
                 onClick={() => {
                   const trigger = csvMenuBtnRef.current;
                   if (!trigger) return;
                   setAddMenuAnchorEl(null);
                   setCsvMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
                 }}
-                className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
-                  csvMenuAnchorEl
-                    ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white'
-                    : 'text-slate-800 dark:text-zinc-100'
-                }`}
-              >
-                {downloadingKey !== null ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
-                ) : (
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
-                )}
-                <span
-                  className={
-                    filterController.isToolbarCompact || filterController.isRightDocked
-                      ? 'hidden'
-                      : 'hidden sm:inline whitespace-nowrap'
-                  }
-                >
-                  {t('cta_csv_export')}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 shrink-0 ${
-                    csvMenuAnchorEl ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
+              />
               <SalonToolbarOverflowMenu
-                compact={false}
+                compact={householdsToolbar.isOverflowCompact}
                 viewToggle={{
                   layoutId: 'wedding-households-view',
                   ariaLabel: 'Households layout',
@@ -2097,64 +2090,30 @@ export function PlannerHouseholdsTab({
                 items={[]}
               />
               {!isReadOnly && activeDrawer !== 'add_household' && (
-                <div
-                  data-testid="households-add-split-btn"
-                  className="inline-flex items-stretch h-8 rounded-xl bg-teal-700 dark:bg-teal-600 text-white shadow-2xs shrink-0"
-                >
-                  <button
-                    type="button"
-                    data-wedding-mutating="true"
-                    data-tahoe-tooltip={t('cta_add_household')}
-                    data-testid="households-add-primary-btn"
-                    onClick={() => {
-                      setAddMenuAnchorEl(null);
-                      setCsvMenuAnchorEl(null);
-                      setActiveDrawer('add_household');
-                    }}
-                    className={`tahoe-touch-target relative focus:z-10 h-8 ${
-                      filterController.isToolbarCompact || filterController.isRightDocked
-                        ? 'px-2.5'
-                        : 'px-3'
-                    } rounded-l-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-teal-800 dark:hover:bg-teal-700 transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60`}
-                  >
-                    <Plus className="w-3.5 h-3.5 shrink-0" />
-                    {!(filterController.isToolbarCompact || filterController.isRightDocked) && (
-                      <>
-                        <span className="hidden sm:inline">{t('cta_add_household')}</span>
-                        <span className="sm:hidden">{t('cta_add_short')}</span>
-                      </>
-                    )}
-                  </button>
-                  <div aria-hidden="true" className="w-px self-stretch bg-white/25 shrink-0" />
-                  <button
-                    ref={addMenuChevronRef}
-                    type="button"
-                    data-wedding-mutating="true"
-                    aria-haspopup="menu"
-                    aria-expanded={Boolean(addMenuAnchorEl)}
-                    aria-controls={addMenuAnchorEl ? 'households-add-options-menu' : undefined}
-                    aria-label={t('tooltip_add_household_options')}
-                    data-tahoe-tooltip={t('tooltip_add_household_options')}
-                    data-testid="households-add-chevron-btn"
-                    onClick={() => {
-                      const trigger = addMenuChevronRef.current;
-                      if (!trigger) return;
-                      setCsvMenuAnchorEl(null);
-                      setAddMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
-                    }}
-                    className={`tahoe-touch-target relative focus:z-10 h-8 w-8 [@media(pointer:coarse)]:min-w-[44px] rounded-r-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
-                      addMenuAnchorEl
-                        ? 'bg-teal-800 dark:bg-teal-700'
-                        : 'hover:bg-teal-800 dark:hover:bg-teal-700'
-                    }`}
-                  >
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                        addMenuAnchorEl ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                </div>
+                <WeddingToolbarSplitPrimaryButton
+                  rootTestId="households-add-split-btn"
+                  primaryTestId="households-add-primary-btn"
+                  chevronTestId="households-add-chevron-btn"
+                  chevronRef={addMenuChevronRef}
+                  icon={<Plus className="w-3.5 h-3.5 shrink-0" />}
+                  label={t('cta_add_household')}
+                  mobileLabel={t('cta_add_short')}
+                  compact={householdsToolbar.isCompact}
+                  isMenuOpen={Boolean(addMenuAnchorEl)}
+                  menuId="households-add-options-menu"
+                  menuAriaLabel={t('tooltip_add_household_options')}
+                  onPrimaryClick={() => {
+                    setAddMenuAnchorEl(null);
+                    setCsvMenuAnchorEl(null);
+                    setActiveDrawer('add_household');
+                  }}
+                  onChevronClick={() => {
+                    const trigger = addMenuChevronRef.current;
+                    if (!trigger) return;
+                    setCsvMenuAnchorEl(null);
+                    setAddMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+                  }}
+                />
               )}
             </div>
           </SalonToolbarBar>

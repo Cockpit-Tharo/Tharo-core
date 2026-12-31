@@ -1,0 +1,251 @@
+'use client';
+
+import React, { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useToolbarCompact } from '@/components/shared/ToolbarCompactContext';
+
+/**
+ * Collapses `[List | Grid]` view switcher into the `...` overflow button only
+ * on narrow portrait phones (`< 430px`), matching Salon OS (`SalonScheduleView`).
+ */
+export function isWeddingToolbarOverflowCompact(toolbarWidth: number): boolean {
+  return toolbarWidth > 0 && toolbarWidth < 430;
+}
+
+/**
+ * Unified adaptive layout hook for every Wedding OS `<SalonToolbarBar>`:
+ * activates compact mode synchronously whenever Pipo AI, WhatsApp Split View,
+ * Guest Issues, a docked right inspector, or narrow viewport/container width
+ * constrains horizontal space, while preventing single-row overflow on phones.
+ */
+export function useWeddingToolbarLayout(
+  filterController: {
+    isToolbarCompact: boolean;
+    isRightDocked: boolean;
+    isPipoOpen?: boolean;
+  },
+  compactThreshold = 920
+) {
+  const [toolbarWidth, setToolbarWidth] = useState<number>(0);
+  const isCompact = Boolean(
+    filterController.isToolbarCompact ||
+      filterController.isRightDocked ||
+      filterController.isPipoOpen ||
+      (toolbarWidth > 0 && toolbarWidth < compactThreshold)
+  );
+  const isOverflowCompact = isWeddingToolbarOverflowCompact(toolbarWidth);
+  const useSingleRow = toolbarWidth >= 480;
+  return {
+    toolbarWidth,
+    setToolbarWidth,
+    isCompact,
+    isOverflowCompact,
+    useSingleRow,
+  };
+}
+
+export interface WeddingToolbarActionButtonProps {
+  icon: React.ReactNode;
+  label: string;
+  compactLabel?: string;
+  badgeCount?: number;
+  hasDropdown?: boolean;
+  compact?: boolean;
+  isActive?: boolean;
+  disabled?: boolean;
+  tone?: 'default' | 'primary' | 'amber' | 'tealSoft';
+  tooltip?: string;
+  ariaLabel?: string;
+  ariaHasPopup?: 'menu' | 'dialog';
+  ariaExpanded?: boolean;
+  ariaControls?: string;
+  testId?: string;
+  buttonRef?: React.Ref<HTMLButtonElement>;
+  onClick: () => void;
+  className?: string;
+}
+
+/**
+ * Responsive secondary pill inside `<SalonToolbarBar>`:
+ * renders full text (+ optional chevron) on spacious desktop, and collapses to a
+ * compact `32x32` icon button (or icon + numeric badge) whenever Pipo AI, a
+ * right split drawer, or narrow viewport width activates toolbar compact mode.
+ */
+export const WeddingToolbarActionButton: React.FC<WeddingToolbarActionButtonProps> = ({
+  icon,
+  label,
+  compactLabel,
+  badgeCount,
+  hasDropdown = false,
+  compact,
+  isActive = false,
+  disabled = false,
+  tone = 'default',
+  tooltip,
+  ariaLabel,
+  ariaHasPopup,
+  ariaExpanded,
+  ariaControls,
+  testId,
+  buttonRef,
+  onClick,
+  className = '',
+}) => {
+  const toolbarCompact = useToolbarCompact();
+  const isCompact = compact ?? toolbarCompact;
+  const hasCompactCount = typeof badgeCount === 'number' && badgeCount > 0;
+
+  const toneClasses =
+    tone === 'primary'
+      ? 'bg-teal-700 text-white dark:bg-teal-600'
+      : tone === 'amber'
+      ? 'bg-amber-500/15 border border-amber-500/35 text-amber-900 dark:text-amber-200 hover:bg-amber-500/22'
+      : tone === 'tealSoft'
+      ? 'bg-teal-500/12 border border-teal-500/25 text-teal-800 dark:text-teal-200 hover:bg-teal-500/18'
+      : isActive
+      ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white salon-tahoe-control-pill'
+      : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100';
+
+  const resolvedTooltip = tooltip || (hasCompactCount ? `${label} (${badgeCount})` : label);
+  const resolvedAriaLabel = ariaLabel || resolvedTooltip;
+
+  const sizeClass =
+    isCompact && !hasCompactCount && !compactLabel ? 'w-8 px-0 justify-center' : 'px-2.5 gap-1.5';
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      disabled={disabled}
+      aria-haspopup={ariaHasPopup}
+      aria-expanded={ariaExpanded}
+      aria-controls={ariaControls}
+      aria-label={resolvedAriaLabel}
+      data-tahoe-tooltip={resolvedTooltip}
+      data-testid={testId}
+      onClick={onClick}
+      className={`tahoe-touch-target relative h-8 ${sizeClass} rounded-xl text-xs font-semibold inline-flex items-center cursor-pointer shrink-0 transition-colors tabular-nums disabled:opacity-55 ${toneClasses} ${className}`}
+    >
+      {icon}
+      {isCompact ? (
+        hasCompactCount ? (
+          <span className="text-[11px] font-bold leading-none whitespace-nowrap">{badgeCount}</span>
+        ) : compactLabel ? (
+          <span className="text-[11px] font-semibold leading-none whitespace-nowrap">{compactLabel}</span>
+        ) : null
+      ) : (
+        <>
+          <span className="whitespace-nowrap">
+            {label}
+            {typeof badgeCount === 'number' ? ` (${badgeCount})` : ''}
+          </span>
+          {hasDropdown && (
+            <ChevronDown
+              className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 shrink-0 ${
+                ariaExpanded ? 'rotate-180' : ''
+              }`}
+            />
+          )}
+        </>
+      )}
+    </button>
+  );
+};
+
+export interface WeddingToolbarSplitPrimaryButtonProps {
+  icon: React.ReactNode;
+  label: string;
+  mobileLabel?: string;
+  compact?: boolean;
+  disabled?: boolean;
+  chevronRef?: React.Ref<HTMLButtonElement>;
+  isMenuOpen: boolean;
+  menuId?: string;
+  menuAriaLabel: string;
+  primaryTestId?: string;
+  chevronTestId?: string;
+  rootTestId?: string;
+  onPrimaryClick: () => void;
+  onChevronClick: () => void;
+}
+
+/**
+ * Primary split CTA pinned on toolbar trailing edge: shows label + chevron on wide
+ * desktop, collapsing cleanly to `+ | ▾` when Pipo / Split View / narrow widths compact the bar.
+ */
+export const WeddingToolbarSplitPrimaryButton: React.FC<WeddingToolbarSplitPrimaryButtonProps> = ({
+  icon,
+  label,
+  mobileLabel,
+  compact,
+  disabled = false,
+  chevronRef,
+  isMenuOpen,
+  menuId,
+  menuAriaLabel,
+  primaryTestId,
+  chevronTestId,
+  rootTestId,
+  onPrimaryClick,
+  onChevronClick,
+}) => {
+  const toolbarCompact = useToolbarCompact();
+  const isCompact = compact ?? toolbarCompact;
+
+  return (
+    <div
+      data-testid={rootTestId}
+      className="inline-flex items-stretch h-8 rounded-xl bg-teal-700 dark:bg-teal-600 text-white shadow-2xs shrink-0"
+    >
+      <button
+        type="button"
+        disabled={disabled}
+        data-wedding-mutating="true"
+        data-tahoe-tooltip={label}
+        aria-label={label}
+        data-testid={primaryTestId}
+        onClick={onPrimaryClick}
+        className={`tahoe-touch-target relative focus:z-10 h-8 ${
+          isCompact ? 'px-2.5' : 'px-3'
+        } rounded-l-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-teal-800 dark:hover:bg-teal-700 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60`}
+      >
+        {icon}
+        {!isCompact && (
+          mobileLabel ? (
+            <>
+              <span className="hidden sm:inline">{label}</span>
+              <span className="sm:hidden">{mobileLabel}</span>
+            </>
+          ) : (
+            <span>{label}</span>
+          )
+        )}
+      </button>
+      <div aria-hidden="true" className="w-px self-stretch bg-white/25 shrink-0" />
+      <button
+        ref={chevronRef}
+        type="button"
+        disabled={disabled}
+        data-wedding-mutating="true"
+        aria-haspopup="menu"
+        aria-expanded={isMenuOpen}
+        aria-controls={isMenuOpen ? menuId : undefined}
+        aria-label={menuAriaLabel}
+        data-tahoe-tooltip={menuAriaLabel}
+        data-testid={chevronTestId}
+        onClick={onChevronClick}
+        className={`tahoe-touch-target relative focus:z-10 h-8 w-7 rounded-r-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
+          isMenuOpen
+            ? 'bg-teal-800 dark:bg-teal-700'
+            : 'hover:bg-teal-800 dark:hover:bg-teal-700'
+        }`}
+      >
+        <ChevronDown
+          className={`w-3.5 h-3.5 transition-transform duration-150 ${
+            isMenuOpen ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+    </div>
+  );
+};
