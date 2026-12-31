@@ -2617,3 +2617,20 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
   - `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 084 — 2026-12-31 — Wrap Video & PDF Deck Previews in `IPhone18ProFrame` with Continuous Scrollable RSVP & Info Flow
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** Local commit on `develop` (no push)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/InviteRsvpScrollableSection.tsx` (new), `web/src/components/weds/planner/InviteHeroMobilePreviewFrame.tsx`, `web/src/components/weds/planner/PlannerThemeDesignTab.tsx`, `web/src/components/weds/shared/InviteHeroImageDeck.tsx`, and `WEDDING_CHANGELOG.md`. **0 edits** to Zone 1A, frozen Zone 1B (`themes/**`, `IPhone18ProFrame.tsx`, `RoyalHaveli*`, `WeddingEnvelopeSeal.tsx`), `kernel-os/**`, or `.agents/rules/**`.
+- **Changes Delivered:**
+  - Replaced the black rounded placeholder boxes in `InviteHeroMobilePreviewFrame.tsx` for `video`, `image_carousel`, and `loading` states with the exact read-only `IPhone18ProFrame` (`max-w-[294px]`, `h-[600px]`, `statusTone="auto"` for Light & Neutral Obsidian Dark parity).
+  - Created `InviteRsvpScrollableSection.tsx` rendered directly beneath the Video / PDF Deck hero inside one continuous `overscroll-contain` vertical scroll container (even with 0 media uploaded), powered by `resolveFrontendRsvpFieldPolicy()` (`Native` / `Domestic` / `NRI`, Function Group ceremony & custom question filtering, live `hidePrivateVenuesUntilRsvp` mask/unlock using `isPrivate`, Meals & Beverages, all 4 custom question types, Hotel Check-In/Out times with minutes via `formatHour12`, Gift Policy, Helpdesk Contacts, and read-only sandbox validation with zero DB writes).
+  - Added smooth-scroll *"Scroll down for RSVP & Info"* cue using `scroller.scrollTo({ top: target.offsetTop })` (safe inside CSS `transform: scale(...)`), guarded stale `audienceKey` cross-wedding `preview-resolve` fetches via `prevWeddingIdRef`, and updated `InviteHeroImageDeck.tsx` with `touchAction: 'pan-x pan-y'` + `overscroll-x-contain` so both horizontal slide swiping and vertical scrolling work smoothly.
+  - Preserved `isPrivate` on `previewCeremonies` passed from `PlannerThemeDesignTab.tsx` without modifying `RoyalHaveliInteractivePreview.tsx`.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.

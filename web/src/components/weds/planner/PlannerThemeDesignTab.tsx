@@ -928,6 +928,17 @@ export function PlannerThemeDesignTab({
       ? 'Image / PDF Deck'
       : 'Web Theme';
 
+  const previewCeremonies = useMemo(() => {
+    const privacyById = new Map<string, boolean>();
+    for (const raw of ceremonies || []) {
+      if (raw?._id) privacyById.set(String(raw._id), Boolean(raw.isPrivate));
+    }
+    return ceremoniesDraft.map((c) => ({
+      ...c,
+      isPrivate: privacyById.get(String(c._id)) ?? false,
+    }));
+  }, [ceremonies, ceremoniesDraft]);
+
   const renderPreviewPanel = () => (
     <aside
       data-testid="theme-live-preview-pane"
@@ -944,6 +955,15 @@ export function PlannerThemeDesignTab({
         draftSlides={heroSlidesDraft}
         guestGroups={guestGroups}
         functionGroups={functionGroupsList}
+        wedding={wedding}
+        ceremonies={previewCeremonies}
+        coupleLabel={`${partner1 || wedding.coupleNames?.partner1 || 'Bride'} & ${
+          partner2 || wedding.coupleNames?.partner2 || 'Groom'
+        }`}
+        dateRangeLabel={dateRangeLabel}
+        venueCity={venueCity || wedding.venueCity || 'Udaipur'}
+        sacredCrest={sacredCrest}
+        greetingLine={etiquetteDraft.regionalGreeting}
         fitToContainer={useFullHeightExternalSlot || isSplitDesktop}
         maxScale={useFullHeightExternalSlot ? 1.18 : 1.04}
         inlineHeaderTitle={
