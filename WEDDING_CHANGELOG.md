@@ -2309,3 +2309,18 @@
   - `web`: `npx tsc --noEmit` (`EXIT=0`).
   - `ACTIVE_OS=wedding npm run verify:zone`: **PASS (`EXIT=0`, `checked=7 files`)**.
   - `en.json` ↔ `hi.json` parity: **719 / 719 (`0` missing)**; `git diff --check`: **PASS (`EXIT=0`)**.
+
+---
+
+## Entry 065 — 2026-12-31 — Enlarge Dashboard Inverted Split-Flap Countdown Clock (`WeddingFlipClock`)
+
+- **Who:** Ronak + AI Coding Assistant
+- **Commit:** local commit on `develop` (`NO git push`)
+- **Isolation:** Strictly inside `web/src/components/weds/planner/WeddingFlipClock.module.css` (+ `WEDDING_CHANGELOG.md`). **0 edits** to Zone 1A (`salon`, `salon_shell`, `globals.css`, `tharo-platform.css`), Zone 1B (frozen `web_theme`), `.agents/rules/**`, `WeddingFlipClock.tsx`, `WeddingPlannerHubView.tsx`, or pre-existing unrelated unstaged files (`weddingGuestConciergeService.ts`, `WeddingNavRail.tsx`).
+- **Changes Delivered (`WeddingFlipClock.module.css`):**
+  1. **Desktop Split-Flap Scale & Legibility (`>= 640px`):** Enlarged `.card` from `60px × 44px` (`10px` radius) to `72px × 52px` (`12px` radius), `.digitSpan` from `26px` to `31px`, 3-digit `.digitCompact` from `19px` to `22px`, `.tilesRow` gap from `6px` to `8px`, `.bezel` gap from `6px` to `7px`, `.unitTag` from `7.5px` (`0.42`/`0.45` alpha) to `9px` (`0.62` alpha on both dark and light tile styles), `.dateLine` from `11px` to `12.5px`, and `.liveDot` from `6px` to `7px` while keeping `WeddingPlannerHubView.tsx`'s `ResizeObserver` header-height auto-padding handling dynamic header spacing automatically.
+  2. **Mobile Proportional Scaling (`<= 639px`):** Enlarged `.card` from `54px × 40px` (`9px` radius) to `64px × 46px` (`10px` radius), `.digitSpan` from `23px` to `27px`, `.digitCompact` from `17px` to `19px`, `.unitTag` to `8.5px`, and `.dateLine` from `10.5px` to `11.5px`.
+- **Verification Results (Observed 2026-12-31):**
+  - `web`: `npx tsc --noEmit` (`EXIT=0`).
+  - `ACTIVE_OS=wedding npm run verify:zone` & `--staged`: **PASS (`EXIT=0`)**.
+  - `git diff --check`: **PASS (`EXIT=0`)**.
