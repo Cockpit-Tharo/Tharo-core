@@ -1012,7 +1012,7 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
             _id: { $in: assignedIds.map((id) => new Types.ObjectId(id)) },
             weddingId: ctx.wedding._id,
           })
-          .select('householdName seniorAssisted earlyArrivalRequested lateCheckoutRequested wheelchairNeeded cribNeeded importantNotes sectionNotes members._id members.fullName members.ageGroup members.age members.dateOfBirth members.gender members.dietaryTags members.idDateOfBirth members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.idNumberEncrypted members.travelLegs')
+          .select('householdName elderlyFlag seniorAssisted earlyArrivalRequested lateCheckoutRequested wheelchairNeeded cribNeeded importantNotes sectionNotes members._id members.fullName members.ageGroup members.age members.dateOfBirth members.gender members.dietaryTags members.idDateOfBirth members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.idNumberEncrypted members.travelLegs')
           .lean()
       : [];
     const hhMap = new Map<string, any>();
@@ -1029,7 +1029,7 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
         unitType: r.unitType || 'room',
         roomType: r.roomType || 'standard',
         capacity: typeof r.capacity === 'number' ? r.capacity : 2,
-        elderFriendly: Boolean(r.elderFriendly || hh?.seniorAssisted),
+        elderFriendly: Boolean(r.elderFriendly || hh?.elderlyFlag || hh?.seniorAssisted),
         isAccessible: Boolean(r.isAccessible || hh?.wheelchairNeeded),
         visibility: r.visibility,
         keyHandedOver: Boolean(r.keyHandedOver),
@@ -1366,6 +1366,7 @@ weddingRouter.get('/:slug/hotel-desk/stream', weddingPinVerifyLimiter, async (re
       'room.key_handover_updated',
       'rsvp.updated',
       'household.updated',
+      'pickup.updated',
       'wedding.updated',
       'hospitality_config.updated',
       'hotel_desk_link.updated',
