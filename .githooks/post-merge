@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+set -eu
+
+# Re-apply OS read-only locks automatically after pull/merge when ACTIVE_OS is set,
+# so newly pulled files never stay silently writable on macOS or Windows.
+case "${ACTIVE_OS:-}" in
+  wedding|salon|clinic|real_estate)
+    echo "[post-merge] Re-applying OS read-only lock for ACTIVE_OS=${ACTIVE_OS}..."
+    node scripts/os-lock.mjs lock "${ACTIVE_OS}"
+    ;;
+  *)
+    echo "[post-merge] Reminder: Re-apply your OS lock after pull/merge: npm run os:lock -- <wedding|salon|clinic|real_estate>"
+    ;;
+esac

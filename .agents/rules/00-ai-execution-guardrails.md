@@ -66,3 +66,12 @@ Never finish on the first draft. Before declaring any task complete, loop and ve
 2. **Wiring & Math Check:** Verify every touched button, Filter Drawer, Dynamic Pagination control, Add/Edit/View drawer, and KPI/statistic formula is wired end-to-end with zero `NaN`, broken states, or stale caches.
 3. **Build & Test Gate:** Pass TypeScript typecheck (`tsc --noEmit`), full frontend + backend builds, and all relevant automated test suites.
 4. **Honest Reporting:** If anything could not be tested (e.g., live browser check or production credentials), state it plainly—never claim an unrun check passed.
+
+---
+
+## 7. Locked Event Planner / Wedding OS Standards (Permanent)
+Apply automatically on every Event Planner / Wedding OS task:
+1. **Guest Geography UI Standard:** Display strictly **`Native` · `Domestic` · `NRI`** in all user-facing UI, filters, exports, and copy (never `Local` or `Outstation`; preserve internal MongoDB enum values `'local' | 'outstation' | 'nri'` intact).
+2. **Filter Drawer Ergonomics:** Filter drawers default **CLOSED**; primary filter sections + **Sort By** start **OPEN** (`useState(true)`), keeping only rare secondary sections collapsed. **`Sort By` changes MUST NEVER increment the active `Filters` count badge.**
+3. **Production Demo Isolation:** Demo wedding seeding, resetting, and demo contact seeding MUST always be gated by `isWeddingDemoModeAvailable()` (never run on production OTP login or `/contacts`). Demo auto-upgrades MUST use an explicit `demoSeedVersion` stamp — never live-count or timestamp heuristics that could wipe tester edits.
+4. **Zero AI Slop & 2-Layer Parity:** List and Grid/Mobile cards must display identical front-layer fields; secondary metadata and invite codes live in the View Inspector. Strictly ban `Sparkles`, `Wand2`, `Bot`, `Stars`, raw decorative emojis, neon gradients, and pulsing dots.

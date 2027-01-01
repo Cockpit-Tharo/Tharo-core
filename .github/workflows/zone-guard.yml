@@ -21,47 +21,81 @@ jobs:
         with:
           node-version: 22
 
-      - name: Resolve comparison range & label unlocks
+      - name: Resolve comparison range, ACTIVE_OS & PR label unlocks
         id: meta
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_REF_NAME: ${{ github.ref_name }}
+          CURRENT_SHA: ${{ github.sha }}
+          LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE_SHA="${{ github.event.pull_request.base.sha }}"
-            ACTIVE_OS_REF="${{ github.head_ref }}"
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            BASE_SHA="${PR_BASE_SHA}"
+            ACTIVE_OS_REF="${PR_HEAD_REF}"
           else
-            BEFORE="${{ github.event.before }}"
-            if [ -z "${BEFORE}" ] || [ "${BEFORE}" = "0000000000000000000000000000000000000000" ]; then
-              if git rev-parse --verify "${{ github.sha }}~1" >/dev/null 2>&1; then
-                BASE_SHA="${{ github.sha }}~1"
+            if [ -z "${PUSH_BEFORE}" ] || [ "${PUSH_BEFORE}" = "0000000000000000000000000000000000000000" ]; then
+              if git rev-parse --verify "${CURRENT_SHA}~1" >/dev/null 2>&1; then
+                BASE_SHA="${CURRENT_SHA}~1"
               else
                 BASE_SHA=""
               fi
             else
-              BASE_SHA="${BEFORE}"
+              BASE_SHA="${PUSH_BEFORE}"
             fi
-            ACTIVE_OS_REF="${{ github.ref_name }}"
+            ACTIVE_OS_REF="${PUSH_REF_NAME}"
           fi
 
-          UNLOCKS=""
-          LABELS_JSON='${{ toJson(github.event.pull_request.labels.*.name) }}'
-          if echo "${LABELS_JSON}" | grep -q '"allow-frozen-salon-edit"'; then
-            UNLOCKS="${UNLOCKS},salon,salon_shell"
-          fi
-          if echo "${LABELS_JSON}" | grep -q '"allow-rules-edit"'; then
-            UNLOCKS="${UNLOCKS},frozen_rules"
-          fi
-          if echo "${LABELS_JSON}" | grep -q '"allow-cross-os-edit"'; then
-            UNLOCKS="${UNLOCKS},salon,salon_shell,wedding,clinic,real_estate"
-          fi
-          UNLOCKS="${UNLOCKS#,}"
+          RESOLVED_JSON="$(ACTIVE_OS_REF="${ACTIVE_OS_REF}" node -e '
+            const ref = String(process.env.ACTIVE_OS_REF || "");
+            const m = ref.match(/^(?:feat|fix|chore|refactor|perf|docs|test|hotfix)\/(wedding|salon|clinic|dental|real_estate|broker)[-_/.]/i)
+              || ref.match(/^(wedding|salon|clinic|dental|real_estate|broker)[-_/.]/i);
+            const raw = m ? m[1].toLowerCase() : "";
+            const map = { dental: "clinic", broker: "real_estate" };
+            const activeOs = map[raw] || raw;
+            let labels = [];
+            try {
+              const parsed = JSON.parse(process.env.LABELS_JSON || "[]");
+              if (Array.isArray(parsed)) labels = parsed.map(String);
+            } catch {}
+            const unlocks = new Set();
+            if (labels.includes("allow-frozen-salon-edit")) {
+              unlocks.add("salon");
+              unlocks.add("salon_shell");
+            }
+            if (labels.includes("allow-rules-edit")) {
+              unlocks.add("frozen_rules");
+            }
+            if (labels.includes("allow-shared-platform-edit")) {
+              unlocks.add("shared_platform");
+            }
+            if (labels.includes("allow-web-theme-edit")) {
+              unlocks.add("web_theme");
+            }
+            if (labels.includes("allow-cross-os-edit")) {
+              // Explicitly excludes frozen_rules and web_theme unless separately labeled.
+              for (const z of ["salon", "salon_shell", "wedding", "clinic", "real_estate", "shared_platform"]) {
+                unlocks.add(z);
+              }
+            }
+            console.log(JSON.stringify({ activeOs, unlocks: Array.from(unlocks).join(",") }));
+          ')"
+
+          ACTIVE_OS_OUT="$(node -e 'console.log(JSON.parse(process.argv[1]).activeOs || "")' "${RESOLVED_JSON}")"
+          UNLOCKS="$(node -e 'console.log(JSON.parse(process.argv[1]).unlocks || "")' "${RESOLVED_JSON}")"
 
           echo "base_sha=${BASE_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "active_os=${ACTIVE_OS_OUT}" >> "${GITHUB_OUTPUT}"
           echo "unlocks=${UNLOCKS}" >> "${GITHUB_OUTPUT}"
           echo "head_ref=${ACTIVE_OS_REF}" >> "${GITHUB_OUTPUT}"
 
       - name: Run Multi-OS Zone Isolation Verification
         env:
+          ACTIVE_OS: ${{ steps.meta.outputs.active_os }}
           UNLOCK_ZONES: ${{ steps.meta.outputs.unlocks }}
         run: |
           if [ -n "${{ steps.meta.outputs.base_sha }}" ]; then
