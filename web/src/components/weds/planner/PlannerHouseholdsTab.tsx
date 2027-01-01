@@ -25,7 +25,7 @@ import {
   Tag,
   Trash2,
   Plus,
-  Sparkles,
+  ScanText,
   RotateCcw,
   AlertCircle,
   Loader2,
@@ -37,6 +37,7 @@ import {
   readWeddingFunctionGroupsClient,
 } from '@/weds/lib/functionGroups';
 import {
+  formatGuestOrigin,
   getHouseholdRsvpSummary,
   normalizeRsvpStatus,
 } from '../shared/weddingStatusCanonical';
@@ -81,7 +82,6 @@ import {
   useSalonScrollSelectedIntoView,
 } from '@/components/salon/shared/SalonSemanticAtlas';
 import {
-  getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
@@ -93,14 +93,17 @@ import { WeddingSplitInspector } from './WeddingSplitInspector';
 import { WeddingOcrReviewPanel } from './WeddingOcrReviewPanel';
 import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
-import { getRsvpStatusLabel, getRsvpStatusTone, getWeddingStatusClass } from './WeddingStatusTheme';
+import {
+  formatGuestSide,
+  getRsvpStatusLabel,
+  getRsvpStatusTone,
+  getWeddingStatusClass,
+} from './WeddingStatusTheme';
 
 type GuestOriginKey = 'local' | 'outstation' | 'nri';
 
 function formatGuestOriginLabel(origin?: string): string {
-  if (origin === 'local') return 'Native';
-  if (origin === 'nri') return 'NRI';
-  return 'Domestic';
+  return formatGuestOrigin(origin);
 }
 
 function computeBillablePhoneCount(hh: any): number {
@@ -189,7 +192,10 @@ export function PlannerHouseholdsTab({
   const [originFilter, setOriginFilter] = useState<'all' | GuestOriginKey>('all');
   const [functionGroupFilter, setFunctionGroupFilter] = useState<string>('all');
   const [subTagFilter, setSubTagFilter] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms'>('name');
+  const [logisticsFilter, setLogisticsFilter] = useState<
+    'all' | 'needs_room' | 'room_assigned' | 'needs_pickup' | 'pickup_assigned'
+  >('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms' | 'rsvp'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [inspectorEditMode, setInspectorEditMode] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
@@ -210,12 +216,13 @@ export function PlannerHouseholdsTab({
   const identityDirtyRef = useRef(false);
   const lastSelectedIdRef = useRef<string | null>(null);
 
-  // Disclosure sections inside Left Filter Drawer (all expanded by default)
+  // Disclosure sections inside Left Filter Drawer (primary + Sort OPEN, secondary COLLAPSED per rule)
   const [sideOpen, setSideOpen] = useState(true);
   const [originOpen, setOriginOpen] = useState(true);
   const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(true);
   const [functionGroupOpen, setFunctionGroupOpen] = useState(true);
-  const [subTagOpen, setSubTagOpen] = useState(true);
+  const [logisticsOpen, setLogisticsOpen] = useState(false);
+  const [subTagOpen, setSubTagOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
 
   // Walk-in / +1 form state
@@ -271,6 +278,7 @@ export function PlannerHouseholdsTab({
   const [newHhOrigin, setNewHhOrigin] = useState<GuestOriginKey>('outstation');
   const [newHhEarlyArrival, setNewHhEarlyArrival] = useState(false);
   const [newHhLateCheckout, setNewHhLateCheckout] = useState(false);
+  const [newHhElderlyFlag, setNewHhElderlyFlag] = useState(false);
   const [newHhGroupId, setNewHhGroupId] = useState<string>('');
   const [newHhScope, setNewHhScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
   const [newHhSeatCapInput, setNewHhSeatCapInput] = useState<string>('6');
@@ -389,18 +397,55 @@ export function PlannerHouseholdsTab({
     return () => window.clearTimeout(t);
   }, [search]);
 
+  const roomsByHouseholdId = useMemo(() => {
+    const map = new Map<string, any[]>();
+    const roomById = new Map<string, any>();
+    for (const r of rooms || []) {
+      roomById.set(String(r._id), r);
+      if (r.assignedHouseholdId) {
+        const hhId = String(r.assignedHouseholdId);
+        const list = map.get(hhId) || [];
+        list.push(r);
+        map.set(hhId, list);
+      }
+    }
+    for (const h of households) {
+      const hhId = String(h._id);
+      const existing = map.get(hhId) || [];
+      const seen = new Set(existing.map((r: any) => String(r._id)));
+      for (const rid of h.roomIds || []) {
+        const found = roomById.get(String(rid));
+        if (found && !seen.has(String(found._id))) {
+          existing.push(found);
+          seen.add(String(found._id));
+        }
+      }
+      if (existing.length > 0) map.set(hhId, existing);
+    }
+    return map;
+  }, [rooms, households]);
+
+  const batchesByHouseholdId = useMemo(() => {
+    const map = new Map<string, any[]>();
+    for (const b of batches || []) {
+      const seenHh = new Set<string>();
+      for (const stop of b.memberStops || []) {
+        const hhId = String(stop.householdId || '');
+        if (!hhId || seenHh.has(hhId)) continue;
+        seenHh.add(hhId);
+        const list = map.get(hhId) || [];
+        list.push(b);
+        map.set(hhId, list);
+      }
+    }
+    return map;
+  }, [batches]);
+
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
     const list = households.filter((h) => {
       if (
-        rsvpFilter === 'pending_or_partial' &&
-        normalizeRsvpStatus(h.rsvpStatus) !== 'pending'
-      ) {
-        return false;
-      }
-      if (
         rsvpFilter !== 'all' &&
-        rsvpFilter !== 'pending_or_partial' &&
         normalizeRsvpStatus(h.rsvpStatus) !== rsvpFilter
       ) {
         return false;
@@ -421,6 +466,23 @@ export function PlannerHouseholdsTab({
       ) {
         return false;
       }
+      if (logisticsFilter !== 'all') {
+        const hhId = String(h._id);
+        const assignedRooms = roomsByHouseholdId.get(hhId) || [];
+        const assignedVehicles = batchesByHouseholdId.get(hhId) || [];
+        if (logisticsFilter === 'needs_room' && !(h.needsRoom === 'yes' && assignedRooms.length === 0)) {
+          return false;
+        }
+        if (logisticsFilter === 'room_assigned' && assignedRooms.length === 0) {
+          return false;
+        }
+        if (logisticsFilter === 'needs_pickup' && !(h.needsPickup === 'yes' && assignedVehicles.length === 0)) {
+          return false;
+        }
+        if (logisticsFilter === 'pickup_assigned' && assignedVehicles.length === 0) {
+          return false;
+        }
+      }
       if (!q) return true;
       const inName = String(h.householdName || '').toLowerCase().includes(q);
       const inPhone = String(h.primaryPhoneE164 || '').toLowerCase().includes(q);
@@ -432,19 +494,29 @@ export function PlannerHouseholdsTab({
       return inName || inPhone || inCode || inTags || inMembers;
     });
     const mult = sortDir === 'asc' ? 1 : -1;
+    const rsvpOrder: Record<string, number> = { confirmed: 0, pending: 1, declined: 2 };
     return [...list].sort((a, b) => {
       if (sortBy === 'newest') {
         return (new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()) * mult;
       }
+      if (sortBy === 'rsvp') {
+        const ra = rsvpOrder[normalizeRsvpStatus(a.rsvpStatus)] ?? 1;
+        const rb = rsvpOrder[normalizeRsvpStatus(b.rsvpStatus)] ?? 1;
+        if (ra !== rb) return (ra - rb) * mult;
+      }
       if (sortBy === 'members') return ((a.members?.length || 0) - (b.members?.length || 0)) * mult;
-      if (sortBy === 'rooms') return ((a.roomIds?.length || 0) - (b.roomIds?.length || 0)) * mult;
+      if (sortBy === 'rooms') {
+        const ra = (roomsByHouseholdId.get(String(a._id)) || a.roomIds || []).length;
+        const rb = (roomsByHouseholdId.get(String(b._id)) || b.roomIds || []).length;
+        return (ra - rb) * mult;
+      }
       return String(a.householdName || '').localeCompare(String(b.householdName || '')) * mult;
     });
-  }, [households, debouncedSearch, rsvpFilter, sideFilter, originFilter, functionGroupFilter, subTagFilter, sortBy, sortDir]);
+  }, [households, debouncedSearch, rsvpFilter, sideFilter, originFilter, functionGroupFilter, subTagFilter, logisticsFilter, sortBy, sortDir, roomsByHouseholdId, batchesByHouseholdId]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, rsvpFilter, sideFilter, originFilter, functionGroupFilter, subTagFilter, sortBy, sortDir]);
+  }, [debouncedSearch, rsvpFilter, sideFilter, originFilter, functionGroupFilter, subTagFilter, logisticsFilter, sortBy, sortDir]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
@@ -540,8 +612,6 @@ export function PlannerHouseholdsTab({
 
   const metrics = useMemo(() => {
     let confirmed = 0;
-    let maybe = 0;
-    let partial = 0;
     let pending = 0;
     let declined = 0;
     let totalMembers = 0;
@@ -555,7 +625,7 @@ export function PlannerHouseholdsTab({
       else if (norm === 'declined') declined++;
       else pending++;
       totalMembers += h.members?.length || 0;
-      totalRooms += h.roomIds?.length || 0;
+      totalRooms += (roomsByHouseholdId.get(String(h._id)) || h.roomIds || []).length;
       if (sideCounts[h.side] !== undefined) sideCounts[h.side]++;
       const orig = (h.guestOrigin || 'outstation') as GuestOriginKey;
       if (originCounts[orig] !== undefined) originCounts[orig]++;
@@ -568,10 +638,7 @@ export function PlannerHouseholdsTab({
     }
     return {
       confirmed,
-      maybe: 0,
-      partial: 0,
       pending,
-      pendingOrPartial: pending,
       declined,
       totalMembers,
       totalRooms,
@@ -579,7 +646,7 @@ export function PlannerHouseholdsTab({
       originCounts,
       functionGroupCounts,
     };
-  }, [households]);
+  }, [households, roomsByHouseholdId]);
 
   const openInspector = (id: string) => {
     setSelectedId(id);
@@ -828,6 +895,7 @@ export function PlannerHouseholdsTab({
             guestOrigin: newHhOrigin,
             earlyArrivalRequested: newHhOrigin !== 'local' && newHhEarlyArrival,
             lateCheckoutRequested: newHhOrigin !== 'local' && newHhLateCheckout,
+            elderlyFlag: newHhElderlyFlag,
             functionGroupId: newHhGroupId || undefined,
             inviteScope: newHhIsIndividual ? 'individual' : newHhScope,
             invitedSeatCap: newHhIsIndividual
@@ -847,14 +915,21 @@ export function PlannerHouseholdsTab({
       setStatusMsg(`Added ${newHhIsIndividual ? 'guest' : 'household'} "${newHhName.trim()}"`);
       setNewHhIsIndividual(false);
       setNewHhName('');
+      setNewHhSalutation('Shri & Smt.');
       setNewHhPhone('');
+      setNewHhSide('bride');
       setNewHhTagsText('');
       setNewHhNotifyAllPhones(false);
       setNewHhMembers([{ fullName: '', relationLabel: 'Family Head', age: '', phoneE164: '', whatsappRecipient: true }]);
       setNewHhOrigin('outstation');
       setNewHhEarlyArrival(false);
       setNewHhLateCheckout(false);
-      setSortBy('newest');
+      setNewHhElderlyFlag(false);
+      setNewHhGroupId('');
+      setNewHhScope('sahparivar');
+      setNewHhSeatCapInput('6');
+      ceremoniesTouchedRef.current = false;
+      setNewHhCeremonyIds((ceremonies || []).map((c: any) => String(c._id)));
       await onRefresh();
       if (created?.household?._id) {
         setSelectedId(String(created.household._id));
@@ -1106,12 +1181,12 @@ export function PlannerHouseholdsTab({
     activeDrawer === 'ocr_review' ||
     (activeDrawer === 'inspector' && Boolean(selectedHousehold));
 
-  const toggleSort = (col: 'newest' | 'name' | 'members' | 'rooms') => {
+  const toggleSort = (col: 'newest' | 'name' | 'members' | 'rooms' | 'rsvp') => {
     if (sortBy === col) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortBy(col);
-      setSortDir(col === 'name' ? 'asc' : 'desc');
+      setSortDir(col === 'name' || col === 'rsvp' ? 'asc' : 'desc');
     }
   };
 
@@ -1240,7 +1315,7 @@ export function PlannerHouseholdsTab({
           id: String(h._id),
           index,
           title: `${h.salutation ? `${h.salutation} ` : ''}${h.householdName}`,
-          subtitle: `${(h.members || []).length} ${pluralize((h.members || []).length, 'member')} · ${formatGuestOriginLabel(h.guestOrigin)} · ${h.side}`,
+          subtitle: `${(h.members || []).length} ${pluralize((h.members || []).length, 'member')} · ${formatGuestOriginLabel(h.guestOrigin)} · ${formatGuestSide(h.side)}`,
           metric: h.familyInviteCode || undefined,
           statusLabel: getRsvpStatusLabel(st),
           statusBadgeClass: getWeddingStatusClass(getRsvpStatusTone(st)),
@@ -1259,7 +1334,7 @@ export function PlannerHouseholdsTab({
     (originFilter !== 'all' ? 1 : 0) +
     (functionGroupFilter !== 'all' ? 1 : 0) +
     (subTagFilter !== 'all' ? 1 : 0) +
-    (sortBy !== 'name' ? 1 : 0);
+    (logisticsFilter !== 'all' ? 1 : 0);
 
   const resetAllFilters = () => {
     setRsvpFilter('all');
@@ -1267,7 +1342,9 @@ export function PlannerHouseholdsTab({
     setOriginFilter('all');
     setFunctionGroupFilter('all');
     setSubTagFilter('all');
+    setLogisticsFilter('all');
     setSortBy('name');
+    setSortDir('asc');
     setSearch('');
     setCurrentPage(1);
   };
@@ -1710,6 +1787,18 @@ export function PlannerHouseholdsTab({
           } satisfies WeddingPagedFormBlock,
         ]
       : []),
+    {
+      id: 'hh-elderly-flag',
+      content: (
+        <WeddingTahoeToggle
+          compact
+          checked={newHhElderlyFlag}
+          onChange={setNewHhElderlyFlag}
+          label="Elder / Accessibility Care Flag"
+          description="Prioritizes ground-floor / lift-accessible rooms & care notes"
+        />
+      ),
+    } satisfies WeddingPagedFormBlock,
   ];
 
   return (
@@ -1730,7 +1819,7 @@ export function PlannerHouseholdsTab({
             id: 'confirmed',
             label: 'Confirmed',
             count: metrics.confirmed,
-            tone: 'teal',
+            tone: 'emerald',
             isActive: rsvpFilter === 'confirmed',
             onSelect: () => {
               setRsvpFilter((r) => (r === 'confirmed' ? 'all' : 'confirmed'));
@@ -1742,7 +1831,7 @@ export function PlannerHouseholdsTab({
             label: 'Pending',
             count: metrics.pending,
             tone: 'amber',
-            isActive: rsvpFilter === 'pending' || rsvpFilter === 'pending_or_partial',
+            isActive: rsvpFilter === 'pending',
             onSelect: () => {
               setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending'));
               setCurrentPage(1);
@@ -1775,7 +1864,7 @@ export function PlannerHouseholdsTab({
             <div className="p-3 pb-2 flex items-center justify-between gap-2 shrink-0">
               <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
               <div className="flex items-center gap-1 shrink-0">
-                {(activeFiltersCount > 0 || search.trim() !== '') && (
+                {(activeFiltersCount > 0 || sortBy !== 'name' || search.trim() !== '') && (
                   <button
                     type="button"
                     onClick={resetAllFilters}
@@ -1819,7 +1908,7 @@ export function PlannerHouseholdsTab({
                     ? 'All'
                     : rsvpFilter === 'confirmed'
                     ? 'Confirmed'
-                    : rsvpFilter === 'pending' || rsvpFilter === 'pending_or_partial'
+                    : rsvpFilter === 'pending'
                     ? 'Pending'
                     : rsvpFilter === 'declined'
                     ? 'Declined'
@@ -1990,6 +2079,46 @@ export function PlannerHouseholdsTab({
                 </SalonFilterDisclosureSection>
               )}
 
+              <SalonFilterDisclosureSection
+                title="Stay & Logistics"
+                isOpen={logisticsOpen}
+                onToggle={() => setLogisticsOpen((v) => !v)}
+                summary={
+                  logisticsFilter === 'all'
+                    ? 'All'
+                    : logisticsFilter === 'needs_room'
+                    ? 'Needs Room'
+                    : logisticsFilter === 'room_assigned'
+                    ? 'Room Assigned'
+                    : logisticsFilter === 'needs_pickup'
+                    ? 'Needs Pickup'
+                    : 'Vehicle Assigned'
+                }
+              >
+                {(
+                  [
+                    { value: 'all', label: 'All Families' },
+                    { value: 'needs_room', label: 'Needs Room (Unassigned)' },
+                    { value: 'room_assigned', label: 'Room Assigned' },
+                    { value: 'needs_pickup', label: 'Needs Pickup (Unassigned)' },
+                    { value: 'pickup_assigned', label: 'Vehicle Assigned' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setLogisticsFilter(opt.value)}
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                      logisticsFilter === opt.value
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
               <SalonFilterSortSection
                 title="Sort By"
                 isOpen={sortOpen}
@@ -2000,10 +2129,11 @@ export function PlannerHouseholdsTab({
                 options={[
                   { value: 'newest', label: 'Newest Added', direction: sortBy === 'newest' ? sortDir : 'desc' },
                   { value: 'name', label: 'Family Name (A–Z)', direction: sortBy === 'name' ? sortDir : 'asc' },
+                  { value: 'rsvp', label: 'RSVP Status', direction: sortBy === 'rsvp' ? sortDir : 'asc' },
                   { value: 'members', label: 'Most Members', direction: sortBy === 'members' ? sortDir : 'desc' },
                   { value: 'rooms', label: 'Most Rooms Assigned', direction: sortBy === 'rooms' ? sortDir : 'desc' },
                 ]}
-                onSelect={(val) => toggleSort(val as 'newest' | 'name' | 'members' | 'rooms')}
+                onSelect={(val) => toggleSort(val as 'newest' | 'name' | 'members' | 'rooms' | 'rsvp')}
               />
             </div>
           </div>
@@ -2045,7 +2175,7 @@ export function PlannerHouseholdsTab({
               )}
               {ocrNeedsReviewCount > 0 && activeDrawer !== 'ocr_review' && (
                 <WeddingToolbarActionButton
-                  icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
+                  icon={<ScanText className="w-3.5 h-3.5 shrink-0" />}
                   label="Needs Review"
                   badgeCount={ocrNeedsReviewCount}
                   compact={householdsToolbar.isCompact}
@@ -2169,7 +2299,7 @@ export function PlannerHouseholdsTab({
                 hint={
                   households.length === 0
                     ? 'Import a CSV/Excel guest sheet or add your first family workspace.'
-                    : 'Adjust your RSVP, side, geography, wave, or sub-tag filters.'
+                    : 'Adjust your RSVP, side, geography, group, logistics, or sub-tag filters.'
                 }
                 actionLabel={households.length === 0 && !isReadOnly ? 'Add Household' : undefined}
                 onAction={households.length === 0 && !isReadOnly ? () => setActiveDrawer('add_household') : undefined}
@@ -2210,133 +2340,113 @@ export function PlannerHouseholdsTab({
                           <tr>
                             <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
-                                label="Household & Members"
-                                active={sortBy === 'name' || sortBy === 'newest'}
-                                direction={sortBy === 'name' || sortBy === 'newest' ? sortDir : null}
+                                label="Family & Headcount"
+                                active={sortBy === 'name' || sortBy === 'newest' || sortBy === 'members'}
+                                direction={sortBy === 'name' || sortBy === 'newest' || sortBy === 'members' ? sortDir : null}
                                 onClick={() => toggleSort('name')}
                               />
                             </th>
-                            <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              {t('col_household_side')}
+                            <th className="hidden @[680px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Function Group
                             </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[860px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
-                                label="RSVP"
-                                active={sortBy === 'members'}
-                                direction={sortBy === 'members' ? sortDir : null}
-                                onClick={() => toggleSort('members')}
-                              />
-                            </th>
-                            <th className="hidden @[900px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              Family Invite Code
-                            </th>
-                            <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                              <SalonSortableHeader
-                                label="Rooms"
+                                label="Stay & Logistics"
                                 active={sortBy === 'rooms'}
                                 direction={sortBy === 'rooms' ? sortDir : null}
                                 onClick={() => toggleSort('rooms')}
                               />
                             </th>
                             <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              <SalonSortableHeader
+                                label="RSVP"
+                                active={sortBy === 'rsvp'}
+                                direction={sortBy === 'rsvp' ? sortDir : null}
+                                onClick={() => toggleSort('rsvp')}
+                              />
+                            </th>
+                            <th className="w-20 py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Action
                             </th>
                           </tr>
                         </thead>
                         <tbody>
                           {pagedHouseholds.map((hh) => {
-                            const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;
+                            const hhId = String(hh._id);
+                            const isSelected = activeDrawer === 'inspector' && hhId === selectedId;
+                            const rsvpSum = getHouseholdRsvpSummary(hh);
+                            const rsvpText = [rsvpSum.badgeText, rsvpSum.inlineCountSuffix].filter(Boolean).join(' · ');
+                            const hhGroupId = readHouseholdFunctionGroupIdClient(hh);
+                            const groupLabel =
+                              weddingFunctionGroups.find((g) => g.groupId === hhGroupId)?.label || 'Custom';
+                            const assignedRooms = roomsByHouseholdId.get(hhId) || [];
+                            const assignedVehicles = batchesByHouseholdId.get(hhId) || [];
+                            const stayText =
+                              assignedRooms.length > 0
+                                ? `Room ${assignedRooms.map((r: any) => r.roomNumber).join(', ')}`
+                                : hh.needsRoom === 'yes'
+                                ? 'Needs Room'
+                                : hh.needsRoom === 'own_stay'
+                                ? 'Own Stay'
+                                : hh.needsRoom === 'not_needed'
+                                ? 'No Room'
+                                : 'Stay Pending';
+                            const pickupText =
+                              assignedVehicles.length > 0
+                                ? assignedVehicles.map((b: any) => b.vehicleLabel || b.batchLabel).join(', ')
+                                : hh.needsPickup === 'yes'
+                                ? 'Needs Pickup'
+                                : '';
+                            const logisticsSummary = [stayText, pickupText].filter(Boolean).join(' · ');
+                            const membersCount = (hh.members || []).length;
+                            const metaLine = [
+                              `${membersCount} ${pluralize(membersCount, 'member')}`,
+                              formatGuestSide(hh.side),
+                              formatGuestOriginLabel(hh.guestOrigin),
+                              hh.primaryPhoneE164 ? String(hh.primaryPhoneE164).trim() : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ');
                             return (
                               <tr
-                                key={String(hh._id)}
+                                key={hhId}
                                 data-salon-selected={isSelected ? 'true' : undefined}
-                                onClick={() => openInspector(String(hh._id))}
-                                onDoubleClick={() => openInspector(String(hh._id))}
+                                onClick={() => openInspector(hhId)}
+                                onDoubleClick={() => openInspector(hhId)}
                                 className={`cursor-pointer ${
                                   isSelected ? 'salon-row-selected' : ''
                                 }`}
                               >
                                 <td className="py-2.5 px-3 align-middle text-left">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                      {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
-                                    </p>
-                                    {hh.isIndividualGuest && (
-                                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
-                                        Solo
-                                      </span>
-                                    )}
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
-                                        hh.guestOrigin === 'nri'
-                                          ? 'bg-teal-500/12 text-teal-800 dark:text-teal-300'
-                                          : hh.guestOrigin === 'local'
-                                          ? 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
-                                          : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
-                                      }`}
-                                    >
-                                      {formatGuestOriginLabel(hh.guestOrigin)}
-                                    </span>
-                                    {hh.earlyArrivalRequested && (
-                                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300">
-                                        Early Check-In
-                                      </span>
-                                    )}
-                                    {(hh.customTags || []).slice(0, 2).map((tag: string) => (
-                                      <span
-                                        key={tag}
-                                        className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-zinc-300"
-                                      >
-                                        {tag}
-                                      </span>
-                                    ))}
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                    {(hh.members || []).length} {pluralize((hh.members || []).length, 'member')} ·{' '}
-                                    {computeBillablePhoneCount(hh)} {pluralize(computeBillablePhoneCount(hh), 'phone')} · {hh.primaryPhoneE164}
+                                  <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                    {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
                                   </p>
-                                  <div className="@[720px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 capitalize">
-                                    Side: {hh.side}
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                    {metaLine}
+                                  </p>
+                                  <div className="@[680px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                    {groupLabel}
                                   </div>
-                                  <div className="@[900px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 font-mono mt-0.5">
-                                    Invite Code: {hh.familyInviteCode || '—'}
-                                  </div>
-                                  <div className="@[620px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                    Rooms: {(hh.roomIds || []).length}
+                                  <div className="@[860px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                                    {logisticsSummary}
                                   </div>
                                 </td>
-                                <td className="hidden @[720px]:table-cell py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-300">
-                                  {hh.side}
+                                <td className="hidden @[680px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300">
+                                  {groupLabel}
+                                </td>
+                                <td className="hidden @[860px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-200 tabular-nums">
+                                  {logisticsSummary}
                                 </td>
                                 <td className="py-2.5 px-3 align-middle text-center">
-                                  {(() => {
-                                    const rsvpSum = getHouseholdRsvpSummary(hh);
-                                    return (
-                                      <span
-                                        className={`text-xs font-semibold ${
-                                          rsvpSum.status === 'confirmed'
-                                            ? 'text-teal-700 dark:text-teal-300'
-                                            : rsvpSum.status === 'declined'
-                                            ? 'text-rose-600 dark:text-rose-400'
-                                            : 'text-amber-700 dark:text-amber-300'
-                                        }`}
-                                      >
-                                        {rsvpSum.badgeText}{rsvpSum.inlineCountSuffix ? ` · ${rsvpSum.inlineCountSuffix}` : ''}
-                                      </span>
-                                    );
-                                  })()}
-                                </td>
-                                <td className="hidden @[900px]:table-cell py-2.5 px-3 align-middle text-center font-mono text-[11px] font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
-                                  {hh.familyInviteCode || '—'}
-                                </td>
-                                <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums font-semibold text-slate-700 dark:text-zinc-200">
-                                  {(hh.roomIds || []).length}
+                                  <span className={getWeddingStatusClass(getRsvpStatusTone(rsvpSum.status))}>
+                                    {rsvpText}
+                                  </span>
                                 </td>
                                 <td className="py-2.5 px-3 align-middle text-center">
                                   <SalonViewActionButton
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      openInspector(String(hh._id));
+                                      openInspector(hhId);
                                     }}
                                     isSelected={isSelected}
                                     tooltip="View household"
@@ -2356,94 +2466,89 @@ export function PlannerHouseholdsTab({
                 <SalonZoomCanvas modeKey="wedding-households-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
                   <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
                     {pagedHouseholds.map((hh) => {
-                      const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;
+                      const hhId = String(hh._id);
+                      const isSelected = activeDrawer === 'inspector' && hhId === selectedId;
+                      const rsvpSum = getHouseholdRsvpSummary(hh);
+                      const rsvpText = [rsvpSum.badgeText, rsvpSum.inlineCountSuffix].filter(Boolean).join(' · ');
+                      const hhGroupId = readHouseholdFunctionGroupIdClient(hh);
+                      const groupLabel =
+                        weddingFunctionGroups.find((g) => g.groupId === hhGroupId)?.label || 'Custom';
+                      const assignedRooms = roomsByHouseholdId.get(hhId) || [];
+                      const assignedVehicles = batchesByHouseholdId.get(hhId) || [];
+                      const stayText =
+                        assignedRooms.length > 0
+                          ? `Room ${assignedRooms.map((r: any) => r.roomNumber).join(', ')}`
+                          : hh.needsRoom === 'yes'
+                          ? 'Needs Room'
+                          : hh.needsRoom === 'own_stay'
+                          ? 'Own Stay'
+                          : hh.needsRoom === 'not_needed'
+                          ? 'No Room'
+                          : 'Stay Pending';
+                      const pickupText =
+                        assignedVehicles.length > 0
+                          ? assignedVehicles.map((b: any) => b.vehicleLabel || b.batchLabel).join(', ')
+                          : hh.needsPickup === 'yes'
+                          ? 'Needs Pickup'
+                          : '';
+                      const membersCount = (hh.members || []).length;
+                      const metaLine = [
+                        `${membersCount} ${pluralize(membersCount, 'member')}`,
+                        formatGuestSide(hh.side),
+                        formatGuestOriginLabel(hh.guestOrigin),
+                        hh.primaryPhoneE164 ? String(hh.primaryPhoneE164).trim() : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
                       return (
                         <div
-                          key={String(hh._id)}
+                          key={hhId}
                           data-salon-selected={isSelected ? 'true' : undefined}
-                          onClick={() => openInspector(String(hh._id))}
-                          onDoubleClick={() => openInspector(String(hh._id))}
+                          onClick={() => openInspector(hhId)}
+                          onDoubleClick={() => openInspector(hhId)}
                           className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
                             isSelected ? 'salon-card-selected' : ''
-                          } ${highlightedHouseholdId === String(hh._id) ? 'salon-atlas-target-ring' : ''}`}
+                          } ${highlightedHouseholdId === hhId ? 'salon-atlas-target-ring' : ''}`}
                         >
-                          <div className="space-y-2">
+                          <div className="space-y-2.5">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                    {hh.salutation} {hh.householdName}
-                                  </h3>
-                                  {hh.isIndividualGuest && (
-                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
-                                      Solo
-                                    </span>
-                                  )}
-                                  {hh.earlyArrivalRequested && (
-                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300">
-                                      Early Check-In
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                  {hh.primaryPhoneE164} · <span className="capitalize">{hh.side}</span> · {formatGuestOriginLabel(hh.guestOrigin)}
+                                <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                  {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
+                                </h3>
+                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                                  {metaLine}
                                 </p>
                               </div>
-                              {(() => {
-                                const rsvpSum = getHouseholdRsvpSummary(hh);
-                                return (
-                                  <span
-                                    className={`text-[11px] font-semibold shrink-0 ${
-                                      rsvpSum.status === 'confirmed'
-                                        ? 'text-teal-700 dark:text-teal-300'
-                                        : rsvpSum.status === 'declined'
-                                        ? 'text-rose-600 dark:text-rose-400'
-                                        : 'text-amber-700 dark:text-amber-300'
-                                    }`}
-                                  >
-                                    {rsvpSum.badgeText}{rsvpSum.inlineCountSuffix ? ` · ${rsvpSum.inlineCountSuffix}` : ''}
-                                  </span>
-                                );
-                              })()}
+                              <span className={`${getWeddingStatusClass(getRsvpStatusTone(rsvpSum.status))} shrink-0`}>
+                                {rsvpText}
+                              </span>
                             </div>
 
-                            {(hh.customTags || []).length > 0 && (
-                              <div className="flex flex-wrap gap-1">
-                                {(hh.customTags || []).slice(0, 3).map((tag: string) => (
-                                  <span
-                                    key={tag}
-                                    className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-zinc-300"
-                                  >
-                                    {tag}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
-                            <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                              <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
-                                <span className="text-slate-400 dark:text-zinc-500 block">Members</span>
-                                <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
-                                  {(hh.members || []).length}
+                            <div className="grid grid-cols-2 gap-2 text-[11px]">
+                              <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5 min-w-0">
+                                <span className="text-slate-400 dark:text-zinc-500 block">Function Group</span>
+                                <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate block">
+                                  {groupLabel}
                                 </span>
                               </div>
-                              <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
-                                <span className="text-slate-400 dark:text-zinc-500 block">Invite Code</span>
-                                <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200">
-                                  {hh.familyInviteCode || '—'}
+                              <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5 min-w-0">
+                                <span className="text-slate-400 dark:text-zinc-500 block">Stay &amp; Logistics</span>
+                                <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums truncate block">
+                                  {stayText}
                                 </span>
                               </div>
                             </div>
                           </div>
 
                           <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
-                            <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {computeBillablePhoneCount(hh)} {pluralize(computeBillablePhoneCount(hh), 'phone')} · {(hh.roomIds || []).length} {pluralize((hh.roomIds || []).length, 'room')} allotted
+                            <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                              {pickupText || 'Click eye for invite & members'}
                             </span>
                             <SalonViewActionButton
                               onClick={(e) => {
                                 e.stopPropagation();
-                                openInspector(String(hh._id));
+                                openInspector(hhId);
                               }}
                               isSelected={isSelected}
                               tooltip="View household"
@@ -2932,8 +3037,8 @@ export function PlannerHouseholdsTab({
                     {selectedHousehold.salutation ? `${selectedHousehold.salutation} ` : ''}
                     {selectedHousehold.householdName}
                   </h4>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums capitalize">
-                    {selectedHousehold.primaryPhoneE164} · {selectedHousehold.side} side
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                    {[selectedHousehold.primaryPhoneE164, formatGuestSide(selectedHousehold.side), formatGuestOriginLabel(selectedHousehold.guestOrigin)].filter(Boolean).join(' · ')}
                   </p>
                 </div>
                 <div ref={actionsMenuWrapRef} className="flex items-center gap-1 shrink-0">
@@ -3078,20 +3183,77 @@ export function PlannerHouseholdsTab({
                   <SalonInspectorKvRow
                     label="Invite Status"
                     value={
-                      <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold capitalize">
-                        {selectedHousehold.inviteStatus || 'pending'}
+                      <span className={getWeddingStatusClass(getRsvpStatusTone(getHouseholdRsvpSummary(selectedHousehold).status))}>
+                        {getHouseholdRsvpSummary(selectedHousehold).badgeText}
                         {selectedHousehold.inviteLinkClicks
                           ? ` · ${selectedHousehold.inviteLinkClicks} ${pluralize(selectedHousehold.inviteLinkClicks, 'open')}`
                           : ''}
                       </span>
                     }
                   />
+                  {selectedHousehold.initialRsvpSubmittedAt && (
+                    <SalonInspectorKvRow
+                      label="RSVP Submitted"
+                      value={formatTravelLegTime(selectedHousehold.initialRsvpSubmittedAt, wedding?.venueTimezone || 'Asia/Kolkata')}
+                      tabular
+                    />
+                  )}
                   {selectedHousehold.rsvpSubmittedByName && (
                     <SalonInspectorKvRow
                       label="RSVP Filled By"
                       value={selectedHousehold.rsvpSubmittedByName}
                     />
                   )}
+                  {selectedHousehold.gateCheckedInAt && (
+                    <SalonInspectorKvRow
+                      label="Gate Check-In"
+                      value={[
+                        formatTravelLegTime(selectedHousehold.gateCheckedInAt, wedding?.venueTimezone || 'Asia/Kolkata'),
+                        selectedHousehold.gateCheckedInBy ? `by ${selectedHousehold.gateCheckedInBy}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      tabular
+                    />
+                  )}
+                  {selectedHousehold.elderlyFlag && (
+                    <SalonInspectorKvRow label="Care Flag" value="Elder / Priority Accessibility" />
+                  )}
+                  <SalonInspectorKvRow
+                    label="Assigned Rooms"
+                    value={(() => {
+                      const rList = roomsByHouseholdId.get(String(selectedHousehold._id)) || [];
+                      return rList.length > 0
+                        ? rList
+                            .map((r: any) =>
+                              r.hotelName ? `Room ${r.roomNumber} (${r.hotelName})` : `Room ${r.roomNumber}`
+                            )
+                            .join(', ')
+                        : 'None allotted';
+                    })()}
+                  />
+                  <SalonInspectorKvRow
+                    label="Assigned Vehicle"
+                    value={(() => {
+                      const bList = batchesByHouseholdId.get(String(selectedHousehold._id)) || [];
+                      return bList.length > 0
+                        ? bList
+                            .map((b: any) =>
+                              [b.vehicleLabel || b.batchLabel, b.driverName ? `(${b.driverName})` : '']
+                                .filter(Boolean)
+                                .join(' ')
+                            )
+                            .join(', ')
+                        : 'Not assigned';
+                    })()}
+                  />
+                  {Array.isArray(selectedHousehold.beverageSelections) &&
+                    selectedHousehold.beverageSelections.length > 0 && (
+                      <SalonInspectorKvRow
+                        label="Drinks & Bar"
+                        value={selectedHousehold.beverageSelections.join(', ')}
+                      />
+                    )}
                   <SalonInspectorKvRow
                     label="Geography"
                     value={formatGuestOriginLabel(selectedHousehold.guestOrigin)}
@@ -3248,6 +3410,18 @@ export function PlannerHouseholdsTab({
                           </SalonSelect>
                         </label>
                       </div>
+                      <WeddingTahoeToggle
+                        compact
+                        checked={Boolean(selectedHousehold.elderlyFlag)}
+                        onChange={(checked) =>
+                          void handlePatchHousehold(
+                            String(selectedHousehold._id),
+                            { elderlyFlag: checked },
+                            checked ? 'Marked Elder / Care Priority' : 'Cleared Elder / Care flag'
+                          )
+                        }
+                        label="Elder / Accessibility Care Flag"
+                      />
                       <div className="flex justify-end">
                         <button
                           type="button"
@@ -4214,6 +4388,34 @@ export function PlannerHouseholdsTab({
                             ? ' · Claimed via Shared Link'
                             : ''}
                         </p>
+                        {ceremonies.length > 0 && memberRsvps.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {ceremonies
+                              .filter((c: any) =>
+                                memberRsvps.some((r: any) => String(r.ceremonyId) === String(c._id)) ||
+                                (m.invitedCeremonyIds || []).some((cid: any) => String(cid) === String(c._id))
+                              )
+                              .map((c: any) => {
+                                const cidStr = String(c._id);
+                                const rEntry = memberRsvps.find((r: any) => String(r.ceremonyId) === cidStr);
+                                const st = String(rEntry?.status || 'pending').toLowerCase();
+                                const tone =
+                                  st === 'attending' || st === 'confirmed'
+                                    ? 'emerald'
+                                    : st === 'declined'
+                                    ? 'rose'
+                                    : 'amber';
+                                return (
+                                  <span
+                                    key={cidStr}
+                                    className={`${getWeddingStatusClass(tone)} !px-1.5 !py-0.5 !text-[9.5px]`}
+                                  >
+                                    {c.title}
+                                  </span>
+                                );
+                              })}
+                          </div>
+                        )}
                         {m.rsvpAnswers && Object.keys(m.rsvpAnswers).length > 0 && (
                           <div className="rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5 space-y-0.5 text-[11px]">
                             <span className="font-semibold text-slate-700 dark:text-zinc-200 block">
@@ -4354,7 +4556,7 @@ export function PlannerHouseholdsTab({
                 return (
                   <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2 flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <ScanText className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {hhPendingOcr} scanned doc{hhPendingOcr > 1 ? 's' : ''} awaiting review
                       </span>
@@ -4375,7 +4577,7 @@ export function PlannerHouseholdsTab({
                 <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-teal-500/30 dark:border-[#80ef80]/25 p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-[11px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-[#80ef80] shrink-0" />
+                      <ScanText className="w-3.5 h-3.5 text-teal-600 dark:text-[#80ef80] shrink-0" />
                       <span>Smart Document Upload &amp; Scan</span>
                     </span>
                     {ocrEngineStatus && (

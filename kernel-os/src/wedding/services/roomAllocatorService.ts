@@ -503,6 +503,8 @@ export async function assignOrUnassignRoom(input: {
     }
     updateFields.hamperUpdatedBy = input.actorName || 'Planner';
     updateFields.hamperUpdatedAt = new Date();
+  } else if ((currentRoom.hamperStatus || 'not_needed') === 'not_needed' && currentRoom.hamperPlaced) {
+    updateFields.hamperPlaced = false;
   }
   if (input.hamperTier !== undefined) {
     updateFields.hamperTier = String(input.hamperTier || '').trim().slice(0, 60);
@@ -524,11 +526,14 @@ export async function assignOrUnassignRoom(input: {
       updateFields.hamperNotes = '';
     }
   }
-  if (input.keyHandedOver !== undefined) {
+  if (!effectiveAssignedId || effectiveVisibility === 'maintenance') {
+    updateFields.keyHandedOver = false;
+    updateFields.keyHandedOverAt = null;
+  } else if (input.keyHandedOver !== undefined) {
     const keyHandedOver = Boolean(input.keyHandedOver);
     updateFields.keyHandedOver = keyHandedOver;
     updateFields.keyHandedOverAt = keyHandedOver ? new Date() : null;
-    if (keyHandedOver && effectiveAssignedId && effectiveVisibility !== 'maintenance') {
+    if (keyHandedOver && effectiveAssignedId) {
       updateFields.visibility = 'checked_in';
     } else if (!keyHandedOver && effectiveVisibility === 'checked_in' && effectiveAssignedId) {
       updateFields.visibility = 'published';

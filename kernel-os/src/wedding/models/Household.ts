@@ -542,12 +542,26 @@ HouseholdSchema.pre('validate', function (next) {
   if (this.isNew && this.isIndividualGuest && this.inviteScope !== 'individual') {
     this.inviteScope = 'individual';
   }
-  const capRaw = this.invitedSeatCap ?? this.maxMembersCap ?? 6;
-  let clamped = Math.max(1, Math.min(30, Number(capRaw) || 6));
-  if (this.inviteScope === 'individual') clamped = 1;
-  else if (this.inviteScope === 'couple') clamped = Math.min(2, clamped);
-  else if (this.inviteScope === 'named_only' && Array.isArray(this.members) && this.members.length > 0) {
-    clamped = Math.max(1, this.members.length);
+  const memberCount = Array.isArray(this.members) ? this.members.length : 0;
+  const capModified = this.isModified('maxMembersCap') || this.isModified('invitedSeatCap');
+  const capDirectModified =
+    (typeof this.isDirectModified === 'function' &&
+      (this.isDirectModified('maxMembersCap') || this.isDirectModified('invitedSeatCap'))) ||
+    (!this.isNew && capModified);
+  const useMaxOnly =
+    !this.isModified('invitedSeatCap') && this.isModified('maxMembersCap');
+  const capRaw = useMaxOnly
+    ? this.maxMembersCap
+    : (this.invitedSeatCap ?? this.maxMembersCap ?? 6);
+  let clamped = Math.max(1, memberCount, Math.min(30, Number(capRaw) || 6));
+  if (!capDirectModified) {
+    if (this.inviteScope === 'individual') clamped = Math.max(1, memberCount);
+    else if (this.inviteScope === 'couple') clamped = Math.max(memberCount, Math.min(2, clamped));
+    else if (this.inviteScope === 'named_only' && memberCount > 0) {
+      clamped = Math.max(1, memberCount);
+    }
+  } else {
+    clamped = Math.max(1, memberCount, Math.min(30, clamped));
   }
   this.invitedSeatCap = clamped;
   this.maxMembersCap = clamped;

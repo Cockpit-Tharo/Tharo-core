@@ -5735,6 +5735,7 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
   try {
     const wedding = await loadPlannerScopedWedding(req);
     const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id }).lean();
+    const rawBody = req.body || {};
     const {
       householdName,
       isIndividualGuest = false,
@@ -5744,18 +5745,25 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       side = 'bride',
       functionGroupId,
       inviteTierId,
-      inviteScope = 'sahparivar',
-      invitedSeatCap = 6,
       guestOrigin = 'outstation',
       songRequest,
       earlyArrivalRequested = false,
       lateCheckoutRequested = false,
+      elderlyFlag = false,
       customGreetingSuffix,
       customTags,
       notifyAllMemberPhones = false,
       invitedCeremonyIds: bodyCeremonyIds,
       members: rawMembers,
-    } = req.body || {};
+    } = rawBody;
+    const hasExplicitScope =
+      rawBody.inviteScope !== undefined && String(rawBody.inviteScope || '').trim() !== '';
+    const requestedCapRaw = rawBody.invitedSeatCap ?? rawBody.maxMembersCap;
+    const hasExplicitCap =
+      requestedCapRaw !== undefined &&
+      requestedCapRaw !== null &&
+      String(requestedCapRaw).trim() !== '' &&
+      Number.isFinite(Number(requestedCapRaw));
 
     const countryIso = resolveCountryIso2(wedding.venueCountry);
     const fallbackMemberPhone = Array.isArray(rawMembers)
@@ -5799,10 +5807,24 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       : [];
     const effectiveScope = isIndividualGuest
       ? 'individual'
-      : matchedGroup?.defaultInviteScope || inviteScope;
+      : hasExplicitScope
+      ? String(rawBody.inviteScope)
+      : matchedGroup?.defaultInviteScope || 'sahparivar';
+    const defaultCapForScope =
+      effectiveScope === 'individual' ? 1 : effectiveScope === 'couple' ? 2 : 6;
+    const parsedRequestedCap = hasExplicitCap
+      ? Math.max(1, Math.min(30, Math.round(Number(requestedCapRaw))))
+      : undefined;
     const effectiveCap = isIndividualGuest
-      ? 1
-      : matchedGroup?.defaultSeatCap ?? invitedSeatCap;
+      ? Math.max(membersInput.length, parsedRequestedCap ?? 1)
+      : parsedRequestedCap !== undefined
+      ? Math.max(membersInput.length, parsedRequestedCap)
+      : Math.max(membersInput.length, matchedGroup?.defaultSeatCap ?? defaultCapForScope);
+    const hasElderMember = membersInput.some(
+      (m: any) =>
+        m?.ageGroup === 'elder' ||
+        (m?.age !== undefined && m?.age !== '' && Number.isFinite(Number(m.age)) && Number(m.age) >= 60)
+    );
 
     const Household = getHouseholdModel();
     let familyInviteCode = generateFamilyInviteCode(cleanName);
@@ -5837,6 +5859,7 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       ...(songRequest ? { songRequest: String(songRequest).trim().slice(0, 160) } : {}),
       earlyArrivalRequested: Boolean(earlyArrivalRequested),
       lateCheckoutRequested: Boolean(lateCheckoutRequested),
+      elderlyFlag: Boolean(elderlyFlag || hasElderMember),
       primaryPhoneE164: phoneE164,
       primaryEmail,
       members: membersInput.map((m: any, idx: number) => {
@@ -5925,6 +5948,7 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       inviteTierId,
       inviteScope,
       invitedSeatCap,
+      maxMembersCap,
       customGreetingSuffix,
       invitedCeremonyIds,
       side,
@@ -5940,6 +5964,7 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       songRequest,
       earlyArrivalRequested,
       lateCheckoutRequested,
+      elderlyFlag,
       hamperStatus,
       hamperTier,
       hamperNotes,
@@ -5953,12 +5978,15 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
     const countryIso = resolveCountryIso2(wedding.venueCountry);
     if (householdName !== undefined) hh.householdName = String(householdName).trim();
     if (salutation !== undefined) hh.salutation = String(salutation).trim();
+    const prevPrimaryPhone = String(hh.primaryPhoneE164 || '').trim();
     if (primaryPhoneE164 !== undefined) {
       const normalizedPrimary = normalizeToE164(String(primaryPhoneE164 || ''), countryIso);
       if (normalizedPrimary) {
         hh.primaryPhoneE164 = normalizedPrimary;
         const pm = hh.members.find((m) => m.isPrimary) || hh.members[0];
-        if (pm && !pm.phoneE164) pm.phoneE164 = normalizedPrimary;
+        if (pm && (!pm.phoneE164 || pm.phoneE164 === prevPrimaryPhone)) {
+          pm.phoneE164 = normalizedPrimary;
+        }
       }
     }
     if (Array.isArray(customTags)) {
@@ -5995,8 +6023,10 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
     if (songRequest !== undefined) hh.songRequest = String(songRequest || '').trim().slice(0, 160) || undefined;
     if (earlyArrivalRequested !== undefined) hh.earlyArrivalRequested = Boolean(earlyArrivalRequested);
     if (lateCheckoutRequested !== undefined) hh.lateCheckoutRequested = Boolean(lateCheckoutRequested);
+    if (elderlyFlag !== undefined) hh.elderlyFlag = Boolean(elderlyFlag);
     if (customGreetingSuffix !== undefined) hh.customGreetingSuffix = String(customGreetingSuffix).trim();
 
+    const resolvedSeatCapInput = invitedSeatCap ?? maxMembersCap;
     const incomingGroupRaw = functionGroupId !== undefined ? functionGroupId : inviteTierId;
     if (incomingGroupRaw !== undefined) {
       const nextGroupId = String(incomingGroupRaw || '').trim();
@@ -6011,7 +6041,7 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
         hh.functionGroupId = group.groupId;
         hh.inviteTierId = undefined;
         hh.inviteScope = inviteScope || group.defaultInviteScope;
-        const cap = invitedSeatCap ?? group.defaultSeatCap;
+        const cap = resolvedSeatCapInput ?? group.defaultSeatCap;
         hh.invitedSeatCap = cap;
         hh.maxMembersCap = cap;
         const groupCerObjectIds = group.ceremonyIds.map((cid) => new Types.ObjectId(cid));
@@ -6028,10 +6058,25 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       }
     }
 
-    if (inviteScope !== undefined) hh.inviteScope = inviteScope;
-    if (invitedSeatCap !== undefined) {
-      hh.invitedSeatCap = Number(invitedSeatCap);
-      hh.maxMembersCap = Number(invitedSeatCap);
+    if (inviteScope !== undefined) {
+      hh.inviteScope = inviteScope;
+      if (resolvedSeatCapInput === undefined && incomingGroupRaw === undefined) {
+        const memberCount = Array.isArray(hh.members) ? hh.members.length : 0;
+        if (inviteScope === 'individual') {
+          const c = Math.max(1, memberCount);
+          hh.invitedSeatCap = c;
+          hh.maxMembersCap = c;
+        } else if (inviteScope === 'couple') {
+          const c = Math.max(2, memberCount);
+          hh.invitedSeatCap = c;
+          hh.maxMembersCap = c;
+        }
+      }
+    }
+    if (resolvedSeatCapInput !== undefined && Number.isFinite(Number(resolvedSeatCapInput))) {
+      const nextCap = Math.max(1, Math.min(30, Math.round(Number(resolvedSeatCapInput))));
+      hh.invitedSeatCap = nextCap;
+      hh.maxMembersCap = nextCap;
     }
 
     if (Array.isArray(invitedCeremonyIds)) {
@@ -8720,6 +8765,9 @@ router.post('/weddings/:weddingId/households/:householdId/reset-initial-rsvp', a
     if (!hh) return res.status(404).json({ error: 'Household not found.' });
     hh.rsvpStatus = 'pending';
     hh.initialRsvpSubmittedAt = null;
+    hh.rsvpSubmittedByName = undefined;
+    hh.rsvpSubmittedByMemberId = undefined;
+    hh.declineBlessingNote = undefined;
     for (const m of hh.members || []) {
       const invited = Array.isArray(m.invitedCeremonyIds) ? m.invitedCeremonyIds : [];
       m.ceremonyRsvps = invited.map((cid) => ({ ceremonyId: cid, status: 'pending' as const }));
