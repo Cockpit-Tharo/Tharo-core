@@ -272,11 +272,11 @@ export function formatGuestSide(raw?: string | null): 'Bride Side' | 'Groom Side
   }
 }
 
-export function formatGuestOrigin(raw?: string | null): 'Local' | 'Domestic' | 'NRI' {
+export function formatGuestOrigin(raw?: string | null): 'Native' | 'Domestic' | 'NRI' {
   switch (String(raw || '').trim().toLowerCase()) {
     case 'local':
     case 'native':
-      return 'Local';
+      return 'Native';
     case 'nri':
     case 'international':
       return 'NRI';

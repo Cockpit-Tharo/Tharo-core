@@ -86,6 +86,7 @@ import {
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WeddingSplitInspector } from './WeddingSplitInspector';
+import { formatGuestOrigin, formatGuestSide } from './WeddingStatusTheme';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -483,7 +484,7 @@ export function WeddingRoomsView({
     tableRowHeight: 58,
     gridCardHeight: 196,
     mobileCardHeight: 150,
-    maxGridCols: 3,
+    maxGridCols: 4,
     containerRef: listContainerRef,
   });
 
@@ -3350,8 +3351,8 @@ export function WeddingRoomsView({
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums capitalize">
-                            {hh.members?.length || 1} {pluralize(hh.members?.length || 1, 'guest')} · {hh.side} side · {hh.guestOrigin || 'outstation'}
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                            {hh.members?.length || 1} {pluralize(hh.members?.length || 1, 'guest')} · {formatGuestSide(hh.side)} · {formatGuestOrigin(hh.guestOrigin)}
                           </div>
                         </div>
                         {!isReadOnly && firstOpenRoom && (

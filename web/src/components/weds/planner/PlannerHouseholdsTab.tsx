@@ -1207,7 +1207,7 @@ export function PlannerHouseholdsTab({
     tableRowHeight: 58,
     gridCardHeight: 204,
     mobileCardHeight: 162,
-    maxGridCols: 3,
+    maxGridCols: 4,
     containerRef: listContainerRef,
   });
 

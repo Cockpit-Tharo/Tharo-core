@@ -665,7 +665,7 @@ export function WeddingPickupsView({
     tableRowHeight: 62,
     gridCardHeight: 224,
     mobileCardHeight: 170,
-    maxGridCols: 3,
+    maxGridCols: 4,
     containerRef: listContainerRef,
   });
 

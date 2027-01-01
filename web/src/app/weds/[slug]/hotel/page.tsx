@@ -696,7 +696,7 @@ export default function LiveHotelDeskPage() {
                       : 'bg-slate-200/80 text-slate-600'
                   }`}
                 >
-                  <Radio className={`w-3 h-3 ${liveConnected ? 'animate-pulse' : ''}`} />
+                  <Radio className="w-3 h-3" />
                   <span>{liveConnected ? 'Live Sync' : 'Auto Sync'}</span>
                 </span>
               )}

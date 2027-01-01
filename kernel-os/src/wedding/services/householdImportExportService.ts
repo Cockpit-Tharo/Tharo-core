@@ -883,11 +883,11 @@ export async function submitGuestRsvp(input: {
   });
   if (!household) throw new Error('Household not found.');
 
-  const weddingDoc = await getWeddingModelDef()
+  const rsvpPolicyWedding = await getWeddingModelDef()
     .findOne({ _id: input.weddingId, agencyId: input.agencyId })
     .select('rsvpConfig helpdeskContacts')
     .lean();
-  const effectiveRsvpPolicy = resolveEffectiveRsvpConfigForWedding(weddingDoc || {});
+  const effectiveRsvpPolicy = resolveEffectiveRsvpConfigForWedding(rsvpPolicyWedding || {});
   const isGuestPortalWrite = (input.source || 'portal') === 'portal';
 
   if (
@@ -903,7 +903,7 @@ export async function submitGuestRsvp(input: {
       err.status = 403;
       err.code = 'RSVP_DEADLINE_LOCKED';
       err.rsvpDeadline = deadlineDt.toISOString();
-      err.helpdeskContacts = (weddingDoc?.helpdeskContacts || []).filter(
+      err.helpdeskContacts = (rsvpPolicyWedding?.helpdeskContacts || []).filter(
         (c: any) => c?.enabled !== false
       );
       throw err;

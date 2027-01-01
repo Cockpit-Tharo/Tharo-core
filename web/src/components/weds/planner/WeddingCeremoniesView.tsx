@@ -1005,7 +1005,7 @@ export function WeddingCeremoniesView({
     tableRowHeight: 62,
     gridCardHeight: 215,
     mobileCardHeight: 165,
-    maxGridCols: 3,
+    maxGridCols: 4,
     containerRef: listContainerRef,
   });
 

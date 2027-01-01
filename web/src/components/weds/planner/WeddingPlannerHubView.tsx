@@ -626,6 +626,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
     try {
       window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, activeWeddingId);
+      window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
     } catch {}
     void loadActiveWeddingDetails(activeWeddingId);
   }, [activeWeddingId, loadActiveWeddingDetails]);

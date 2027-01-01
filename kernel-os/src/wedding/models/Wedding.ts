@@ -1175,6 +1175,13 @@ WeddingSchema.index(
     partialFilterExpression: { customDomain: { $type: 'string' } },
   }
 );
+WeddingSchema.index(
+  { agencyId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { isDemo: true },
+  }
+);
 WeddingSchema.index({ agencyId: 1, status: 1, isDemo: 1 });
 WeddingSchema.index({ 'wabaOverride.phoneNumberId': 1 }, { sparse: true });
 WeddingSchema.index({ catererLinkToken: 1 }, { sparse: true });

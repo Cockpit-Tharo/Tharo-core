@@ -581,47 +581,25 @@ export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWed
 }
 
 async function ensureDemoWeddingForAgencyInner(agencyId: string): Promise<IWedding> {
+  if (!isWeddingDemoModeAvailable()) {
+    const err: any = new Error('Pre-Sale Demo Mode is disabled in production.');
+    err.status = 403;
+    err.code = 'DEMO_DISABLED_IN_PRODUCTION';
+    throw err;
+  }
   await ensureSystemPresetsSeeded();
   const Wedding = getWeddingModelDef();
   const existing = await Wedding.findOne({ agencyId, isDemo: true });
   if (existing) {
-    const [groupCount, firstCeremony, departureCount, badRoom200, genericRajeshExists, issueCount, legacyDemoMedia] = await Promise.all([
-      getGuestGroupModel().countDocuments({ weddingId: existing._id }),
-      getCeremonyModel().findOne({ weddingId: existing._id }).sort({ sortOrder: 1 }).select('startTime').lean(),
-      getTravelBatchModel().countDocuments({ weddingId: existing._id, direction: 'departure' }),
-      getRoomModel().exists({ weddingId: existing._id, roomNumber: '200' }),
-      getHouseholdModel().exists({ weddingId: existing._id, 'members.0.fullName': /^Rajesh / }),
-      getWeddingGuestIssueModel().countDocuments({ weddingId: existing._id }),
-      getMediaPostModel().exists({ weddingId: existing._id }),
-    ]);
-
-    const firstStartIstMins = firstCeremony?.startTime
-      ? new Date(new Date(firstCeremony.startTime).getTime() + IST_OFFSET_MS).getUTCMinutes()
-      : 1;
     const hasInvalidSlug = !/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$/.test(
       String(existing.subdomainSlug || '')
     );
     const staleDemoVersion = Number((existing as any).demoSeedVersion || 0) < WEDDING_DEMO_SEED_VERSION;
-    const isStaleDemo =
-      staleDemoVersion ||
-      hasInvalidSlug ||
-      Boolean(legacyDemoMedia) ||
-      groupCount === 0 ||
-      departureCount === 0 ||
-      Boolean(badRoom200) ||
-      Boolean(genericRajeshExists) ||
-      issueCount === 0 ||
-      !existing.hospitalityDirectory?.hotelDeskPhone ||
-      firstStartIstMins % 30 !== 0;
-
-    if (isStaleDemo) {
-      const vis = await getAgencyDemoVisibility(agencyId);
-      if (vis.demoVisible) {
-        return resetDemoWeddingForAgency(
-          agencyId,
-          hasInvalidSlug ? undefined : existing.subdomainSlug
-        );
-      }
+    if (staleDemoVersion || hasInvalidSlug) {
+      return resetDemoWeddingForAgency(
+        agencyId,
+        hasInvalidSlug ? undefined : existing.subdomainSlug
+      );
     }
     await ensureDemoContactsSeeded(agencyId, existing._id as mongoose.Types.ObjectId);
     return existing;
@@ -640,6 +618,7 @@ export async function ensureDemoContactsSeeded(
   agencyId: string,
   demoWeddingId: mongoose.Types.ObjectId | string
 ): Promise<void> {
+  if (!isWeddingDemoModeAvailable()) return;
   const WeddingContact = getWeddingContactModel();
   const existingCount = await WeddingContact.countDocuments({ agencyId, isDemo: true });
   if (existingCount > 0) return;
@@ -869,6 +848,13 @@ export async function clearDemoWeddingForAgency(agencyId: string): Promise<{
       { agencyId, linkedWeddingIds: { $in: oldIds } },
       { $pull: { linkedWeddingIds: { $in: oldIds } } }
     );
+    // Clean up orphaned synthetic Demo Host user (+919820000999) when no weddings remain
+    await getWeddingUserModel().deleteMany({
+      agencyId,
+      role: 'host',
+      phoneE164: '+919820000999',
+      allowedWeddingIds: { $size: 0 },
+    });
   }
 
   const deletedContacts = await getWeddingContactModel().deleteMany({ agencyId, isDemo: true });
@@ -891,6 +877,12 @@ export async function resetDemoWeddingForAgency(
 }
 
 async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Promise<IWedding> {
+  if (!isWeddingDemoModeAvailable()) {
+    const err: any = new Error('Pre-Sale Demo Mode is disabled in production.');
+    err.status = 403;
+    err.code = 'DEMO_DISABLED_IN_PRODUCTION';
+    throw err;
+  }
   const ThemePreset = getThemePresetModel();
   const CommunityTonePack = getCommunityTonePackModel();
   const Wedding = getWeddingModelDef();
@@ -927,6 +919,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       .replace(/[^a-z0-9]/g, '')
       .slice(0, 4) || 'live';
 
+  let createdWeddingId: string | null = null;
+  try {
   const wedding = await Wedding.create({
     agencyId,
     title: 'Ananya & Kabir — Demo Royal Udaipur Wedding',
@@ -1003,6 +997,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       galleryPurgeScheduledFor: new Date(endDate.getTime() + galleryRetentionDays * 24 * 60 * 60 * 1000),
     },
   });
+  createdWeddingId = String(wedding._id);
 
   // 5 Realistic IST-snapped Ceremonies (Day 1 Haldi + Mehendi, Day 2 Sangeet, Day 3 Pheras + Reception)
   const ceremonyConfigs = [
@@ -1852,6 +1847,12 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     ensureDemoContactsSeeded(agencyId, wedding._id as mongoose.Types.ObjectId),
   ]);
   return wedding;
+  } catch (err) {
+    if (createdWeddingId) {
+      await clearDemoWeddingForAgency(agencyId).catch(() => {});
+    }
+    throw err;
+  }
 }
 
 /**

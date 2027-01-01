@@ -305,9 +305,11 @@ export function HostCelebrationView({
       es.addEventListener('wedding.theme_updated', refresh);
       es.addEventListener('wedding.updated', refresh);
       es.addEventListener('rsvp.updated', refresh);
+      es.addEventListener('household.updated', refresh);
       es.addEventListener('room.published', refresh);
       es.addEventListener('room.updated', refresh);
       es.addEventListener('room.hamper_updated', refresh);
+      es.addEventListener('room.key_handover_updated', refresh);
       es.addEventListener('pickup.updated', refresh);
       es.addEventListener('host.guest_request_reviewed', refresh);
       es.addEventListener('host.permissions_updated', refresh);

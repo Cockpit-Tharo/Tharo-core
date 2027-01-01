@@ -101,6 +101,7 @@ import {
   ensureDemoContactsSeeded,
   ensureSystemPresetsSeeded,
   getAgencyDemoVisibility,
+  isWeddingDemoModeAvailable,
   resetDemoWeddingForAgency,
 } from '../services/demoWeddingSeeder';
 import {
@@ -1596,7 +1597,7 @@ router.post('/demo/reset', requireWeddingSuperAdmin, async (req: Request, res: R
       },
     });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err?.code ? { code: err.code } : {}) });
   }
 });
 
@@ -1605,7 +1606,7 @@ router.delete('/demo', requireWeddingSuperAdmin, async (req: Request, res: Respo
     const out = await clearDemoWeddingForAgency(req.weddingUser!.agencyId);
     return res.json({ cleared: true, ...out });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err?.code ? { code: err.code } : {}) });
   }
 });
 
@@ -11036,7 +11037,9 @@ router.get('/contacts', async (req: Request, res: Response) => {
         .lean();
       if (targetWedding?.isDemo) {
         isDemoContext = true;
-        await ensureDemoContactsSeeded(agencyId, targetWedding._id as Types.ObjectId);
+        if (isWeddingDemoModeAvailable()) {
+          await ensureDemoContactsSeeded(agencyId, targetWedding._id as Types.ObjectId);
+        }
       }
     }
 

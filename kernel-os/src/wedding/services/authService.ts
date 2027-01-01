@@ -27,7 +27,7 @@ import {
   getWeddingSessionCookieName,
   signWeddingUserJwt,
 } from '../middleware/weddingAuth';
-import { ensureDemoWeddingForAgency } from './demoWeddingSeeder';
+import { ensureDemoWeddingForAgency, isWeddingDemoModeAvailable } from './demoWeddingSeeder';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { syncAgencyToCoreTenant, syncWeddingUserToCoreMembership } from './coreBridgeService';
 import { acquireLock, releaseLock } from '../../core/resilience/redisClient';
@@ -181,7 +181,9 @@ async function devBootstrapPlannerSessionInner() {
     console.warn('[Wedding CoreBridge Warning]', bridgeErr?.message || bridgeErr);
   }
 
-  const demoWedding = await ensureDemoWeddingForAgency(String(user.agencyId));
+  const demoWedding = isWeddingDemoModeAvailable()
+    ? await ensureDemoWeddingForAgency(String(user.agencyId))
+    : null;
   const payload = {
     userId: String(user._id),
     agencyId: String(user.agencyId),
@@ -201,8 +203,8 @@ async function devBootstrapPlannerSessionInner() {
     user: payload,
     token,
     expiresAt,
-    demoWeddingSlug: demoWedding.subdomainSlug,
-    demoWeddingId: String(demoWedding._id),
+    demoWeddingSlug: demoWedding?.subdomainSlug,
+    demoWeddingId: demoWedding?._id ? String(demoWedding._id) : undefined,
   };
 }
 
@@ -531,7 +533,7 @@ export async function verifyPlannerOrHostOtp(input: {
     }
     user.lastLoginAt = new Date();
     await user.save();
-    if (user.role === 'planner') {
+    if (user.role === 'planner' && isWeddingDemoModeAvailable()) {
       await ensureDemoWeddingForAgency(String(user.agencyId));
     }
   }
