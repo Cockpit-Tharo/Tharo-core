@@ -57,8 +57,11 @@ import {
 
 export { resolveCountryIso2 };
 
-export function recomputeHouseholdRsvpStatusFromMembers(hh: any): void {
-  hh.rsvpStatus = computeCanonicalHouseholdRsvpStatus(hh);
+export function recomputeHouseholdRsvpStatusFromMembers(
+  hh: any,
+  skipRsvpCeremonyIds?: Set<string>
+): void {
+  hh.rsvpStatus = computeCanonicalHouseholdRsvpStatus(hh, skipRsvpCeremonyIds);
 }
 
 /**
@@ -990,12 +993,22 @@ export async function submitGuestRsvp(input: {
     for (const member of household.members) {
       const seenCids = new Set<string>();
       for (const r of member.ceremonyRsvps) {
+        const cidStr = r.ceremonyId ? String(r.ceremonyId) : '';
+        if (cidStr && skipRsvpCeremonyIds.has(cidStr)) {
+          if (r.status === 'declined') r.status = 'pending';
+          seenCids.add(cidStr);
+          continue;
+        }
         r.status = 'declined';
-        if (r.ceremonyId) seenCids.add(String(r.ceremonyId));
+        if (cidStr) seenCids.add(cidStr);
       }
       for (const cid of member.invitedCeremonyIds || []) {
-        if (!seenCids.has(String(cid))) {
-          member.ceremonyRsvps.push({ ceremonyId: cid, status: 'declined' as const });
+        const cidStr = String(cid);
+        if (!seenCids.has(cidStr)) {
+          member.ceremonyRsvps.push({
+            ceremonyId: cid,
+            status: skipRsvpCeremonyIds.has(cidStr) ? ('pending' as const) : ('declined' as const),
+          });
         }
       }
     }
@@ -1103,25 +1116,21 @@ export async function submitGuestRsvp(input: {
             });
           }
         }
-        // Preserve / derive informational-only (`skipRsvp`) ceremonies without defaulting them to pending/declined
+        // Preserve / derive informational-only (`skipRsvp`) ceremonies without marking them declined
         if (skipRsvpCeremonyIds.size > 0) {
           const sentCids = new Set(upd.ceremonyRsvps.map((cr) => String(cr.ceremonyId)));
           const memberHasAtt = member.ceremonyRsvps.some(
             (cr) => !skipRsvpCeremonyIds.has(String(cr.ceremonyId)) && cr.status === 'attending'
           );
-          const memberHasMaybe = member.ceremonyRsvps.some(
-            (cr) =>
-              !skipRsvpCeremonyIds.has(String(cr.ceremonyId)) &&
-              (cr.status === 'pending' || cr.status === 'maybe')
-          );
-          const derivedSkipStatus: 'attending' | 'pending' | 'declined' = memberHasAtt
-            ? 'attending'
-            : memberHasMaybe
-            ? 'pending'
-            : 'declined';
           for (const cid of member.invitedCeremonyIds || []) {
             const cidStr = String(cid);
             if (!skipRsvpCeremonyIds.has(cidStr) || sentCids.has(cidStr)) continue;
+            const prevSkip = prevStatusByCid.get(cidStr);
+            const derivedSkipStatus: 'attending' | 'pending' = memberHasAtt
+              ? 'attending'
+              : prevSkip === 'attending'
+              ? 'attending'
+              : 'pending';
             const existing = member.ceremonyRsvps.find((x) => String(x.ceremonyId) === cidStr);
             if (existing) {
               existing.status = derivedSkipStatus;
@@ -1150,7 +1159,8 @@ export async function submitGuestRsvp(input: {
         member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => {
           const cidStr = String(cid);
           if (skipRsvpCeremonyIds.has(cidStr)) {
-            const skipStatus = chosenAttending.has(cidStr)
+            const prevSkip = prevStatusByCid.get(cidStr);
+            const skipStatus: 'attending' | 'pending' = chosenAttending.has(cidStr)
               ? 'attending'
               : chosenMaybe.has(cidStr)
               ? 'pending'
@@ -1158,11 +1168,11 @@ export async function submitGuestRsvp(input: {
               ? 'attending'
               : hasAnyMaybe
               ? 'pending'
-              : input.mode === 'preserve'
-              ? prevStatusByCid.get(cidStr) || 'pending'
+              : prevSkip && prevSkip !== 'declined'
+              ? (prevSkip === 'attending' ? 'attending' : 'pending')
               : nonSkipInvited.length === 0 && input.mode === 'attending'
               ? 'attending'
-              : 'declined';
+              : 'pending';
             return { ceremonyId: cid, status: skipStatus };
           }
           return {
@@ -1270,7 +1280,10 @@ export async function submitGuestRsvp(input: {
           (Array.isArray(m?.invitedCeremonyIds) && m.invitedCeremonyIds.length > 0)
       );
       if (hasAnyMemberCeremonies) {
-        recomputeHouseholdRsvpStatusFromMembers(household);
+        recomputeHouseholdRsvpStatusFromMembers(
+          household,
+          skipRsvpCeremonyIds.size > 0 ? skipRsvpCeremonyIds : undefined
+        );
       } else {
         household.rsvpStatus = input.mode === 'attending' ? 'confirmed' : household.rsvpStatus;
       }
@@ -2402,18 +2415,22 @@ export async function computeWeddingCateringSummary(
   let allEventsTotalBarPlates = 0;
   const allEventsAllergyMap = new Map<string, { key: string; label: string; count: number }>();
   for (const row of perCeremony) {
-    allEventsTotalPlates += row.attendingCount;
-    allEventsTotalMaybePlates += row.maybeCount;
-    allEventsTotalBarPlates += row.barCount;
-    for (const opt of configuredDietaryOptions) {
-      allEventsConfiguredDietaryCounts[opt.key] =
-        (allEventsConfiguredDietaryCounts[opt.key] || 0) +
-        (row.configuredDietaryCounts[opt.key] || 0);
+    if (row.servesFood) {
+      allEventsTotalPlates += row.attendingCount;
+      allEventsTotalMaybePlates += row.maybeCount;
+      for (const opt of configuredDietaryOptions) {
+        allEventsConfiguredDietaryCounts[opt.key] =
+          (allEventsConfiguredDietaryCounts[opt.key] || 0) +
+          (row.configuredDietaryCounts[opt.key] || 0);
+      }
+      for (const a of row.allergySummary) {
+        const prev = allEventsAllergyMap.get(a.key);
+        if (prev) prev.count += a.count;
+        else allEventsAllergyMap.set(a.key, { key: a.key, label: a.label, count: a.count });
+      }
     }
-    for (const a of row.allergySummary) {
-      const prev = allEventsAllergyMap.get(a.key);
-      if (prev) prev.count += a.count;
-      else allEventsAllergyMap.set(a.key, { key: a.key, label: a.label, count: a.count });
+    if (row.servesBar) {
+      allEventsTotalBarPlates += row.barCount;
     }
   }
 

@@ -56,7 +56,7 @@ const TravelBatchSchema = new Schema<ITravelBatch>(
     },
     vehicleLabel: { type: String, required: true, trim: true },
     vehiclePlate: { type: String, trim: true },
-    capacity: { type: Number, default: 4, min: 1, max: 100 },
+    capacity: { type: Number, default: 6, min: 1, max: 100 },
     driverName: { type: String, default: 'Unassigned Driver', trim: true },
     driverPhoneE164: { type: String, default: '', trim: true },
     pickupGate: { type: String, trim: true },

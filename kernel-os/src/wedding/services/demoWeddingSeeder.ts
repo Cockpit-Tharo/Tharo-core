@@ -557,7 +557,7 @@ function istTimestamp(baseUtcDayStartMs: number, dayOffset: number, hourIst: num
   );
 }
 
-export const WEDDING_DEMO_SEED_VERSION = 2;
+export const WEDDING_DEMO_SEED_VERSION = 3;
 
 const inFlightDemoWeddingSeeds = new Map<string, Promise<IWedding>>();
 
@@ -1264,8 +1264,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
         preferredSide: spec.pref,
         earlyArrivalReserved: spec.early,
         visibility: i === 15 ? ('maintenance' as const) : ('available' as const),
-        keyHandedOver: i === 4 || i === 5,
-        keyHandedOverAt: i === 4 || i === 5 ? new Date(now - 2 * 3600 * 1000) : null,
+        keyHandedOver: i < 2,
+        keyHandedOverAt: i < 2 ? new Date(now - 2 * 3600 * 1000) : null,
         hamperStatus,
         hamperPlaced: hamperStatus === 'placed_in_room' || hamperStatus === 'handed_over',
         hostPreferenceNote: spec.note,
@@ -1526,14 +1526,16 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
   // 4 Staggered Arrival Pickup Batches (Day 1 morning IST windows aligned with member flights/trains)
   const drivers = ['Mahendra Singh', 'Ramesh Yadav', 'Kishan Lal', 'Bhawani Singh'];
   const arrivalBatchMeta = [
-    { label: 'Car #1 — Innova Crysta (6E-2045)', carrier: '6E-2045', mode: 'flight' as const, gate: 'UDR Arrival Gate 2', hour: 9, minute: 30 },
-    { label: 'Car #2 — Innova Crysta (AI-471)', carrier: 'AI-471', mode: 'flight' as const, gate: 'UDR Arrival Gate 2', hour: 10, minute: 30 },
-    { label: 'Car #3 — Tempo Traveller (12964 Mewar Exp)', carrier: '12964 Mewar Exp', mode: 'train' as const, gate: 'UDZ Junction PF-1 Porch', hour: 11, minute: 30 },
-    { label: 'Car #4 — Innova Hycross (UK-613)', carrier: 'UK-613', mode: 'flight' as const, gate: 'UDR Arrival Gate 1', hour: 13, minute: 0 },
+    { label: 'Car #1 — Innova Crysta (6E-2045)', carrier: '6E-2045', mode: 'flight' as const, gate: 'UDR Arrival Gate 2', hour: 9, minute: 30, indices: [0, 1] },
+    { label: 'Car #2 — Innova Crysta (AI-471)', carrier: 'AI-471', mode: 'flight' as const, gate: 'UDR Arrival Gate 2', hour: 10, minute: 30, indices: [3, 5] },
+    { label: 'Car #3 — Tempo Traveller (12964 Mewar Exp)', carrier: '12964 Mewar Exp', mode: 'train' as const, gate: 'UDZ Junction PF-1 Porch', hour: 11, minute: 30, indices: [6, 8] },
+    { label: 'Car #4 — Innova Hycross (UK-613)', carrier: 'UK-613', mode: 'flight' as const, gate: 'UDR Arrival Gate 1', hour: 13, minute: 0, indices: [9, 10] },
   ];
   for (let b = 0; b < 4; b++) {
-    const slice = households.slice(b * 3, b * 3 + 3);
     const meta = arrivalBatchMeta[b];
+    const slice = meta.indices
+      .map((i) => households[i])
+      .filter((h) => h && h.needsPickup === 'yes');
     const winStart = istTimestamp(baseUtcDayStartMs, 0, meta.hour, meta.minute);
     const winEnd = new Date(winStart.getTime() + 45 * 60 * 1000);
     const batch = await TravelBatch.create({
@@ -1578,7 +1580,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
   // 2 Post-Wedding Departure Drop-Off Shuttles (Day 4 morning IST)
   const departureSpecs = [
     { label: 'Drop-Off #1 — Airport Morning Shuttle (6E-2046)', carrier: '6E-2046', hour: 9, minute: 30, slice: households.slice(0, 3), driver: 'Pratap Singh', plate: 'RJ-27-TA-4021' },
-    { label: 'Drop-Off #2 — Airport Late-Morning Shuttle (AI-472)', carrier: 'AI-472', hour: 11, minute: 30, slice: households.slice(6, 9), driver: 'Harish Meena', plate: 'RJ-27-TA-4022' },
+    { label: 'Drop-Off #2 — Airport Late-Morning Shuttle (AI-472)', carrier: 'AI-472', hour: 11, minute: 30, slice: [households[6], households[8], households[9]].filter((h) => h && h.needsPickup === 'yes'), driver: 'Harish Meena', plate: 'RJ-27-TA-4022' },
   ];
   for (let d = 0; d < departureSpecs.length; d++) {
     const dep = departureSpecs[d];

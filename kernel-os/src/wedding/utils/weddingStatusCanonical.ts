@@ -171,25 +171,38 @@ export function normalizeMemberRsvpStatus(raw?: string | null): CanonicalMemberR
  * - `'declined'` if zero attending and >= 1 declined with zero pending responses left.
  * - `'pending'` otherwise.
  */
-export function computeCanonicalHouseholdRsvpStatus(hh: any): CanonicalRsvpStatus {
+export function computeCanonicalHouseholdRsvpStatus(
+  hh: any,
+  skipRsvpCeremonyIds?: Set<string>
+): CanonicalRsvpStatus {
   let anyAttending = false;
   let anyDeclined = false;
   let anyPending = false;
+  let anyNonSkipFound = false;
 
   for (const m of hh?.members || []) {
     const rsvps = Array.isArray(m?.ceremonyRsvps) ? m.ceremonyRsvps : [];
     const rsvpByCid = new Map<string, CanonicalMemberRsvpStatus>();
     for (const r of rsvps) {
       if (!r?.ceremonyId) continue;
+      const cid = String(r.ceremonyId);
       const st = normalizeMemberRsvpStatus(r.status);
-      rsvpByCid.set(String(r.ceremonyId), st);
+      rsvpByCid.set(cid, st);
+      if (skipRsvpCeremonyIds && skipRsvpCeremonyIds.has(cid)) {
+        if (st === 'attending') anyAttending = true;
+        continue;
+      }
+      anyNonSkipFound = true;
       if (st === 'attending') anyAttending = true;
       else if (st === 'declined') anyDeclined = true;
       else anyPending = true;
     }
     const invitedIds = Array.isArray(m?.invitedCeremonyIds) ? m.invitedCeremonyIds : [];
-    for (const cid of invitedIds) {
-      if (!rsvpByCid.has(String(cid))) {
+    for (const cidRaw of invitedIds) {
+      const cid = String(cidRaw);
+      if (skipRsvpCeremonyIds && skipRsvpCeremonyIds.has(cid)) continue;
+      anyNonSkipFound = true;
+      if (!rsvpByCid.has(cid)) {
         anyPending = true;
       }
     }
@@ -197,6 +210,7 @@ export function computeCanonicalHouseholdRsvpStatus(hh: any): CanonicalRsvpStatu
 
   if (anyAttending) return 'confirmed';
   if (anyDeclined && !anyPending) return 'declined';
+  if (!anyNonSkipFound && hh?.rsvpStatus === 'declined') return 'declined';
   return 'pending';
 }
 

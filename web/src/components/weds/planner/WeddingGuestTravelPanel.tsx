@@ -11,7 +11,6 @@ import {
   MessageCircle,
   Plane,
   Save,
-  Sparkles,
   Train,
   X,
 } from 'lucide-react';
@@ -38,6 +37,7 @@ import {
   WEDDING_SLATE_INPUT_CLASS,
 } from './WeddingFormControls';
 import {
+  formatGuestSide,
   getWeddingStatusClass,
   type WeddingStatusTone,
 } from './WeddingStatusTheme';
@@ -237,7 +237,7 @@ function getTzParts(date: Date, timeZone: string) {
   };
 }
 
-function toDatetimeLocalInTz(iso: string | null | undefined, timeZone: string): string {
+export function toDatetimeLocalInTz(iso: string | null | undefined, timeZone: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -250,7 +250,7 @@ function toDatetimeLocalInTz(iso: string | null | undefined, timeZone: string): 
   }
 }
 
-function fromDatetimeLocalInTz(localStr: string, timeZone: string): string | null {
+export function fromDatetimeLocalInTz(localStr: string, timeZone: string): string | null {
   const trimmed = localStr.trim();
   if (!trimmed) return null;
   const m = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
@@ -268,6 +268,31 @@ function fromDatetimeLocalInTz(localStr: string, timeZone: string): string | nul
   return Number.isNaN(guess.getTime()) ? null : guess.toISOString();
 }
 
+export function getActiveAssignableVehicles(vehicles: any[]): any[] {
+  return (vehicles || []).filter((v) =>
+    ['scheduled', 'en_route'].includes(String(v?.status || 'scheduled').toLowerCase())
+  );
+}
+
+export function formatVehicleOptionLabel(
+  v: any,
+  hhMemberCountById?: Map<string, number>
+): string {
+  const label = v?.vehicleLabel || v?.batchLabel || 'Vehicle';
+  const defaultCap = String(v?.vehicleType || '').toLowerCase() === 'sedan' ? 4 : 6;
+  const cap = Number(v?.capacity || defaultCap);
+  const stops = Array.isArray(v?.memberStops) ? v.memberStops : [];
+  const usedPax = stops.reduce(
+    (sum: number, st: any) =>
+      sum + (Number(st?.paxCount) || hhMemberCountById?.get(String(st?.householdId)) || 1),
+    0
+  );
+  const diff = cap - usedPax;
+  if (diff > 0) return `${label} (${diff} ${pluralize(diff, 'seat')} left)`;
+  if (diff === 0) return `${label} (Full)`;
+  return `${label} (Over by ${Math.abs(diff)})`;
+}
+
 export interface WeddingGuestTravelPanelProps {
   rows: GuestTravelManifestRow[];
   pagedRows: GuestTravelManifestRow[];
@@ -276,6 +301,7 @@ export interface WeddingGuestTravelPanelProps {
   pageSize: number;
   venueTimezone: string;
   availableVehicles: any[];
+  hhMemberCountById?: Map<string, number>;
   selectedRowKeys: string[];
   selectedInspectKey: string | null;
   isInspectorOpen: boolean;
@@ -304,6 +330,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
   pageSize,
   venueTimezone,
   availableVehicles,
+  hhMemberCountById,
   selectedRowKeys,
   selectedInspectKey,
   isInspectorOpen,
@@ -324,6 +351,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
   totalUnfilteredCount,
 }) => {
   const dirLabel = direction === 'departure' ? 'Departure' : 'Arrival';
+  const assignableVehicles = getActiveAssignableVehicles(availableVehicles);
   const pageKeys = pagedRows.map((r) => r.rowKey);
   const allPageSelected =
     pageKeys.length > 0 && pageKeys.every((k) => selectedRowKeys.includes(k));
@@ -489,7 +517,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                           </p>
                         )}
                         <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          {row.side} · {row.partyCount} {pluralize(row.partyCount, 'guest')}
+                          {formatGuestSide(row.side)} · {row.partyCount} {pluralize(row.partyCount, 'guest')}
                           {row.guestOrigin ? ` · ${formatGuestTravelOriginLabel(row.guestOrigin)}` : ''}
                         </p>
 
@@ -589,8 +617,8 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                           </button>
                         ) : !isReadOnly &&
                           row.pickupBucket !== 'declined' &&
-                          availableVehicles.length > 0 ? (
-                          <div className="w-[152px] mx-auto">
+                          assignableVehicles.length > 0 ? (
+                          <div className="w-[164px] mx-auto">
                             <SalonSelect
                               aria-label={`Assign vehicle for ${row.householdName}`}
                               disabled={busy}
@@ -602,9 +630,9 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                               className="w-full h-8 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
                             >
                               <option value="">Assign vehicle...</option>
-                              {availableVehicles.map((v: any) => (
+                              {assignableVehicles.map((v: any) => (
                                 <option key={String(v._id)} value={String(v._id)}>
-                                  {v.vehicleLabel || v.batchLabel} ({v.capacity || 4} seats)
+                                  {formatVehicleOptionLabel(v, hhMemberCountById)}
                                 </option>
                               ))}
                             </SalonSelect>
@@ -699,9 +727,14 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                           {row.salutation ? `${row.salutation} ` : ''}
                           {row.householdName}
                         </h4>
+                        {row.isSplitMemberLeg && row.memberName && (
+                          <p className="text-[11px] font-medium text-teal-700 dark:text-teal-300">
+                            Traveller: {row.memberName}
+                          </p>
+                        )}
                         <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          {row.side} · {row.partyCount} {pluralize(row.partyCount, 'guest')}
-                          {row.isSplitMemberLeg && row.memberName ? ` · ${row.memberName}` : ''}
+                          {formatGuestSide(row.side)} · {row.partyCount} {pluralize(row.partyCount, 'guest')}
+                          {row.guestOrigin ? ` · ${formatGuestTravelOriginLabel(row.guestOrigin)}` : ''}
                         </p>
                       </div>
                     </div>
@@ -732,11 +765,17 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                     <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                       {row.hasTravelTiming
                         ? `${row.carrierCode || (row.mode || 'Confirmed').toUpperCase()}${
-                            row.terminalOrStation ? ` · ${row.terminalOrStation}` : ''
+                            row.terminalOrStation
+                              ? ` · ${row.terminalOrStation}`
+                              : row.originCity
+                              ? ` · From ${row.originCity}`
+                              : row.destinationCity
+                              ? ` · To ${row.destinationCity}`
+                              : ''
                           }`
                         : row.pickupBucket === 'declined'
                         ? readiness.subLabel
-                        : 'Send WhatsApp travel reminder or edit manually'}
+                        : 'Timing not shared yet'}
                     </p>
                   </div>
 
@@ -758,7 +797,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                       </button>
                     ) : !isReadOnly &&
                       row.pickupBucket !== 'declined' &&
-                      availableVehicles.length > 0 ? (
+                      assignableVehicles.length > 0 ? (
                       <SalonSelect
                         aria-label={`Assign vehicle for ${row.householdName}`}
                         disabled={busy}
@@ -770,9 +809,9 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                         className="w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                       >
                         <option value="">Assign vehicle...</option>
-                        {availableVehicles.map((v: any) => (
+                        {assignableVehicles.map((v: any) => (
                           <option key={String(v._id)} value={String(v._id)}>
-                            {v.vehicleLabel || v.batchLabel} ({v.capacity || 4} seats)
+                            {formatVehicleOptionLabel(v, hhMemberCountById)}
                           </option>
                         ))}
                       </SalonSelect>
@@ -782,7 +821,18 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
 
                 <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2 text-[11px]">
                   <span className="text-slate-500 dark:text-zinc-400 truncate">
-                    {row.primaryPhoneE164 || 'No phone on record'}
+                    {row.ticketAttachmentsCount > 0 || row.ocrPendingCount > 0 ? (
+                      <span className="inline-flex items-center gap-1">
+                        <FileText className="w-3 h-3 shrink-0" />
+                        <span>
+                          {row.ticketAttachmentsCount > 0
+                            ? `${row.ticketAttachmentsCount} ${pluralize(row.ticketAttachmentsCount, 'ticket')}`
+                            : 'OCR pending'}
+                        </span>
+                      </span>
+                    ) : (
+                      `${dirLabel} leg`
+                    )}
                   </span>
                   <div
                     className="inline-flex items-center gap-1.5 shrink-0"
@@ -824,6 +874,7 @@ export interface WeddingGuestTravelInspectorProps {
   row: GuestTravelManifestRow;
   venueTimezone: string;
   availableVehicles: any[];
+  hhMemberCountById?: Map<string, number>;
   isReadOnly?: boolean;
   onClose: () => void;
   onSaved: (noticeText: string) => Promise<void> | void;
@@ -837,6 +888,7 @@ export const WeddingGuestTravelInspector: React.FC<WeddingGuestTravelInspectorPr
   row,
   venueTimezone,
   availableVehicles,
+  hhMemberCountById,
   isReadOnly = false,
   onClose,
   onSaved,
@@ -970,7 +1022,7 @@ export const WeddingGuestTravelInspector: React.FC<WeddingGuestTravelInspectorPr
         <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
           <SalonInspectorKvRow
             label="Guests & Side"
-            value={`${row.partyCount} ${pluralize(row.partyCount, 'guest')} · ${row.side}`}
+            value={`${row.partyCount} ${pluralize(row.partyCount, 'guest')} · ${formatGuestSide(row.side)}`}
           />
           {row.primaryPhoneE164 && <SalonInspectorKvRow label="Primary Phone" value={row.primaryPhoneE164} />}
           {(row.ticketAttachmentsCount > 0 || row.ocrPendingCount > 0) && (
@@ -1019,31 +1071,39 @@ export const WeddingGuestTravelInspector: React.FC<WeddingGuestTravelInspectorPr
               No vehicle assigned for this leg yet.
             </p>
           )}
-          {!isReadOnly && row.pickupBucket !== 'declined' && availableVehicles.length > 0 && (
-            <SalonSelect
-              aria-label="Assign vehicle"
-              value={row.assignedBatchId ? String(row.assignedBatchId) : ''}
-              onChange={(e) => {
-                if (!e.target.value) return;
-                onQuickAssignVehicle(row.householdId, e.target.value, row.memberId);
-              }}
-              className="w-full h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
-            >
-              <option value="">{row.assignedBatchId ? 'Reassign to vehicle...' : 'Assign to vehicle...'}</option>
-              {availableVehicles.map((v: any) => (
-                <option key={String(v._id)} value={String(v._id)}>
-                  {v.vehicleLabel || v.batchLabel} ({v.capacity || 4} seats)
-                </option>
-              ))}
-            </SalonSelect>
-          )}
+          {!isReadOnly &&
+            row.pickupBucket !== 'declined' &&
+            (() => {
+              const assignableVehicles = getActiveAssignableVehicles(availableVehicles);
+              if (assignableVehicles.length === 0) return null;
+              return (
+                <SalonSelect
+                  aria-label="Assign vehicle"
+                  value={row.assignedBatchId ? String(row.assignedBatchId) : ''}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    onQuickAssignVehicle(row.householdId, e.target.value, row.memberId);
+                  }}
+                  className="w-full h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                >
+                  <option value="">
+                    {row.assignedBatchId ? 'Reassign to vehicle...' : 'Assign to vehicle...'}
+                  </option>
+                  {assignableVehicles.map((v: any) => (
+                    <option key={String(v._id)} value={String(v._id)}>
+                      {formatVehicleOptionLabel(v, hhMemberCountById)}
+                    </option>
+                  ))}
+                </SalonSelect>
+              );
+            })()}
         </div>
 
         {/* Manual Travel & Pickup Preference Editor */}
         <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+              <Plane className="w-3 h-3 text-teal-600 dark:text-teal-400" />
               <span>Pickup &amp; Travel Details</span>
             </span>
             <span className="text-[10.5px] text-slate-400 dark:text-zinc-500">{venueTimezone}</span>

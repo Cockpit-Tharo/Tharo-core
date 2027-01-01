@@ -26,6 +26,15 @@ export interface WeddingHeaderSegment {
   onSelect: () => void;
 }
 
+export interface WeddingHeaderSecondaryAction {
+  id?: string;
+  label: string;
+  count?: number;
+  isActive?: boolean;
+  tone?: 'amber' | 'teal';
+  onClick: () => void;
+}
+
 export interface WeddingHeaderSummaryWidgetProps {
   sectionKey: WeddingHeaderWidgetSectionKey;
   /** Header slot DOM container; when `null` waits for mount, when `undefined` renders inline */
@@ -36,13 +45,8 @@ export interface WeddingHeaderSummaryWidgetProps {
   isAllActive?: boolean;
   onResetFilter?: () => void;
   segments: WeddingHeaderSegment[];
-  secondaryAction?: {
-    label: string;
-    count?: number;
-    isActive?: boolean;
-    tone?: 'amber' | 'teal';
-    onClick: () => void;
-  };
+  secondaryAction?: WeddingHeaderSecondaryAction;
+  secondaryActions?: WeddingHeaderSecondaryAction[];
 }
 
 function getStorageKey(sectionKey: WeddingHeaderWidgetSectionKey): string {
@@ -59,6 +63,7 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
   onResetFilter,
   segments,
   secondaryAction,
+  secondaryActions,
 }) => {
   const [isVisible, setIsVisible] = useState<boolean>(true);
   const [hydrated, setHydrated] = useState<boolean>(false);
@@ -206,25 +211,39 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
                   </div>
                 )}
 
-                {secondaryAction && (
-                  <button
-                    type="button"
-                    onClick={secondaryAction.onClick}
-                    aria-pressed={secondaryAction.isActive}
-                    className={`h-6 px-2 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 tabular-nums whitespace-nowrap transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/50 ${
-                      secondaryAction.isActive
-                        ? 'bg-teal-600 text-white'
-                        : secondaryAction.tone === 'amber'
-                        ? 'bg-amber-500/14 text-amber-900 dark:text-amber-200 hover:bg-amber-500/22'
-                        : 'bg-teal-600/12 text-teal-800 dark:text-teal-200 hover:bg-teal-600/20'
-                    }`}
-                  >
-                    <span>{secondaryAction.label}</span>
-                    {typeof secondaryAction.count === 'number' && (
-                      <span className="font-bold">{secondaryAction.count}</span>
-                    )}
-                  </button>
-                )}
+                {(() => {
+                  const actions =
+                    secondaryActions && secondaryActions.length > 0
+                      ? secondaryActions
+                      : secondaryAction
+                      ? [secondaryAction]
+                      : [];
+                  if (actions.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {actions.map((act, idx) => (
+                        <button
+                          key={act.id || `${act.label}-${idx}`}
+                          type="button"
+                          onClick={act.onClick}
+                          aria-pressed={act.isActive}
+                          className={`h-6 px-2 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 tabular-nums whitespace-nowrap transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/50 ${
+                            act.isActive
+                              ? 'bg-teal-600 text-white'
+                              : act.tone === 'amber'
+                              ? 'bg-amber-500/14 text-amber-900 dark:text-amber-200 hover:bg-amber-500/22'
+                              : 'bg-teal-600/12 text-teal-800 dark:text-teal-200 hover:bg-teal-600/20'
+                          }`}
+                        >
+                          <span>{act.label}</span>
+                          {typeof act.count === 'number' && (
+                            <span className="font-bold">{act.count}</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Row 2: Proportional Clickable Segmented Bar */}
@@ -278,11 +297,7 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
                       }`}
                     >
                       <span
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${WEDDING_KPI_TONE_DOT[seg.tone]} ${
-                          seg.tone === 'rose' && seg.count > 0
-                            ? 'animate-pulse motion-reduce:animate-none'
-                            : ''
-                        }`}
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${WEDDING_KPI_TONE_DOT[seg.tone]}`}
                         aria-hidden="true"
                       />
                       <span>{seg.label}</span>

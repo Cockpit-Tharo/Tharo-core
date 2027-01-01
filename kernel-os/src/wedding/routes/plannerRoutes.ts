@@ -4449,7 +4449,33 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
             },
           }
         : {}),
-      ...(Array.isArray(req.body?.contingencies) ? { contingencies: req.body.contingencies } : {}),
+      ...(Array.isArray(req.body?.contingencies)
+        ? {
+            contingencies: req.body.contingencies
+              .filter((p: any) => p && String(p.label || '').trim())
+              .map((p: any, idx: number) => ({
+                planId: String(p.planId || `plan_${idx + 1}`).trim(),
+                label: String(p.label).trim(),
+                category: ([
+                  'weather',
+                  'heat',
+                  'curfew',
+                  'timing',
+                  'overflow',
+                  'comfort',
+                  'custom',
+                ].includes(p.category)
+                  ? p.category
+                  : 'custom') as any,
+                venueName: p.venueName ? String(p.venueName).trim() : undefined,
+                venueMapUrl: p.venueMapUrl ? String(p.venueMapUrl).trim() : undefined,
+                delayMinutes: Number(p.delayMinutes || 0),
+                guestNoticeTemplate: p.guestNoticeTemplate
+                  ? String(p.guestNoticeTemplate).trim()
+                  : undefined,
+              })),
+          }
+        : {}),
       themeTokens: skin,
     });
     if (Array.isArray((ceremony as any).mediaKeys) && (ceremony as any).mediaKeys.length > 0) {
@@ -4569,16 +4595,24 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
     if (req.body?.wayfindingNote !== undefined) {
       ceremony.wayfindingNote = String(req.body.wayfindingNote || '').trim().slice(0, 260) || undefined;
     }
-    if (req.body?.backupVenueName !== undefined)
-      ceremony.backupVenueName = String(req.body.backupVenueName).trim();
-    if (req.body?.venueMapUrl !== undefined)
-      ceremony.venueMapUrl = String(req.body.venueMapUrl).trim();
-    if (req.body?.dressCode !== undefined) ceremony.dressCode = String(req.body.dressCode).trim();
+    if (req.body?.backupVenueName !== undefined) {
+      const cleanBackup = String(req.body.backupVenueName || '').trim();
+      ceremony.backupVenueName = cleanBackup || undefined;
+      if (!cleanBackup && ceremony.usingBackupVenue) {
+        ceremony.usingBackupVenue = false;
+        ceremony.activeContingencyId = undefined;
+      }
+    }
+    if (req.body?.venueMapUrl !== undefined) {
+      ceremony.venueMapUrl = String(req.body.venueMapUrl || '').trim() || undefined;
+    }
+    if (req.body?.dressCode !== undefined) ceremony.dressCode = String(req.body.dressCode || '').trim();
     if (Array.isArray(req.body?.dressColorSwatches)) {
       ceremony.dressColorSwatches = normalizeDressColorSwatches(req.body.dressColorSwatches);
     }
-    if (req.body?.programNotes !== undefined)
-      ceremony.programNotes = String(req.body.programNotes).trim();
+    if (req.body?.programNotes !== undefined) {
+      ceremony.programNotes = String(req.body.programNotes || '').trim() || undefined;
+    }
     if (req.body?.poeticSubtitle !== undefined) {
       ceremony.poeticSubtitle = String(req.body.poeticSubtitle || '').trim().slice(0, 220) || undefined;
     }
@@ -7195,6 +7229,8 @@ const handleUpdatePickupBatch = async (req: Request, res: Response) => {
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
       batchId: String(req.params.batchId),
+      direction:
+        b.direction === 'arrival' || b.direction === 'departure' ? b.direction : undefined,
       batchLabel: b.batchLabel,
       vehicleType: b.vehicleType,
       vehicleLabel: b.vehicleLabel,

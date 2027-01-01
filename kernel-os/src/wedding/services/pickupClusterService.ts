@@ -258,6 +258,7 @@ export async function assignHouseholdsToTravelBatch(input: {
   agencyId: string;
   weddingId: string;
   batchId: string;
+  direction?: 'arrival' | 'departure';
   batchLabel?: string;
   vehicleType?: TravelVehicleType;
   vehicleLabel?: string;
@@ -289,6 +290,28 @@ export async function assignHouseholdsToTravelBatch(input: {
     throw err;
   }
 
+  const prevBatchDirection = batch.direction;
+  if (input.direction && (input.direction === 'arrival' || input.direction === 'departure')) {
+    batch.direction = input.direction;
+  }
+  const directionChanged = input.direction !== undefined && batch.direction !== prevBatchDirection;
+  if (directionChanged) {
+    // Clear leg batchId pointers in old direction and reset stops to match new direction cleanly
+    const stopHhIds = Array.from(
+      new Set((batch.memberStops || []).map((s) => s.householdId).filter(Boolean))
+    );
+    if (stopHhIds.length > 0) {
+      await Household.updateMany(
+        { _id: { $in: stopHhIds }, agencyId: input.agencyId, weddingId: input.weddingId },
+        { $set: { 'members.$[].travelLegs.$[leg].batchId': null } },
+        { arrayFilters: [{ 'leg.batchId': batch._id }] }
+      );
+      batch.memberStops = [];
+      if (!Array.isArray(input.addHouseholdIds) || input.addHouseholdIds.length === 0) {
+        input.addHouseholdIds = stopHhIds.map(String);
+      }
+    }
+  }
   if (input.batchLabel !== undefined && String(input.batchLabel).trim()) batch.batchLabel = String(input.batchLabel).trim();
   if (input.vehicleType && ['sedan', 'suv', 'tempo_traveller', 'bus', 'coach', 'other'].includes(input.vehicleType)) {
     batch.vehicleType = input.vehicleType;
@@ -467,9 +490,10 @@ export async function assignHouseholdsToTravelBatch(input: {
     (sum, s) => sum + Math.max(1, Number(s.paxCount || 1)),
     0
   );
+  const fallbackCap = batch.vehicleType === 'sedan' ? 4 : 6;
   const capacityWarning =
-    totalPax > (batch.capacity || 4)
-      ? `Assigned ${totalPax} passengers exceeds vehicle capacity (${batch.capacity || 4}).`
+    totalPax > (batch.capacity || fallbackCap)
+      ? `Assigned ${totalPax} passengers exceeds vehicle capacity (${batch.capacity || fallbackCap}).`
       : undefined;
 
   await emitWeddingDomainEvent({
@@ -809,11 +833,11 @@ export async function getUnifiedGuestTravelManifest(input: {
       if (rsvpStatus === 'confirmed' && hasTiming) {
         return { pickupBucket: 'confirmed', bucketReason: 'ready_to_assign' };
       }
-      if (rsvpStatus === 'pending') {
-        return { pickupBucket: 'pending', bucketReason: 'rsvp_pending' };
-      }
       if (needsPickup === 'yes') {
         return { pickupBucket: 'pending', bucketReason: 'flight_details_pending' };
+      }
+      if (rsvpStatus === 'pending') {
+        return { pickupBucket: 'pending', bucketReason: 'rsvp_pending' };
       }
       return { pickupBucket: 'pending', bucketReason: 'pickup_intent_pending' };
     };
@@ -998,10 +1022,17 @@ export async function updateHouseholdTravelByPlanner(input: {
           existingArr.arrivalTime = nextTime;
           existingArr.originCity = input.arrivalLeg.originCity?.trim() || undefined;
           existingArr.terminalOrStation = input.arrivalLeg.terminalOrStation?.trim() || undefined;
-          if (existingArr.batchId && nextTime) {
+          if (existingArr.batchId) {
+            const linkedBatch = await getTravelBatchModel()
+              .findOne({ _id: existingArr.batchId, agencyId: input.agencyId, weddingId: input.weddingId })
+              .select('windowStart')
+              .lean();
             await getTravelBatchModel().updateOne(
               { _id: existingArr.batchId, agencyId: input.agencyId, weddingId: input.weddingId },
-              { $set: { 'memberStops.$[s].arrivalTime': nextTime }, $inc: { version: 1 } },
+              {
+                $set: { 'memberStops.$[s].arrivalTime': nextTime || linkedBatch?.windowStart || null },
+                $inc: { version: 1 },
+              },
               { arrayFilters: [{ 's.householdId': hh._id }] }
             );
           }
@@ -1053,10 +1084,17 @@ export async function updateHouseholdTravelByPlanner(input: {
           existingDep.departureTime = nextTime;
           existingDep.destinationCity = input.departureLeg.destinationCity?.trim() || undefined;
           existingDep.terminalOrStation = input.departureLeg.terminalOrStation?.trim() || undefined;
-          if (existingDep.batchId && nextTime) {
+          if (existingDep.batchId) {
+            const linkedBatch = await getTravelBatchModel()
+              .findOne({ _id: existingDep.batchId, agencyId: input.agencyId, weddingId: input.weddingId })
+              .select('windowStart')
+              .lean();
             await getTravelBatchModel().updateOne(
               { _id: existingDep.batchId, agencyId: input.agencyId, weddingId: input.weddingId },
-              { $set: { 'memberStops.$[s].arrivalTime': nextTime }, $inc: { version: 1 } },
+              {
+                $set: { 'memberStops.$[s].arrivalTime': nextTime || linkedBatch?.windowStart || null },
+                $inc: { version: 1 },
+              },
               { arrayFilters: [{ 's.householdId': hh._id }] }
             );
           }

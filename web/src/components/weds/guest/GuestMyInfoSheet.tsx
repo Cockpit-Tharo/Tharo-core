@@ -14,8 +14,8 @@ import {
   MessageCircle,
   Phone,
   PlaneLanding,
+  ScanText,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -301,6 +301,7 @@ export function GuestMyInfoSheet({
     const allRsvpCerIds = visibleCeremonies
       .filter((c) => !c.rsvpOverrides?.skipRsvp)
       .map((c) => String(c._id));
+    const allRsvpCerSet = new Set(allRsvpCerIds);
     const nextDraft: Record<
       string,
       { status: 'attending' | 'pending' | 'declined'; mealTag: string; beverageChoice: string; ceremonyIds: string[] }
@@ -308,8 +309,15 @@ export function GuestMyInfoSheet({
     for (const m of members) {
       const mId = String(m._id);
       const rsvps = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
-      const hasExplicitDecline = rsvps.length > 0 && rsvps.every((r: any) => r.status === 'declined');
-      const hasExplicitAttending = rsvps.some((r: any) => r.status === 'attending' || r.status === 'confirmed');
+      const evalRsvps =
+        allRsvpCerSet.size > 0
+          ? rsvps.filter((r: any) => allRsvpCerSet.has(String(r.ceremonyId)))
+          : rsvps;
+      const hasExplicitDecline =
+        evalRsvps.length > 0 && evalRsvps.every((r: any) => r.status === 'declined');
+      const hasExplicitAttending = evalRsvps.some(
+        (r: any) => r.status === 'attending' || r.status === 'confirmed'
+      );
       const status: 'attending' | 'pending' | 'declined' =
         hasExplicitDecline || household?.rsvpStatus === 'declined'
           ? 'declined'
@@ -454,6 +462,8 @@ export function GuestMyInfoSheet({
             const maybeIds =
               draft.status === 'pending'
                 ? Array.from(new Set([...chosenCerIds, ...skipRsvpCeremonyIds]))
+                : draft.status === 'declined' && skipRsvpCeremonyIds.length > 0
+                ? skipRsvpCeremonyIds
                 : [];
             return {
               memberId: mId,
@@ -1794,7 +1804,7 @@ export function GuestMyInfoSheet({
             <div className="flex flex-wrap gap-2">
               {household?.earlyArrivalRequested ? (
                 <span className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)] text-xs font-semibold inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <Check className="w-3.5 h-3.5 shrink-0" />
                   <span>{t('msg_early_checkin_requested')}</span>
                 </span>
               ) : (
@@ -2145,7 +2155,7 @@ export function GuestMyInfoSheet({
                         className="rounded-xl bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)] p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
                       >
                         <div className="min-w-0 inline-flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <Check className="w-3.5 h-3.5 shrink-0" />
                           <span className="font-semibold truncate">
                             {t('label_ocr_auto_filled')}
                             {it.fileName ? ` · ${it.fileName}` : ''}
@@ -2171,7 +2181,7 @@ export function GuestMyInfoSheet({
                   onClick={() => void handleScanTicketForAutoFill(lastUploadedTicketKey)}
                   className="w-full min-h-[44px] rounded-full bg-[color:var(--wed-primary)]/12 border border-[color:var(--wed-primary)]/35 text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <ScanText className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {scanningTicketKey === lastUploadedTicketKey.storageKey
                       ? t('label_scanning_ticket')
@@ -2213,7 +2223,7 @@ export function GuestMyInfoSheet({
                               }
                               className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-primary)]/40 text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                             >
-                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <ScanText className="w-3.5 h-3.5 shrink-0" />
                               <span>
                                 {scanningTicketKey === String(att._id)
                                   ? t('label_scanning_ticket')

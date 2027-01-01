@@ -827,7 +827,12 @@ export async function previewCustomGroupDispatch(input: {
       .flatMap((m) => m.travelLegs || [])
       .find((l) => l.direction === 'arrival' && l.arrivalTime);
     const pickupTime = firstArrival?.arrivalTime
-      ? new Date(firstArrival.arrivalTime).toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      ? new Date(firstArrival.arrivalTime).toLocaleString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+          timeZone: (wedding as any)?.venueTimezone || 'Asia/Kolkata',
+        })
       : '';
 
     const invitedNames = Array.from(
@@ -1562,6 +1567,7 @@ export async function syncHouseholdPrepReminders(input: {
       hour: 'numeric',
       minute: '2-digit',
       hour12: true,
+      timeZone: (input.wedding as any)?.venueTimezone || 'Asia/Kolkata',
     });
     const basePortalLink = buildGuestPortalUrl(input.wedding as any, input.household.accessToken);
 
