@@ -1,0 +1,58 @@
+/* Scoped Wedding / Event Planner OS WhatsApp Doodle Canvas (zero network requests, Retina SVG tile) */
+
+.chatCanvasWeddingLight {
+  position: relative;
+  isolation: isolate;
+  background-color: #f4f1ea;
+}
+
+.chatCanvasWeddingLight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: url('/weds/wallpapers/wedding-chat-light.jpg?v=7');
+  background-size: 540px auto;
+  background-position: top left;
+  background-repeat: repeat;
+  opacity: 0.72;
+  mix-blend-mode: multiply;
+}
+
+.chatCanvasWeddingDark {
+  position: relative;
+  isolation: isolate;
+  background-color: #101114;
+}
+
+.chatCanvasWeddingDark::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: url('/weds/wallpapers/wedding-chat-dark.jpg?v=5');
+  background-size: 600px auto;
+  background-position: top left;
+  background-repeat: repeat;
+  opacity: 0.80;
+}
+
+@media (min-width: 768px) {
+  .chatCanvasWeddingLight::before {
+    background-size: 780px auto;
+  }
+
+  .chatCanvasWeddingDark::before {
+    background-size: 860px auto;
+  }
+}
+
+/* Strip any browser/theme green focus outline inside Wedding WhatsApp placeholders & inputs */
+:global(#wedding-os-workspace) :where(input:not([type="checkbox"]):not([type="radio"]), textarea):is(:focus, :focus-visible),
+:global(#wedding-chats-workspace) :where(input:not([type="checkbox"]):not([type="radio"]), textarea):is(:focus, :focus-visible),
+:global(#wedding-whatsapp-side-drawer) :where(input:not([type="checkbox"]):not([type="radio"]), textarea):is(:focus, :focus-visible) {
+  outline: none !important;
+  outline-offset: 0 !important;
+}

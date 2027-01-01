@@ -21,6 +21,7 @@ import {
   Loader2,
   Lock,
   MessageCircle,
+  MessageSquareText,
   PanelLeftClose,
   Pencil,
   Plus,
@@ -2381,6 +2382,7 @@ export function WeddingRoomsView({
                           {pagedRooms.map((r) => {
                             const rid = String(r._id);
                             const hh = r.assignedHouseholdId ? householdById.get(String(r.assignedHouseholdId)) : null;
+                            const roomGuestNote = String(hh?.sectionNotes?.rooms || '').trim();
                             const badge = getRoomStatusDisplay(r);
                             const isSelected = selectedRoomId === rid && drawerMode !== null;
                             const isSwapPicked = swapSelection.includes(rid);
@@ -2411,6 +2413,16 @@ export function WeddingRoomsView({
                                     {r.hamperStatus && r.hamperStatus !== 'not_needed' && (
                                       <span className={getWeddingStatusClass(getHamperStatusTone(r.hamperStatus))}>
                                         Hamper: {getHamperStatusLabel(r.hamperStatus)}
+                                      </span>
+                                    )}
+                                    {roomGuestNote && (
+                                      <span
+                                        data-tahoe-tooltip={roomGuestNote}
+                                        aria-label="Guest room and stay note"
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold"
+                                      >
+                                        <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
+                                        <span>Note</span>
                                       </span>
                                     )}
                                   </div>
@@ -2477,6 +2489,7 @@ export function WeddingRoomsView({
                     {pagedRooms.map((r) => {
                       const rid = String(r._id);
                       const hh = r.assignedHouseholdId ? householdById.get(String(r.assignedHouseholdId)) : null;
+                      const roomGuestNote = String(hh?.sectionNotes?.rooms || '').trim();
                       const badge = getRoomStatusDisplay(r);
                       const isSelected = selectedRoomId === rid && drawerMode !== null;
                       const isSwapPicked = swapSelection.includes(rid);
@@ -2508,7 +2521,19 @@ export function WeddingRoomsView({
                             </div>
                           </div>
                           <div className="mt-auto pt-2 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                            <span className="tabular-nums">{r.earlyArrivalReserved ? 'Early Check-In (Manual)' : `Cap ${r.capacity || 2}`}</span>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="tabular-nums truncate">{r.earlyArrivalReserved ? 'Early Check-In (Manual)' : `Cap ${r.capacity || 2}`}</span>
+                              {roomGuestNote && (
+                                <span
+                                  data-tahoe-tooltip={roomGuestNote}
+                                  aria-label="Guest room and stay note"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold shrink-0"
+                                >
+                                  <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
+                                  <span>Note</span>
+                                </span>
+                              )}
+                            </div>
                             <SalonViewActionButton
                               isSelected={isSelected}
                               label={`View Room ${r.roomNumber}`}
@@ -2640,6 +2665,20 @@ export function WeddingRoomsView({
                     {siblingRooms.length > 1 && (
                       <SalonInspectorKvRow label="All Family Rooms" value={siblingRooms.map((s) => s.roomNumber).join(', ')} tabular />
                     )}
+                    {(hh?.wheelchairNeeded || hh?.cribNeeded || hh?.customQuestionAnswers?.welcome_hamper) && (
+                      <SalonInspectorKvRow
+                        label="Care & Hamper"
+                        value={[
+                          hh?.wheelchairNeeded ? 'Wheelchair / Elder Care' : '',
+                          hh?.cribNeeded ? 'Baby Crib' : '',
+                          hh?.customQuestionAnswers?.welcome_hamper
+                            ? `Hamper: ${String(hh.customQuestionAnswers.welcome_hamper)}`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      />
+                    )}
                   </SalonInspectorOverviewCard>
 
                   {!isReadOnly && hh && (
@@ -2706,6 +2745,18 @@ export function WeddingRoomsView({
                           {selectedRoom.hamperUpdatedBy ? `· Updated by ${selectedRoom.hamperUpdatedBy}` : ''}
                         </p>
                       )}
+                    </div>
+                  )}
+
+                  {String(hh?.sectionNotes?.rooms || '').trim() && (
+                    <div className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                        <span>Guest Room &amp; Stay Note</span>
+                      </span>
+                      <p className="text-xs text-slate-800 dark:text-zinc-200 whitespace-pre-wrap break-words leading-relaxed">
+                        {String(hh.sectionNotes.rooms).trim()}
+                      </p>
                     </div>
                   )}
 

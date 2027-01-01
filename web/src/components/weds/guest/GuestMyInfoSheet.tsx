@@ -26,7 +26,10 @@ import { LocalePillSwitcher } from '../LocalePillSwitcher';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, buildWeddingPlannerHref } from '@/weds/lib/routing';
 import { purgeAllWeddingClientCaches } from '@/weds/lib/offlineVault';
-import { resolveFrontendRsvpFieldPolicy } from '@/weds/lib/rsvpFieldPolicy';
+import {
+  resolveFrontendRsvpFieldPolicy,
+  type FrontendGuestRsvpSectionKey,
+} from '@/weds/lib/rsvpFieldPolicy';
 import {
   buildHospitalityEntries,
   formatHour12,
@@ -141,7 +144,28 @@ export function GuestMyInfoSheet({
   const isLocal = isLocalGuestOrigin(household);
   const showRoomSection = policy.showStayNeeded || publishedRooms.length > 0;
   const showTravelSection = policy.showTravelArrival;
-  const showIdProofControls = !isLocal || policy.requireIdProofForOutstation;
+  const showIdProofControls = !isLocal && policy.requireIdProofForOutstation;
+  const orderedOuterKeys = useMemo(() => {
+    const stayTravelIdx = policy.guestSectionOrder.indexOf('stay_travel');
+    const rsvpMinIdx = Math.min(
+      ...(['ceremonies', 'meals', 'questions', 'extras', 'gift_helpdesk', 'general'] as const).map(
+        (k) => {
+          const i = policy.guestSectionOrder.indexOf(k);
+          return i === -1 ? 99 : i;
+        }
+      )
+    );
+    if (stayTravelIdx !== -1 && stayTravelIdx < rsvpMinIdx) {
+      return ['stay', 'travel', 'rsvp'] as const;
+    }
+    return ['rsvp', 'stay', 'travel'] as const;
+  }, [policy.guestSectionOrder]);
+  const isDeadlineLocked = Boolean(
+    policy.lockRsvpAfterDeadline &&
+      policy.rsvpDeadline &&
+      !Number.isNaN(new Date(policy.rsvpDeadline).getTime()) &&
+      Date.now() > new Date(policy.rsvpDeadline).getTime()
+  );
 
   const hasExplicitDietaryPolicy = Array.isArray(wedding?.rsvpConfig?.dietaryOptions);
   const mealTagOptions: string[] = useMemo(() => {
@@ -163,6 +187,27 @@ export function GuestMyInfoSheet({
     Record<string, { status: 'attending' | 'pending' | 'declined'; mealTag: string; beverageChoice: string; ceremonyIds: string[] }>
   >({});
   const [danceOptIn, setDanceOptIn] = useState(false);
+  const [sectionNotes, setSectionNotes] = useState<{
+    meals: string;
+    drinks: string;
+    rooms: string;
+    travel: string;
+    general: string;
+  }>(() => ({
+    meals: String(household?.sectionNotes?.meals ?? household?.importantNotes ?? ''),
+    drinks: String(household?.sectionNotes?.drinks ?? ''),
+    rooms: String(household?.sectionNotes?.rooms ?? ''),
+    travel: String(household?.sectionNotes?.travel ?? ''),
+    general: String(household?.sectionNotes?.general ?? ''),
+  }));
+  const [savingRoomNote, setSavingRoomNote] = useState(false);
+  const [songRequestText, setSongRequestText] = useState<string>(() =>
+    String(household?.songRequest || '')
+  );
+  const [wheelchairReq, setWheelchairReq] = useState<boolean>(() =>
+    Boolean(household?.wheelchairNeeded)
+  );
+  const [cribReq, setCribReq] = useState<boolean>(() => Boolean(household?.cribNeeded));
   const [savingRsvp, setSavingRsvp] = useState(false);
 
   // Request +1 extra seat inline state
@@ -231,6 +276,7 @@ export function GuestMyInfoSheet({
   const initialSnapshotRef = useRef<{
     draftJson: string;
     danceOptIn: boolean;
+    sectionNotesJson: string;
     arrivalMode: 'flight' | 'train' | 'bus' | 'road';
     arrivalCode: string;
     arrivalDateTime: string;
@@ -289,6 +335,14 @@ export function GuestMyInfoSheet({
     }
     setMemberDraft(nextDraft);
     setDanceOptIn(Boolean(household?.sangeetPerformanceOptIn));
+    const nextSectionNotes = {
+      meals: String(household?.sectionNotes?.meals ?? household?.importantNotes ?? ''),
+      drinks: String(household?.sectionNotes?.drinks ?? ''),
+      rooms: String(household?.sectionNotes?.rooms ?? ''),
+      travel: String(household?.sectionNotes?.travel ?? ''),
+      general: String(household?.sectionNotes?.general ?? ''),
+    };
+    setSectionNotes(nextSectionNotes);
 
     const currentTargetId = travelTargetMemberIdRef.current;
     const validTargetId =
@@ -315,6 +369,7 @@ export function GuestMyInfoSheet({
     initialSnapshotRef.current = {
       draftJson: JSON.stringify(nextDraft),
       danceOptIn: Boolean(household?.sangeetPerformanceOptIn),
+      sectionNotesJson: JSON.stringify(nextSectionNotes),
       arrivalMode: nextArrivalMode,
       arrivalCode: nextArrivalCode,
       arrivalDateTime: nextArrivalDateTime,
@@ -322,7 +377,7 @@ export function GuestMyInfoSheet({
       departureCode: nextDepartureCode,
       departureDateTime: nextDepartureDateTime,
     };
-  }, [open, members, household?.rsvpStatus, household?.sangeetPerformanceOptIn, mealTagOptions, venueTz]);
+  }, [open, members, household?.rsvpStatus, household?.sangeetPerformanceOptIn, household?.sectionNotes, household?.importantNotes, mealTagOptions, venueTz]);
 
   useEffect(() => {
     if (!open || !initialSection) return;
@@ -355,11 +410,34 @@ export function GuestMyInfoSheet({
       const anyPending = statuses.some((s) => s === 'pending');
       const mode: 'attending' | 'declined' = anyAttending || anyPending ? 'attending' : 'declined';
 
+      const rsvpNoteKeys = ['meals', 'drinks', 'general'] as const;
+      if (mode !== 'declined') {
+        for (const nk of rsvpNoteKeys) {
+          const cfg = policy.sectionNotes?.[nk];
+          if (cfg?.enabled && cfg.required && !sectionNotes[nk].trim()) {
+            setErrorMsg(`Please complete required note: ${cfg.label}`);
+            setSavingRsvp(false);
+            return;
+          }
+        }
+      }
+      const notesPayload: Record<string, string> = {};
+      for (const nk of ['meals', 'drinks', 'rooms', 'travel', 'general'] as const) {
+        if (policy.sectionNotes?.[nk]?.enabled) {
+          notesPayload[nk] = sectionNotes[nk].trim();
+        }
+      }
+
       await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/rsvp`, {
         method: 'POST',
         body: JSON.stringify({
           mode: anyAttending ? 'attending' : anyPending ? 'preserve' : 'declined',
           sangeetPerformanceOptIn: allowDanceOptIn ? danceOptIn : undefined,
+          ...(policy.sectionNotes?.meals?.enabled ? { importantNotes: sectionNotes.meals.trim() } : {}),
+          ...(Object.keys(notesPayload).length > 0 ? { sectionNotes: notesPayload } : {}),
+          ...(policy.songRequestEnabled ? { songRequest: songRequestText.trim() } : {}),
+          ...(policy.wheelchairToggleEnabled ? { wheelchairNeeded: wheelchairReq } : {}),
+          ...(policy.cribToggleEnabled ? { cribNeeded: cribReq } : {}),
           memberUpdates: members.map((m) => {
             const mId = String(m._id);
             const draft = memberDraft[mId] || {
@@ -517,9 +595,49 @@ export function GuestMyInfoSheet({
     }
   };
 
+  const handleSaveRoomNote = async () => {
+    const roomsCfg = policy.sectionNotes?.rooms;
+    if (!roomsCfg?.enabled) return;
+    if (roomsCfg.required && !sectionNotes.rooms.trim()) {
+      setErrorMsg(`Please complete required note: ${roomsCfg.label}`);
+      return;
+    }
+    setSavingRoomNote(true);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      const notesPayload: Record<string, string> = { rooms: sectionNotes.rooms.trim() };
+      for (const nk of ['meals', 'drinks', 'travel', 'general'] as const) {
+        if (policy.sectionNotes?.[nk]?.enabled && sectionNotes[nk].trim()) {
+          notesPayload[nk] = sectionNotes[nk].trim();
+        }
+      }
+      await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/rsvp`, {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'preserve',
+          sectionNotes: notesPayload,
+        }),
+      });
+      setNotice('Room & stay note saved for the hospitality desk.');
+      hasUnsavedChangesRef.current = false;
+      initialSnapshotRef.current = null;
+      await reload();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to save room note.');
+    } finally {
+      setSavingRoomNote(false);
+    }
+  };
+
   const handleSaveTravel = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!members.length) return;
+    const travelCfg = policy.sectionNotes?.travel;
+    if (travelCfg?.enabled && travelCfg.required && !sectionNotes.travel.trim()) {
+      setErrorMsg(`Please complete required note: ${travelCfg.label}`);
+      return;
+    }
     setSavingTravel(true);
     setNotice(null);
     setErrorMsg(null);
@@ -548,11 +666,21 @@ export function GuestMyInfoSheet({
           : String(members[0]._id);
       const shouldSetNeedsPickup =
         legs.length > 0 && (!household?.needsPickup || household.needsPickup === 'unknown');
+      const travelNotesPayload: Record<string, string> = {};
+      if (travelCfg?.enabled) {
+        travelNotesPayload.travel = sectionNotes.travel.trim();
+      }
+      for (const nk of ['meals', 'drinks', 'rooms', 'general'] as const) {
+        if (policy.sectionNotes?.[nk]?.enabled && sectionNotes[nk].trim()) {
+          travelNotesPayload[nk] = sectionNotes[nk].trim();
+        }
+      }
       await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/rsvp`, {
         method: 'POST',
         body: JSON.stringify({
           mode: 'preserve',
           ...(shouldSetNeedsPickup ? { needsPickup: 'yes' } : {}),
+          ...(Object.keys(travelNotesPayload).length > 0 ? { sectionNotes: travelNotesPayload } : {}),
           applyFirstTravelToAllMembers: applyTravelToAll,
           memberUpdates: [
             {
@@ -821,6 +949,7 @@ export function GuestMyInfoSheet({
     return (
       JSON.stringify(memberDraft) !== snap.draftJson ||
       danceOptIn !== snap.danceOptIn ||
+      JSON.stringify(sectionNotes) !== snap.sectionNotesJson ||
       arrivalMode !== snap.arrivalMode ||
       arrivalCode !== snap.arrivalCode ||
       arrivalDateTime !== snap.arrivalDateTime ||
@@ -837,6 +966,7 @@ export function GuestMyInfoSheet({
     plusOneName,
     memberDraft,
     danceOptIn,
+    sectionNotes,
     arrivalMode,
     arrivalCode,
     arrivalDateTime,
@@ -925,9 +1055,11 @@ export function GuestMyInfoSheet({
           </div>
         )}
 
-        {/* SECTION 1: Family, RSVP & ID Proof */}
-        <section
-          id="guest-info-section-rsvp"
+        {(() => {
+          const outerSections: Record<'rsvp' | 'stay' | 'travel', () => React.ReactNode> = {
+            rsvp: () => (
+              <section
+                id="guest-info-section-rsvp"
           className="rounded-[22px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 space-y-3.5"
         >
           <div className="flex items-center justify-between gap-2">
@@ -1252,30 +1384,191 @@ export function GuestMyInfoSheet({
             </button>
           )}
 
-          {allowDanceOptIn && !isReadOnlyPreview && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={danceOptIn}
-              onClick={() => setDanceOptIn((v) => !v)}
-              className="w-full rounded-2xl px-3.5 py-2.5 bg-[color:var(--wed-bg)]/80 border border-[color:var(--wed-accent)]/25 flex items-center justify-between gap-3 text-left cursor-pointer"
-            >
-              <span className="text-xs font-medium text-[color:var(--wed-ink)] leading-snug">
-                {t('msg_dance_opt_in')}
-              </span>
-              <span
-                className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 inline-flex items-center ${
-                  danceOptIn
-                    ? 'bg-[color:var(--wed-primary)] justify-end'
-                    : 'bg-[color:var(--wed-badge-neutral-bg)] justify-start'
-                }`}
-              >
-                <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
-              </span>
-            </button>
+          {(() => {
+            const innerRsvpBlocks: Record<FrontendGuestRsvpSectionKey, () => React.ReactNode> = {
+              ceremonies: () => null,
+              stay_travel: () => null,
+              questions: () => null,
+              meals: () => (
+                <>
+                  {policy.sectionNotes?.meals?.enabled && !isReadOnlyPreview && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                        {policy.sectionNotes.meals.label}
+                        {policy.sectionNotes.meals.required ? ' *' : ''}
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        required={Boolean(policy.sectionNotes.meals.required)}
+                        value={sectionNotes.meals}
+                        onChange={(e) =>
+                          setSectionNotes((prev) => ({ ...prev, meals: e.target.value }))
+                        }
+                        placeholder={policy.sectionNotes.meals.placeholder}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-base md:text-xs text-[color:var(--wed-ink)]"
+                      />
+                    </label>
+                  )}
+
+                  {policy.sectionNotes?.drinks?.enabled && !isReadOnlyPreview && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                        {policy.sectionNotes.drinks.label}
+                        {policy.sectionNotes.drinks.required ? ' *' : ''}
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        required={Boolean(policy.sectionNotes.drinks.required)}
+                        value={sectionNotes.drinks}
+                        onChange={(e) =>
+                          setSectionNotes((prev) => ({ ...prev, drinks: e.target.value }))
+                        }
+                        placeholder={policy.sectionNotes.drinks.placeholder}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-base md:text-xs text-[color:var(--wed-ink)]"
+                      />
+                    </label>
+                  )}
+                </>
+              ),
+              extras: () => (
+                <>
+                  {allowDanceOptIn && !isReadOnlyPreview && (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={danceOptIn}
+                      onClick={() => setDanceOptIn((v) => !v)}
+                      className="w-full rounded-2xl px-3.5 py-2.5 bg-[color:var(--wed-bg)]/80 border border-[color:var(--wed-accent)]/25 flex items-center justify-between gap-3 text-left cursor-pointer"
+                    >
+                      <span className="text-xs font-medium text-[color:var(--wed-ink)] leading-snug">
+                        {t('msg_dance_opt_in')}
+                      </span>
+                      <span
+                        className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 inline-flex items-center ${
+                          danceOptIn
+                            ? 'bg-[color:var(--wed-primary)] justify-end'
+                            : 'bg-[color:var(--wed-badge-neutral-bg)] justify-start'
+                        }`}
+                      >
+                        <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
+                      </span>
+                    </button>
+                  )}
+
+                  {(policy.wheelchairToggleEnabled || policy.cribToggleEnabled) && !isReadOnlyPreview && (
+                    <div className="flex flex-wrap gap-2">
+                      {policy.wheelchairToggleEnabled && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={wheelchairReq}
+                          onClick={() => setWheelchairReq((v) => !v)}
+                          className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
+                            wheelchairReq
+                              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                              : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                          }`}
+                        >
+                          Wheelchair Needed
+                        </button>
+                      )}
+                      {policy.cribToggleEnabled && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={cribReq}
+                          onClick={() => setCribReq((v) => !v)}
+                          className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
+                            cribReq
+                              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                              : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                          }`}
+                        >
+                          Baby Crib Needed
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {policy.songRequestEnabled && !isReadOnlyPreview && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                        DJ Song Request (Optional)
+                      </span>
+                      <input
+                        type="text"
+                        value={songRequestText}
+                        onChange={(e) => setSongRequestText(e.target.value)}
+                        placeholder="Track or artist"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-base md:text-xs text-[color:var(--wed-ink)]"
+                      />
+                    </label>
+                  )}
+                </>
+              ),
+              general: () =>
+                policy.sectionNotes?.general?.enabled && !isReadOnlyPreview ? (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                      {policy.sectionNotes.general.label}
+                      {policy.sectionNotes.general.required ? ' *' : ''}
+                    </span>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      required={Boolean(policy.sectionNotes.general.required)}
+                      value={sectionNotes.general}
+                      onChange={(e) =>
+                        setSectionNotes((prev) => ({ ...prev, general: e.target.value }))
+                      }
+                      placeholder={policy.sectionNotes.general.placeholder}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-base md:text-xs text-[color:var(--wed-ink)]"
+                    />
+                  </label>
+                ) : null,
+              gift_helpdesk: () =>
+                policy.giftPolicy !== 'none' ? (
+                  <div className="rounded-2xl bg-[color:var(--wed-bg)]/80 border border-[color:var(--wed-accent)]/20 px-3.5 py-2.5 text-xs text-[color:var(--wed-ink)] space-y-1">
+                    <p className="font-semibold">
+                      {policy.giftPolicy === 'blessings_only'
+                        ? 'Your blessings are the greatest gift'
+                        : policy.giftPolicy === 'no_boxed_gifts'
+                        ? 'No boxed gifts, please'
+                        : policy.giftPolicy === 'registry'
+                        ? policy.giftPolicyNote || 'Gift Registry'
+                        : policy.giftPolicyNote || 'Gift Policy'}
+                    </p>
+                    {policy.giftPolicy !== 'custom' && policy.giftPolicy !== 'registry' && policy.giftPolicyNote && (
+                      <p className="text-[color:var(--wed-muted-ink)]">{policy.giftPolicyNote}</p>
+                    )}
+                    {policy.giftPolicy === 'registry' && policy.giftRegistryUrl && (
+                      <a
+                        href={policy.giftRegistryUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block font-semibold text-[color:var(--wed-primary)] underline"
+                      >
+                        Open Registry Link
+                      </a>
+                    )}
+                  </div>
+                ) : null,
+            };
+
+            return policy.guestSectionOrder.map((sectionKey) => (
+              <React.Fragment key={sectionKey}>{innerRsvpBlocks[sectionKey]()}</React.Fragment>
+            ));
+          })()}
+
+          {isDeadlineLocked && (
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+              RSVP edits are locked after the deadline. Please reach out to the wedding helpdesk for changes.
+            </div>
           )}
 
-          {!isReadOnlyPreview && members.length > 0 && (
+          {!isReadOnlyPreview && members.length > 0 && !isDeadlineLocked && (
             <button
               type="button"
               disabled={savingRsvp}
@@ -1444,11 +1737,11 @@ export function GuestMyInfoSheet({
             </div>
           )}
         </section>
-
-        {/* SECTION 2: My Room & Stay (Outstation/NRI or Room-Assigned Only) */}
-        {showRoomSection && (
-          <section
-            id="guest-info-section-stay"
+            ),
+            stay: () =>
+              showRoomSection ? (
+                <section
+                  id="guest-info-section-stay"
             className="rounded-[22px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 space-y-3.5"
           >
             <div className="flex items-center gap-2">
@@ -1480,6 +1773,11 @@ export function GuestMyInfoSheet({
                     {t('label_checkout_colon')}: {checkOutDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckOutHour ?? 11, wedding?.rsvpConfig?.hotelCheckOutMinute ?? 0)})
                   </span>
                 </div>
+                {policy.hotelCheckoutNote && (
+                  <p className="text-[11px] text-[color:var(--wed-muted-ink)] pt-0.5">
+                    {policy.hotelCheckoutNote}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 p-3.5 space-y-1.5">
@@ -1523,13 +1821,42 @@ export function GuestMyInfoSheet({
                 </a>
               )}
             </div>
-          </section>
-        )}
 
-        {/* SECTION 3: My Travel & Pickup (Outstation/NRI Only) */}
-        {showTravelSection && (
-          <section
-            id="guest-info-section-travel"
+            {policy.sectionNotes?.rooms?.enabled && !isReadOnlyPreview && (
+              <div className="pt-2 border-t border-[color:var(--wed-accent)]/15 space-y-2">
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                    {policy.sectionNotes.rooms.label}
+                    {policy.sectionNotes.rooms.required ? ' *' : ''}
+                  </span>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    required={Boolean(policy.sectionNotes.rooms.required)}
+                    value={sectionNotes.rooms}
+                    onChange={(e) =>
+                      setSectionNotes((prev) => ({ ...prev, rooms: e.target.value }))
+                    }
+                    placeholder={policy.sectionNotes.rooms.placeholder}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-base md:text-xs text-[color:var(--wed-ink)]"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={savingRoomNote}
+                  onClick={() => void handleSaveRoomNote()}
+                  className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-primary)] cursor-pointer disabled:opacity-50"
+                >
+                  {savingRoomNote ? t('label_saving') : 'Save Room Note'}
+                </button>
+              </div>
+            )}
+          </section>
+              ) : null,
+            travel: () =>
+              showTravelSection ? (
+                <section
+                  id="guest-info-section-travel"
             className="rounded-[22px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 space-y-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1766,6 +2093,26 @@ export function GuestMyInfoSheet({
                 </label>
               )}
 
+              {policy.sectionNotes?.travel?.enabled && !isReadOnlyPreview && (
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                    {policy.sectionNotes.travel.label}
+                    {policy.sectionNotes.travel.required ? ' *' : ''}
+                  </span>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    required={Boolean(policy.sectionNotes.travel.required)}
+                    value={sectionNotes.travel}
+                    onChange={(e) =>
+                      setSectionNotes((prev) => ({ ...prev, travel: e.target.value }))
+                    }
+                    placeholder={policy.sectionNotes.travel.placeholder}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-base md:text-xs text-[color:var(--wed-ink)]"
+                  />
+                </label>
+              )}
+
               {!isReadOnlyPreview && (
                 <button
                   type="submit"
@@ -1982,7 +2329,13 @@ export function GuestMyInfoSheet({
               )}
             </div>
           </section>
-        )}
+              ) : null,
+          };
+
+          return orderedOuterKeys.map((sectionKey) => (
+            <React.Fragment key={sectionKey}>{outerSections[sectionKey]()}</React.Fragment>
+          ));
+        })()}
 
         {/* Quiet Session / Role Controls */}
         <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[color:var(--wed-accent)]/20">

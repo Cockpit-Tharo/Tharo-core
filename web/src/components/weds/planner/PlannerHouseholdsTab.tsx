@@ -3325,10 +3325,71 @@ export function PlannerHouseholdsTab({
                       }
                       label="Mute Automated WhatsApp Reminders (Do Not Disturb)"
                     />
-                    {(selectedHousehold.songRequest ||
-                      selectedHousehold.sangeetPerformanceOptIn ||
-                      selectedHousehold.declineBlessingNote) && (
+                    {(() => {
+                      const sNotes = selectedHousehold.sectionNotes || {};
+                      const mealsNote = String(sNotes.meals || selectedHousehold.importantNotes || '').trim();
+                      const drinksNote = String(sNotes.drinks || '').trim();
+                      const roomsNote = String(sNotes.rooms || '').trim();
+                      const travelNote = String(sNotes.travel || '').trim();
+                      const generalNote = String(sNotes.general || '').trim();
+                      const hasAnyNote = Boolean(
+                        mealsNote ||
+                          drinksNote ||
+                          roomsNote ||
+                          travelNote ||
+                          generalNote ||
+                          selectedHousehold.songRequest ||
+                          selectedHousehold.sangeetPerformanceOptIn ||
+                          selectedHousehold.declineBlessingNote ||
+                          selectedHousehold.wheelchairNeeded ||
+                          selectedHousehold.cribNeeded ||
+                          (selectedHousehold.customQuestionAnswers &&
+                            Object.keys(selectedHousehold.customQuestionAnswers).length > 0)
+                      );
+                      if (!hasAnyNote) return null;
+                      return (
                       <div className="rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 p-2.5 space-y-1 text-[11px]">
+                        {mealsNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">Meals &amp; Allergies:</span>{' '}
+                            {mealsNote}
+                          </p>
+                        )}
+                        {drinksNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">Drinks &amp; Bar:</span>{' '}
+                            {drinksNote}
+                          </p>
+                        )}
+                        {roomsNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">Room &amp; Stay:</span>{' '}
+                            {roomsNote}
+                          </p>
+                        )}
+                        {travelNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">Travel &amp; Pickup:</span>{' '}
+                            {travelNote}
+                          </p>
+                        )}
+                        {generalNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">General RSVP Note:</span>{' '}
+                            {generalNote}
+                          </p>
+                        )}
+                        {(selectedHousehold.wheelchairNeeded || selectedHousehold.cribNeeded) && (
+                          <p className="text-slate-700 dark:text-zinc-200">
+                            <span className="font-semibold">Care Needs:</span>{' '}
+                            {[
+                              selectedHousehold.wheelchairNeeded ? 'Wheelchair / Elder Care' : '',
+                              selectedHousehold.cribNeeded ? 'Baby Crib / High Chair' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
                         {selectedHousehold.songRequest && (
                           <p className="text-slate-700 dark:text-zinc-200">
                             <span className="font-semibold">Sangeet Song Request:</span>{' '}
@@ -3347,8 +3408,30 @@ export function PlannerHouseholdsTab({
                             {selectedHousehold.declineBlessingNote}
                           </p>
                         )}
+                        {selectedHousehold.customQuestionAnswers &&
+                          Object.entries(selectedHousehold.customQuestionAnswers)
+                            .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+                            .map(([k, v]) => {
+                              const qLabel =
+                                (Array.isArray(wedding?.rsvpConfig?.questions)
+                                  ? wedding.rsvpConfig.questions.find((q: any) => q.key === k)?.label
+                                  : undefined) || k.replace(/_/g, ' ');
+                              const displayVal = Array.isArray(v)
+                                ? v.join(', ')
+                                : typeof v === 'boolean'
+                                ? v
+                                  ? 'Yes'
+                                  : 'No'
+                                : String(v);
+                              return (
+                                <p key={k} className="text-slate-700 dark:text-zinc-200">
+                                  <span className="font-semibold">{qLabel}:</span> {displayVal}
+                                </p>
+                              );
+                            })}
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
 
                   {/* Guest Geography Tier & Early/Late Stay Flags */}
@@ -4042,7 +4125,7 @@ export function PlannerHouseholdsTab({
                                       className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline"
                                     >
                                       <ShieldCheck className="w-3 h-3" />
-                                      {m.idNumber
+                                      {wedding?.maskSensitiveIds === false && m.idNumber
                                         ? `${
                                             m.idDocumentType === 'pan'
                                               ? 'PAN'

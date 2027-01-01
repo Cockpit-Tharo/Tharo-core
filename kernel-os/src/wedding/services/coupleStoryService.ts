@@ -743,6 +743,7 @@ export function sanitizeHospQuestionsInput(rawList: any[]): IHospQuestionConfig[
           ).slice(0, 20)
         : undefined;
       const helperText = q?.helperText ? String(q.helperText).trim().slice(0, 200) : undefined;
+      const groupHeading = q?.groupHeading ? String(q.groupHeading).trim().slice(0, 80) : undefined;
       return {
         key,
         label,
@@ -756,6 +757,7 @@ export function sanitizeHospQuestionsInput(rawList: any[]): IHospQuestionConfig[
         sortOrder: Number.isFinite(Number(q?.sortOrder)) ? Number(q.sortOrder) : idx + 1,
         ...(ceremonyIds && ceremonyIds.length > 0 ? { ceremonyIds } : {}),
         ...(helperText ? { helperText } : {}),
+        ...(groupHeading ? { groupHeading } : {}),
       } as IHospQuestionConfig;
     })
     .filter((x): x is IHospQuestionConfig => x !== null);

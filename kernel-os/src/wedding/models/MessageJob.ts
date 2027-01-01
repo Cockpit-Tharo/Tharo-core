@@ -47,6 +47,8 @@ export interface IMessageJob extends Document {
   ceremonyId?: Types.ObjectId;
   templateCategory: 'service_24h' | 'utility_template' | 'wa_me_fallback';
   templateName?: string;
+  templateLanguage?: string;
+  clientMessageId?: string;
   resolvedBody: string;
   templateVariables: string[];
   portalLink?: string;
@@ -63,8 +65,12 @@ export interface IMessageJob extends Document {
   quotedText?: string;
   quotedSender?: string;
   plannerReaction?: string;
+  guestReaction?: string;
   deliveryStatus?: 'sent' | 'delivered' | 'read' | 'failed' | 'simulated';
   sentAt?: Date;
+  deliveredAt?: Date;
+  readAt?: Date;
+  hiddenInCrm?: boolean;
   isDemoSimulated: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -115,6 +121,8 @@ const MessageJobSchema = new Schema<IMessageJob>(
       default: 'utility_template',
     },
     templateName: { type: String },
+    templateLanguage: { type: String, trim: true, default: 'en' },
+    clientMessageId: { type: String, trim: true, index: true, sparse: true },
     resolvedBody: { type: String, required: true },
     templateVariables: { type: [String], default: [] },
     portalLink: { type: String },
@@ -136,8 +144,12 @@ const MessageJobSchema = new Schema<IMessageJob>(
     quotedText: { type: String, trim: true },
     quotedSender: { type: String, trim: true },
     plannerReaction: { type: String, trim: true, default: '' },
+    guestReaction: { type: String, trim: true, default: '' },
     deliveryStatus: { type: String, enum: ['sent', 'delivered', 'read', 'failed', 'simulated'] },
     sentAt: { type: Date },
+    deliveredAt: { type: Date },
+    readAt: { type: Date },
+    hiddenInCrm: { type: Boolean, default: false },
     isDemoSimulated: { type: Boolean, default: false },
   },
   { timestamps: true }

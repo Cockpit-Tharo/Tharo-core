@@ -1,7 +1,7 @@
 'use client';
 
-import React from 'react';
-import { ScrollText, Users } from 'lucide-react';
+import React, { useState } from 'react';
+import { ChevronDown, ScrollText, Users } from 'lucide-react';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 import { getWeddingParentSides } from '../shared/consumerHelpers';
 
@@ -42,6 +42,10 @@ export interface RoyalHaveliEtiquetteDraft {
 
 interface PlannerRoyalHaveliEtiquettePanelProps {
   id?: string;
+  sectionDragHandle?: React.ReactNode;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  dragWrapperProps?: React.HTMLAttributes<HTMLElement>;
   value: RoyalHaveliEtiquetteDraft;
   onChange: (next: RoyalHaveliEtiquetteDraft) => void;
   showStoryNarrativeFields?: boolean;
@@ -102,9 +106,9 @@ export function hydrateRoyalHaveliEtiquetteDraft(wedding?: {
       Array.isArray(saved.sideContacts) && saved.sideContacts.length > 0
         ? saved.sideContacts
         : [
-            { side: 'bride', name: 'Rohan Singhania', role: 'Bride Family Host', phone: '+91 98201 10001' },
-            { side: 'groom', name: 'Vikram Malhotra', role: 'Groom Family Host', phone: '+91 98201 10002' },
-          ],
+          { side: 'bride', name: 'Rohan Singhania', role: 'Bride Family Host', phone: '+91 98201 10001' },
+          { side: 'groom', name: 'Vikram Malhotra', role: 'Groom Family Host', phone: '+91 98201 10002' },
+        ],
     closingHierarchy: saved.closingHierarchy || {
       invitees: [`The ${p1} & ${p2} Families`],
       bestWishes: ['Elders, Relatives & Dear Friends'],
@@ -118,11 +122,25 @@ export function hydrateRoyalHaveliEtiquetteDraft(wedding?: {
 
 export function PlannerRoyalHaveliEtiquettePanel({
   id,
+  sectionDragHandle,
+  collapsed,
+  onToggleCollapsed,
+  dragWrapperProps,
   value,
   onChange,
   showStoryNarrativeFields = true,
   highlightClassName = '',
 }: PlannerRoyalHaveliEtiquettePanelProps) {
+  const [internalCollapsed, setInternalCollapsed] = useState(false);
+  const isControlled = collapsed !== undefined && onToggleCollapsed !== undefined;
+  const isCollapsed = isControlled ? collapsed : internalCollapsed;
+  const handleToggle = () => {
+    if (isControlled) {
+      onToggleCollapsed();
+    } else {
+      setInternalCollapsed((v) => !v);
+    }
+  };
   const lineage = value.familyLineage || { enabled: false };
   const closing = value.closingHierarchy || {};
   const contacts = value.sideContacts || [];
@@ -143,18 +161,46 @@ export function PlannerRoyalHaveliEtiquettePanel({
   return (
     <section
       id={id}
-      className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightClassName}`}
+      {...dragWrapperProps}
+      className={`salon-tahoe-grid-card rounded-2xl p-4 ${isCollapsed ? '' : 'space-y-3'} transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${highlightClassName} ${dragWrapperProps?.className || ''}`}
     >
-      <div className="space-y-0.5">
-        <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-          <ScrollText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-          <span>Royal Heritage Etiquette, Lineage &amp; Closing Cards</span>
-        </h4>
-        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-          Customize sacred invocation lines, Ganesha emblem, 3-generation lineage, split side contacts, and formal closing blessing card.
-        </p>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2 min-w-0 flex-1">
+          {sectionDragHandle ? <div className="pt-0.5 shrink-0">{sectionDragHandle}</div> : null}
+          <div className="space-y-0.5 min-w-0">
+            <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+              <ScrollText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>Royal Heritage Etiquette, Lineage &amp; Closing Cards</span>
+            </h4>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              Customize sacred invocation lines, Ganesha emblem, 3-generation lineage, split side contacts, and formal closing blessing card.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          data-no-preview-jump="true"
+          aria-expanded={!isCollapsed}
+          aria-label={isCollapsed ? 'Expand Royal Heritage Etiquette' : 'Collapse Royal Heritage Etiquette'}
+          data-tahoe-tooltip={isCollapsed ? 'Expand section' : 'Collapse section'}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggle();
+          }}
+          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer transition-colors motion-reduce:transition-none shrink-0"
+        >
+          <ChevronDown
+            className={`w-4 h-4 transition-transform duration-150 motion-reduce:transition-none ${
+              isCollapsed ? '' : 'rotate-180'
+            }`}
+            strokeWidth={1.75}
+          />
+        </button>
       </div>
 
+      {!isCollapsed && (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1 sm:col-span-2">
           <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
@@ -457,6 +503,8 @@ export function PlannerRoyalHaveliEtiquettePanel({
           />
         </label>
       </div>
+      </>
+      )}
     </section>
   );
 }

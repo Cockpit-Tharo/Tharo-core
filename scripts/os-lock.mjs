@@ -25,6 +25,17 @@ if (!fs.existsSync(MANIFEST_PATH)) {
 
 const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
 const ZONES = manifest.zones || {};
+const DEFAULT_ZONE_PRIORITY = {
+  frozen_rules: 100,
+  web_theme: 90,
+  wedding: 60,
+  salon_shell: 55,
+  salon: 50,
+  clinic: 50,
+  real_estate: 50,
+  shared_platform: 10,
+};
+const ZONE_PRIORITY = { ...DEFAULT_ZONE_PRIORITY, ...(manifest.zonePriority || {}) };
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.next', 'dist', 'build']);
 const VALID_ACTIVE_OS = new Set(['wedding', 'salon', 'clinic', 'real_estate']);
 
@@ -76,18 +87,42 @@ function globToRegex(pattern) {
   return new RegExp(regexStr);
 }
 
+const COMPILED_ZONES = Object.entries(ZONES).map(([zone, patterns]) => ({
+  zone,
+  priority: Number(ZONE_PRIORITY[zone] ?? 20),
+  matchers: patterns.map(globToRegex),
+}));
+
+/**
+ * Resolves a file path to its single highest-priority owning zone so overlapping
+ * globs (e.g. `core/pipo/wedding/**` vs `core/**`, `weds/themes/**` vs `weds/**`)
+ * always map deterministically without leaking lock exemptions across zones.
+ */
+function resolvePrimaryZone(relPath) {
+  let winner = null;
+  let bestPriority = -Infinity;
+  for (const entry of COMPILED_ZONES) {
+    if (!entry.matchers.some((rx) => rx.test(relPath))) continue;
+    if (entry.priority > bestPriority) {
+      bestPriority = entry.priority;
+      winner = entry.zone;
+    }
+  }
+  return winner;
+}
+
 function collectZoneFiles() {
   const allFiles = [];
   walkDir(REPO_ROOT, allFiles);
-  const relFiles = allFiles.map((abs) => ({
-    abs,
-    rel: path.relative(REPO_ROOT, abs).replace(/\\/g, '/'),
-  }));
 
   const byZone = {};
-  for (const [zone, patterns] of Object.entries(ZONES)) {
-    const matchers = patterns.map(globToRegex);
-    byZone[zone] = relFiles.filter((f) => matchers.some((rx) => rx.test(f.rel))).map((f) => f.abs);
+  for (const zone of Object.keys(ZONES)) {
+    byZone[zone] = [];
+  }
+  for (const abs of allFiles) {
+    const rel = path.relative(REPO_ROOT, abs).replace(/\\/g, '/');
+    const owner = resolvePrimaryZone(rel);
+    if (owner) byZone[owner].push(abs);
   }
   return byZone;
 }
@@ -115,7 +150,7 @@ if (command === 'status') {
       if ((mode & 0o200) === 0) ro += 1;
       else rw += 1;
     }
-    console.log(`${BOLD}${zone.padEnd(14)}${RESET} total=${files.length}  read-only=${ro}  writable=${rw}`);
+    console.log(`${BOLD}${zone.padEnd(16)}${RESET} total=${files.length}  read-only=${ro}  writable=${rw}`);
   }
   process.exit(0);
 }
@@ -175,6 +210,6 @@ for (const f of writableFiles) {
 }
 
 console.log(`${GREEN}${BOLD}✓ OS Kernel Read-Only Lock Active for ACTIVE_OS=${rawTarget}:${RESET}`);
-console.log(`  Locked (read-only a-w): ${lockedCount} file(s) across protected zones + frozen_rules`);
+console.log(`  Locked (read-only a-w): ${lockedCount} file(s) across protected zones, web_theme, shared_platform & frozen_rules`);
 console.log(`  Writable (${rawTarget}): ${writableFiles.size} file(s)${unlockedCount ? ` (${unlockedCount} restored u+w)` : ''}`);
 console.log(`${YELLOW}Note:${RESET} Run 'npm run os:unlock' before 'git pull', 'git checkout', or authorized multi-zone edits.`);

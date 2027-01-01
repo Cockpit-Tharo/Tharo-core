@@ -1,9 +1,24 @@
-import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
+import type { GuestRsvpSectionKey, PlannerRsvpCanvasKey } from '../models/Wedding';
+import {
+  resolveEffectiveRsvpConfigForWedding,
+  resolveGuestSectionOrder,
+  resolvePlannerCanvasOrder,
+  resolveSectionNotes,
+  type ResolvedSectionNote,
+  type SectionNoteKeyType,
+} from '../data/rsvpSuggestionRegistry';
 import { findWeddingFunctionGroupById, readHouseholdFunctionGroupId } from './functionGroups';
 
 export interface RsvpFieldPolicy {
   rsvpDeadline: string | null;
+  lockRsvpAfterDeadline: boolean;
+  askMeals: boolean;
+  mealQuestionLabel: string;
+  askFoodAllergies: boolean;
+  sectionNotes: Record<SectionNoteKeyType, ResolvedSectionNote>;
   allowMaybeRsvp: boolean;
+  collectDeclineBlessings: boolean;
+  livestreamUrl: string;
   dietaryOptions: Array<{
     key: string;
     label: string;
@@ -28,6 +43,13 @@ export interface RsvpFieldPolicy {
   showTravelArrival: boolean;
   allowTicketUploadInRsvp: boolean;
   requireIdProofForOutstation: boolean;
+  maskSensitiveIds: boolean;
+  hidePrivateVenuesUntilRsvp: boolean;
+  hotelCheckInHour: number;
+  hotelCheckInMinute: number;
+  hotelCheckOutHour: number;
+  hotelCheckOutMinute: number;
+  hotelCheckoutNote: string;
   questions: Array<{
     key: string;
     label: string;
@@ -38,9 +60,13 @@ export interface RsvpFieldPolicy {
     pageGroup: 'attendance' | 'dietary' | 'travel_stay';
     ceremonyIds?: string[];
     helperText?: string;
+    groupHeading?: string;
   }>;
-  giftPolicy: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
+  giftPolicy: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'registry' | 'custom';
   giftPolicyNote: string;
+  giftRegistryUrl: string;
+  plannerCanvasOrder: PlannerRsvpCanvasKey[];
+  guestSectionOrder: GuestRsvpSectionKey[];
 }
 
 /**
@@ -75,9 +101,38 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
   const requireIdProofForOutstation =
     Boolean(effective.requireIdProofForOutstation) && !isLocalHousehold;
 
+  const askMeals = effective.askMeals !== false;
+  const rawSectionNotes = resolveSectionNotes(effective);
+  const sectionNotes: Record<SectionNoteKeyType, ResolvedSectionNote> = {
+    meals: {
+      ...rawSectionNotes.meals,
+      enabled: rawSectionNotes.meals.enabled && askMeals,
+    },
+    drinks: {
+      ...rawSectionNotes.drinks,
+      enabled: rawSectionNotes.drinks.enabled && Boolean(effective.beverageConfig?.enabled),
+    },
+    rooms: {
+      ...rawSectionNotes.rooms,
+      enabled: rawSectionNotes.rooms.enabled && showStayNeeded,
+    },
+    travel: {
+      ...rawSectionNotes.travel,
+      enabled: rawSectionNotes.travel.enabled && showPickupNeed,
+    },
+    general: { ...rawSectionNotes.general },
+  };
+
   return {
     rsvpDeadline: effective.rsvpDeadline ? new Date(effective.rsvpDeadline).toISOString() : null,
+    lockRsvpAfterDeadline: Boolean(effective.lockRsvpAfterDeadline),
+    askMeals,
+    mealQuestionLabel: String(effective.mealQuestionLabel || 'Meal & Dietary Preference'),
+    askFoodAllergies: sectionNotes.meals.enabled,
+    sectionNotes,
     allowMaybeRsvp: effective.allowMaybeRsvp !== false,
+    collectDeclineBlessings: effective.collectDeclineBlessings !== false,
+    livestreamUrl: String(effective.livestreamUrl || ''),
     dietaryOptions: (effective.dietaryOptions || [])
       .filter((d: any) => d && d.enabled !== false)
       .sort((a: any, b: any) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
@@ -111,6 +166,21 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
     showTravelArrival,
     allowTicketUploadInRsvp,
     requireIdProofForOutstation,
+    maskSensitiveIds: wedding?.maskSensitiveIds !== false,
+    hidePrivateVenuesUntilRsvp: Boolean(effective.hidePrivateVenuesUntilRsvp),
+    hotelCheckInHour: Number.isFinite(Number(effective.hotelCheckInHour))
+      ? Number(effective.hotelCheckInHour)
+      : 14,
+    hotelCheckInMinute: Number.isFinite(Number(effective.hotelCheckInMinute))
+      ? Number(effective.hotelCheckInMinute)
+      : 0,
+    hotelCheckOutHour: Number.isFinite(Number(effective.hotelCheckOutHour))
+      ? Number(effective.hotelCheckOutHour)
+      : 11,
+    hotelCheckOutMinute: Number.isFinite(Number(effective.hotelCheckOutMinute))
+      ? Number(effective.hotelCheckOutMinute)
+      : 0,
+    hotelCheckoutNote: String(effective.hotelCheckoutNote || ''),
     questions: (effective.questions || [])
       .filter((q: any) => q && q.enabled !== false)
       .sort((a: any, b: any) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
@@ -124,8 +194,12 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
         pageGroup: q.pageGroup || 'attendance',
         ...(Array.isArray(q.ceremonyIds) ? { ceremonyIds: q.ceremonyIds.map(String) } : {}),
         ...(q.helperText ? { helperText: String(q.helperText) } : {}),
+        ...(q.groupHeading ? { groupHeading: String(q.groupHeading) } : {}),
       })),
     giftPolicy: (effective.giftPolicy || 'none') as RsvpFieldPolicy['giftPolicy'],
     giftPolicyNote: String(effective.giftPolicyNote || ''),
+    giftRegistryUrl: String(effective.giftRegistryUrl || ''),
+    plannerCanvasOrder: resolvePlannerCanvasOrder(effective.plannerCanvasOrder),
+    guestSectionOrder: resolveGuestSectionOrder(effective.guestSectionOrder),
   };
 }

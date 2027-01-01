@@ -4,10 +4,10 @@ import React, { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
 
 export const WEDDING_SLATE_INPUT_CLASS =
-  'w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] px-3 text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition';
+  'w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] px-3 text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 outline-none focus:outline-none focus-visible:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition';
 
 export const WEDDING_SLATE_TEXTAREA_CLASS =
-  'w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] p-2.5 text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition';
+  'w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] p-2.5 text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 outline-none focus:outline-none focus-visible:outline-none focus:border-slate-400 dark:focus:border-slate-500 transition';
 
 export function pluralize(count: number, singular: string, plural?: string): string {
   return count === 1 ? singular : plural || `${singular}s`;

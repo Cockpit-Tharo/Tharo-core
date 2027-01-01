@@ -1,6 +1,9 @@
 import axios from 'axios';
 import { Router, Request, Response } from 'express';
-import { getWeddingMetaGraphBaseUrl } from '../adapters/messaging/MetaWhatsAppWeddingAdapter';
+import {
+  fetchWeddingChatMediaFromMeta,
+  getWeddingMetaGraphBaseUrl,
+} from '../adapters/messaging/MetaWhatsAppWeddingAdapter';
 import { getStorageAdapter } from '../adapters';
 import {
   assertValidWeddingStorageKey,
@@ -21,6 +24,7 @@ import {
   signWeddingUserJwt,
   WeddingUserJwtPayload,
 } from '../middleware/weddingAuth';
+import { weddingChatAiDraftLimiter } from '../middleware/weddingRateLimits';
 import { decryptSecret, encryptSecret } from '../../core/security/secretCrypto';
 import {
   assertWeddingPhoneNumberIdAvailable,
@@ -150,23 +154,31 @@ import {
   updateTravelBatchStatus,
 } from '../services/pickupClusterService';
 import {
+  cancelScheduledWeddingMessage,
   computeCoexHeartbeat,
+  createWeddingChatSnippet,
+  deleteWeddingChatSnippet,
   deleteWeddingTemplate,
   dispatchDueWeddingMessageJobs,
   fetchWeddingPortfolioMessagingLimit,
+  forwardWeddingChatMessage,
   getCurrentUtcMonthKey,
   getMultiWeddingChatsOverview,
   getWeddingCampaignDetail,
   getWeddingChatTimeline,
   getWeddingReminderSummary,
+  listScheduledWeddingMessages,
   listWeddingCampaigns,
+  listWeddingChatSnippets,
   listWeddingTemplates,
   markWeddingHouseholdRepliesRead,
+  markWeddingHouseholdUnread,
   parsePortfolioTierNumericLimit,
   previewCustomGroupDispatch,
   previewOrDispatchPickupWaba,
   queueCustomGroupDispatch,
   queueWeddingInviteCampaign,
+  removeWeddingChatItem,
   resolveEffectiveWabaForWedding,
   resolveGroupHouseholds,
   sendWeddingChatReaction,
@@ -177,6 +189,10 @@ import {
   updateWeddingChatMeta,
   upsertWeddingTemplate,
 } from '../services/messagingOrchestrator';
+import {
+  generateWeddingChatAiDraft,
+  WeddingChatAiDraftMode,
+} from '../services/weddingChatAiDraftService';
 import { invalidateWeddingPhoneCache } from '../services/inboundReplyService';
 import {
   applyInboundReplyToOfficialRsvp,
@@ -260,7 +276,11 @@ import {
   CEREMONY_TEMPLATES_BY_COMMUNITY,
   CONTINGENCY_SUGGESTION_PRESETS,
   resolveEffectiveRsvpConfigForWedding,
+  resolveGuestSectionOrder,
+  resolvePlannerCanvasOrder,
+  resolveSectionNotes,
   RSVP_SUGGESTION_PRESETS,
+  SECTION_NOTE_KEYS,
 } from '../data/rsvpSuggestionRegistry';
 import {
   findWeddingFunctionGroupById,
@@ -1955,7 +1975,42 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
           };
         })
       );
-      const starterGroups = buildStarterFunctionGroupsFromCeremonies(insertedCeremonies as any[]);
+      const rawAgencyGroups = Array.isArray(agencyDocForDefaults?.catalogs?.defaultFunctionGroups) &&
+        agencyDocForDefaults.catalogs.defaultFunctionGroups.length > 0
+          ? agencyDocForDefaults.catalogs.defaultFunctionGroups
+          : Array.isArray(agencyDocForDefaults?.catalogs?.defaultInviteTiers)
+            ? agencyDocForDefaults.catalogs.defaultInviteTiers
+            : [];
+      const insertedCerIds = (insertedCeremonies as any[]).map((c) => c._id);
+      const starterGroups =
+        rawAgencyGroups.length > 0
+          ? rawAgencyGroups.slice(0, 12).map((g: any, idx: number) => {
+              const scopeRaw = String(g?.defaultInviteScope || 'sahparivar');
+              const defaultInviteScope = ['individual', 'couple', 'sahparivar', 'named_only'].includes(scopeRaw)
+                ? scopeRaw
+                : 'sahparivar';
+              const rawCap = Number(g?.defaultSeatCap ?? (defaultInviteScope === 'individual' ? 1 : defaultInviteScope === 'couple' ? 2 : 6));
+              return {
+                groupId: String(g?.groupId || g?.tierId || `fg_${idx + 1}`).trim(),
+                label: String(g?.label || `Group ${idx + 1}`).trim().slice(0, 80),
+                ...(g?.description ? { description: String(g.description).trim().slice(0, 200) } : {}),
+                ceremonyIds: insertedCerIds,
+                defaultInviteScope,
+                defaultSeatCap:
+                  defaultInviteScope === 'individual'
+                    ? 1
+                    : defaultInviteScope === 'couple'
+                      ? 2
+                      : Math.max(1, Math.min(30, Number.isFinite(rawCap) ? Math.floor(rawCap) : 6)),
+                questionVisibility: {
+                  showStayNeeded: g?.questionVisibility?.showStayNeeded !== false,
+                  showTravelArrival: g?.questionVisibility?.showTravelArrival !== false,
+                  showAccessibility: g?.questionVisibility?.showAccessibility !== false,
+                },
+                sortOrder: idx + 1,
+              };
+            })
+          : buildStarterFunctionGroupsFromCeremonies(insertedCeremonies as any[]);
       await getWeddingModelDef().updateOne({ _id: wedding._id }, { $set: { functionGroups: starterGroups } });
     }
 
@@ -2043,6 +2098,98 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
 /**
  * Update Wedding Details, Dates, Status & Lead Partner Assignment (`PATCH /weddings/:weddingId`).
  */
+const HOST_SUPPORT_PHONE_RE = /^\+?[0-9\s\-()]{7,20}$/;
+
+/**
+ * Applies Host Portal configuration fields (`hostPermissions`, isolation/OTP/privacy toggles,
+ * and `hostSupportDirectory`) onto a scoped Wedding document. Shared by `PATCH /weddings/:weddingId`
+ * and `PATCH /weddings/:weddingId/host-portal/publish`.
+ */
+function applyHostPortalConfigPatch(
+  wedding: any,
+  body: Record<string, any> = {},
+  opts: { strictDirectoryPhone?: boolean } = {}
+) {
+  const {
+    hostPermissions,
+    hostSideIsolation,
+    hostSideIsolationEnabled,
+    hostPortalEnabled,
+    hostOtpRequired,
+    hidePendingGuestNames,
+    hostSupportDirectory,
+  } = body;
+
+  if (hostPermissions && typeof hostPermissions === 'object') {
+    const currentPerms: Record<string, any> = {
+      ...DEFAULT_HOST_PERMISSIONS,
+      ...(wedding.hostPermissions || {}),
+    };
+    for (const key of Object.keys(DEFAULT_HOST_PERMISSIONS)) {
+      if (hostPermissions[key] !== undefined) {
+        currentPerms[key] = Boolean(hostPermissions[key]);
+      }
+    }
+    wedding.hostPermissions = currentPerms as any;
+    wedding.markModified('hostPermissions');
+  }
+
+  if (hostSideIsolation !== undefined || hostSideIsolationEnabled !== undefined) {
+    const nextIso = Boolean(
+      hostSideIsolationEnabled !== undefined ? hostSideIsolationEnabled : hostSideIsolation
+    );
+    wedding.hostSideIsolation = nextIso;
+    wedding.hostSideIsolationEnabled = nextIso;
+  }
+
+  if (hostPortalEnabled !== undefined) {
+    wedding.hostPortalEnabled = Boolean(hostPortalEnabled);
+  }
+  if (hostOtpRequired !== undefined) {
+    wedding.hostOtpRequired = Boolean(hostOtpRequired);
+  }
+  if (hidePendingGuestNames !== undefined) {
+    wedding.hidePendingGuestNames = Boolean(hidePendingGuestNames);
+  }
+
+  if (Array.isArray(hostSupportDirectory)) {
+    const cleanedDirectory: any[] = [];
+    for (let idx = 0; idx < Math.min(20, hostSupportDirectory.length); idx += 1) {
+      const entry = hostSupportDirectory[idx];
+      const name = String(entry?.name || '').trim().slice(0, 80);
+      const phoneE164 = String(entry?.phoneE164 || '').trim().slice(0, 24);
+      if (opts.strictDirectoryPhone) {
+        if (!name && !phoneE164) continue;
+        if (!name) {
+          const err: any = new Error('Please enter a contact name for every support directory row.');
+          err.status = 400;
+          throw err;
+        }
+        if (!HOST_SUPPORT_PHONE_RE.test(phoneE164)) {
+          const err: any = new Error(
+            `Enter a valid phone number for ${name} (e.g. +91 98200 11223).`
+          );
+          err.status = 400;
+          throw err;
+        }
+      } else if (!name) {
+        continue;
+      }
+      cleanedDirectory.push({
+        id: String(entry?.id || `dir-${idx + 1}`).trim().slice(0, 64),
+        name,
+        responsibilityTag: String(entry?.responsibilityTag || 'Support').trim().slice(0, 80),
+        ...(entry?.propertyScope
+          ? { propertyScope: String(entry.propertyScope).trim().slice(0, 80) }
+          : {}),
+        phoneE164,
+      });
+    }
+    wedding.hostSupportDirectory = cleanedDirectory;
+    wedding.markModified('hostSupportDirectory');
+  }
+}
+
 router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
@@ -2183,18 +2330,15 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       wedding.themeConfirmedByHost = Boolean(themeConfirmedByHost);
       wedding.themeConfirmedAt = wedding.themeConfirmedByHost ? new Date() : undefined;
     }
-    if (hostPermissions && typeof hostPermissions === 'object') {
-      const currentPerms: Record<string, any> = {
-        ...DEFAULT_HOST_PERMISSIONS,
-        ...(wedding.hostPermissions || {}),
-      };
-      for (const key of Object.keys(DEFAULT_HOST_PERMISSIONS)) {
-        if (hostPermissions[key] !== undefined) {
-          currentPerms[key] = Boolean(hostPermissions[key]);
-        }
-      }
-      wedding.hostPermissions = currentPerms as any;
-    }
+    applyHostPortalConfigPatch(wedding, {
+      hostPermissions,
+      hostSideIsolation,
+      hostSideIsolationEnabled,
+      hostPortalEnabled,
+      hostOtpRequired,
+      hidePendingGuestNames,
+      hostSupportDirectory,
+    });
     if (startDate) {
       const d = new Date(startDate);
       if (!Number.isNaN(d.getTime())) wedding.startDate = d;
@@ -2246,37 +2390,6 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     }
     if (setupChecklistDismissed !== undefined) {
       wedding.setupChecklistDismissed = Boolean(setupChecklistDismissed);
-    }
-    if (hostSideIsolation !== undefined || hostSideIsolationEnabled !== undefined) {
-      const nextIso = Boolean(
-        hostSideIsolationEnabled !== undefined ? hostSideIsolationEnabled : hostSideIsolation
-      );
-      wedding.hostSideIsolation = nextIso;
-      wedding.hostSideIsolationEnabled = nextIso;
-    }
-    if (hostPortalEnabled !== undefined) {
-      wedding.hostPortalEnabled = Boolean(hostPortalEnabled);
-    }
-    if (hostOtpRequired !== undefined) {
-      wedding.hostOtpRequired = Boolean(hostOtpRequired);
-    }
-    if (hidePendingGuestNames !== undefined) {
-      wedding.hidePendingGuestNames = Boolean(hidePendingGuestNames);
-    }
-    if (Array.isArray(hostSupportDirectory)) {
-      wedding.hostSupportDirectory = hostSupportDirectory
-        .slice(0, 20)
-        .map((entry: any, idx: number) => ({
-          id: String(entry?.id || `dir-${idx + 1}`).trim().slice(0, 64),
-          name: String(entry?.name || '').trim().slice(0, 80),
-          responsibilityTag: String(entry?.responsibilityTag || 'Support').trim().slice(0, 80),
-          ...(entry?.propertyScope
-            ? { propertyScope: String(entry.propertyScope).trim().slice(0, 80) }
-            : {}),
-          phoneE164: String(entry?.phoneE164 || '').trim().slice(0, 24),
-        }))
-        .filter((e: any) => Boolean(e.name));
-      wedding.markModified('hostSupportDirectory');
     }
     if (idRetentionDays !== undefined && Number.isFinite(Number(idRetentionDays))) {
       wedding.idRetentionDays = Math.max(1, Math.min(90, Math.round(Number(idRetentionDays))));
@@ -3447,6 +3560,37 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       wedding.enabledLocales = req.body.enabledLocales.map((l: any) => String(l).trim()).filter(Boolean);
     }
 
+    if (req.body?.sectionNotes && typeof req.body.sectionNotes === 'object') {
+      const currentRsvp: any =
+        wedding.rsvpConfig && typeof wedding.rsvpConfig === 'object'
+          ? { ...(wedding.rsvpConfig as any) }
+          : buildDefaultRsvpConfig(wedding.tonePackKey);
+      const resolvedCurrent = resolveSectionNotes(currentRsvp);
+      const incomingNotes = req.body.sectionNotes as Record<string, any>;
+      for (const key of SECTION_NOTE_KEYS) {
+        const patch = incomingNotes[key];
+        if (!patch || typeof patch !== 'object') continue;
+        const prev = resolvedCurrent[key];
+        resolvedCurrent[key] = {
+          // Ownership rule: `enabled` is controlled in RSVP & Rules; Design & Preview customizes copy & required flag.
+          enabled: prev.enabled,
+          label:
+            typeof patch.label === 'string' && patch.label.trim()
+              ? patch.label.trim().slice(0, 80)
+              : prev.label,
+          placeholder:
+            typeof patch.placeholder === 'string'
+              ? patch.placeholder.trim().slice(0, 160)
+              : prev.placeholder,
+          required: patch.required !== undefined ? Boolean(patch.required) : prev.required,
+        };
+      }
+      currentRsvp.sectionNotes = resolvedCurrent;
+      currentRsvp.askFoodAllergies = resolvedCurrent.meals.enabled;
+      wedding.rsvpConfig = currentRsvp;
+      wedding.markModified('rsvpConfig');
+    }
+
     if (wedding.hostDesignRequest) {
       if (req.body?.declineHostRequest === true) {
         wedding.hostDesignRequest.status = 'declined';
@@ -3493,6 +3637,62 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
         ...signedArtwork,
         royalHaveliMedia: signedRoyalHaveliMedia,
       },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Planner Host Portal Publisher (`PATCH /api/wedding/planner/weddings/:weddingId/host-portal/publish`):
+ * Atomically saves portal access toggles, 21 view-only host visibility permissions, and the
+ * validated Host Support Directory, stamps `hostPortalPublishedAt`, clears slug cache, logs
+ * host-visible activity, and pushes `host.permissions_updated` over SSE to live Family Hosts.
+ */
+router.patch('/weddings/:weddingId/host-portal/publish', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    applyHostPortalConfigPatch(wedding, req.body || {}, { strictDirectoryPhone: true });
+    wedding.hostPortalPublishedAt = new Date();
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
+
+    const effectivePerms = {
+      ...DEFAULT_HOST_PERMISSIONS,
+      ...(wedding.hostPermissions || {}),
+    };
+    const portalActive = wedding.hostPortalEnabled !== false;
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'host.permissions_updated',
+      audience: 'all',
+      data: {
+        action: 'host_portal_published',
+        hostPortalEnabled: portalActive,
+        hostOtpRequired: wedding.hostOtpRequired !== false,
+        hostSideIsolation: Boolean(wedding.hostSideIsolationEnabled ?? wedding.hostSideIsolation),
+        hidePendingGuestNames: Boolean(wedding.hidePendingGuestNames),
+        hostPortalPublishedAt: wedding.hostPortalPublishedAt,
+      },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name || 'Planner',
+        summary: portalActive
+          ? 'Published Host Portal settings, visibility rules, and support directory live'
+          : 'Saved and published Host Portal settings (portal paused for family sign-ins)',
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    });
+
+    return res.json({
+      wedding,
+      hostPortalPublishedAt: wedding.hostPortalPublishedAt,
+      hostPermissions: effectivePerms,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -5053,16 +5253,188 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
         .map((d) => String(d.label || '').trim())
         .filter(Boolean);
 
+      const validateHttpUrl = (raw: unknown, fieldLabel: string): string | undefined => {
+        if (raw === undefined || raw === null) return undefined;
+        const trimmed = String(raw).trim().slice(0, 500);
+        if (!trimmed) return '';
+        let parsed: URL;
+        try {
+          parsed = new URL(trimmed);
+        } catch {
+          const err: any = new Error(`${fieldLabel} must be a valid http:// or https:// URL.`);
+          err.status = 400;
+          throw err;
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          const err: any = new Error(`${fieldLabel} must start with http:// or https://.`);
+          err.status = 400;
+          throw err;
+        }
+        return parsed.toString();
+      };
+
+      let parsedDeadline: Date | null = current.rsvpDeadline ?? null;
+      if (nextCfg.rsvpDeadline !== undefined) {
+        if (nextCfg.rsvpDeadline === null || nextCfg.rsvpDeadline === '') {
+          parsedDeadline = null;
+        } else {
+          const dt = new Date(nextCfg.rsvpDeadline);
+          if (Number.isNaN(dt.getTime())) {
+            return res.status(400).json({ error: 'Invalid RSVP deadline date.' });
+          }
+          parsedDeadline = dt;
+        }
+      }
+
+      const validGiftPolicies = new Set(['none', 'blessings_only', 'no_boxed_gifts', 'registry', 'custom']);
+      let nextGiftPolicy = current.giftPolicy || 'none';
+      if (nextCfg.giftPolicy !== undefined) {
+        const gp = String(nextCfg.giftPolicy || 'none').trim();
+        if (!validGiftPolicies.has(gp)) {
+          return res.status(400).json({ error: 'Invalid gift policy value.' });
+        }
+        nextGiftPolicy = gp as any;
+      }
+
+      const nextLivestreamUrl =
+        nextCfg.livestreamUrl !== undefined
+          ? validateHttpUrl(nextCfg.livestreamUrl, 'Livestream URL') ?? ''
+          : (current.livestreamUrl || '');
+      const nextGiftRegistryUrl =
+        nextCfg.giftRegistryUrl !== undefined
+          ? validateHttpUrl(nextCfg.giftRegistryUrl, 'Gift Registry URL') ?? ''
+          : (current.giftRegistryUrl || '');
+
+      const nextQuestions = Array.isArray(nextCfg.questions)
+        ? sanitizeHospQuestionsInput(nextCfg.questions)
+        : current.questions;
+      const hasQuestionKey = (key: string) =>
+        Array.isArray(nextQuestions) && nextQuestions.some((q) => q.key === key);
+      const isQuestionKeyEnabled = (key: string) =>
+        Array.isArray(nextQuestions) && nextQuestions.some((q) => q.key === key && q.enabled !== false);
+
+      const syncedSongRequest =
+        nextCfg.songRequestEnabled !== undefined
+          ? Boolean(nextCfg.songRequestEnabled)
+          : hasQuestionKey('song_request')
+            ? isQuestionKeyEnabled('song_request')
+            : Boolean(current.songRequestEnabled);
+      const syncedWheelchair =
+        nextCfg.wheelchairToggleEnabled !== undefined
+          ? Boolean(nextCfg.wheelchairToggleEnabled)
+          : hasQuestionKey('wheelchair_assist')
+            ? isQuestionKeyEnabled('wheelchair_assist')
+            : current.wheelchairToggleEnabled !== false;
+      const syncedCrib =
+        nextCfg.cribToggleEnabled !== undefined
+          ? Boolean(nextCfg.cribToggleEnabled)
+          : hasQuestionKey('baby_crib') || hasQuestionKey('high_chair')
+            ? isQuestionKeyEnabled('baby_crib') || isQuestionKeyEnabled('high_chair')
+            : Boolean(current.cribToggleEnabled);
+      const syncedDance =
+        nextCfg.allowDanceOptIn !== undefined
+          ? Boolean(nextCfg.allowDanceOptIn)
+          : hasQuestionKey('sangeet_dance')
+            ? isQuestionKeyEnabled('sangeet_dance')
+            : Boolean(current.allowDanceOptIn);
+
+      // Explicit allowlist coercion — zero raw unvalidated spread into Mixed `rsvpConfig`.
       wedding.rsvpConfig = {
-        ...current,
-        ...nextCfg,
-        rsvpDeadline: nextCfg.rsvpDeadline ? new Date(nextCfg.rsvpDeadline) : null,
+        presetSource:
+          nextCfg.presetSource !== undefined
+            ? String(nextCfg.presetSource || '').trim().slice(0, 64) || undefined
+            : current.presetSource,
+        rsvpDeadline: parsedDeadline,
+        lockRsvpAfterDeadline:
+          nextCfg.lockRsvpAfterDeadline !== undefined
+            ? Boolean(nextCfg.lockRsvpAfterDeadline)
+            : Boolean(current.lockRsvpAfterDeadline),
+        askMeals:
+          nextCfg.askMeals !== undefined ? Boolean(nextCfg.askMeals) : current.askMeals !== false,
+        mealQuestionLabel:
+          nextCfg.mealQuestionLabel !== undefined
+            ? normalizeMenuLabel(nextCfg.mealQuestionLabel, 'Meal & Dietary Preference')
+            : current.mealQuestionLabel || 'Meal & Dietary Preference',
+        askFoodAllergies: (() => {
+          const resolvedNotes = resolveSectionNotes(current);
+          if (nextCfg.sectionNotes?.meals?.enabled !== undefined) {
+            return Boolean(nextCfg.sectionNotes.meals.enabled);
+          }
+          if (nextCfg.askFoodAllergies !== undefined) {
+            return Boolean(nextCfg.askFoodAllergies);
+          }
+          return resolvedNotes.meals.enabled;
+        })(),
+        sectionNotes: (() => {
+          const resolvedNotes = resolveSectionNotes(current);
+          const incomingNotes =
+            nextCfg.sectionNotes && typeof nextCfg.sectionNotes === 'object'
+              ? (nextCfg.sectionNotes as Record<string, any>)
+              : {};
+          for (const key of SECTION_NOTE_KEYS) {
+            const patch = incomingNotes[key];
+            if (patch && typeof patch === 'object') {
+              const prev = resolvedNotes[key];
+              resolvedNotes[key] = {
+                enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : prev.enabled,
+                label:
+                  typeof patch.label === 'string' && patch.label.trim()
+                    ? patch.label.trim().slice(0, 80)
+                    : prev.label,
+                placeholder:
+                  typeof patch.placeholder === 'string'
+                    ? patch.placeholder.trim().slice(0, 160)
+                    : prev.placeholder,
+                required: patch.required !== undefined ? Boolean(patch.required) : prev.required,
+              };
+            }
+          }
+          if (
+            nextCfg.sectionNotes?.meals?.enabled === undefined &&
+            nextCfg.askFoodAllergies !== undefined
+          ) {
+            resolvedNotes.meals.enabled = Boolean(nextCfg.askFoodAllergies);
+          }
+          return resolvedNotes;
+        })(),
+        plannerCanvasOrder: resolvePlannerCanvasOrder(
+          nextCfg.plannerCanvasOrder !== undefined
+            ? nextCfg.plannerCanvasOrder
+            : current.plannerCanvasOrder
+        ),
+        guestSectionOrder: resolveGuestSectionOrder(
+          nextCfg.guestSectionOrder !== undefined
+            ? nextCfg.guestSectionOrder
+            : current.guestSectionOrder
+        ),
         dietaryOptions: cleanDietaryOptions,
         mealTags: syncedMealTags,
         beverageConfig: cleanBeverageConfig,
-        questions: Array.isArray(nextCfg.questions)
-          ? sanitizeHospQuestionsInput(nextCfg.questions)
-          : current.questions,
+        questions: nextQuestions,
+        songRequestEnabled: syncedSongRequest,
+        wheelchairToggleEnabled: syncedWheelchair,
+        cribToggleEnabled: syncedCrib,
+        allowDanceOptIn: syncedDance,
+        allowMaybeRsvp:
+          nextCfg.allowMaybeRsvp !== undefined
+            ? Boolean(nextCfg.allowMaybeRsvp)
+            : current.allowMaybeRsvp !== false,
+        collectDeclineBlessings:
+          nextCfg.collectDeclineBlessings !== undefined
+            ? Boolean(nextCfg.collectDeclineBlessings)
+            : current.collectDeclineBlessings !== false,
+        livestreamUrl: nextLivestreamUrl || undefined,
+        giftPolicy: nextGiftPolicy,
+        giftPolicyNote:
+          nextCfg.giftPolicyNote !== undefined
+            ? String(nextCfg.giftPolicyNote || '').trim().slice(0, 300)
+            : current.giftPolicyNote || '',
+        giftRegistryUrl: nextGiftRegistryUrl || undefined,
+        requireIdProofForOutstation:
+          nextCfg.requireIdProofForOutstation !== undefined
+            ? Boolean(nextCfg.requireIdProofForOutstation)
+            : Boolean(current.requireIdProofForOutstation),
+        functionGroupsConfigured: Boolean(current.functionGroupsConfigured),
         allowMomentsViewerSharing: Boolean(
           nextCfg.allowMomentsViewerSharing ?? current.allowMomentsViewerSharing
         ),
@@ -5228,6 +5600,7 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
             phoneE164: phone,
             deskLocation: c?.deskLocation ? String(c.deskLocation).trim().slice(0, 120) : undefined,
             notes: c?.notes ? String(c.notes).trim().slice(0, 240) : undefined,
+            enabled: c?.enabled !== false,
           };
         })
         .filter(Boolean);
@@ -5259,6 +5632,7 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
               contactName: ov.contactName || desk.contactName,
               ...(ov.deskLocation ? { deskLocation: ov.deskLocation } : {}),
               ...(ov.notes ? { notes: ov.notes } : {}),
+              enabled: ov.enabled !== false,
             }
           : desk;
       });
@@ -5556,6 +5930,7 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       householdName,
       salutation,
       guestOrigin,
+      rsvpStatus,
       needsRoom,
       needsPickup,
       whatsappOptOut,
@@ -5734,7 +6109,54 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       hh.hamperUpdatedBy = req.weddingUser?.name || 'Planner';
       hh.hamperUpdatedAt = new Date();
     }
-    await recomputeHouseholdRsvpStatusFromMembers(hh);
+
+    let explicitCanonicalRsvp: 'confirmed' | 'pending' | 'declined' | null = null;
+    if (rsvpStatus !== undefined) {
+      const normalizedRaw = String(rsvpStatus || '').trim().toLowerCase();
+      if (['confirmed', 'attending', 'pending', 'maybe', 'declined'].includes(normalizedRaw)) {
+        explicitCanonicalRsvp =
+          normalizedRaw === 'confirmed' || normalizedRaw === 'attending'
+            ? 'confirmed'
+            : normalizedRaw === 'declined'
+            ? 'declined'
+            : 'pending';
+        const targetMemberStatus: 'attending' | 'pending' | 'declined' =
+          explicitCanonicalRsvp === 'confirmed'
+            ? 'attending'
+            : explicitCanonicalRsvp === 'declined'
+            ? 'declined'
+            : 'pending';
+        for (const m of hh.members || []) {
+          const seenCids = new Set<string>();
+          if (!Array.isArray(m.ceremonyRsvps)) m.ceremonyRsvps = [];
+          for (const r of m.ceremonyRsvps) {
+            r.status = targetMemberStatus;
+            if (r.ceremonyId) seenCids.add(String(r.ceremonyId));
+          }
+          for (const cid of m.invitedCeremonyIds || []) {
+            if (!seenCids.has(String(cid))) {
+              m.ceremonyRsvps.push({ ceremonyId: cid, status: targetMemberStatus });
+            }
+          }
+        }
+        hh.markModified('members');
+        hh.rsvpStatus = explicitCanonicalRsvp;
+        hh.rsvpSource = 'manual';
+      }
+    }
+
+    const hasAnyMemberCeremonies = (hh.members || []).some(
+      (m: any) =>
+        (Array.isArray(m?.ceremonyRsvps) && m.ceremonyRsvps.length > 0) ||
+        (Array.isArray(m?.invitedCeremonyIds) && m.invitedCeremonyIds.length > 0)
+    );
+    if (hasAnyMemberCeremonies) {
+      await recomputeHouseholdRsvpStatusFromMembers(hh);
+    } else if (explicitCanonicalRsvp !== null) {
+      hh.rsvpStatus = explicitCanonicalRsvp;
+    } else {
+      await recomputeHouseholdRsvpStatusFromMembers(hh);
+    }
     await hh.save();
     await syncHouseholdRecipientsToContacts(
       {
@@ -7300,6 +7722,7 @@ router.post('/weddings/:weddingId/chats/send', async (req: Request, res: Respons
       householdId: req.body.householdId ? String(req.body.householdId) : undefined,
       toPhoneE164: req.body.toPhoneE164 ? String(req.body.toPhoneE164) : undefined,
       text: String(req.body.text || ''),
+      clientMessageId: req.body.clientMessageId ? String(req.body.clientMessageId) : undefined,
       senderName: req.weddingUser!.name || 'Planner Desk',
       isInternalNote: Boolean(req.body.isInternalNote),
       scheduledFor: req.body.scheduledFor ? new Date(req.body.scheduledFor) : undefined,
@@ -7334,6 +7757,70 @@ router.post('/weddings/:weddingId/chats/react', async (req: Request, res: Respon
   }
 });
 
+router.get('/weddings/:weddingId/replies/:replyId/media', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const replyId = String(req.params.replyId || '').trim();
+    if (!Types.ObjectId.isValid(replyId)) {
+      return res.status(400).json({ error: 'Invalid reply ID.' });
+    }
+    const reply = await getInboundReplyModel()
+      .findOne({
+        _id: replyId,
+        agencyId: wedding.agencyId,
+        $or: [{ weddingId: wedding._id }, { weddingId: null }, { needsWeddingTag: true }],
+      })
+      .select('replyType mediaMeta fromPhoneE164')
+      .lean();
+    if (!reply) {
+      return res.status(404).json({ error: 'Inbound message not found.' });
+    }
+    const mediaMeta = (reply as any).mediaMeta;
+    if (!mediaMeta?.mediaId) {
+      return res.status(404).json({
+        code: 'MEDIA_NOT_AVAILABLE',
+        error: 'Media file is unavailable for this message (WhatsApp retains media for ~14 days).',
+      });
+    }
+    const agency = await getAgencyModel().findById(wedding.agencyId).lean();
+    const effectiveWaba = resolveEffectiveWabaForWedding(agency, wedding);
+    if (!effectiveWaba.accessToken) {
+      return res.status(400).json({
+        code: 'WABA_TOKEN_MISSING',
+        error: 'WhatsApp Business access token is required to stream live media.',
+      });
+    }
+    const media = await fetchWeddingChatMediaFromMeta({
+      mediaId: String(mediaMeta.mediaId),
+      accessToken: String(effectiveWaba.accessToken),
+    });
+    const safeFile = String(
+      mediaMeta.fileName ||
+        (reply.replyType === 'audio'
+          ? 'voice-note.ogg'
+          : reply.replyType === 'video'
+          ? 'video.mp4'
+          : reply.replyType === 'image'
+          ? 'image.jpg'
+          : 'attachment')
+    ).replace(/[^a-zA-Z0-9._-]/g, '_');
+
+    res.setHeader('Content-Type', media.mimeType || mediaMeta.mimeType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Disposition',
+      `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${safeFile}"`
+    );
+    return res.send(media.buffer);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({
+      error: err.message || 'Unable to load WhatsApp media.',
+      ...(err.code ? { code: err.code } : {}),
+    });
+  }
+});
+
 router.post('/weddings/:weddingId/households/:householdId/mark-read', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
@@ -7365,7 +7852,7 @@ router.post('/weddings/:weddingId/replies/unlinked-action', async (req: Request,
       : { fromPhoneE164: normalizedPhone };
     const updateSet: Record<string, any> =
       action === 'reopen'
-        ? { reviewStatus: 'new', isUnlinkedNumber: true }
+        ? { reviewStatus: 'unreviewed', isUnlinkedNumber: true }
         : action === 'resolve'
         ? { reviewStatus: 'dismissed', isUnlinkedNumber: false }
         : { reviewStatus: 'dismissed' };
@@ -7498,7 +7985,7 @@ router.post('/weddings/:weddingId/replies/assign-wedding', async (req: Request, 
           agencyId: wedding.agencyId,
           weddingId: wedding._id,
           householdId: oldHhId,
-          reviewStatus: { $in: ['new', 'needs_follow_up'] },
+          reviewStatus: { $in: ['unreviewed', 'new', 'needs_follow_up'] },
         });
         if (!remainingForOldHh) {
           await getHouseholdModel()
@@ -7512,7 +7999,7 @@ router.post('/weddings/:weddingId/replies/assign-wedding', async (req: Request, 
         agencyId: wedding.agencyId,
         weddingId: targetWedding._id,
         householdId: matchedHh._id,
-        reviewStatus: { $in: ['new', 'needs_follow_up'] },
+        reviewStatus: { $in: ['unreviewed', 'new', 'needs_follow_up'] },
       });
       await getHouseholdModel()
         .updateOne(
@@ -7558,7 +8045,9 @@ router.post('/weddings/:weddingId/replies/link-household', async (req: Request, 
   try {
     const wedding = await loadPlannerScopedWedding(req);
     const rawPhone = String(req.body?.fromPhoneE164 || '').trim();
-    const normalizedPhone = normalizeToE164(rawPhone, 'IN') || rawPhone;
+    const defaultCountry = resolveCountryIso2((wedding as any).venueCountry);
+    const normalizedPhone =
+      normalizeToE164(rawPhone, defaultCountry) || normalizeToE164(rawPhone, 'IN') || rawPhone;
     if (!normalizedPhone) {
       return res.status(400).json({ error: 'Phone number is required.' });
     }
@@ -7753,7 +8242,165 @@ router.patch('/weddings/:weddingId/households/:householdId/chat-meta', async (re
       householdId: String(req.params.householdId),
       deskTag: req.body.deskTag,
       resolved: req.body.resolved,
+      chatPinned: req.body.chatPinned,
+      chatSnoozedUntil: req.body.chatSnoozedUntil,
       notes: req.body.notes,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/households/:householdId/mark-unread', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await markWeddingHouseholdUnread({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      householdId: String(req.params.householdId),
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post(
+  '/weddings/:weddingId/chats/ai-draft',
+  weddingChatAiDraftLimiter,
+  async (req: Request, res: Response) => {
+    try {
+      const wedding = await loadPlannerScopedWedding(req);
+      const rawMode = String(req.body?.mode || 'polish').trim() as WeddingChatAiDraftMode;
+      const allowedModes: WeddingChatAiDraftMode[] = [
+        'polish',
+        'warm',
+        'concise',
+        'hindi_hinglish',
+        'magic_reply',
+      ];
+      if (!allowedModes.includes(rawMode)) {
+        return res.status(400).json({ error: 'Invalid AI draft mode.' });
+      }
+      const out = await generateWeddingChatAiDraft({
+        weddingTitle: wedding.title,
+        familyName: String(req.body?.familyName || 'Guest Family'),
+        draftText: req.body?.draftText ? String(req.body.draftText) : undefined,
+        recentMessages: Array.isArray(req.body?.recentMessages)
+          ? req.body.recentMessages.slice(-8)
+          : [],
+        mode: rawMode,
+      });
+      return res.json(out);
+    } catch (err: any) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
+  }
+);
+
+router.get('/weddings/:weddingId/chats/scheduled', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await listScheduledWeddingMessages({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      householdId: req.query.householdId ? String(req.query.householdId) : undefined,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/weddings/:weddingId/chats/scheduled/:jobId', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await cancelScheduledWeddingMessage({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      jobId: String(req.params.jobId),
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/chats/forward', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await forwardWeddingChatMessage({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      sourceText: String(req.body?.sourceText || ''),
+      targetHouseholdId: req.body?.targetHouseholdId ? String(req.body.targetHouseholdId) : undefined,
+      targetPhoneE164: req.body?.targetPhoneE164 ? String(req.body.targetPhoneE164) : undefined,
+      senderName: req.weddingUser!.name || 'Planner Desk',
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/chats/remove-item', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const rawType = String(req.body?.itemType || '');
+    if (!['internal_note', 'outbound', 'inbound'].includes(rawType)) {
+      return res.status(400).json({ error: 'Invalid chat item type.' });
+    }
+    const out = await removeWeddingChatItem({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      itemType: rawType as 'internal_note' | 'outbound' | 'inbound',
+      itemId: String(req.body?.itemId || ''),
+      householdId: req.body?.householdId ? String(req.body.householdId) : undefined,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/weddings/:weddingId/chats/snippets', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await listWeddingChatSnippets({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/chats/snippets', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await createWeddingChatSnippet({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: req.body?.scope === 'agency' ? undefined : String(req.params.weddingId),
+      title: String(req.body?.title || ''),
+      shortcut: String(req.body?.shortcut || ''),
+      body: String(req.body?.body || ''),
+      category: req.body?.category ? String(req.body.category) : undefined,
+      createdByUserId: req.weddingUser!.userId,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/weddings/:weddingId/chats/snippets/:snippetId', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await deleteWeddingChatSnippet({
+      agencyId: req.weddingUser!.agencyId,
+      snippetId: String(req.params.snippetId),
     });
     return res.json(out);
   } catch (err: any) {

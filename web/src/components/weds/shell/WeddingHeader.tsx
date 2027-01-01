@@ -488,7 +488,7 @@ export const WeddingHeader: React.FC<WeddingHeaderProps> = ({
             data-testid="topbar-issues-btn"
             className={`${actionPillClass(isIssuesOpen)} tahoe-touch-target relative w-8 h-8 sm:w-auto sm:h-8 px-0 sm:px-2 justify-center group`}
           >
-            <AlertCircle className={`w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0 ${openIssuesCount > 0 ? 'text-amber-600 dark:text-amber-400' : ''}`} />
+            <AlertCircle className={`w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0 ${openIssuesCount > 0 ? 'text-[#ff746c]' : ''}`} />
             {openIssuesCount > 0 && (
               <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums leading-none pointer-events-none shadow-xs">
                 {openIssuesCount > 99 ? '99+' : openIssuesCount}

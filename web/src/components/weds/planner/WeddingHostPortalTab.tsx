@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
-  ExternalLink,
+  GripVertical,
   Headphones,
   Hotel,
   LayoutDashboard,
@@ -18,7 +20,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
-  ShieldCheck,
+  Send,
   Trash2,
   UserPlus,
   Users,
@@ -36,10 +38,15 @@ import {
 } from './WeddingFormControls';
 import {
   WeddingSectionScrollRail,
-  useConditionalSectionScrollRail,
   useSectionHighlightPulse,
   type WeddingScrollRailSection,
 } from './WeddingSectionScrollRail';
+import { HostPortalMobilePreviewFrame } from './HostPortalMobilePreviewFrame';
+import {
+  WeddingLiveSyncPill,
+  type SharedPhoneStageSlots,
+} from './WeddingSharedPhoneStage';
+import previewGlassStyles from './WeddingPreviewCanvasGlass.module.css';
 
 const HOST_PORTAL_SECTIONS: WeddingScrollRailSection[] = [
   { id: 'host-sec-authorized', indexLabel: '01', title: 'Authorized Family Hosts', tier: 'major' },
@@ -50,6 +57,56 @@ const HOST_PORTAL_SECTIONS: WeddingScrollRailSection[] = [
   { id: 'host-vis-support', indexLabel: '06', title: 'Visibility · Support' },
   { id: 'host-sec-directory', indexLabel: '07', title: 'Host Support Directory', tier: 'major' },
 ];
+
+const HOST_SECTION_ID_SET = new Set(HOST_PORTAL_SECTIONS.map((s) => s.id));
+const HOST_SECTION_SELECTOR = HOST_PORTAL_SECTIONS.map((s) => `#${s.id}`).join(',');
+const HOST_TAB_TO_SECTION_ID: Record<
+  'dashboard' | 'guests' | 'stay_travel' | 'events' | 'support',
+  string
+> = {
+  dashboard: 'host-vis-dashboard',
+  guests: 'host-vis-guests',
+  stay_travel: 'host-vis-sojourn',
+  events: 'host-vis-events',
+  support: 'host-vis-support',
+};
+
+const HOST_TOP_SECTION_KEYS = ['authorized', 'visibility', 'directory'] as const;
+type HostTopSectionKey = (typeof HOST_TOP_SECTION_KEYS)[number];
+
+const HOST_SECTION_ORDER_STORAGE_KEY = 'tharo_wedding_host_section_order_v1';
+
+function readStoredHostSectionOrder(weddingId: string): HostTopSectionKey[] {
+  if (typeof window === 'undefined') return [...HOST_TOP_SECTION_KEYS];
+  try {
+    const raw = window.localStorage.getItem(`${HOST_SECTION_ORDER_STORAGE_KEY}:${weddingId}`);
+    if (!raw) return [...HOST_TOP_SECTION_KEYS];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...HOST_TOP_SECTION_KEYS];
+    const valid = new Set<HostTopSectionKey>(HOST_TOP_SECTION_KEYS);
+    const cleaned = parsed.filter(
+      (k): k is HostTopSectionKey => typeof k === 'string' && valid.has(k as HostTopSectionKey)
+    );
+    for (const k of HOST_TOP_SECTION_KEYS) {
+      if (!cleaned.includes(k)) cleaned.push(k);
+    }
+    return cleaned;
+  } catch {
+    return [...HOST_TOP_SECTION_KEYS];
+  }
+}
+
+const HOST_RAIL_GROUPS: Record<HostTopSectionKey, Omit<WeddingScrollRailSection, 'indexLabel'>[]> = {
+  authorized: [{ id: 'host-sec-authorized', title: 'Authorized Family Hosts', tier: 'major' }],
+  visibility: [
+    { id: 'host-vis-dashboard', title: 'Visibility · Dashboard' },
+    { id: 'host-vis-guests', title: 'Visibility · Guests' },
+    { id: 'host-vis-sojourn', title: 'Visibility · Sojourn' },
+    { id: 'host-vis-events', title: 'Visibility · Events' },
+    { id: 'host-vis-support', title: 'Visibility · Support' },
+  ],
+  directory: [{ id: 'host-sec-directory', title: 'Host Support Directory', tier: 'major' }],
+};
 
 export interface HostViewVisibilityPermissions {
   showDashboardRsvpKpis: boolean;
@@ -201,11 +258,45 @@ function normalizeDirectoryEntries(raw?: any[]): SupportDirectoryEntry[] {
   }));
 }
 
+function validateSupportDirectoryEntries(
+  entries: SupportDirectoryEntry[],
+  onInvalid: (message: string) => void
+): SupportDirectoryEntry[] | null {
+  const cleaned: SupportDirectoryEntry[] = [];
+  for (const row of entries) {
+    const name = row.name.trim();
+    const phone = row.phoneE164.trim();
+    if (!name && !phone) continue;
+    if (!name) {
+      onInvalid('Please enter a contact name for every support directory row.');
+      return null;
+    }
+    if (!PHONE_VALIDATION_RE.test(phone)) {
+      onInvalid(`Enter a valid phone number for ${name} (e.g. +91 98200 11223).`);
+      return null;
+    }
+    cleaned.push({
+      id: row.id,
+      name,
+      responsibilityTag: row.responsibilityTag.trim() || 'Support',
+      propertyScope: row.propertyScope.trim(),
+      phoneE164: phone,
+    });
+  }
+  return cleaned;
+}
+
 export interface WeddingHostPortalTabProps {
   wedding: any;
   host: string;
   isSetupReadOnly: boolean;
   isRefreshing?: boolean;
+  headerWidgetSlot?: HTMLDivElement | null;
+  rightPreviewSlot?: HTMLDivElement | null;
+  sharedPhoneStage?: SharedPhoneStageSlots | null;
+  isFullHeightRightSlot?: boolean;
+  liveSyncEnabled?: boolean;
+  onToggleLiveSync?: () => void;
   onRequestLeadControl?: () => Promise<void> | void;
   onRefresh: () => Promise<void> | void;
 }
@@ -215,10 +306,45 @@ export function WeddingHostPortalTab({
   host,
   isSetupReadOnly,
   isRefreshing = false,
+  headerWidgetSlot = null,
+  rightPreviewSlot = null,
+  sharedPhoneStage = null,
+  isFullHeightRightSlot = false,
+  liveSyncEnabled,
+  onToggleLiveSync,
   onRequestLeadControl,
   onRefresh,
 }: WeddingHostPortalTabProps) {
+  const [localLiveSyncEnabled, setLocalLiveSyncEnabled] = useState<boolean>(true);
+  const effectiveLiveSync = liveSyncEnabled ?? localLiveSyncEnabled;
+  const handleToggleLiveSync = useCallback(() => {
+    if (onToggleLiveSync) {
+      onToggleLiveSync();
+    } else {
+      setLocalLiveSyncEnabled((prev) => !prev);
+    }
+  }, [onToggleLiveSync]);
   const [localRefreshing, setLocalRefreshing] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
+  const splitGridRef = useRef<HTMLDivElement | null>(null);
+  const [isSplitDesktop, setIsSplitDesktop] = useState<boolean>(true);
+  const useEmbeddedSharedStage = Boolean(isFullHeightRightSlot && sharedPhoneStage);
+  const useFullHeightExternalSlot = Boolean(
+    isFullHeightRightSlot && (sharedPhoneStage || rightPreviewSlot)
+  );
+
+  useEffect(() => {
+    const el = splitGridRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateSplit = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setIsSplitDesktop(w >= 740);
+    };
+    updateSplit();
+    const obs = new ResizeObserver(updateSplit);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [useFullHeightExternalSlot]);
   const weddingId = String(wedding?._id || '');
   const hostPortalUrl = wedding?.subdomainSlug
     ? buildWeddingAbsoluteUrl(String(wedding.subdomainSlug), 'host')
@@ -237,6 +363,55 @@ export function WeddingHostPortalTab({
 
   const hostScrollRef = useRef<HTMLDivElement | null>(null);
   const { pulsedId, pulseSection } = useSectionHighlightPulse();
+  const [previewScrollRequest, setPreviewScrollRequest] = useState<{
+    sectionId: string;
+    seq: number;
+  } | null>(null);
+  const lastManualSyncRef = useRef<{ key: string; at: number }>({ key: '', at: 0 });
+
+  useEffect(() => {
+    if (!effectiveLiveSync) {
+      setPreviewScrollRequest(null);
+    }
+  }, [effectiveLiveSync]);
+
+  const emitManualHostPreviewScroll = useCallback(
+    (sectionId: string) => {
+      if (!effectiveLiveSync) return;
+      const now = Date.now();
+      if (lastManualSyncRef.current.key === sectionId && now - lastManualSyncRef.current.at < 140) {
+        return;
+      }
+      lastManualSyncRef.current = { key: sectionId, at: now };
+      setPreviewScrollRequest((prev) => ({
+        sectionId,
+        seq: (prev?.seq || 0) + 1,
+      }));
+    },
+    [effectiveLiveSync]
+  );
+
+  const handlePreviewTabSelected = useCallback(
+    (tab: 'dashboard' | 'guests' | 'stay_travel' | 'events' | 'support') => {
+      if (!effectiveLiveSync) return;
+      const sectionId = HOST_TAB_TO_SECTION_ID[tab];
+      if (!sectionId) return;
+      pulseSection(sectionId);
+      window.setTimeout(() => {
+        const target = document.getElementById(sectionId);
+        const container = hostScrollRef.current;
+        if (target && container && container.scrollHeight > container.clientHeight + 8) {
+          const elRect = target.getBoundingClientRect();
+          const cRect = container.getBoundingClientRect();
+          const targetTop = Math.max(0, elRect.top - cRect.top + container.scrollTop - 8);
+          container.scrollTo({ top: targetTop, behavior: 'smooth' });
+        } else {
+          target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 40);
+    },
+    [effectiveLiveSync, pulseSection]
+  );
 
   // Portal access toggles
   const [hostPortalEnabled, setHostPortalEnabled] = useState<boolean>(
@@ -372,6 +547,7 @@ export function WeddingHostPortalTab({
       });
       notify(successMsg);
       await onRefresh();
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       setter(prevVal);
       notify(err?.message || 'Unable to update host portal setting.', 'error');
@@ -391,6 +567,7 @@ export function WeddingHostPortalTab({
       setSavedVisibilityJson(JSON.stringify(visibilityPerms));
       notify('Saved Host Portal visibility settings.');
       await onRefresh();
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Could not save visibility toggles.', 'error');
     } finally {
@@ -423,6 +600,7 @@ export function WeddingHostPortalTab({
       setShowAddHost(false);
       notify('Family Host authorized.');
       await Promise.all([loadHosts(), onRefresh()]);
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Unable to authorize host.', 'error');
     } finally {
@@ -450,6 +628,7 @@ export function WeddingHostPortalTab({
       setEditingHostId(null);
       notify('Host details updated.');
       await Promise.all([loadHosts(), onRefresh()]);
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Unable to update host.', 'error');
     } finally {
@@ -468,6 +647,7 @@ export function WeddingHostPortalTab({
       setRevokeTarget(null);
       notify('Host access revoked.');
       await Promise.all([loadHosts(), onRefresh()]);
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Unable to revoke host access.', 'error');
     } finally {
@@ -537,27 +717,8 @@ export function WeddingHostPortalTab({
 
   const handleSaveDirectory = async () => {
     if (isSetupReadOnly || !weddingId) return;
-    const cleaned: SupportDirectoryEntry[] = [];
-    for (const row of directoryEntries) {
-      const name = row.name.trim();
-      const phone = row.phoneE164.trim();
-      if (!name && !phone) continue;
-      if (!name) {
-        notify('Please enter a contact name for every support directory row.', 'error');
-        return;
-      }
-      if (!PHONE_VALIDATION_RE.test(phone)) {
-        notify(`Enter a valid phone number for ${name} (e.g. +91 98200 11223).`, 'error');
-        return;
-      }
-      cleaned.push({
-        id: row.id,
-        name,
-        responsibilityTag: row.responsibilityTag.trim() || 'Support',
-        propertyScope: row.propertyScope.trim(),
-        phoneE164: phone,
-      });
-    }
+    const cleaned = validateSupportDirectoryEntries(directoryEntries, (msg) => notify(msg, 'error'));
+    if (!cleaned) return;
     setBusyKey('save-directory');
     try {
       await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}`, {
@@ -568,8 +729,47 @@ export function WeddingHostPortalTab({
       setDirectoryDirty(false);
       notify('Saved Host Support Directory.');
       await onRefresh();
+      setSyncVersion((v) => v + 1);
     } catch (err: any) {
       notify(err?.message || 'Unable to save Host Support Directory.', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handlePublishHostPortal = async () => {
+    if (isSetupReadOnly || !weddingId) return;
+    const cleaned = validateSupportDirectoryEntries(directoryEntries, (msg) => notify(msg, 'error'));
+    if (!cleaned) return;
+    setBusyKey('publish-host-portal');
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(weddingId)}/host-portal/publish`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            hostPortalEnabled,
+            hostOtpRequired,
+            hostSideIsolation,
+            hostSideIsolationEnabled: hostSideIsolation,
+            hidePendingGuestNames,
+            hostPermissions: visibilityPerms,
+            hostSupportDirectory: cleaned,
+          }),
+        }
+      );
+      setDirectoryEntries(cleaned);
+      setDirectoryDirty(false);
+      setSavedVisibilityJson(JSON.stringify(visibilityPerms));
+      notify(
+        hostPortalEnabled
+          ? 'Host Portal settings, visibility, and directory published live.'
+          : 'Host Portal settings saved and published (portal paused for family sign-ins).'
+      );
+      await Promise.all([loadHosts(), Promise.resolve(onRefresh())]);
+      setSyncVersion((v) => v + 1);
+    } catch (err: any) {
+      notify(err?.message || 'Unable to publish Host Portal settings.', 'error');
     } finally {
       setBusyKey(null);
     }
@@ -578,94 +778,324 @@ export function WeddingHostPortalTab({
   const sideBadgeLabel = (side?: string) =>
     side === 'bride' ? 'Bride Side' : side === 'groom' ? 'Groom Side' : 'Both Sides';
 
-  const { shouldShowRail } = useConditionalSectionScrollRail(
-    hostScrollRef,
-    'wedding-os-workspace',
-    `${hosts.length}:${directoryEntries.length}:${showAddHost}:${isSetupReadOnly}`
-  );
-
   const highlightCard = (sectionId: string) =>
     pulsedId === sectionId
       ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-[#172322]'
       : '';
 
-  return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Pinned Top Action Bar */}
-      <div
-        className={`shrink-0 mb-2.5 rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2.5 ${
-          shouldShowRail ? 'ml-3.5' : 'ml-3.5 sm:ml-4'
+  const [hostSectionOrder, setHostSectionOrder] = useState<HostTopSectionKey[]>(() =>
+    readStoredHostSectionOrder(weddingId)
+  );
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [draggingSectionIdx, setDraggingSectionIdx] = useState<number | null>(null);
+  const [dragOverSectionIdx, setDragOverSectionIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setHostSectionOrder(readStoredHostSectionOrder(weddingId));
+  }, [weddingId]);
+
+  const areAllHostSectionsCollapsed = useMemo(
+    () => hostSectionOrder.every((k) => Boolean(collapsedSections[k])),
+    [hostSectionOrder, collapsedSections]
+  );
+
+  const toggleSectionCollapsed = useCallback((secKey: HostTopSectionKey) => {
+    setCollapsedSections((prev) => ({
+      ...prev,
+      [secKey]: !prev[secKey],
+    }));
+  }, []);
+
+  const moveHostSection = useCallback(
+    (fromIdx: number, toIdx: number) => {
+      if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
+      setHostSectionOrder((prev) => {
+        if (fromIdx >= prev.length || toIdx >= prev.length) return prev;
+        const next = [...prev];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        try {
+          window.localStorage.setItem(
+            `${HOST_SECTION_ORDER_STORAGE_KEY}:${weddingId}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [weddingId]
+  );
+
+  const renderHostSectionGrip = (secKey: HostTopSectionKey, secIdx: number, title: string) => (
+    <span
+      role="button"
+      tabIndex={0}
+      draggable
+      data-no-preview-jump="true"
+      data-tahoe-tooltip="Drag to reorder section (or press ↑ / ↓)"
+      aria-label={`Reorder ${title}. Drag or press Up and Down arrows.`}
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          moveHostSection(secIdx, secIdx - 1);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          moveHostSection(secIdx, secIdx + 1);
+        }
+      }}
+      onDragStart={(e) => {
+        e.stopPropagation();
+        const card = e.currentTarget.closest('[data-host-section-card="true"]') as HTMLElement | null;
+        if (card && e.dataTransfer.setDragImage) {
+          const rect = card.getBoundingClientRect();
+          const offsetX = Math.max(12, Math.min(48, e.clientX - rect.left));
+          const offsetY = Math.max(12, Math.min(36, e.clientY - rect.top));
+          e.dataTransfer.setDragImage(card, offsetX, offsetY);
+        }
+        setDraggingSectionIdx(secIdx);
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', secKey);
+      }}
+      onDragEnd={() => {
+        setDraggingSectionIdx(null);
+        setDragOverSectionIdx(null);
+      }}
+      className="text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-grab active:cursor-grabbing shrink-0 select-none inline-flex items-center p-0.5 -m-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/45"
+    >
+      <GripVertical className="w-4 h-4" strokeWidth={1.75} />
+    </span>
+  );
+
+  const renderHostSectionCollapseBtn = (secKey: HostTopSectionKey, title: string) => {
+    const isCollapsed = Boolean(collapsedSections[secKey]);
+    return (
+      <button
+        type="button"
+        data-no-preview-jump="true"
+        aria-expanded={!isCollapsed}
+        aria-label={isCollapsed ? `Expand ${title}` : `Collapse ${title}`}
+        data-tahoe-tooltip={isCollapsed ? 'Expand section' : 'Collapse section'}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleSectionCollapsed(secKey);
+        }}
+        className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer transition-colors motion-reduce:transition-none shrink-0"
+      >
+        <ChevronDown
+          className={`w-4 h-4 transition-transform duration-150 motion-reduce:transition-none ${
+            isCollapsed ? '' : 'rotate-180'
+          }`}
+          strokeWidth={1.75}
+        />
+      </button>
+    );
+  };
+
+  const isSplitInlineDesktop = !useFullHeightExternalSlot && isSplitDesktop;
+  const railSections = useMemo(() => {
+    const ordered: WeddingScrollRailSection[] = [];
+    let counter = 1;
+    for (const secKey of hostSectionOrder) {
+      for (const item of HOST_RAIL_GROUPS[secKey]) {
+        ordered.push({
+          ...item,
+          indexLabel: String(counter).padStart(2, '0'),
+        });
+        counter += 1;
+      }
+    }
+    if (!useFullHeightExternalSlot && !isSplitDesktop) {
+      ordered.push({
+        id: 'host-sec-preview',
+        indexLabel: String(counter).padStart(2, '0'),
+        title: 'Live Preview',
+        tier: 'major' as const,
+      });
+    }
+    return ordered;
+  }, [hostSectionOrder, useFullHeightExternalSlot, isSplitDesktop]);
+
+  const renderHostPreviewFrame = () => (
+      <HostPortalMobilePreviewFrame
+        weddingId={weddingId}
+        slug={String(wedding?.subdomainSlug || '')}
+        host={host}
+        hostPortalEnabled={hostPortalEnabled}
+        hostSideIsolation={hostSideIsolation}
+        hidePendingGuestNames={hidePendingGuestNames}
+        visibilityPerms={visibilityPerms}
+        directoryEntries={directoryEntries}
+        syncVersion={syncVersion}
+        liveSyncEnabled={effectiveLiveSync}
+        scrollRequest={effectiveLiveSync ? previewScrollRequest : null}
+        onPreviewTabSelected={handlePreviewTabSelected}
+        fitToContainer={useFullHeightExternalSlot || isSplitDesktop}
+        maxScale={useFullHeightExternalSlot ? 1.18 : 1.04}
+        sharedStage={useEmbeddedSharedStage ? sharedPhoneStage : null}
+        onPreviewAsHost={
+          wedding?.subdomainSlug
+            ? () => void openWeddingPreviewTab(wedding, host, 'host')
+            : undefined
+        }
+        inlineHeaderTitle={
+          <WeddingLiveSyncPill
+            enabled={effectiveLiveSync}
+            onToggle={handleToggleLiveSync}
+          />
+        }
+      />
+  );
+
+  const renderHostPreviewPanel = () => (
+    <aside
+      data-testid="host-live-preview-pane"
+      className={`${previewGlassStyles.previewCanvasGlass} ${
+        useFullHeightExternalSlot || isSplitDesktop
+          ? 'min-w-0 h-full min-h-0 flex flex-col rounded-2xl p-2.5 sm:p-3 gap-1.5 overflow-hidden'
+          : 'min-w-0 flex flex-col rounded-2xl p-3 gap-2 overflow-hidden'
+      }`}
+    >
+      {renderHostPreviewFrame()}
+    </aside>
+  );
+
+  const headerIconActions = (
+    <div className="flex items-center justify-end gap-1.5 shrink-0">
+      <button
+        type="button"
+        aria-label="Refresh host portal data"
+        data-tahoe-tooltip="Refresh"
+        onClick={async () => {
+          setLocalRefreshing(true);
+          try {
+            await Promise.all([loadHosts(), Promise.resolve(onRefresh())]);
+            setSyncVersion((v) => v + 1);
+          } finally {
+            setLocalRefreshing(false);
+          }
+        }}
+        className="tahoe-touch-target relative h-9 w-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/90 hover:bg-white dark:bg-[#17181b] dark:hover:bg-[#22242c] text-slate-600 hover:text-slate-950 dark:text-zinc-300 dark:hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+      >
+        <RefreshCw
+          className={`w-4 h-4 ${
+            isRefreshing || localRefreshing || loading ? 'animate-spin' : ''
+          }`}
+          strokeWidth={1.75}
+        />
+      </button>
+      <button
+        type="button"
+        data-testid="host-copy-link-btn"
+        disabled={!hostPortalUrl}
+        aria-label={copiedPortal ? 'Host link copied' : 'Copy Host Link'}
+        data-tahoe-tooltip={copiedPortal ? 'Link Copied' : 'Copy Host Link'}
+        onClick={() => void handleCopyPortalLink()}
+        className={`tahoe-touch-target relative h-9 w-9 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-45 shrink-0 ${
+          copiedPortal
+            ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+            : 'border-slate-200/85 dark:border-white/12 bg-white/90 hover:bg-white dark:bg-[#17181b] dark:hover:bg-[#22242c] text-slate-600 hover:text-slate-950 dark:text-zinc-300 dark:hover:text-white'
         }`}
       >
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-            <span>Family Host Portal</span>
-          </h2>
-          <p className="hidden sm:block text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Authorize family hosts, control which view-only tabs appear, and publish key support contacts.
-          </p>
-        </div>
+        {copiedPortal ? (
+          <Check className="w-4 h-4" strokeWidth={1.75} />
+        ) : (
+          <Copy className="w-4 h-4" strokeWidth={1.75} />
+        )}
+      </button>
+      <button
+        type="button"
+        data-testid="host-publish-portal-btn"
+        data-wedding-mutating="true"
+        disabled={isSetupReadOnly || busyKey === 'publish-host-portal'}
+        aria-label={busyKey === 'publish-host-portal' ? 'Publishing host portal...' : 'Publish Live'}
+        data-tahoe-tooltip={busyKey === 'publish-host-portal' ? 'Publishing...' : 'Publish Live'}
+        onClick={() => void handlePublishHostPortal()}
+        className="tahoe-touch-target relative h-9 w-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white inline-flex items-center justify-center transition-colors motion-reduce:transition-none cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+      >
+        <Send
+          className={`w-4 h-4 ${busyKey === 'publish-host-portal' ? 'animate-pulse motion-reduce:animate-none' : ''}`}
+          strokeWidth={1.75}
+        />
+      </button>
+    </div>
+  );
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={async () => {
-              setLocalRefreshing(true);
-              try {
-                await Promise.all([loadHosts(), Promise.resolve(onRefresh())]);
-              } finally {
-                setLocalRefreshing(false);
+  return (
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {headerWidgetSlot ? createPortal(headerIconActions, headerWidgetSlot) : null}
+
+      {useEmbeddedSharedStage
+        ? renderHostPreviewFrame()
+        : useFullHeightExternalSlot && rightPreviewSlot
+        ? createPortal(renderHostPreviewPanel(), rightPreviewSlot)
+        : null}
+
+      {!headerWidgetSlot && (
+        <div className="shrink-0 mb-2 ml-3.5 flex items-center justify-end">
+          {headerIconActions}
+        </div>
+      )}
+
+      <div
+        ref={splitGridRef}
+        data-testid="host-portal-split-grid"
+        className={
+          isSplitInlineDesktop
+            ? 'flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_clamp(272px,33%,380px)] grid-rows-[minmax(0,1fr)] gap-3 items-stretch overflow-hidden'
+            : 'flex-1 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
+        }
+      >
+        <div
+          className={
+            isSplitInlineDesktop
+              ? 'min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
+              : 'flex-1 min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
+          }
+        >
+          {areAllHostSectionsCollapsed ? (
+            <div aria-hidden="true" className="w-3 shrink-0" />
+          ) : (
+            <WeddingSectionScrollRail
+              sections={railSections}
+              scrollContainerRef={hostScrollRef}
+              externalActiveId={pulsedId}
+              onJumpToSection={(sectionId) => {
+                const owningKey: HostTopSectionKey | null =
+                  sectionId === 'host-sec-authorized'
+                    ? 'authorized'
+                    : sectionId === 'host-sec-directory'
+                      ? 'directory'
+                      : sectionId.startsWith('host-vis-')
+                        ? 'visibility'
+                        : null;
+                if (owningKey) {
+                  setCollapsedSections((prev) =>
+                    prev[owningKey] ? { ...prev, [owningKey]: false } : prev
+                  );
+                }
+                pulseSection(sectionId);
+                emitManualHostPreviewScroll(sectionId);
+              }}
+            />
+          )}
+          <div
+            ref={hostScrollRef}
+            data-testid="host-portal-scroll-pane"
+            style={{ overflowAnchor: 'none' }}
+            onClickCapture={(e) => {
+              const target = e.target as HTMLElement | null;
+              if (!target || target.closest('[data-no-preview-jump="true"]')) return;
+              const secEl = target?.closest(HOST_SECTION_SELECTOR) as HTMLElement | null;
+              if (secEl?.id && HOST_SECTION_ID_SET.has(secEl.id)) {
+                emitManualHostPreviewScroll(secEl.id);
               }
             }}
-            aria-label="Refresh host portal data"
-            data-tahoe-tooltip="Refresh"
-            className="tahoe-touch-target h-9 w-9 rounded-xl salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer shrink-0"
+            className="flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-4 pr-0.5"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || localRefreshing || loading ? 'animate-spin' : ''}`} />
-          </button>
-          <button
-            type="button"
-            disabled={!hostPortalUrl}
-            onClick={() => void handleCopyPortalLink()}
-            className="tahoe-touch-target h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            {copiedPortal ? (
-              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <Copy className="w-3.5 h-3.5" />
-            )}
-            <span>{copiedPortal ? 'Copied' : 'Copy Host Link'}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!wedding?.subdomainSlug}
-            onClick={() => void openWeddingPreviewTab(wedding, host, 'host')}
-            className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Preview as Host</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 min-h-0 flex items-stretch gap-0.5 overflow-hidden">
-        {shouldShowRail && (
-          <WeddingSectionScrollRail
-            sections={HOST_PORTAL_SECTIONS}
-            scrollContainerRef={hostScrollRef}
-            externalActiveId={pulsedId}
-            onJumpToSection={pulseSection}
-          />
-        )}
-        <div
-          ref={hostScrollRef}
-          data-testid="host-portal-scroll-pane"
-          className={`flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-4 ${
-            shouldShowRail ? '' : 'pl-3.5 sm:pl-4'
-          }`}
-        >
       {isSetupReadOnly && (
         <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
@@ -684,34 +1114,73 @@ export function WeddingHostPortalTab({
         </div>
       )}
 
-      {/* Section 1: Portal Access & Authorized Family Hosts */}
+      {(() => {
+        const hostSectionBlocks: Record<HostTopSectionKey, (secIdx: number) => React.ReactNode> = {
+          authorized: (secIdx) => (
       <section
+        key="authorized"
         id="host-sec-authorized"
-        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-authorized')}`}
+        data-host-section-card="true"
+        onDragOver={(e) => {
+          if (draggingSectionIdx === null) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dragOverSectionIdx !== secIdx) setDragOverSectionIdx(secIdx);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (draggingSectionIdx !== null && draggingSectionIdx !== secIdx) {
+            moveHostSection(draggingSectionIdx, secIdx);
+          }
+          setDraggingSectionIdx(null);
+          setDragOverSectionIdx(null);
+        }}
+        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-authorized')} ${
+          dragOverSectionIdx === secIdx && draggingSectionIdx !== secIdx
+            ? 'ring-2 ring-teal-500/60 dark:ring-teal-400/60'
+            : ''
+        }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-              <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <span>Authorized Family Hosts</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-zinc-300 tabular-nums">
-                {hosts.length}
-              </span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Give parents and key family members read-only access to track guest progress comfortably.
-            </p>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="pt-0.5">
+              {renderHostSectionGrip('authorized', secIdx, 'Authorized Family Hosts')}
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span>Authorized Family Hosts</span>
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-zinc-300 tabular-nums">
+                  {hosts.length}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Give parents and key family members read-only access to track guest progress comfortably.
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            disabled={isSetupReadOnly}
-            onClick={() => setShowAddHost((prev) => !prev)}
-            className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>{showAddHost ? 'Close Form' : '+ Authorize Host'}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-no-preview-jump="true"
+              disabled={isSetupReadOnly}
+              onClick={() => {
+                if (collapsedSections.authorized) {
+                  setCollapsedSections((prev) => ({ ...prev, authorized: false }));
+                }
+                setShowAddHost((prev) => !prev);
+              }}
+              className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{showAddHost ? 'Close Form' : '+ Authorize Host'}</span>
+            </button>
+            {renderHostSectionCollapseBtn('authorized', 'Authorized Family Hosts')}
+          </div>
         </div>
+
+        {!collapsedSections.authorized && (
+          <>
 
         {/* 4 Portal Access Switches */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -1021,22 +1490,54 @@ export function WeddingHostPortalTab({
             })}
           </div>
         )}
+          </>
+        )}
       </section>
+          ),
 
-      {/* Section 2: 21 View-Only Visibility Controls */}
-      <section className="rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4">
+          visibility: (secIdx) => (
+      <section
+        key="visibility"
+        id="host-sec-visibility"
+        data-host-section-card="true"
+        onDragOver={(e) => {
+          if (draggingSectionIdx === null) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dragOverSectionIdx !== secIdx) setDragOverSectionIdx(secIdx);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (draggingSectionIdx !== null && draggingSectionIdx !== secIdx) {
+            moveHostSection(draggingSectionIdx, secIdx);
+          }
+          setDraggingSectionIdx(null);
+          setDragOverSectionIdx(null);
+        }}
+        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${
+          dragOverSectionIdx === secIdx && draggingSectionIdx !== secIdx
+            ? 'ring-2 ring-teal-500/60 dark:ring-teal-400/60'
+            : ''
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              What Family Hosts Can See (5 Tabs)
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Customize every read-only detail shown inside the Host Portal without affecting planner controls.
-            </p>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="pt-0.5">
+              {renderHostSectionGrip('visibility', secIdx, 'What Family Hosts Can See (5 Tabs)')}
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                What Family Hosts Can See (5 Tabs)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Customize every read-only detail shown inside the Host Portal without affecting planner controls.
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              data-no-preview-jump="true"
               disabled={isSetupReadOnly}
               onClick={() => setVisibilityPerms({ ...DEFAULT_VISIBILITY_PERMS })}
               className="tahoe-touch-target h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
@@ -1046,6 +1547,7 @@ export function WeddingHostPortalTab({
             </button>
             <button
               type="button"
+              data-no-preview-jump="true"
               disabled={isSetupReadOnly || !visibilityDirty || busyKey === 'save-visibility'}
               onClick={() => void handleSaveVisibility()}
               className="tahoe-touch-target h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
@@ -1057,8 +1559,11 @@ export function WeddingHostPortalTab({
               )}
               <span>{visibilityDirty ? 'Save Visibility' : 'Saved'}</span>
             </button>
+            {renderHostSectionCollapseBtn('visibility', 'What Family Hosts Can See (5 Tabs)')}
           </div>
         </div>
+
+        {!collapsedSections.visibility && (
 
         <div className="grid grid-cols-1 @[880px]:grid-cols-2 gap-4">
           {VISIBILITY_GROUPS.map((group) => (
@@ -1097,31 +1602,64 @@ export function WeddingHostPortalTab({
             </div>
           ))}
         </div>
+        )}
       </section>
+          ),
 
-      {/* Section 3: Host Support Directory */}
+          directory: (secIdx) => (
       <section
+        key="directory"
         id="host-sec-directory"
-        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-directory')}`}
+        data-host-section-card="true"
+        onDragOver={(e) => {
+          if (draggingSectionIdx === null) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dragOverSectionIdx !== secIdx) setDragOverSectionIdx(secIdx);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (draggingSectionIdx !== null && draggingSectionIdx !== secIdx) {
+            moveHostSection(draggingSectionIdx, secIdx);
+          }
+          setDraggingSectionIdx(null);
+          setDragOverSectionIdx(null);
+        }}
+        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-directory')} ${
+          dragOverSectionIdx === secIdx && draggingSectionIdx !== secIdx
+            ? 'ring-2 ring-teal-500/60 dark:ring-teal-400/60'
+            : ''
+        }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-              <Phone className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <span>Host Support Directory</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-zinc-300 tabular-nums">
-                {directoryEntries.length}/20
-              </span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              One-tap numbers shown inside the Host Support tab for hotel, transport, and on-ground contacts.
-            </p>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="pt-0.5">
+              {renderHostSectionGrip('directory', secIdx, 'Host Support Directory')}
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Phone className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span>Host Support Directory</span>
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-zinc-300 tabular-nums">
+                  {directoryEntries.length}/20
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                One-tap numbers shown inside the Host Support tab for hotel, transport, and on-ground contacts.
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              data-no-preview-jump="true"
               disabled={isSetupReadOnly || directoryEntries.length >= 20}
-              onClick={handleAddDirectoryRow}
+              onClick={() => {
+                if (collapsedSections.directory) {
+                  setCollapsedSections((prev) => ({ ...prev, directory: false }));
+                }
+                handleAddDirectoryRow();
+              }}
               className="tahoe-touch-target h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -1129,6 +1667,7 @@ export function WeddingHostPortalTab({
             </button>
             <button
               type="button"
+              data-no-preview-jump="true"
               disabled={isSetupReadOnly || !directoryDirty || busyKey === 'save-directory'}
               onClick={() => void handleSaveDirectory()}
               className="tahoe-touch-target h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
@@ -1140,10 +1679,12 @@ export function WeddingHostPortalTab({
               )}
               <span>{directoryDirty ? 'Save Directory' : 'Saved'}</span>
             </button>
+            {renderHostSectionCollapseBtn('directory', 'Host Support Directory')}
           </div>
         </div>
 
-        {directoryEntries.length === 0 ? (
+        {!collapsedSections.directory && (
+          directoryEntries.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#17181b] p-5 text-center text-xs text-slate-500 dark:text-zinc-400">
             No support contacts added yet. Add key contacts like Hotel Front Desk, Transport Head, or Venue Lead.
           </div>
@@ -1248,9 +1789,22 @@ export function WeddingHostPortalTab({
               </div>
             ))}
           </div>
+        )
         )}
       </section>
+          ),
+        };
+        return hostSectionOrder.map((secKey, secIdx) => hostSectionBlocks[secKey](secIdx));
+      })()}
+
+            {!useFullHeightExternalSlot && !isSplitDesktop && (
+              <div id="host-sec-preview" className="pt-1">
+                {renderHostPreviewPanel()}
+              </div>
+            )}
+          </div>
         </div>
+        {isSplitInlineDesktop ? renderHostPreviewPanel() : null}
       </div>
 
       <TahoeConfirmPopover

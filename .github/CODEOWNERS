@@ -51,3 +51,82 @@
 /scripts/os-lock.mjs                                  @himanklalani @rathod006
 /.github/workflows/zone-guard.yml                     @himanklalani @rathod006
 /.github/CODEOWNERS                                   @himanklalani @rathod006
+
+# --- Shared Platform (Protected Across All Verticals) ---
+/package.json                                         @himanklalani @rathod006
+/package-lock.json                                    @himanklalani @rathod006
+/tsconfig.json                                        @himanklalani @rathod006
+/kernel-os/package.json                               @himanklalani @rathod006
+/kernel-os/package-lock.json                          @himanklalani @rathod006
+/kernel-os/tsconfig.json                              @himanklalani @rathod006
+/web/package.json                                     @himanklalani @rathod006
+/web/package-lock.json                                @himanklalani @rathod006
+/web/tsconfig.json                                    @himanklalani @rathod006
+/web/next.config.*                                    @himanklalani @rathod006
+/kernel-os/src/server.ts                              @himanklalani @rathod006
+/kernel-os/src/core/                                  @himanklalani @rathod006
+/kernel-os/src/adapters/IVerticalAdapter.ts           @himanklalani @rathod006
+/kernel-os/src/adapters/index.ts                      @himanklalani @rathod006
+/kernel-os/src/adapters/verticalRegistry.ts           @himanklalani @rathod006
+/kernel-os/src/adapters/general/                      @himanklalani @rathod006
+/kernel-os/src/connectors/                            @himanklalani @rathod006
+/kernel-os/src/models/WorkspaceRole.ts                @himanklalani @rathod006
+/kernel-os/src/models/telephony/                      @himanklalani @rathod006
+/web/src/lib/api.ts                                   @himanklalani @rathod006
+/web/src/lib/cashfreeClient.ts                        @himanklalani @rathod006
+/web/src/lib/hqApi.ts                                 @himanklalani @rathod006
+/web/src/lib/hqPasskeyClient.ts                       @himanklalani @rathod006
+/web/src/lib/metaEmbeddedSignup.ts                    @himanklalani @rathod006
+/web/src/lib/qrCode.ts                                @himanklalani @rathod006
+/web/src/lib/qrMatrix.ts                              @himanklalani @rathod006
+/web/src/lib/sanitizeCsv.ts                           @himanklalani @rathod006
+/web/src/lib/sanitizeUrl.ts                           @himanklalani @rathod006
+/web/src/lib/scheduleGrid.ts                          @himanklalani @rathod006
+/web/src/lib/verticalHostConfig.ts                    @himanklalani @rathod006
+/web/src/components/shared/                           @himanklalani @rathod006
+/web/src/components/connectors/                       @himanklalani @rathod006
+/web/src/components/reports/                          @himanklalani @rathod006
+/web/src/components/hq/                               @himanklalani @rathod006
+/web/src/components/profile/                          @himanklalani @rathod006
+
+# --- Frozen Salon Pipo V2 Vertical Files (Overrides /core/) ---
+/kernel-os/src/core/pipo/v2/salon*                    @himanklalani @rathod006
+
+# --- Event Planner / Wedding OS ---
+/WEDDING_CHANGELOG.md                                 @himanklalani @rathod006
+/kernel-os/src/wedding/                               @himanklalani @rathod006
+/kernel-os/src/core/pipo/wedding/                     @himanklalani @rathod006
+/web/src/components/weds/                             @himanklalani @rathod006
+/web/src/components/widgets/WeddingBento.module.css   @himanklalani @rathod006
+/web/src/components/widgets/WeddingBentoWidgets.tsx   @himanklalani @rathod006
+/web/src/weds/                                        @himanklalani @rathod006
+/web/src/app/weds/                                    @himanklalani @rathod006
+/web/public/weds/                                     @himanklalani @rathod006
+/web/public/themes/                                   @himanklalani @rathod006
+/web/public/weds-sw.js                                @himanklalani @rathod006
+/web/public/weds-icon-192.png                         @himanklalani @rathod006
+/web/public/weds-icon-512.png                         @himanklalani @rathod006
+
+# --- Frozen Wedding Web Themes (web_theme — Protected Even When ACTIVE_OS=wedding) ---
+/web/src/components/weds/themes/                      @himanklalani @rathod006
+/web/src/components/weds/guest/royal-haveli/          @himanklalani @rathod006
+
+# --- Clinic / Dental OS ---
+/CLINIC_OS_CONTEXT.md                                 @himanklalani @rathod006
+/kernel-os/src/models/dental/                         @himanklalani @rathod006
+/kernel-os/src/core/dental/                           @himanklalani @rathod006
+/kernel-os/src/adapters/dental/                       @himanklalani @rathod006
+/web/src/components/dental/                           @himanklalani @rathod006
+/web/src/lib/dentalMasking.ts                         @himanklalani @rathod006
+/web/src/config/verticals/dentalConfig.tsx            @himanklalani @rathod006
+/web/src/types/dental.ts                              @himanklalani @rathod006
+
+# --- Channel Partner / Real Estate OS ---
+/CHANNEL_PARTNER_OS_CONTEXT.md                        @himanklalani @rathod006
+/kernel-os/src/models/real_estate/                    @himanklalani @rathod006
+/kernel-os/src/core/real_estate/                      @himanklalani @rathod006
+/kernel-os/src/adapters/real-estate/                  @himanklalani @rathod006
+/web/src/components/real_estate/                      @himanklalani @rathod006
+/web/src/app/broker/                                  @himanklalani @rathod006
+/web/src/lib/brokerDashboardGreeting.ts               @himanklalani @rathod006
+/web/src/config/verticals/brokerConfig.tsx            @himanklalani @rathod006

@@ -16,12 +16,16 @@ export default async function WeddingHostPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ preview?: string; magic?: string }>;
+  searchParams?: Promise<{ preview?: string; magic?: string; embed?: string; side?: string }>;
 }) {
   const { slug } = await params;
   const resolvedSearch = searchParams ? await searchParams : undefined;
   const previewToken = typeof resolvedSearch?.preview === 'string' ? resolvedSearch.preview.trim() : null;
   const magicToken = typeof resolvedSearch?.magic === 'string' ? resolvedSearch.magic.trim() : null;
+  const isEmbeddedPreview = resolvedSearch?.embed === '1';
+  const rawSide = typeof resolvedSearch?.side === 'string' ? resolvedSearch.side.trim().toLowerCase() : '';
+  const initialPreviewSide: 'both' | 'bride' | 'groom' =
+    rawSide === 'bride' || rawSide === 'groom' ? rawSide : 'both';
   const [host, session] = await Promise.all([
     getWeddingRequestHost(),
     fetchWeddingSessionServer(slug, previewToken),
@@ -47,6 +51,8 @@ export default async function WeddingHostPage({
       slug={slug}
       host={host}
       isPlannerPreview={session.role === 'PLANNER' || Boolean(session.hasPlannerAccess)}
+      isEmbeddedPreview={isEmbeddedPreview}
+      initialPreviewSide={initialPreviewSide}
     />
   );
 }

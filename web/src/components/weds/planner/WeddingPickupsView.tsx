@@ -12,6 +12,7 @@ import {
   List,
   Loader2,
   MessageCircle,
+  MessageSquareText,
   PanelLeftClose,
   Pencil,
   Phone,
@@ -502,6 +503,30 @@ export function WeddingPickupsView({
     for (const h of households) m.set(String(h._id), h);
     return m;
   }, [households]);
+
+  const getBatchTravelNotes = useCallback(
+    (batch: any): Array<{ householdId: string; householdName: string; note: string }> => {
+      const stops = Array.isArray(batch?.memberStops) ? batch.memberStops : [];
+      const seen = new Set<string>();
+      const list: Array<{ householdId: string; householdName: string; note: string }> = [];
+      for (const s of stops) {
+        const hid = String(s?.householdId || '');
+        if (!hid || seen.has(hid)) continue;
+        seen.add(hid);
+        const hh = hhMap.get(hid);
+        const note = String(hh?.sectionNotes?.travel || '').trim();
+        if (note) {
+          list.push({
+            householdId: hid,
+            householdName: String(hh?.householdName || s?.householdName || s?.memberName || 'Family'),
+            note,
+          });
+        }
+      }
+      return list;
+    },
+    [hhMap]
+  );
 
   const uniqueHotels = useMemo(
     () => Array.from(new Set(rooms.map((r) => String(r.hotelName || 'Main Hotel')))).sort(),
@@ -2629,6 +2654,7 @@ export function WeddingPickupsView({
                               String(b.driverName).toLowerCase() !== 'unassigned driver' &&
                               String(b.driverName).toLowerCase() !== 'unassigned';
                             const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
+                            const batchTravelNotes = getBatchTravelNotes(b);
 
                             return (
                               <tr
@@ -2640,9 +2666,23 @@ export function WeddingPickupsView({
                                 } ${highlightedPickupId === String(b._id) ? 'salon-atlas-target-ring' : ''}`}
                               >
                                 <td className="py-2.5 px-3 align-middle text-left">
-                                  <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                    {b.vehicleLabel || b.batchLabel}
-                                  </p>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                      {b.vehicleLabel || b.batchLabel}
+                                    </p>
+                                    {batchTravelNotes.length > 0 && (
+                                      <span
+                                        data-tahoe-tooltip={batchTravelNotes
+                                          .map((n) => `${n.householdName}: ${n.note}`)
+                                          .join(' · ')}
+                                        aria-label={`${batchTravelNotes.length} guest travel ${pluralize(batchTravelNotes.length, 'note')}`}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold tabular-nums"
+                                      >
+                                        <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
+                                        <span>{batchTravelNotes.length > 1 ? `${batchTravelNotes.length} Notes` : 'Note'}</span>
+                                      </span>
+                                    )}
+                                  </div>
                                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
                                     {formatVehicleType(b.vehicleType)}
                                     {b.vehiclePlate ? ` · ${b.vehiclePlate}` : ''} · {b.pickupGate || 'Main Arrival Gate'}
@@ -2734,6 +2774,7 @@ export function WeddingPickupsView({
                         String(b.driverName).toLowerCase() !== 'unassigned driver' &&
                         String(b.driverName).toLowerCase() !== 'unassigned';
                       const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
+                      const batchTravelNotes = getBatchTravelNotes(b);
 
                       return (
                         <article
@@ -2796,10 +2837,24 @@ export function WeddingPickupsView({
                           </div>
 
                           <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
-                            <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {stops.length} {pluralize(stops.length, 'stop')} · {paxCount}{' '}
-                              {pluralize(paxCount, 'guest')}
-                            </span>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                                {stops.length} {pluralize(stops.length, 'stop')} · {paxCount}{' '}
+                                {pluralize(paxCount, 'guest')}
+                              </span>
+                              {batchTravelNotes.length > 0 && (
+                                <span
+                                  data-tahoe-tooltip={batchTravelNotes
+                                    .map((n) => `${n.householdName}: ${n.note}`)
+                                    .join(' · ')}
+                                  aria-label={`${batchTravelNotes.length} guest travel ${pluralize(batchTravelNotes.length, 'note')}`}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold tabular-nums shrink-0"
+                                >
+                                  <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{batchTravelNotes.length > 1 ? `${batchTravelNotes.length} Notes` : 'Note'}</span>
+                                </span>
+                              )}
+                            </div>
                             <div className="flex items-center gap-1.5">
                               {b.driverPhoneE164 && (
                                 <a
@@ -3143,6 +3198,31 @@ export function WeddingPickupsView({
                   })()}
                   {selectedBatch.notes && <SalonInspectorKvRow label="Notes" value={selectedBatch.notes} />}
                 </SalonInspectorOverviewCard>
+
+                {(() => {
+                  const batchTravelNotes = getBatchTravelNotes(selectedBatch);
+                  if (batchTravelNotes.length === 0) return null;
+                  return (
+                    <div className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                        <span>Guest Travel &amp; Pickup Notes</span>
+                      </span>
+                      <div className="space-y-1.5">
+                        {batchTravelNotes.map((item) => (
+                          <div key={item.householdId} className="text-xs leading-relaxed">
+                            <span className="font-semibold text-slate-900 dark:text-white">
+                              {item.householdName}:
+                            </span>{' '}
+                            <span className="text-slate-700 dark:text-zinc-300 whitespace-pre-wrap break-words">
+                              {item.note}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Assigned Guest Stops + Official Wedding WABA Driver Card Dispatch */}
                 <div className="space-y-2">

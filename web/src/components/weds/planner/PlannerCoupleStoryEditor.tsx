@@ -5,7 +5,6 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
-  ChevronUp,
   HeartHandshake,
   ImagePlus,
   Loader2,
@@ -60,42 +59,63 @@ function createEmptyDraft(story: any): PlannerCoupleStoryDraft {
     headline: String(story?.headline || ''),
     milestones: Array.isArray(story?.milestones)
       ? story.milestones.map((m: any, idx: number) => ({
-          id: String(m.id || `ms_${Date.now()}_${idx}`),
-          title: String(m.title || ''),
-          dateLabel: String(m.dateLabel || ''),
-          description: String(m.description || ''),
-          photoStorageKey: String(m.photoStorageKey || ''),
-          photoUrl: String(m.photoUrl || ''),
-          sortOrder: idx,
-        }))
+        id: String(m.id || `ms_${Date.now()}_${idx}`),
+        title: String(m.title || ''),
+        dateLabel: String(m.dateLabel || ''),
+        description: String(m.description || ''),
+        photoStorageKey: String(m.photoStorageKey || ''),
+        photoUrl: String(m.photoUrl || ''),
+        sortOrder: idx,
+      }))
       : [],
     keyPeople: Array.isArray(story?.keyPeople)
       ? story.keyPeople.map((p: any, idx: number) => ({
-          id: String(p.id || `fam_${Date.now()}_${idx}`),
-          side: p.side === 'groom' ? 'groom' : 'bride',
-          name: String(p.name || ''),
-          relationLabel: String(p.relationLabel || ''),
-          shortBio: String(p.shortBio || ''),
-          photoStorageKey: String(p.photoStorageKey || ''),
-          photoUrl: String(p.photoUrl || ''),
-          sortOrder: idx,
-        }))
+        id: String(p.id || `fam_${Date.now()}_${idx}`),
+        side: p.side === 'groom' ? 'groom' : 'bride',
+        name: String(p.name || ''),
+        relationLabel: String(p.relationLabel || ''),
+        shortBio: String(p.shortBio || ''),
+        photoStorageKey: String(p.photoStorageKey || ''),
+        photoUrl: String(p.photoUrl || ''),
+        sortOrder: idx,
+      }))
       : [],
   };
 }
 
 interface PlannerCoupleStoryEditorProps {
+  sectionId?: string;
+  sectionDragHandle?: React.ReactNode;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  dragWrapperProps?: React.HTMLAttributes<HTMLElement>;
+  highlightClassName?: string;
   wedding: any;
   onSaved: () => Promise<void> | void;
   onPreviewChange?: (draft: PlannerCoupleStoryDraft) => void;
 }
 
 export function PlannerCoupleStoryEditor({
+  sectionId,
+  sectionDragHandle,
+  collapsed,
+  onToggleCollapsed,
+  dragWrapperProps,
+  highlightClassName = '',
   wedding,
   onSaved,
   onPreviewChange,
 }: PlannerCoupleStoryEditorProps) {
-  const [expanded, setExpanded] = useState(Boolean(wedding?.coupleStory?.enabled));
+  const [internalExpanded, setInternalExpanded] = useState(Boolean(wedding?.coupleStory?.enabled));
+  const isControlled = collapsed !== undefined && onToggleCollapsed !== undefined;
+  const expanded = isControlled ? !collapsed : internalExpanded;
+  const handleToggle = () => {
+    if (isControlled) {
+      onToggleCollapsed();
+    } else {
+      setInternalExpanded((v) => !v);
+    }
+  };
   const [activeTab, setActiveTab] = useState<'milestones' | 'family'>('milestones');
   const [draft, setDraft] = useState<PlannerCoupleStoryDraft>(() =>
     createEmptyDraft(wedding?.coupleStory)
@@ -241,51 +261,67 @@ export function PlannerCoupleStoryEditor({
   };
 
   return (
-    <section className="salon-tahoe-grid-card rounded-2xl overflow-hidden border border-slate-200/80 dark:border-white/10">
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        aria-expanded={expanded}
-        className="w-full p-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-900/[0.02] dark:hover:bg-[#191b22]"
-      >
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <HeartHandshake className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Know the Couple &amp; Family Tree
-            </h3>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                draft.enabled
-                  ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
-                  : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
-              }`}
-            >
-              {draft.enabled
-                ? `Live · ${draft.milestones.length}/8 Story · ${draft.keyPeople.length}/30 Family`
-                : 'Off'}
-            </span>
+    <section
+      id={sectionId}
+      {...dragWrapperProps}
+      className={`salon-tahoe-grid-card rounded-2xl overflow-hidden border border-slate-200/80 dark:border-white/10 transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${highlightClassName} ${dragWrapperProps?.className || ''}`}
+    >
+      <div className="p-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          {sectionDragHandle}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <HeartHandshake className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Know the Couple &amp; Family Tree
+              </h3>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  draft.enabled
+                    ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
+                    : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                }`}
+              >
+                {draft.enabled
+                  ? `Live · ${draft.milestones.length}/8 Story · ${draft.keyPeople.length}/30 Family`
+                  : 'Off'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Optional couple journey &amp; family portraits shown inside the Guest Portal.
+            </p>
           </div>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Optional couple journey &amp; family portraits shown inside the Guest Portal.
-          </p>
         </div>
-        {expanded ? (
-          <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-        ) : (
-          <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-        )}
-      </button>
+        <button
+          type="button"
+          data-no-preview-jump="true"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggle();
+          }}
+          aria-expanded={expanded}
+          aria-label={expanded ? 'Collapse Know the Couple & Family Tree' : 'Expand Know the Couple & Family Tree'}
+          data-tahoe-tooltip={expanded ? 'Collapse section' : 'Expand section'}
+          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer transition-colors motion-reduce:transition-none shrink-0"
+        >
+          <ChevronDown
+            className={`w-4 h-4 transition-transform duration-150 motion-reduce:transition-none ${
+              expanded ? 'rotate-180' : ''
+            }`}
+            strokeWidth={1.75}
+          />
+        </button>
+      </div>
 
       {expanded && (
         <div className="px-4 pb-4 pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-4">
           {notice && (
             <div
-              className={`rounded-xl px-3 py-2 text-xs font-medium border ${
-                notice.tone === 'error'
-                  ? 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200'
-                  : 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
-              }`}
+              className={`rounded-xl px-3 py-2 text-xs font-medium border ${notice.tone === 'error'
+                ? 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200'
+                : 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
+                }`}
             >
               {notice.text}
             </div>
@@ -539,11 +575,10 @@ export function PlannerCoupleStoryEditor({
                               ),
                             }))
                           }
-                          className={`px-2.5 py-1 cursor-pointer ${
-                            person.side === 'bride'
-                              ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
-                              : 'bg-white dark:bg-[#14151a] text-slate-600 dark:text-zinc-300'
-                          }`}
+                          className={`px-2.5 py-1 cursor-pointer ${person.side === 'bride'
+                            ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
+                            : 'bg-white dark:bg-[#14151a] text-slate-600 dark:text-zinc-300'
+                            }`}
                         >
                           Bride&apos;s Side
                         </button>
@@ -557,11 +592,10 @@ export function PlannerCoupleStoryEditor({
                               ),
                             }))
                           }
-                          className={`px-2.5 py-1 cursor-pointer ${
-                            person.side === 'groom'
-                              ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
-                              : 'bg-white dark:bg-[#14151a] text-slate-600 dark:text-zinc-300'
-                          }`}
+                          className={`px-2.5 py-1 cursor-pointer ${person.side === 'groom'
+                            ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
+                            : 'bg-white dark:bg-[#14151a] text-slate-600 dark:text-zinc-300'
+                            }`}
                         >
                           Groom&apos;s Side
                         </button>
@@ -616,11 +650,10 @@ export function PlannerCoupleStoryEditor({
                             ),
                           }))
                         }
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
-                          person.relationLabel === rel
-                            ? 'bg-teal-700 text-white'
-                            : 'bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-300'
-                        }`}
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${person.relationLabel === rel
+                          ? 'bg-teal-700 text-white'
+                          : 'bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-300'
+                          }`}
                       >
                         {rel}
                       </button>

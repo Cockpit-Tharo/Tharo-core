@@ -201,6 +201,13 @@ export interface IHousehold extends Document {
   rsvpSubmittedByMemberId?: Types.ObjectId;
   rsvpSubmittedByName?: string;
   importantNotes?: string;
+  sectionNotes?: {
+    meals?: string;
+    drinks?: string;
+    rooms?: string;
+    travel?: string;
+    general?: string;
+  };
   wheelchairNeeded?: boolean;
   cribNeeded?: boolean;
   stayNeeded?: string;
@@ -231,6 +238,8 @@ export interface IHousehold extends Document {
   internalNotes?: string;
   chatDeskTag?: string;
   chatResolved?: boolean;
+  chatPinned?: boolean;
+  chatSnoozedUntil?: Date | null;
   internalChatNotes?: Array<{
     _id: Types.ObjectId;
     text: string;
@@ -462,6 +471,17 @@ const HouseholdSchema = new Schema<IHousehold>(
     rsvpSubmittedByMemberId: { type: Schema.Types.ObjectId, required: false },
     rsvpSubmittedByName: { type: String, trim: true, maxlength: 140 },
     importantNotes: { type: String, trim: true, maxlength: 600 },
+    sectionNotes: {
+      type: {
+        _id: false,
+        meals: { type: String, trim: true, maxlength: 500 },
+        drinks: { type: String, trim: true, maxlength: 500 },
+        rooms: { type: String, trim: true, maxlength: 500 },
+        travel: { type: String, trim: true, maxlength: 500 },
+        general: { type: String, trim: true, maxlength: 500 },
+      },
+      default: undefined,
+    },
     wheelchairNeeded: { type: Boolean, default: false },
     cribNeeded: { type: Boolean, default: false },
     stayNeeded: { type: String, trim: true, maxlength: 40 },
@@ -496,6 +516,8 @@ const HouseholdSchema = new Schema<IHousehold>(
     internalNotes: { type: String },
     chatDeskTag: { type: String, trim: true },
     chatResolved: { type: Boolean, default: false },
+    chatPinned: { type: Boolean, default: false },
+    chatSnoozedUntil: { type: Date, default: null },
     internalChatNotes: [
       {
         _id: { type: Schema.Types.ObjectId, auto: true },

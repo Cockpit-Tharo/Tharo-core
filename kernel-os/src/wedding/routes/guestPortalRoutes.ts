@@ -554,7 +554,11 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         customPaletteOverrides: wedding.customPaletteOverrides || null,
         hospitalityDeskPhoneE164: isVerifiedSession ? wedding.hospitalityDeskPhoneE164 : undefined,
         hospitalityDirectory: isVerifiedSession ? wedding.hospitalityDirectory || null : null,
-        helpdeskContacts: isVerifiedSession ? wedding.helpdeskContacts || [] : [],
+        helpdeskContacts: isVerifiedSession
+          ? (wedding.helpdeskContacts || []).filter((c: any) => c?.enabled !== false)
+          : [],
+        weddingGuideItems: isVerifiedSession ? wedding.weddingGuideItems || [] : [],
+        maskSensitiveIds: wedding.maskSensitiveIds !== false,
         privacyContactEmail: isVerifiedSession ? wedding.privacyContactEmail || '' : undefined,
         privacyContactPhoneE164: isVerifiedSession ? wedding.privacyContactPhoneE164 || '' : undefined,
         officialAlbumUrl:
@@ -1020,6 +1024,7 @@ router.post(
         earlyArrivalRequested: req.body.earlyArrivalRequested,
         lateCheckoutRequested: req.body.lateCheckoutRequested,
         importantNotes: req.body.importantNotes,
+        sectionNotes: req.body.sectionNotes,
         wheelchairNeeded: req.body.wheelchairNeeded,
         cribNeeded: req.body.cribNeeded,
         stayNeeded: req.body.stayNeeded,
@@ -1765,7 +1770,7 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
   const isMomentsViewer = role === 'MOMENTS_VIEWER';
 
   const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean();
-  const ceremonyView = isMomentsViewer
+    const ceremonyViewRaw = isMomentsViewer
     ? {
         phaseMode: wedding.status === 'post_wedding' || wedding.status === 'archived' ? 'post_wedding' : 'pre_wedding',
         activeThemeTokens: wedding.baseThemeTokens,
@@ -1776,6 +1781,31 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
         ceremonyPrivacyApplied: true,
       }
     : await resolvePortalCeremonyStateForHousehold(wedding, ceremonies as any, household);
+
+  // Enforce `rsvpConfig.hidePrivateVenuesUntilRsvp` identically on `/me` (no pre-RSVP leak).
+  const requireConfirmedForPrivateMe = Boolean(wedding?.rsvpConfig?.hidePrivateVenuesUntilRsvp);
+  const { hasHouseholdAttendedCeremony: hasAttendedMe } = await import('../utils/weddingStatusCanonical');
+  const canRevealPrivateMe = (c: any): boolean => {
+    if (!c?.isPrivate) return true;
+    if (isMomentsViewer) return false;
+    if (!requireConfirmedForPrivateMe) return true;
+    return hasAttendedMe(household, String(c._id));
+  };
+  const ceremonyView = {
+    ...ceremonyViewRaw,
+    visibleCeremonies: (ceremonyViewRaw.visibleCeremonies || []).filter(canRevealPrivateMe),
+    ongoingCeremony:
+      !ceremonyViewRaw.ongoingCeremony || canRevealPrivateMe(ceremonyViewRaw.ongoingCeremony)
+        ? ceremonyViewRaw.ongoingCeremony
+        : null,
+    upNextCeremony:
+      !ceremonyViewRaw.upNextCeremony || canRevealPrivateMe(ceremonyViewRaw.upNextCeremony)
+        ? ceremonyViewRaw.upNextCeremony
+        : null,
+    ceremonyPrivacyApplied:
+      Boolean(ceremonyViewRaw.ceremonyPrivacyApplied) ||
+      (ceremonyViewRaw.visibleCeremonies || []).some((c: any) => !canRevealPrivateMe(c)),
+  };
 
   const { activeLocale, uiScript } = resolveActiveGuestLocale({
     cookieLocale: (req.query.locale as string) || req.cookies?.wed_locale,
@@ -1928,8 +1958,11 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
       hospitalityDeskPhoneE164: isMomentsViewer ? undefined : wedding.hospitalityDeskPhoneE164,
       hospitalityDirectory: isMomentsViewer ? null : wedding.hospitalityDirectory || null,
-      helpdeskContacts: isMomentsViewer ? [] : wedding.helpdeskContacts || [],
+      helpdeskContacts: isMomentsViewer
+        ? []
+        : (wedding.helpdeskContacts || []).filter((c: any) => c?.enabled !== false),
       weddingGuideItems: isMomentsViewer ? [] : wedding.weddingGuideItems || [],
+      maskSensitiveIds: wedding.maskSensitiveIds !== false,
       privacyContactEmail: isMomentsViewer ? undefined : wedding.privacyContactEmail || '',
       privacyContactPhoneE164: isMomentsViewer ? undefined : wedding.privacyContactPhoneE164 || '',
       officialAlbumUrl: wedding.officialAlbumUrl || null,
@@ -1955,6 +1988,10 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       salutation: household.salutation,
       guestOrigin: household.guestOrigin || 'outstation',
       songRequest: household.songRequest || '',
+      importantNotes: household.importantNotes || '',
+      sectionNotes: household.sectionNotes || {},
+      wheelchairNeeded: Boolean(household.wheelchairNeeded),
+      cribNeeded: Boolean(household.cribNeeded),
       earlyArrivalRequested: Boolean(household.earlyArrivalRequested),
       lateCheckoutRequested: Boolean(household.lateCheckoutRequested),
       accessToken: household.accessToken,
@@ -2215,6 +2252,7 @@ router.post('/portal/:slug/me/rsvp', async (req: Request, res: Response) => {
       earlyArrivalRequested: req.body.earlyArrivalRequested,
       lateCheckoutRequested: req.body.lateCheckoutRequested,
       importantNotes: req.body.importantNotes,
+      sectionNotes: req.body.sectionNotes,
       wheelchairNeeded: req.body.wheelchairNeeded,
       cribNeeded: req.body.cribNeeded,
       stayNeeded: req.body.stayNeeded,
@@ -2863,8 +2901,16 @@ router.get('/portal/:slug/me/calendar.ics', async (req: Request, res: Response) 
     ceremonies as any,
     ctx.household
   );
+  // Enforce `hidePrivateVenuesUntilRsvp` on `/me/calendar.ics` identically to `/g/:accessToken/calendar.ics`.
+  const requireConfirmedForPrivateIcs = Boolean(ctx.wedding?.rsvpConfig?.hidePrivateVenuesUntilRsvp);
+  const { hasHouseholdAttendedCeremony: hasAttendedIcs } = await import('../utils/weddingStatusCanonical');
+  const icsCeremonies = (state.visibleCeremonies || []).filter((c: any) => {
+    if (!c?.isPrivate) return true;
+    if (!requireConfirmedForPrivateIcs) return true;
+    return hasAttendedIcs(ctx.household, String(c._id));
+  });
   const attendingOnly = req.query.attendingOnly === '1' || req.query.attendingOnly === 'true';
-  const ics = buildHouseholdIcsCalendar(ctx.wedding, state.visibleCeremonies, {
+  const ics = buildHouseholdIcsCalendar(ctx.wedding, icsCeremonies, {
     household: ctx.household as any,
     attendingOnly,
   });

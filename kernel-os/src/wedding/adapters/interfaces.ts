@@ -45,7 +45,7 @@ export interface ParsedWebhookInboundEvent {
   toPhoneE164?: string;
   profileName?: string;
   contextWamid?: string;
-  messageType?: 'text' | 'audio' | 'image' | 'document' | 'reaction' | 'other';
+  messageType?: 'text' | 'audio' | 'image' | 'video' | 'document' | 'reaction' | 'other';
   textBody?: string;
   isVoiceNote?: boolean;
   audioMimeType?: string;

@@ -40,10 +40,21 @@ import {
 type HostTab = 'dashboard' | 'guests' | 'support' | 'stay_travel' | 'events';
 const ALL_HOST_TABS: HostTab[] = ['dashboard', 'guests', 'support', 'stay_travel', 'events'];
 
+interface HostPreviewDraftOverride {
+  hostPermissions?: Record<string, boolean>;
+  hostPortalEnabled?: boolean;
+  hostSideIsolation?: boolean;
+  hidePendingGuestNames?: boolean;
+  hostSupportDirectory?: any[];
+  previewSide?: 'both' | 'bride' | 'groom';
+}
+
 interface HostCelebrationViewProps {
   slug: string;
   host: string;
   isPlannerPreview?: boolean;
+  isEmbeddedPreview?: boolean;
+  initialPreviewSide?: 'both' | 'bride' | 'groom';
 }
 
 /**
@@ -56,6 +67,8 @@ export function HostCelebrationView({
   slug,
   host,
   isPlannerPreview = false,
+  isEmbeddedPreview = false,
+  initialPreviewSide = 'both',
 }: HostCelebrationViewProps) {
   const [activeTab, setActiveTab] = useState<HostTab>('dashboard');
   const [guestStatusFilter, setGuestStatusFilter] = useState<HostGuestStatusFilter>('all');
@@ -81,10 +94,13 @@ export function HostCelebrationView({
   const [weddingId, setWeddingId] = useState<string | null>(null);
   const [dashboard, setDashboard] = useState<any | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [previewSide, setPreviewSide] = useState<'both' | 'bride' | 'groom'>(initialPreviewSide);
+  const [draftOverride, setDraftOverride] = useState<HostPreviewDraftOverride | null>(null);
 
   const langMenuRef = useRef<HTMLDivElement | null>(null);
   const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const hasLoadedOnceRef = useRef(false);
+  const visibleTabsRef = useRef<HostTab[]>(ALL_HOST_TABS);
 
   useEffect(() => {
     try {
@@ -143,8 +159,12 @@ export function HostCelebrationView({
         (await weddingApiFetch(`/host/weddings/by-slug/${encodeURIComponent(slug)}`)).weddingId;
       if (!weddingId && wid) setWeddingId(wid);
 
+      const sideQuery =
+        isPlannerPreview && (previewSide === 'bride' || previewSide === 'groom')
+          ? `?previewSide=${encodeURIComponent(previewSide)}`
+          : '';
       const data = await weddingApiFetch(
-        `/host/weddings/${encodeURIComponent(wid)}/dashboard`
+        `/host/weddings/${encodeURIComponent(wid)}/dashboard${sideQuery}`
       );
       setDashboard(data);
       hasLoadedOnceRef.current = true;
@@ -170,11 +190,68 @@ export function HostCelebrationView({
       setLoading(false);
       setRetrying(false);
     }
-  }, [slug, weddingId, isPlannerPreview]);
+  }, [slug, weddingId, isPlannerPreview, previewSide]);
 
   useEffect(() => {
     void loadHostDashboard();
   }, [loadHostDashboard]);
+
+  // Embedded planner preview live-draft bridge (strictly same-origin postMessage)
+  useEffect(() => {
+    if (!isPlannerPreview || !isEmbeddedPreview || typeof window === 'undefined') return;
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'tharo:host-preview-refresh') {
+        void loadHostDashboard();
+        return;
+      }
+      if (msg.type === 'tharo:host-preview-jump' && typeof msg.sectionId === 'string') {
+        const jumpMap: Record<string, { tab: HostTab; scrollTargetId?: string }> = {
+          'host-sec-authorized': { tab: 'dashboard' },
+          'host-vis-dashboard': { tab: 'dashboard' },
+          'host-vis-guests': { tab: 'guests' },
+          'host-vis-sojourn': { tab: 'stay_travel' },
+          'host-vis-events': { tab: 'events' },
+          'host-vis-support': { tab: 'support' },
+          'host-sec-directory': { tab: 'support', scrollTargetId: 'host-support-directory' },
+        };
+        const target = jumpMap[msg.sectionId];
+        if (!target || !visibleTabsRef.current.includes(target.tab)) return;
+        setActiveTab(target.tab);
+        const reduced =
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+        const behavior: ScrollBehavior = reduced ? 'auto' : 'smooth';
+        window.setTimeout(() => {
+          if (target.scrollTargetId) {
+            const el = document.getElementById(target.scrollTargetId);
+            if (el) {
+              el.scrollIntoView({ behavior, block: 'start' });
+              return;
+            }
+          }
+          window.scrollTo({ top: 0, behavior });
+        }, 40);
+        return;
+      }
+      if (msg.type === 'tharo:host-preview-draft' && msg.draft && typeof msg.draft === 'object') {
+        const nextSide =
+          msg.draft.previewSide === 'bride' ||
+          msg.draft.previewSide === 'groom' ||
+          msg.draft.previewSide === 'both'
+            ? msg.draft.previewSide
+            : undefined;
+        if (nextSide) setPreviewSide(nextSide);
+        setDraftOverride(msg.draft as HostPreviewDraftOverride);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'tharo:host-preview-ready', slug }, window.location.origin);
+    }
+    return () => window.removeEventListener('message', handleMessage);
+  }, [isPlannerPreview, isEmbeddedPreview, slug, loadHostDashboard]);
 
   // Same-origin SSE live sync with debounce & exponential backoff (stops cleanly on 401/403)
   useEffect(() => {
@@ -257,19 +334,70 @@ export function HostCelebrationView({
     return () => window.clearInterval(poll);
   }, [weddingId, authRevoked, sseDisconnected, loadHostDashboard]);
 
-  const wedding = dashboard?.wedding;
+  const rawWedding = dashboard?.wedding;
   const viewer = dashboard?.viewer || null;
-  const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';
+  const venueTz = rawWedding?.venueTimezone || 'Asia/Kolkata';
   const ceremonies: any[] = dashboard?.ceremonies || [];
-  const households: any[] = dashboard?.households || [];
+  const rawHouseholds: any[] = dashboard?.households || [];
   const rooms: any[] = dashboard?.roomsOverview || [];
   const batches: any[] = dashboard?.pickupTracker || [];
   const liveFeed: any[] = dashboard?.liveFeed || [];
   const issuesSummary = dashboard?.issuesSummary || null;
   const permissions = useMemo(
-    () => normalizeHostPermissions(wedding?.hostPermissions),
-    [wedding?.hostPermissions]
+    () => normalizeHostPermissions(draftOverride?.hostPermissions ?? rawWedding?.hostPermissions),
+    [draftOverride?.hostPermissions, rawWedding?.hostPermissions]
   );
+  const effectivePortalEnabled =
+    draftOverride?.hostPortalEnabled !== undefined
+      ? draftOverride.hostPortalEnabled
+      : rawWedding?.hostPortalEnabled !== false;
+  const effectiveSideIsolation =
+    draftOverride?.hostSideIsolation !== undefined
+      ? draftOverride.hostSideIsolation
+      : Boolean(rawWedding?.hostSideIsolation);
+  const effectiveHidePendingGuestNames =
+    draftOverride?.hidePendingGuestNames !== undefined
+      ? draftOverride.hidePendingGuestNames
+      : Boolean(rawWedding?.hidePendingGuestNames);
+  const effectivePreviewSide = draftOverride?.previewSide ?? previewSide;
+  const effectiveSupportDirectory =
+    draftOverride?.hostSupportDirectory !== undefined
+      ? draftOverride.hostSupportDirectory
+      : rawWedding?.hostSupportDirectory;
+  const wedding = useMemo(
+    () =>
+      rawWedding
+        ? {
+            ...rawWedding,
+            hostPortalEnabled: effectivePortalEnabled,
+            hostSideIsolation: effectiveSideIsolation,
+            hidePendingGuestNames: effectiveHidePendingGuestNames,
+            hostPermissions: permissions,
+            hostSupportDirectory: effectiveSupportDirectory,
+          }
+        : rawWedding,
+    [
+      rawWedding,
+      effectivePortalEnabled,
+      effectiveSideIsolation,
+      effectiveHidePendingGuestNames,
+      permissions,
+      effectiveSupportDirectory,
+    ]
+  );
+  const households: any[] = useMemo(() => {
+    if (
+      !isPlannerPreview ||
+      !isEmbeddedPreview ||
+      !effectiveSideIsolation ||
+      (effectivePreviewSide !== 'bride' && effectivePreviewSide !== 'groom')
+    ) {
+      return rawHouseholds;
+    }
+    return rawHouseholds.filter(
+      (hh) => hh?.side === effectivePreviewSide || hh?.side === 'both' || !hh?.side
+    );
+  }, [rawHouseholds, isPlannerPreview, isEmbeddedPreview, effectiveSideIsolation, effectivePreviewSide]);
 
   const visibleTabs = useMemo<HostTab[]>(() => {
     const allowed: Record<HostTab, boolean> = {
@@ -281,6 +409,8 @@ export function HostCelebrationView({
     };
     return ALL_HOST_TABS.filter((tab) => allowed[tab]);
   }, [permissions]);
+
+  visibleTabsRef.current = visibleTabs;
 
   useEffect(() => {
     if (visibleTabs.length > 0 && !visibleTabs.includes(activeTab)) {
@@ -459,7 +589,7 @@ export function HostCelebrationView({
   );
   const datesLabel = formatWeddingDateRange(wedding.startDate, wedding.endDate, venueTz);
   const upperMetaLine = [wedding.venueCity, datesLabel, stageLabel].filter(Boolean).join(' · ');
-  const showConnectionErrorPill = sseDisconnected || refreshError;
+  const showConnectionErrorPill = (!isEmbeddedPreview && sseDisconnected) || refreshError;
   const canShowStory = Boolean(
     wedding?.coupleStory?.enabled || wedding?.myAccess === 'edit' || isPlannerPreview
   );
@@ -604,6 +734,13 @@ export function HostCelebrationView({
         onTouchEnd={handleTouchEnd}
         className="flex-1 w-full max-w-3xl mx-auto px-3.5 sm:px-6 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] space-y-4"
       >
+        {/* Embedded Planner Preview Notice When Host Portal Is Paused */}
+        {isPlannerPreview && isEmbeddedPreview && !effectivePortalEnabled && (
+          <div className="rounded-2xl border border-amber-500/35 bg-amber-50/95 px-3.5 py-2.5 text-xs text-amber-950 font-medium">
+            Host Portal is paused for family hosts — planner preview shown below.
+          </div>
+        )}
+
         {/* Error-Only Non-Blocking Pop-Up Pill */}
         {showConnectionErrorPill && (
           <div className="rounded-2xl border border-[#BE123C]/25 bg-[#FFF5F6] px-3.5 py-2 flex items-center justify-between gap-2">
@@ -723,7 +860,21 @@ export function HostCelebrationView({
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setActiveTab(key)}
+                  onClick={() => {
+                    setActiveTab(key);
+                    if (
+                      isPlannerPreview &&
+                      isEmbeddedPreview &&
+                      typeof window !== 'undefined' &&
+                      window.parent &&
+                      window.parent !== window
+                    ) {
+                      window.parent.postMessage(
+                        { type: 'tharo:host-preview-tab-selected', slug, tab: key },
+                        window.location.origin
+                      );
+                    }
+                  }}
                   aria-current={active ? 'page' : undefined}
                   className={`min-h-[46px] px-0.5 sm:px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer min-w-0 ${
                     active

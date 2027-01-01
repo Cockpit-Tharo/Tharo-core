@@ -25,7 +25,27 @@ if (!fs.existsSync(MANIFEST_PATH)) {
 
 const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
 const ZONES = manifest.zones || {};
-const DEFAULT_PROTECTED = new Set(manifest.defaultProtectedZones || ['salon', 'salon_shell', 'frozen_rules']);
+const DEFAULT_PROTECTED = new Set(
+  manifest.defaultProtectedZones || [
+    'salon',
+    'salon_shell',
+    'web_theme',
+    'shared_platform',
+    'frozen_rules',
+  ]
+);
+const DEFAULT_ZONE_PRIORITY = {
+  frozen_rules: 100,
+  web_theme: 90,
+  wedding: 60,
+  salon_shell: 55,
+  salon: 50,
+  clinic: 50,
+  real_estate: 50,
+  shared_platform: 10,
+};
+const ZONE_PRIORITY = { ...DEFAULT_ZONE_PRIORITY, ...(manifest.zonePriority || {}) };
+const NON_VERTICAL_ZONES = new Set(['frozen_rules', 'salon_shell', 'web_theme', 'shared_platform']);
 
 function execGit(args, opts = {}) {
   try {
@@ -47,7 +67,7 @@ function normalizeOs(raw) {
   if (v === 'broker' || v === 'channel_partner' || v === 'real_estate_os') return 'real_estate';
   if (v === 'wedding_os' || v === 'weds') return 'wedding';
   if (v === 'salon_os') return 'salon';
-  return ZONES[v] && v !== 'frozen_rules' && v !== 'salon_shell' ? v : '';
+  return ZONES[v] && !NON_VERTICAL_ZONES.has(v) ? v : '';
 }
 
 function inferOsFromBranch() {
@@ -89,24 +109,37 @@ function globToRegex(pattern) {
 
 const COMPILED_ZONES = Object.entries(ZONES).map(([zone, patterns]) => ({
   zone,
+  priority: Number(ZONE_PRIORITY[zone] ?? 20),
   matchers: patterns.map((p) => ({ pattern: p, regex: globToRegex(p) })),
 }));
 
 function getMatchingZones(filePath) {
   const norm = filePath.replace(/\\/g, '/').replace(/^\.\//, '');
   const matched = [];
-  for (const { zone, matchers } of COMPILED_ZONES) {
+  for (const { zone, priority, matchers } of COMPILED_ZONES) {
     if (matchers.some((m) => m.regex.test(norm))) {
-      matched.push(zone);
+      matched.push({ zone, priority });
     }
   }
+  matched.sort((a, b) => b.priority - a.priority);
   return matched;
+}
+
+/**
+ * Resolves the single authoritative owning zone for `filePath` using `zonePriority`:
+ * `frozen_rules` (100) > `web_theme` (90) > `wedding` (60) > `salon_shell` (55)
+ * > `salon`/`clinic`/`real_estate` (50) > `shared_platform` (10).
+ */
+function resolvePrimaryZone(filePath) {
+  const matches = getMatchingZones(filePath);
+  return matches.length > 0 ? matches[0].zone : null;
 }
 
 function parseArgs() {
   const argv = process.argv.slice(2);
   let mode = 'working';
   let range = '';
+  const classifyPaths = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--staged') mode = 'staged';
     else if (argv[i] === '--push') mode = 'push';
@@ -114,9 +147,13 @@ function parseArgs() {
       mode = 'range';
       range = argv[i + 1] || '';
       i += 1;
+    } else if (argv[i] === '--classify') {
+      mode = 'classify';
+      for (let j = i + 1; j < argv.length; j++) classifyPaths.push(argv[j]);
+      break;
     }
   }
-  return { mode, range };
+  return { mode, range, classifyPaths };
 }
 
 function collectFiles(mode, range) {
@@ -162,18 +199,32 @@ function collectFiles(mode, range) {
   return Array.from(files).sort();
 }
 
-const { mode, range } = parseArgs();
+const { mode, range, classifyPaths } = parseArgs();
+
+if (mode === 'classify') {
+  for (const targetPath of classifyPaths) {
+    const primary = resolvePrimaryZone(targetPath) || '(unclassified)';
+    const all = getMatchingZones(targetPath).map((m) => m.zone);
+    console.log(`${targetPath} -> ${primary}${all.length > 1 ? ` (matches: ${all.join(', ')})` : ''}`);
+  }
+  process.exit(0);
+}
+
 const activeOs = normalizeOs(process.env.ACTIVE_OS) || inferOsFromBranch();
-const unlockedZones = new Set(
+const explicitUnlocked = new Set(
   String(process.env.UNLOCK_ZONES || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean)
 );
 
-// Compatibility shortcuts in UNLOCK_ZONES
-if (unlockedZones.has('all')) {
-  for (const z of Object.keys(ZONES)) unlockedZones.add(z);
+const unlockedZones = new Set(explicitUnlocked);
+const usedAllShortcut = unlockedZones.has('all');
+// UNLOCK_ZONES=all intentionally NEVER unlocks `frozen_rules`; explicit token required.
+if (usedAllShortcut) {
+  for (const z of Object.keys(ZONES)) {
+    if (z !== 'frozen_rules') unlockedZones.add(z);
+  }
 }
 
 const allowedZones = new Set(unlockedZones);
@@ -184,19 +235,33 @@ if (activeOs) {
   }
 }
 
+const ZONE_HINTS = {
+  shared_platform: 'Intentionally editing shared platform? Re-run with UNLOCK_ZONES=shared_platform',
+  web_theme: 'Intentionally editing frozen Wedding themes? Re-run with UNLOCK_ZONES=web_theme',
+  frozen_rules: 'Intentionally editing zone-guard/rules infra? Re-run with explicit UNLOCK_ZONES=frozen_rules (UNLOCK_ZONES=all never unlocks frozen_rules).',
+};
+
 const changedFiles = collectFiles(mode, range);
 const violations = [];
 
 for (const file of changedFiles) {
-  const matchedZones = getMatchingZones(file);
-  if (matchedZones.length === 0) continue;
+  const matched = getMatchingZones(file);
+  if (matched.length === 0) continue;
+  const primaryZone = matched[0].zone;
 
-  const blockedBy = activeOs
-    ? matchedZones.filter((z) => !allowedZones.has(z))
-    : matchedZones.filter((z) => DEFAULT_PROTECTED.has(z) && !allowedZones.has(z));
+  const isBlocked =
+    primaryZone === 'frozen_rules'
+      ? !explicitUnlocked.has('frozen_rules')
+      : activeOs
+        ? !allowedZones.has(primaryZone)
+        : DEFAULT_PROTECTED.has(primaryZone) && !allowedZones.has(primaryZone);
 
-  if (blockedBy.length > 0) {
-    violations.push({ file, blockedBy, matchedZones });
+  if (isBlocked) {
+    violations.push({
+      file,
+      blockedBy: [primaryZone],
+      matchedZones: matched.map((m) => m.zone),
+    });
   }
 }
 
@@ -204,17 +269,26 @@ if (violations.length > 0) {
   console.error(`\n${RED}${BOLD}══════════════════════════════════════════════════════════════════════════════${RESET}`);
   console.error(`${RED}${BOLD} ⛔ MULTI-OS ZONE ISOLATION VIOLATION (${violations.length} protected file${violations.length === 1 ? '' : 's'} touched)${RESET}`);
   console.error(`${RED}${BOLD}══════════════════════════════════════════════════════════════════════════════${RESET}`);
-  console.error(`${YELLOW}Mode:${RESET} ${mode}${range ? ` (${range})` : ''} | ${YELLOW}ACTIVE_OS:${RESET} ${activeOs || '(unset — default freeze active)'} | ${YELLOW}UNLOCK_ZONES:${RESET} ${unlockedZones.size ? Array.from(unlockedZones).join(',') : '(none)'}\n`);
+  console.error(`${YELLOW}Mode:${RESET} ${mode}${range ? ` (${range})` : ''} | ${YELLOW}ACTIVE_OS:${RESET} ${activeOs || '(unset — default freeze active)'} | ${YELLOW}UNLOCK_ZONES:${RESET} ${explicitUnlocked.size ? Array.from(explicitUnlocked).join(',') : '(none)'}\n`);
 
+  const neededSet = new Set();
   for (const v of violations) {
+    const pz = v.blockedBy[0];
+    neededSet.add(pz);
     console.error(`  ${RED}✖ ${v.file}${RESET}`);
-    console.error(`    Protected Zone(s): ${BOLD}${v.blockedBy.join(', ')}${RESET}`);
+    console.error(`    Owning Zone:       ${BOLD}${pz}${RESET}${v.matchedZones.length > 1 ? ` (also matched: ${v.matchedZones.slice(1).join(', ')})` : ''}`);
+    if (ZONE_HINTS[pz]) {
+      console.error(`    Actionable Hint:   ${YELLOW}${ZONE_HINTS[pz]}${RESET}`);
+    }
     console.error(`    Revert command:    ${CYAN}${mode === 'staged' ? `git restore --staged -- "${v.file}" && ` : ''}git checkout -- "${v.file}"${RESET}`);
   }
 
+  if (usedAllShortcut && neededSet.has('frozen_rules')) {
+    console.error(`\n${RED}${BOLD}Notice:${RESET} UNLOCK_ZONES=all does NOT unlock frozen_rules. Pass UNLOCK_ZONES=frozen_rules explicitly.`);
+  }
+
   console.error(`\n${YELLOW}If this edit is explicitly human-authorized, re-run with:${RESET}`);
-  const needed = Array.from(new Set(violations.flatMap((v) => v.blockedBy))).join(',');
-  console.error(`  ${BOLD}UNLOCK_ZONES=${needed} ...${RESET}\n`);
+  console.error(`  ${BOLD}UNLOCK_ZONES=${Array.from(neededSet).join(',')} ...${RESET}\n`);
   process.exit(1);
 }
 

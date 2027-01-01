@@ -885,6 +885,8 @@ async function handleCatererSheetGet(req: Request, res: Response) {
       },
       rsvpMenuConfig: summary.rsvpMenuConfig,
       dashboardAllCeremonies: summary.dashboardAllCeremonies,
+      mealNotesCount: summary.mealNotesCount ?? 0,
+      drinkNotesCount: summary.drinkNotesCount ?? 0,
       perCeremony: safePerCeremony,
       weddingTitle: wedding.title,
       coupleNames: wedding.coupleNames,
@@ -903,6 +905,8 @@ async function handleCatererSheetGet(req: Request, res: Response) {
         chauviharCount: summary.chauviharCount,
         allEventsTotals: summary.allEventsTotals,
         allergySummary: summary.allergySummary,
+        mealNotesCount: summary.mealNotesCount ?? 0,
+        drinkNotesCount: summary.drinkNotesCount ?? 0,
         perCeremony: safePerCeremony,
       },
     });
@@ -1008,7 +1012,7 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
             _id: { $in: assignedIds.map((id) => new Types.ObjectId(id)) },
             weddingId: ctx.wedding._id,
           })
-          .select('householdName seniorAssisted earlyArrivalRequested lateCheckoutRequested members._id members.fullName members.ageGroup members.age members.dateOfBirth members.gender members.dietaryTags members.idDateOfBirth members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.idNumberEncrypted members.travelLegs')
+          .select('householdName seniorAssisted earlyArrivalRequested lateCheckoutRequested wheelchairNeeded cribNeeded importantNotes sectionNotes members._id members.fullName members.ageGroup members.age members.dateOfBirth members.gender members.dietaryTags members.idDateOfBirth members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.idNumberEncrypted members.travelLegs')
           .lean()
       : [];
     const hhMap = new Map<string, any>();
@@ -1026,7 +1030,7 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
         roomType: r.roomType || 'standard',
         capacity: typeof r.capacity === 'number' ? r.capacity : 2,
         elderFriendly: Boolean(r.elderFriendly || hh?.seniorAssisted),
-        isAccessible: Boolean(r.isAccessible),
+        isAccessible: Boolean(r.isAccessible || hh?.wheelchairNeeded),
         visibility: r.visibility,
         keyHandedOver: Boolean(r.keyHandedOver),
         keyHandedOverAt: r.keyHandedOverAt || null,
@@ -1037,6 +1041,9 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
         hamperUpdatedAt: r.hamperUpdatedAt || null,
         earlyArrivalReserved: Boolean(r.earlyArrivalReserved || hh?.earlyArrivalRequested),
         lateCheckoutReserved: Boolean(r.lateCheckoutReserved || hh?.lateCheckoutRequested),
+        wheelchairNeeded: cols.accessibility ? Boolean(hh?.wheelchairNeeded) : false,
+        cribNeeded: cols.accessibility ? Boolean(hh?.cribNeeded) : false,
+        careNotes: cols.accessibility ? (hh?.importantNotes || '') : '',
         checkInDate: cols.stayAndArrival ? (r.checkInDate || ctx.wedding.startDate) : null,
         checkOutDate: cols.stayAndArrival ? (r.checkOutDate || ctx.wedding.endDate) : null,
         householdName: hh?.householdName || null,
@@ -1087,6 +1094,20 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
       coupleNames: ctx.wedding.coupleNames,
       hotelName: ctx.link.hotelName,
       venueTimezone: ctx.wedding.venueTimezone || 'Asia/Kolkata',
+      hotelCheckInHour: Number.isFinite(Number(ctx.wedding.rsvpConfig?.hotelCheckInHour))
+        ? Number(ctx.wedding.rsvpConfig?.hotelCheckInHour)
+        : 14,
+      hotelCheckInMinute: Number.isFinite(Number(ctx.wedding.rsvpConfig?.hotelCheckInMinute))
+        ? Number(ctx.wedding.rsvpConfig?.hotelCheckInMinute)
+        : 0,
+      hotelCheckOutHour: Number.isFinite(Number(ctx.wedding.rsvpConfig?.hotelCheckOutHour))
+        ? Number(ctx.wedding.rsvpConfig?.hotelCheckOutHour)
+        : 11,
+      hotelCheckOutMinute: Number.isFinite(Number(ctx.wedding.rsvpConfig?.hotelCheckOutMinute))
+        ? Number(ctx.wedding.rsvpConfig?.hotelCheckOutMinute)
+        : 0,
+      hotelCheckoutNote: ctx.wedding.rsvpConfig?.hotelCheckoutNote || '',
+      helpdeskContacts: (ctx.wedding.helpdeskContacts || []).filter((c: any) => c?.enabled !== false),
       generatedAt: new Date().toISOString(),
       config: effectiveConfig,
       stats: {

@@ -12,7 +12,10 @@ import {
   ResolvedInviteHeroPayload,
   ResolvedRsvpFieldPolicyPayload,
 } from './guestHeroTypes';
-import { resolveFrontendRsvpFieldPolicy } from '@/weds/lib/rsvpFieldPolicy';
+import {
+  resolveFrontendRsvpFieldPolicy,
+  type FrontendGuestRsvpSectionKey,
+} from '@/weds/lib/rsvpFieldPolicy';
 import { GuestVideoHero } from './GuestVideoHero';
 import { GuestImageDeckHero } from './GuestImageDeckHero';
 import { useHeroMediaRefresh } from './useHeroMediaRefresh';
@@ -109,6 +112,13 @@ export function PublicInviteExperience({
   );
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
   const [blessingNote, setBlessingNote] = useState('');
+  const [oneShotNotes, setOneShotNotes] = useState<{
+    meals: string;
+    drinks: string;
+    rooms: string;
+    travel: string;
+    general: string;
+  }>({ meals: '', drinks: '', rooms: '', travel: '', general: '' });
   const [declineSaved, setDeclineSaved] = useState(personalized?.rsvpStatus === 'declined');
   const [oneShotRsvpSaved, setOneShotRsvpSaved] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -342,6 +352,24 @@ export function PublicInviteExperience({
       });
       const filteredAnswers = Object.fromEntries(visibleAnswerEntries);
 
+      const noteKeys = ['meals', 'drinks', 'rooms', 'travel', 'general'] as const;
+      if (mode !== 'declined') {
+        for (const nk of noteKeys) {
+          const cfg = resolvedPolicy.sectionNotes?.[nk];
+          if (cfg?.enabled && cfg.required && !oneShotNotes[nk].trim()) {
+            setOneShotError(`Please complete required note: ${cfg.label}`);
+            setSubmittingOneShot(false);
+            return;
+          }
+        }
+      }
+      const cleanedSectionNotes: Record<string, string> = {};
+      for (const nk of noteKeys) {
+        if (resolvedPolicy.sectionNotes?.[nk]?.enabled && oneShotNotes[nk].trim()) {
+          cleanedSectionNotes[nk] = oneShotNotes[nk].trim();
+        }
+      }
+
       await weddingApiFetch(
         `/guest/portal/${encodeURIComponent(cover.slug)}/g/${encodeURIComponent(personalized.accessToken)}/rsvp`,
         {
@@ -363,6 +391,12 @@ export function PublicInviteExperience({
               : {}),
             ...(resolvedPolicy.showStayNeeded
               ? { stayNeeded: oneShotStayNeeded }
+              : {}),
+            ...(cleanedSectionNotes.meals
+              ? { importantNotes: cleanedSectionNotes.meals }
+              : {}),
+            ...(Object.keys(cleanedSectionNotes).length > 0
+              ? { sectionNotes: cleanedSectionNotes }
               : {}),
             ...(resolvedPolicy.beverageConfig.enabled && oneShotBeverage
               ? { beverageSelections: { household: oneShotBeverage } }
@@ -581,6 +615,38 @@ export function PublicInviteExperience({
                 : t('msg_decline_thanks')}
             </span>
           </div>
+          {declineSaved && resolvedPolicy.livestreamUrl && (
+            <a
+              href={resolvedPolicy.livestreamUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto min-h-[44px] px-5 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-sm font-semibold text-[color:var(--wed-primary)] inline-flex items-center justify-center gap-2"
+            >
+              <span>Join Livestream</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+          )}
+          {oneShotRsvpSaved && resolvedPolicy.giftPolicy !== 'none' && (
+            <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3 text-xs text-[color:var(--wed-ink)] space-y-1">
+              <p className="font-semibold">
+                {resolvedPolicy.giftPolicy === 'blessings_only'
+                  ? 'Your blessings are the greatest gift'
+                  : resolvedPolicy.giftPolicy === 'no_boxed_gifts'
+                  ? 'No boxed gifts, please'
+                  : resolvedPolicy.giftPolicyNote || 'Gift Policy'}
+              </p>
+              {resolvedPolicy.giftPolicy === 'registry' && resolvedPolicy.giftRegistryUrl && (
+                <a
+                  href={resolvedPolicy.giftRegistryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block font-semibold text-[color:var(--wed-primary)] underline"
+                >
+                  Open Gift Registry
+                </a>
+              )}
+            </div>
+          )}
           {oneShotRsvpSaved && (
             <button
               type="button"
@@ -683,18 +749,20 @@ export function PublicInviteExperience({
           onSubmit={handleZeroOtpDecline}
           className="mt-3 text-left rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 p-4 space-y-3"
         >
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-              {t('label_blessing_note')}
-            </span>
-            <textarea
-              rows={2}
-              value={blessingNote}
-              onChange={(e) => setBlessingNote(e.target.value)}
-              placeholder={t('ph_blessing_wishes')}
-              className="w-full rounded-xl p-3 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] focus:outline-none"
-            />
-          </label>
+          {resolvedPolicy.collectDeclineBlessings && (
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                {t('label_blessing_note')}
+              </span>
+              <textarea
+                rows={2}
+                value={blessingNote}
+                onChange={(e) => setBlessingNote(e.target.value)}
+                placeholder={t('ph_blessing_wishes')}
+                className="w-full rounded-xl p-3 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] focus:outline-none"
+              />
+            </label>
+          )}
           {declineError && (
             <p className="text-xs rounded-xl px-3 py-2 bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)] font-medium">
               {declineError}
@@ -1031,370 +1099,513 @@ export function PublicInviteExperience({
         maxWidth="lg"
       >
         <form onSubmit={handleOneShotTokenRsvpSubmit} className="space-y-4">
-          {pendingMemberList.map((m) => {
-            const mId = String(m.memberId);
-            const cur = memberResponses[mId] || {
-              status: 'attending',
-              mealKey: resolvedPolicy.dietaryOptions[0]?.label || '',
-            };
-            return (
-              <div
-                key={mId}
-                className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3.5 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <p className="text-sm font-semibold text-[color:var(--wed-ink)]">
-                    {m.fullName}
-                  </p>
-                  <div className="inline-flex rounded-full p-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMemberResponses((prev) => ({ ...prev, [mId]: { ...cur, status: 'attending' } }))
-                      }
-                      className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer ${
-                        cur.status === 'attending'
-                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                          : 'text-[color:var(--wed-muted-ink)]'
-                      }`}
-                    >
-                      {t('pill_going')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMemberResponses((prev) => ({ ...prev, [mId]: { ...cur, status: 'pending' } }))
-                      }
-                      className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer ${
-                        cur.status === 'pending'
-                          ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-accent-ink)]'
-                          : 'text-[color:var(--wed-muted-ink)]'
-                      }`}
-                    >
-                      {t('label_rsvp_pending')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMemberResponses((prev) => ({ ...prev, [mId]: { ...cur, status: 'declined' } }))
-                      }
-                      className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer ${
-                        cur.status === 'declined'
-                          ? 'bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)]'
-                          : 'text-[color:var(--wed-muted-ink)]'
-                      }`}
-                    >
-                      {t('pill_unable')}
-                    </button>
-                  </div>
-                </div>
-
-                {cur.status !== 'declined' && resolvedPolicy.dietaryOptions.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {resolvedPolicy.dietaryOptions.map((opt) => {
-                      const active = cur.mealKey === opt.label;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() =>
-                            setMemberResponses((prev) => ({
-                              ...prev,
-                              [mId]: { ...cur, mealKey: opt.label },
-                            }))
-                          }
-                          className={`min-h-[44px] px-3 rounded-full text-xs font-semibold border cursor-pointer ${
-                            active
-                              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                              : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {cur.status !== 'declined' &&
-                  resolvedPolicy.beverageConfig.enabled &&
-                  resolvedPolicy.beverageConfig.options.length > 0 && (
-                    <div className="space-y-1 pt-0.5">
-                      <p className="text-[11px] font-semibold text-[color:var(--wed-muted-ink)]">
-                        {resolvedPolicy.beverageConfig.label}
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {resolvedPolicy.beverageConfig.options.map((opt) => {
-                          const active = (cur.beverageChoice || oneShotBeverage) === opt.label;
-                          return (
+          {(() => {
+            const oneShotSectionBlocks: Record<FrontendGuestRsvpSectionKey, () => React.ReactNode> = {
+              ceremonies: () => (
+                <>
+                  {pendingMemberList.map((m) => {
+                    const mId = String(m.memberId);
+                    const cur = memberResponses[mId] || {
+                      status: 'attending',
+                      mealKey: resolvedPolicy.dietaryOptions[0]?.label || '',
+                    };
+                    return (
+                      <div
+                        key={mId}
+                        className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <p className="text-sm font-semibold text-[color:var(--wed-ink)]">
+                            {m.fullName}
+                          </p>
+                          <div className="inline-flex rounded-full p-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
                             <button
-                              key={opt.key}
                               type="button"
                               onClick={() =>
                                 setMemberResponses((prev) => ({
                                   ...prev,
-                                  [mId]: { ...cur, beverageChoice: opt.label },
+                                  [mId]: { ...cur, status: 'attending' },
                                 }))
                               }
-                              className={`min-h-[44px] px-3 rounded-full text-xs font-semibold border cursor-pointer ${
-                                active
+                              className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer ${
+                                cur.status === 'attending'
+                                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                                  : 'text-[color:var(--wed-muted-ink)]'
+                              }`}
+                            >
+                              {t('pill_going')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMemberResponses((prev) => ({
+                                  ...prev,
+                                  [mId]: { ...cur, status: 'pending' },
+                                }))
+                              }
+                              className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer ${
+                                cur.status === 'pending'
+                                  ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-accent-ink)]'
+                                  : 'text-[color:var(--wed-muted-ink)]'
+                              }`}
+                            >
+                              {t('label_rsvp_pending')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMemberResponses((prev) => ({
+                                  ...prev,
+                                  [mId]: { ...cur, status: 'declined' },
+                                }))
+                              }
+                              className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer ${
+                                cur.status === 'declined'
+                                  ? 'bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)]'
+                                  : 'text-[color:var(--wed-muted-ink)]'
+                              }`}
+                            >
+                              {t('pill_unable')}
+                            </button>
+                          </div>
+                        </div>
+
+                        {cur.status !== 'declined' &&
+                          resolvedPolicy.askMeals &&
+                          resolvedPolicy.dietaryOptions.length > 0 && (
+                            <div className="space-y-1">
+                              {resolvedPolicy.mealQuestionLabel && (
+                                <p className="text-[11px] font-semibold text-[color:var(--wed-muted-ink)]">
+                                  {resolvedPolicy.mealQuestionLabel}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap gap-1.5">
+                                {resolvedPolicy.dietaryOptions.map((opt) => {
+                                  const active = cur.mealKey === opt.label;
+                                  return (
+                                    <button
+                                      key={opt.key}
+                                      type="button"
+                                      onClick={() =>
+                                        setMemberResponses((prev) => ({
+                                          ...prev,
+                                          [mId]: { ...cur, mealKey: opt.label },
+                                        }))
+                                      }
+                                      className={`min-h-[44px] px-3 rounded-full text-xs font-semibold border cursor-pointer ${
+                                        active
+                                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                          : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                        {cur.status !== 'declined' &&
+                          resolvedPolicy.beverageConfig.enabled &&
+                          resolvedPolicy.beverageConfig.options.length > 0 && (
+                            <div className="space-y-1 pt-0.5">
+                              <p className="text-[11px] font-semibold text-[color:var(--wed-muted-ink)]">
+                                {resolvedPolicy.beverageConfig.label}
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {resolvedPolicy.beverageConfig.options.map((opt) => {
+                                  const active = (cur.beverageChoice || oneShotBeverage) === opt.label;
+                                  return (
+                                    <button
+                                      key={opt.key}
+                                      type="button"
+                                      onClick={() =>
+                                        setMemberResponses((prev) => ({
+                                          ...prev,
+                                          [mId]: { ...cur, beverageChoice: opt.label },
+                                        }))
+                                      }
+                                      className={`min-h-[44px] px-3 rounded-full text-xs font-semibold border cursor-pointer ${
+                                        active
+                                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                          : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                      </div>
+                    );
+                  })}
+                </>
+              ),
+              meals: () => (
+                <>
+                  {resolvedPolicy.beverageConfig.enabled &&
+                    resolvedPolicy.beverageConfig.options.length > 0 &&
+                    pendingMemberList.length === 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                          {resolvedPolicy.beverageConfig.label}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {resolvedPolicy.beverageConfig.options.map((opt) => (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => setOneShotBeverage(opt.label)}
+                              className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                                oneShotBeverage === opt.label
                                   ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                                  : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                                  : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
                               }`}
                             >
                               {opt.label}
                             </button>
-                          );
-                        })}
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {resolvedPolicy.sectionNotes?.meals?.enabled && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                        {resolvedPolicy.sectionNotes.meals.label}
+                        {resolvedPolicy.sectionNotes.meals.required ? ' *' : ''}
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        required={Boolean(resolvedPolicy.sectionNotes.meals.required)}
+                        value={oneShotNotes.meals}
+                        onChange={(e) =>
+                          setOneShotNotes((prev) => ({ ...prev, meals: e.target.value }))
+                        }
+                        placeholder={resolvedPolicy.sectionNotes.meals.placeholder}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+                      />
+                    </label>
+                  )}
+
+                  {resolvedPolicy.sectionNotes?.drinks?.enabled && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                        {resolvedPolicy.sectionNotes.drinks.label}
+                        {resolvedPolicy.sectionNotes.drinks.required ? ' *' : ''}
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        required={Boolean(resolvedPolicy.sectionNotes.drinks.required)}
+                        value={oneShotNotes.drinks}
+                        onChange={(e) =>
+                          setOneShotNotes((prev) => ({ ...prev, drinks: e.target.value }))
+                        }
+                        placeholder={resolvedPolicy.sectionNotes.drinks.placeholder}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+                      />
+                    </label>
+                  )}
+                </>
+              ),
+              stay_travel: () => (
+                <>
+                  {resolvedPolicy.showStayNeeded && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                        {t('label_my_room_stay')}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { val: 'yes', label: 'Yes, Need Room' },
+                            { val: 'own_stay', label: 'Own Stay Arranged' },
+                            { val: 'not_needed', label: 'No Stay Needed' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.val}
+                            type="button"
+                            onClick={() => setOneShotStayNeeded(opt.val)}
+                            className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                              oneShotStayNeeded === opt.val
+                                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   )}
-              </div>
-            );
-          })}
 
-          {resolvedPolicy.beverageConfig.enabled &&
-            resolvedPolicy.beverageConfig.options.length > 0 &&
-            pendingMemberList.length === 0 && (
-              <div className="space-y-1.5">
-                <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                  {resolvedPolicy.beverageConfig.label}
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {resolvedPolicy.beverageConfig.options.map((opt) => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => setOneShotBeverage(opt.label)}
-                      className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
-                        oneShotBeverage === opt.label
-                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                          : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-          {resolvedPolicy.showStayNeeded && (
-            <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                {t('label_my_room_stay')}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { val: 'yes', label: 'Yes, Need Room' },
-                    { val: 'own_stay', label: 'Own Stay Arranged' },
-                    { val: 'not_needed', label: 'No Stay Needed' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.val}
-                    type="button"
-                    onClick={() => setOneShotStayNeeded(opt.val)}
-                    className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
-                      oneShotStayNeeded === opt.val
-                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                        : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {resolvedPolicy.songRequestEnabled && (
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                Song Request (Optional)
-              </span>
-              <input
-                type="text"
-                value={oneShotSong}
-                onChange={(e) => setOneShotSong(e.target.value)}
-                placeholder="Track or artist for the celebration"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
-              />
-            </label>
-          )}
-
-          {(resolvedPolicy.wheelchairToggleEnabled || resolvedPolicy.cribToggleEnabled) && (
-            <div className="flex flex-wrap gap-2">
-              {resolvedPolicy.wheelchairToggleEnabled && (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={oneShotWheelchair}
-                  onClick={() => setOneShotWheelchair((v) => !v)}
-                  className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
-                    oneShotWheelchair
-                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                      : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
-                  }`}
-                >
-                  Wheelchair Needed
-                </button>
-              )}
-              {resolvedPolicy.cribToggleEnabled && (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={oneShotCrib}
-                  onClick={() => setOneShotCrib((v) => !v)}
-                  className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
-                    oneShotCrib
-                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                      : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
-                  }`}
-                >
-                  Baby Crib Needed
-                </button>
-              )}
-            </div>
-          )}
-
-          {visibleOneShotQuestions.map((q) => {
-            const ans = oneShotAnswers[q.key];
-            if (q.type === 'boolean') {
-              const selectedYes = ans === true;
-              const selectedNo = ans === false;
-              return (
-                <div key={q.key} className="space-y-1.5">
-                  <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                    {q.label}{q.required ? ' *' : ''}
-                  </p>
-                  {q.helperText && (
-                    <p className="text-[11px] text-[color:var(--wed-muted-ink)]/85">{q.helperText}</p>
-                  )}
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOneShotAnswers((prev) => ({ ...prev, [q.key]: true }))
-                      }
-                      className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border cursor-pointer ${
-                        selectedYes
-                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                          : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
-                      }`}
-                    >
-                      Yes
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOneShotAnswers((prev) => ({ ...prev, [q.key]: false }))
-                      }
-                      className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border cursor-pointer ${
-                        selectedNo
-                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                          : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
-                      }`}
-                    >
-                      No
-                    </button>
-                  </div>
-                </div>
-              );
-            }
-
-            if (q.type === 'single_choice' && Array.isArray(q.options) && q.options.length > 0) {
-              const selectedVal = typeof ans === 'string' ? ans : '';
-              return (
-                <div key={q.key} className="space-y-1.5">
-                  <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                    {q.label}{q.required ? ' *' : ''}
-                  </p>
-                  {q.helperText && (
-                    <p className="text-[11px] text-[color:var(--wed-muted-ink)]/85">{q.helperText}</p>
-                  )}
-                  <div className="flex flex-wrap gap-1.5">
-                    {q.options.map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() =>
-                          setOneShotAnswers((prev) => ({ ...prev, [q.key]: opt }))
+                  {resolvedPolicy.sectionNotes?.rooms?.enabled && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                        {resolvedPolicy.sectionNotes.rooms.label}
+                        {resolvedPolicy.sectionNotes.rooms.required ? ' *' : ''}
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        required={Boolean(resolvedPolicy.sectionNotes.rooms.required)}
+                        value={oneShotNotes.rooms}
+                        onChange={(e) =>
+                          setOneShotNotes((prev) => ({ ...prev, rooms: e.target.value }))
                         }
-                        className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
-                          selectedVal === opt
-                            ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                            : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
-                        }`}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            }
-
-            if (q.type === 'multi_choice' && Array.isArray(q.options) && q.options.length > 0) {
-              const selectedArr = Array.isArray(ans) ? ans : [];
-              return (
-                <div key={q.key} className="space-y-1.5">
-                  <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                    {q.label}{q.required ? ' *' : ''}
-                  </p>
-                  {q.helperText && (
-                    <p className="text-[11px] text-[color:var(--wed-muted-ink)]/85">{q.helperText}</p>
+                        placeholder={resolvedPolicy.sectionNotes.rooms.placeholder}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+                      />
+                    </label>
                   )}
-                  <div className="flex flex-wrap gap-1.5">
-                    {q.options.map((opt) => {
-                      const active = selectedArr.includes(opt);
+
+                  {resolvedPolicy.sectionNotes?.travel?.enabled && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                        {resolvedPolicy.sectionNotes.travel.label}
+                        {resolvedPolicy.sectionNotes.travel.required ? ' *' : ''}
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        required={Boolean(resolvedPolicy.sectionNotes.travel.required)}
+                        value={oneShotNotes.travel}
+                        onChange={(e) =>
+                          setOneShotNotes((prev) => ({ ...prev, travel: e.target.value }))
+                        }
+                        placeholder={resolvedPolicy.sectionNotes.travel.placeholder}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+                      />
+                    </label>
+                  )}
+                </>
+              ),
+              questions: () => (
+                <>
+                  {visibleOneShotQuestions.map((q) => {
+                    const ans = oneShotAnswers[q.key];
+                    if (q.type === 'boolean') {
+                      const selectedYes = ans === true;
+                      const selectedNo = ans === false;
                       return (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() =>
-                            setOneShotAnswers((prev) => {
-                              const prevArr = Array.isArray(prev[q.key]) ? (prev[q.key] as string[]) : [];
-                              const nextArr = prevArr.includes(opt)
-                                ? prevArr.filter((v) => v !== opt)
-                                : [...prevArr, opt];
-                              return { ...prev, [q.key]: nextArr };
-                            })
+                        <div key={q.key} className="space-y-1.5">
+                          <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                            {q.label}{q.required ? ' *' : ''}
+                          </p>
+                          {q.helperText && (
+                            <p className="text-[11px] text-[color:var(--wed-muted-ink)]/85">{q.helperText}</p>
+                          )}
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOneShotAnswers((prev) => ({ ...prev, [q.key]: true }))
+                              }
+                              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border cursor-pointer ${
+                                selectedYes
+                                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                  : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                              }`}
+                            >
+                              Yes
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOneShotAnswers((prev) => ({ ...prev, [q.key]: false }))
+                              }
+                              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border cursor-pointer ${
+                                selectedNo
+                                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                  : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                              }`}
+                            >
+                              No
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (q.type === 'single_choice' && Array.isArray(q.options) && q.options.length > 0) {
+                      const selectedVal = typeof ans === 'string' ? ans : '';
+                      return (
+                        <div key={q.key} className="space-y-1.5">
+                          <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                            {q.label}{q.required ? ' *' : ''}
+                          </p>
+                          {q.helperText && (
+                            <p className="text-[11px] text-[color:var(--wed-muted-ink)]/85">{q.helperText}</p>
+                          )}
+                          <div className="flex flex-wrap gap-1.5">
+                            {q.options.map((opt) => (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() =>
+                                  setOneShotAnswers((prev) => ({ ...prev, [q.key]: opt }))
+                                }
+                                className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                                  selectedVal === opt
+                                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                    : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                                }`}
+                              >
+                                {opt}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (q.type === 'multi_choice' && Array.isArray(q.options) && q.options.length > 0) {
+                      const selectedArr = Array.isArray(ans) ? ans : [];
+                      return (
+                        <div key={q.key} className="space-y-1.5">
+                          <p className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                            {q.label}{q.required ? ' *' : ''}
+                          </p>
+                          {q.helperText && (
+                            <p className="text-[11px] text-[color:var(--wed-muted-ink)]/85">{q.helperText}</p>
+                          )}
+                          <div className="flex flex-wrap gap-1.5">
+                            {q.options.map((opt) => {
+                              const active = selectedArr.includes(opt);
+                              return (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  onClick={() =>
+                                    setOneShotAnswers((prev) => {
+                                      const prevArr = Array.isArray(prev[q.key]) ? (prev[q.key] as string[]) : [];
+                                      const nextArr = prevArr.includes(opt)
+                                        ? prevArr.filter((v) => v !== opt)
+                                        : [...prevArr, opt];
+                                      return { ...prev, [q.key]: nextArr };
+                                    })
+                                  }
+                                  className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                                    active
+                                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                      : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                                  }`}
+                                >
+                                  {opt}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <label key={q.key} className="block space-y-1">
+                        <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                          {q.label}{q.required ? ' *' : ''}
+                        </span>
+                        <input
+                          type="text"
+                          required={Boolean(q.required)}
+                          value={typeof ans === 'string' ? ans : ''}
+                          onChange={(e) =>
+                            setOneShotAnswers((prev) => ({ ...prev, [q.key]: e.target.value }))
                           }
-                          className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${
-                            active
+                          placeholder={q.helperText || ''}
+                          className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+                        />
+                      </label>
+                    );
+                  })}
+                </>
+              ),
+              extras: () => (
+                <>
+                  {resolvedPolicy.songRequestEnabled && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                        Song Request (Optional)
+                      </span>
+                      <input
+                        type="text"
+                        value={oneShotSong}
+                        onChange={(e) => setOneShotSong(e.target.value)}
+                        placeholder="Track or artist for the celebration"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+                      />
+                    </label>
+                  )}
+
+                  {(resolvedPolicy.wheelchairToggleEnabled || resolvedPolicy.cribToggleEnabled) && (
+                    <div className="flex flex-wrap gap-2">
+                      {resolvedPolicy.wheelchairToggleEnabled && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={oneShotWheelchair}
+                          onClick={() => setOneShotWheelchair((v) => !v)}
+                          className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
+                            oneShotWheelchair
                               ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                               : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
                           }`}
                         >
-                          {opt}
+                          Wheelchair Needed
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            }
+                      )}
+                      {resolvedPolicy.cribToggleEnabled && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={oneShotCrib}
+                          onClick={() => setOneShotCrib((v) => !v)}
+                          className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold cursor-pointer ${
+                            oneShotCrib
+                              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                              : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                          }`}
+                        >
+                          Baby Crib Needed
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              ),
+              gift_helpdesk: () => null,
+              general: () =>
+                resolvedPolicy.sectionNotes?.general?.enabled ? (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                      {resolvedPolicy.sectionNotes.general.label}
+                      {resolvedPolicy.sectionNotes.general.required ? ' *' : ''}
+                    </span>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      required={Boolean(resolvedPolicy.sectionNotes.general.required)}
+                      value={oneShotNotes.general}
+                      onChange={(e) =>
+                        setOneShotNotes((prev) => ({ ...prev, general: e.target.value }))
+                      }
+                      placeholder={resolvedPolicy.sectionNotes.general.placeholder}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+                    />
+                  </label>
+                ) : null,
+            };
 
-            return (
-              <label key={q.key} className="block space-y-1">
-                <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-                  {q.label}{q.required ? ' *' : ''}
-                </span>
-                <input
-                  type="text"
-                  required={Boolean(q.required)}
-                  value={typeof ans === 'string' ? ans : ''}
-                  onChange={(e) =>
-                    setOneShotAnswers((prev) => ({ ...prev, [q.key]: e.target.value }))
-                  }
-                  placeholder={q.helperText || ''}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
-                />
-              </label>
-            );
-          })}
+            return resolvedPolicy.guestSectionOrder.map((sectionKey) => (
+              <React.Fragment key={sectionKey}>{oneShotSectionBlocks[sectionKey]()}</React.Fragment>
+            ));
+          })()}
 
           {oneShotError && (
             <div className="space-y-2">

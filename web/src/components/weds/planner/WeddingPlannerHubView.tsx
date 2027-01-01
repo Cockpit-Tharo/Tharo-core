@@ -32,6 +32,10 @@ import { WeddingHostPortalTab } from './WeddingHostPortalTab';
 import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
 import { WeddingContactsView } from './WeddingContactsView';
 import { WeddingFlipClock } from './WeddingFlipClock';
+import {
+  WeddingSharedPhoneStage,
+  type SharedPhoneStageSlots,
+} from './WeddingSharedPhoneStage';
 import { WEDDING_HEADER_WIDGET_VISIBILITY_EVENT } from './WeddingHeaderSummaryWidget';
 import {
   doesHouseholdNeedRoom,
@@ -153,7 +157,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const dashboardHeaderRef = useRef<HTMLElement>(null);
   const [dashboardHeaderHeight, setDashboardHeaderHeight] = useState(78);
   const [subHeaderWidgetSlot, setSubHeaderWidgetSlot] = useState<HTMLDivElement | null>(null);
-  const [themeRightPreviewSlot, setThemeRightPreviewSlot] = useState<HTMLDivElement | null>(null);
+  const [sharedPhoneSlots, setSharedPhoneSlots] = useState<SharedPhoneStageSlots | null>(null);
+  const handleSharedPhoneSlotsChange = useCallback((slots: SharedPhoneStageSlots | null) => {
+    setSharedPhoneSlots(slots);
+  }, []);
+  const [livePreviewSyncEnabled, setLivePreviewSyncEnabled] = useState<boolean>(true);
+  const handleToggleLivePreviewSync = useCallback(() => {
+    setLivePreviewSyncEnabled((prev) => !prev);
+  }, []);
   const [wedHubWidth, setWedHubWidth] = useState<number>(1280);
   const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(true);
   const [subHeaderWidgetVisible, setSubHeaderWidgetVisible] = useState<boolean>(true);
@@ -1566,7 +1577,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         currentSubTab === 'team_hosts')
   );
   const isThemeRightSplitActive =
-    currentSubTab === 'theme_design' &&
+    (currentSubTab === 'theme_design' ||
+      currentSubTab === 'team_hosts' ||
+      currentSubTab === 'wedding_setup') &&
     Boolean(activeWedding) &&
     isDesktopViewport &&
     wedHubWidth >= 840;
@@ -1589,6 +1602,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           className={
             currentSubTab === 'dashboard'
               ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 salon-tahoe-header flex flex-col @[700px]/wedhub:flex-row @[700px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+              : currentSubTab === 'theme_design' ||
+                currentSubTab === 'team_hosts' ||
+                currentSubTab === 'wedding_setup'
+              ? 'pl-4 sm:pl-5 pr-4 sm:pr-5 pt-3 pb-0 bg-transparent flex flex-wrap @[640px]/wedhub:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0 overflow-visible'
               : isRailManagedSubTab
               ? 'pl-4 pr-3 sm:pr-4 pt-3 pb-0 bg-transparent flex flex-col @[780px]/wedhub:flex-row @[780px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0 overflow-visible'
               : 'px-3 sm:px-5 pt-3 pb-0 bg-transparent flex flex-col @[780px]/wedhub:flex-row @[780px]/wedhub:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0 overflow-visible'
@@ -1733,11 +1750,17 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           )}
 
           {currentSubTab !== 'dashboard' &&
-            ['contacts', 'households', 'rooms', 'pickups', 'ceremonies'].includes(currentSubTab) && (
+            ['contacts', 'households', 'rooms', 'pickups', 'ceremonies', 'theme_design', 'team_hosts', 'wedding_setup'].includes(currentSubTab) && (
               <div
                 ref={setSubHeaderWidgetSlot}
                 data-testid="subheader-summary-widget-slot"
-                className="flex items-center shrink-0 self-start @[780px]/wedhub:self-auto max-w-full overflow-visible"
+                className={`flex items-center shrink-0 ${
+                  currentSubTab === 'theme_design' ||
+                  currentSubTab === 'team_hosts' ||
+                  currentSubTab === 'wedding_setup'
+                    ? 'self-center'
+                    : 'self-start @[780px]/wedhub:self-auto'
+                } max-w-full overflow-visible`}
               />
             )}
         </header>
@@ -1754,7 +1777,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             className={
               currentSubTab !== 'dashboard'
                 ? isRailManagedSubTab
-                  ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden pl-0.5 pr-3 sm:pr-4 pt-3 pb-0 lg:pb-3 space-y-2 lg:space-y-0'
+                  ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden pl-1.5 sm:pl-2 pr-4 sm:pr-5 pt-3 pb-0 lg:pb-3 space-y-2 lg:space-y-0'
                   : `flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-3 ${
                       !standaloneMode ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-4'
                     } space-y-3 lg:space-y-0 scrollbar-none`
@@ -2056,6 +2079,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   host={host}
                   isSetupReadOnly={isSetupReadOnly}
                   isRefreshing={refreshing}
+                  headerWidgetSlot={subHeaderWidgetSlot}
+                  sharedPhoneStage={isThemeRightSplitActive ? sharedPhoneSlots : null}
+                  isFullHeightRightSlot={isThemeRightSplitActive}
+                  liveSyncEnabled={livePreviewSyncEnabled}
+                  onToggleLiveSync={handleToggleLivePreviewSync}
                   onRequestLeadControl={() => setEditReqModalOpen(true)}
                   onRefresh={async () => {
                     await loadPortfolio();
@@ -2134,8 +2162,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   themes={themes}
                   tonePacks={tonePacks}
                   isRefreshing={refreshing}
-                  rightPreviewSlot={themeRightPreviewSlot}
+                  headerWidgetSlot={subHeaderWidgetSlot}
+                  sharedPhoneStage={isThemeRightSplitActive ? sharedPhoneSlots : null}
                   isFullHeightRightSlot={isThemeRightSplitActive}
+                  liveSyncEnabled={livePreviewSyncEnabled}
+                  onToggleLiveSync={handleToggleLivePreviewSync}
                   onRefresh={async () => {
                     await Promise.all([loadPortfolio(), loadActiveWeddingDetails(activeWeddingId)]);
                   }}
@@ -2171,6 +2202,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   themes={themes}
                   isReadOnly={isSetupReadOnly}
                   isRefreshing={refreshing}
+                  headerWidgetSlot={subHeaderWidgetSlot}
+                  sharedPhoneStage={isThemeRightSplitActive ? sharedPhoneSlots : null}
+                  isFullHeightRightSlot={isThemeRightSplitActive}
+                  liveSyncEnabled={livePreviewSyncEnabled}
+                  onToggleLiveSync={handleToggleLivePreviewSync}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                   onNavigateSubTab={navigateSubTab}
                   onSaved={() => loadActiveWeddingDetails(activeWeddingId)}
@@ -2244,12 +2280,29 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         </div>
         </div>
 
-        {currentSubTab === 'theme_design' && Boolean(activeWedding) && isThemeRightSplitActive && (
+        {(currentSubTab === 'theme_design' ||
+          currentSubTab === 'team_hosts' ||
+          currentSubTab === 'wedding_setup') &&
+          Boolean(activeWedding) &&
+          isThemeRightSplitActive && (
           <div
-            ref={setThemeRightPreviewSlot}
-            data-testid="theme-right-preview-slot"
-            className="w-[clamp(304px,34%,432px)] shrink-0 h-full min-h-0 flex flex-col p-2.5 sm:p-3 pl-0 overflow-hidden"
-          />
+            key="shared-right-preview-slot"
+            data-testid={
+              currentSubTab === 'team_hosts'
+                ? 'host-right-preview-slot'
+                : currentSubTab === 'wedding_setup'
+                ? 'rsvp-rules-right-preview-slot'
+                : 'theme-right-preview-slot'
+            }
+            className="w-[clamp(304px,34%,468px)] shrink-0 h-full min-h-0 flex flex-col p-3.5 sm:p-4 pl-2.5 overflow-visible"
+          >
+            <WeddingSharedPhoneStage
+              maxScale={1.3}
+              liveSyncEnabled={livePreviewSyncEnabled}
+              onToggleLiveSync={handleToggleLivePreviewSync}
+              onSlotsChange={handleSharedPhoneSlotsChange}
+            />
+          </div>
         )}
 
         {/* Global Guest Issues drawer now lives docked inside WeddingAppShell beside Pipo AI */}

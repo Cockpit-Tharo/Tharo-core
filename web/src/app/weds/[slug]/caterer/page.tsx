@@ -80,6 +80,8 @@ interface CatererPayload {
     drinkOptions: Array<{ key: string; label: string }>;
   };
   dashboardAllCeremonies?: StatusCounts;
+  mealNotesCount?: number;
+  drinkNotesCount?: number;
   perCeremony?: CatererCeremonyRow[];
   weddingTitle?: string;
   coupleNames?: string | { partner1?: string; partner2?: string };
@@ -93,6 +95,8 @@ interface CatererPayload {
     drinkOptions?: Array<{ key: string; label: string }>;
   };
   summary?: {
+    mealNotesCount?: number;
+    drinkNotesCount?: number;
     perCeremony: CatererCeremonyRow[];
   };
 }
@@ -681,7 +685,36 @@ export default function LiveCatererSheetPage() {
 
               {/* DASHBOARD — Strictly 3 Equal Boxes in 1 Single Horizontal Row */}
               <section className="space-y-2.5">
-                <h2 className="text-[13px] font-semibold">Dashboard</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-[13px] font-semibold">Dashboard</h2>
+                  {((data.mealNotesCount ?? data.summary?.mealNotesCount ?? 0) > 0 ||
+                    (data.drinkNotesCount ?? data.summary?.drinkNotesCount ?? 0) > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                      {(data.mealNotesCount ?? data.summary?.mealNotesCount ?? 0) > 0 && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                            nightMode
+                              ? 'bg-[#1c1c22] text-zinc-200 border-white/10'
+                              : 'bg-white text-slate-800 border-slate-900/[0.08]'
+                          }`}
+                        >
+                          Meal Notes: {data.mealNotesCount ?? data.summary?.mealNotesCount ?? 0}
+                        </span>
+                      )}
+                      {(data.drinkNotesCount ?? data.summary?.drinkNotesCount ?? 0) > 0 && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                            nightMode
+                              ? 'bg-[#1c1c22] text-zinc-200 border-white/10'
+                              : 'bg-white text-slate-800 border-slate-900/[0.08]'
+                          }`}
+                        >
+                          Drink Notes: {data.drinkNotesCount ?? data.summary?.drinkNotesCount ?? 0}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
                 <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:gap-4 tabular-nums">
                   <div className={`rounded-2xl border p-3 sm:p-4 min-w-0 ${cardCls}`}>
                     <div className={`text-[11px] sm:text-xs font-semibold leading-tight ${mutedTextCls}`}>
@@ -1123,6 +1156,21 @@ export default function LiveCatererSheetPage() {
             </div>
             <div className="text-right text-xs text-slate-700 space-y-0.5 tabular-nums">
               <p className="font-semibold text-slate-950">{printModeLabel}</p>
+              {((data.mealNotesCount ?? data.summary?.mealNotesCount ?? 0) > 0 ||
+                (data.drinkNotesCount ?? data.summary?.drinkNotesCount ?? 0) > 0) && (
+                <p>
+                  {[
+                    (data.mealNotesCount ?? data.summary?.mealNotesCount ?? 0) > 0
+                      ? `Meal Notes: ${data.mealNotesCount ?? data.summary?.mealNotesCount ?? 0}`
+                      : '',
+                    (data.drinkNotesCount ?? data.summary?.drinkNotesCount ?? 0) > 0
+                      ? `Drink Notes: ${data.drinkNotesCount ?? data.summary?.drinkNotesCount ?? 0}`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
               {syncedClock && <p>Printed · Synced {syncedClock}</p>}
             </div>
           </header>
@@ -1196,6 +1244,14 @@ export default function LiveCatererSheetPage() {
                               ]
                                 .filter(Boolean)
                                 .join(' · ')}
+                            </div>
+                          )}
+                          {Array.isArray(row.allergySummary) && row.allergySummary.length > 0 && (
+                            <div className="text-[10.5px] font-semibold text-amber-900 mt-0.5">
+                              Special Prep:{' '}
+                              {row.allergySummary
+                                .map((a) => `${a.label}: ${a.count}`)
+                                .join(', ')}
                             </div>
                           )}
                         </td>
