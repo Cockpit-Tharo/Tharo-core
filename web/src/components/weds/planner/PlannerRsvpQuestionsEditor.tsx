@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   ChevronUp,
+  GripVertical,
   Pencil,
   Plus,
   Trash2,
@@ -215,7 +217,30 @@ export function PlannerRsvpQuestionsEditor({
   };
 
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const quickAddRef = useRef<HTMLDivElement | null>(null);
+  const [dragAllowedKey, setDragAllowedKey] = useState<string | null>(null);
+  const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const [newLabel, setNewLabel] = useState('');
+
+  useEffect(() => {
+    if (!quickAddOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!quickAddRef.current?.contains(e.target as Node)) {
+        setQuickAddOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQuickAddOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [quickAddOpen]);
   const [newType, setNewType] = useState<HospQuestionDraft['type']>('boolean');
   const [newPageGroup, setNewPageGroup] = useState<HospQuestionDraft['pageGroup']>('attendance');
   const [newGroupHeading, setNewGroupHeading] = useState('');
@@ -358,32 +383,62 @@ export function PlannerRsvpQuestionsEditor({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Suggested Questions Strip */}
+    <div className="@container/qcard space-y-2.5">
+      {/* Compact Quick Add Suggestions Dropdown (matches Meals & Drinks) */}
       {!disabled && availablePresetChips.length > 0 && (
-        <div className="space-y-1.5">
-          <span className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-            Suggested questions:
+        <div className="flex items-center justify-start gap-2">
+          <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+            Suggested questions
           </span>
-          <div className="flex flex-wrap gap-1.5">
-            {availablePresetChips.map((preset) => (
-              <button
-                key={preset.key}
-                type="button"
-                onClick={() => addPreset(preset)}
-                className="tahoe-touch-target relative min-h-[30px] md:min-h-0 md:h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#22242c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors motion-reduce:transition-none"
+          <div ref={quickAddRef} className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={quickAddOpen}
+              onClick={() => setQuickAddOpen((v) => !v)}
+              className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#14151a] hover:bg-slate-100 dark:hover:bg-[#22242c] text-[11px] font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors motion-reduce:transition-none"
+            >
+              <Plus className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+              <span>Quick add</span>
+              <ChevronDown
+                className={`w-3 h-3 text-slate-500 transition-transform motion-reduce:transition-none ${
+                  quickAddOpen ? 'rotate-180' : ''
+                }`}
+                strokeWidth={1.75}
+              />
+            </button>
+            {quickAddOpen && (
+              <div
+                role="menu"
+                aria-label="Quick add suggested questions"
+                className="absolute left-0 top-full mt-1 z-40 w-60 max-w-[calc(100vw-3rem)] rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 shadow-[0_12px_32px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_36px_rgba(0,0,0,0.5)] p-1 space-y-0.5"
               >
-                <Plus className="w-3 h-3 shrink-0" strokeWidth={1.75} />
-                <span>{preset.chipLabel}</span>
-              </button>
-            ))}
+                {availablePresetChips.map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      addPreset(preset);
+                      if (availablePresetChips.length <= 1) {
+                        setQuickAddOpen(false);
+                      }
+                    }}
+                    className="w-full rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-800 dark:text-zinc-100 hover:bg-slate-100/90 dark:hover:bg-white/[0.06] inline-flex items-center gap-2 cursor-pointer transition-colors motion-reduce:transition-none"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" strokeWidth={1.75} />
+                    <span className="truncate">{preset.chipLabel}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* Collapsible Add Question Composer (starts collapsed by default) */}
       {!disabled && composerOpen && (
-        <div className="rounded-xl bg-slate-50/80 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
+        <div className="rounded-xl bg-slate-50/80 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-900 dark:text-white">
               New Custom Question
@@ -415,7 +470,7 @@ export function PlannerRsvpQuestionsEditor({
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 @[320px]/qcard:grid-cols-2 gap-2">
             <label className="flex flex-col gap-1">
               <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                 Helper Text (optional)
@@ -441,7 +496,7 @@ export function PlannerRsvpQuestionsEditor({
               />
             </label>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 @[320px]/qcard:grid-cols-2 gap-2">
             <label className="flex flex-col gap-1">
               <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                 Answer Type
@@ -568,7 +623,7 @@ export function PlannerRsvpQuestionsEditor({
 
       {/* Active Custom Questions List */}
       {visibleQuestions.length === 0 ? (
-        <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl border border-dashed border-slate-200/90 dark:border-white/12 bg-slate-50/50 dark:bg-[#17181b]/60 px-3.5 py-4 text-center">
+        <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl border border-dashed border-slate-200/90 dark:border-white/12 bg-slate-50/50 dark:bg-[#17181b]/60 px-3 py-3 text-center">
           No custom questions yet — pick a suggestion above or click + Add Question
         </p>
       ) : (
@@ -577,9 +632,63 @@ export function PlannerRsvpQuestionsEditor({
             const isExpanded = expandedKey === q.key;
             const hasChoices = q.type === 'single_choice' || q.type === 'multi_choice';
             const scopedIds = q.ceremonyIds || [];
+            const isDragging = draggingIdx === idx;
+            const isDragTarget = dragOverIdx === idx && draggingIdx !== null && draggingIdx !== idx;
             return (
-              <div key={q.key} className="py-2.5 space-y-2.5">
-                <div className="flex items-start gap-2.5 min-w-0">
+              <div
+                key={q.key}
+                draggable={!disabled && dragAllowedKey === q.key}
+                onDragStart={(e) => {
+                  if (disabled || dragAllowedKey !== q.key) {
+                    e.preventDefault();
+                    return;
+                  }
+                  setDraggingIdx(idx);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', String(idx));
+                }}
+                onDragOver={(e) => {
+                  if (disabled || draggingIdx === null) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverIdx !== idx) setDragOverIdx(idx);
+                }}
+                onDrop={(e) => {
+                  if (disabled || draggingIdx === null) return;
+                  e.preventDefault();
+                  if (draggingIdx !== idx) {
+                    const copy = [...visibleQuestions];
+                    const [moved] = copy.splice(draggingIdx, 1);
+                    copy.splice(idx, 0, moved);
+                    updateList(copy);
+                  }
+                  setDraggingIdx(null);
+                  setDragOverIdx(null);
+                  setDragAllowedKey(null);
+                }}
+                onDragEnd={() => {
+                  setDraggingIdx(null);
+                  setDragOverIdx(null);
+                  setDragAllowedKey(null);
+                }}
+                className={`py-2 space-y-2 rounded-lg transition-all motion-reduce:transition-none ${
+                  isDragging ? 'opacity-50' : ''
+                } ${
+                  isDragTarget ? 'ring-2 ring-teal-500/45 bg-teal-50/40 dark:bg-teal-500/10 px-1.5' : ''
+                }`}
+              >
+                <div className="flex flex-wrap @[320px]/qcard:flex-nowrap items-start gap-2 min-w-0">
+                  {!disabled && (
+                    <span
+                      role="presentation"
+                      onMouseDown={() => setDragAllowedKey(q.key)}
+                      onMouseUp={() => setDragAllowedKey(null)}
+                      title="Drag to reorder question"
+                      className="mt-1 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-grab active:cursor-grabbing shrink-0 select-none"
+                    >
+                      <GripVertical className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    </span>
+                  )}
                   <button
                     type="button"
                     role="switch"
@@ -631,7 +740,7 @@ export function PlannerRsvpQuestionsEditor({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 sm:gap-0.5 shrink-0">
+                  <div className="flex items-center gap-1.5 sm:gap-0.5 shrink-0 ml-auto">
                     <button
                       type="button"
                       disabled={disabled || idx === 0}
@@ -679,7 +788,7 @@ export function PlannerRsvpQuestionsEditor({
                 </div>
 
                 {isExpanded && (
-                  <div className="pl-11 pr-1 pb-1 space-y-2.5">
+                  <div className="pl-0 @[320px]/qcard:pl-11 pr-0 @[320px]/qcard:pr-1 pb-1 space-y-2">
                     <label className="flex flex-col gap-1">
                       <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                         Question
@@ -694,7 +803,7 @@ export function PlannerRsvpQuestionsEditor({
                         placeholder="Enter question text"
                       />
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 @[320px]/qcard:grid-cols-2 gap-2">
                       <label className="flex flex-col gap-1">
                         <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                           Answer Type
@@ -737,7 +846,7 @@ export function PlannerRsvpQuestionsEditor({
                         </SalonSelect>
                       </label>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 @[320px]/qcard:grid-cols-2 gap-2">
                       <label className="flex flex-col gap-1">
                         <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                           Group Heading (optional)
@@ -833,7 +942,7 @@ export function PlannerRsvpQuestionsEditor({
                                 }
                               }}
                               placeholder="Add choice option..."
-                              className="flex-1 h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs"
+                              className="flex-1 min-w-0 h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs"
                             />
                             <button
                               type="button"

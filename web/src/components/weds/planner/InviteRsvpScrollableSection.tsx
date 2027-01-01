@@ -22,7 +22,10 @@ import {
   Utensils,
   Wine,
 } from 'lucide-react';
-import { resolveFrontendRsvpFieldPolicy } from '@/weds/lib/rsvpFieldPolicy';
+import {
+  resolveFrontendRsvpFieldPolicy,
+  type FrontendGuestRsvpSectionKey,
+} from '@/weds/lib/rsvpFieldPolicy';
 import {
   findWeddingFunctionGroupByIdClient,
   GUEST_GEOGRAPHY_OPTIONS,
@@ -215,7 +218,13 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
   const [ceremonyRsvp, setCeremonyRsvp] = useState<Record<string, RsvpChoice>>({});
   const [selectedDiet, setSelectedDiet] = useState<string>('');
   const [selectedBeverage, setSelectedBeverage] = useState<string>('');
-  const [allergyNote, setAllergyNote] = useState<string>('');
+  const [sectionNotes, setSectionNotes] = useState<Record<string, string>>({
+    meals: '',
+    drinks: '',
+    rooms: '',
+    travel: '',
+    general: '',
+  });
   const [companionName, setCompanionName] = useState<string>('');
   const [answers, setAnswers] = useState<Record<string, string | boolean | string[]>>({});
   const [needStay, setNeedStay] = useState(false);
@@ -233,6 +242,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
     setCeremonyRsvp({});
     setSelectedDiet('');
     setSelectedBeverage('');
+    setSectionNotes({ meals: '', drinks: '', rooms: '', travel: '', general: '' });
     setAnswers({});
     setNeedStay(false);
     setArrivalNote('');
@@ -305,68 +315,43 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
       setValidationError(`Required question missing: "${missingRequired.label}"`);
       return;
     }
+    const noteKeys: Array<'meals' | 'drinks' | 'rooms' | 'travel' | 'general'> = [
+      'meals',
+      'drinks',
+      'rooms',
+      'travel',
+      'general',
+    ];
+    for (const nk of noteKeys) {
+      const cfg = policy.sectionNotes?.[nk];
+      if (cfg?.enabled && cfg.required && !String(sectionNotes[nk] || '').trim()) {
+        setSummaryVisible(false);
+        setValidationError(`Required note missing: "${cfg.label}"`);
+        return;
+      }
+    }
     setValidationError(null);
     setSummaryVisible(true);
   };
 
-  return (
-    <div
-      data-testid="invite-rsvp-scrollable-preview"
-      className="px-2.5 pt-3 pb-5 space-y-2.5 text-[#2E1402] dark:text-zinc-100"
-    >
-      {/* Branded Transition Header (Hero -> RSVP & Info) */}
-      <div className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-[#C69749]/35 dark:border-white/10 p-3 text-center space-y-1 shadow-2xs">
-        <div className="flex items-center justify-center gap-2 text-[#8B1E24] dark:text-teal-400">
-          <span className="h-px w-10 bg-current opacity-30" />
-        </div>
-        {sacredCrest && (
-          <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[#8B1E24] dark:text-teal-300">
-            {sacredCrest}
-          </p>
-        )}
-        <h3
-          className="text-[17px] font-semibold leading-tight text-[#2E1402] dark:text-white"
-          style={{ fontFamily: 'var(--font-serif), Georgia, serif' }}
-        >
-          {coupleLabel}
-        </h3>
-        <p className="text-[10.5px] font-medium text-[#6C4B2C] dark:text-zinc-400">
-          {[dateRangeLabel, venueCity].filter(Boolean).join(' · ')}
-        </p>
-        {greetingLine && (
-          <p className="text-[10px] text-[#5E4229] dark:text-zinc-300 leading-snug pt-0.5">
-            {greetingLine}
-          </p>
-        )}
-        <div className="flex flex-wrap items-center justify-center gap-1 pt-1">
-          {activeGroup && (
-            <span className="px-2 py-0.5 rounded-full bg-teal-500/12 border border-teal-500/25 text-[9.5px] font-semibold text-teal-800 dark:text-teal-200">
-              {activeGroup.label}
-            </span>
-          )}
-          {formattedDeadline && (
-            <span className="px-2 py-0.5 rounded-full bg-[#FAF3E6] dark:bg-white/[0.06] border border-[#C69749]/35 dark:border-white/10 text-[9.5px] font-medium text-[#6C4B2C] dark:text-zinc-300 inline-flex items-center gap-1">
-              <Clock className="w-2.5 h-2.5 shrink-0" />
-              <span>RSVP by {formattedDeadline}</span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* 1. Ceremonies Attendance (filtered live by Function Group + private venue lock) */}
-      <section className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2">
+  const sectionBlocks: Record<FrontendGuestRsvpSectionKey, () => React.ReactNode> = {
+    ceremonies: () => (
+      <section
+        data-rsvp-preview-section="ceremonies"
+        className="rounded-2xl bg-white/95 border border-slate-200/80 p-2.5 space-y-2"
+      >
         <div className="flex items-center justify-between gap-2">
-          <h4 className="text-[11px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-            <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+          <h4 className="text-[11px] font-semibold text-slate-900 inline-flex items-center gap-1.5">
+            <CalendarDays className="w-3.5 h-3.5 text-teal-600 shrink-0" />
             <span>Ceremonies Attendance</span>
           </h4>
-          <span className="text-[9.5px] font-semibold tabular-nums text-slate-500 dark:text-zinc-400">
+          <span className="text-[9.5px] font-semibold tabular-nums text-slate-500">
             {confirmedCount}/{visibleCeremonies.length}
           </span>
         </div>
 
         {visibleCeremonies.length === 0 ? (
-          <p className="rounded-xl bg-slate-50 dark:bg-[#131316] border border-dashed border-slate-200 dark:border-white/10 px-2.5 py-3 text-[10px] text-center text-slate-500 dark:text-zinc-400">
+          <p className="rounded-xl bg-slate-50 border border-dashed border-slate-200 px-2.5 py-3 text-[10px] text-center text-slate-500">
             {activeGroup
               ? `No ceremonies assigned to "${activeGroup.label}" yet.`
               : 'Add ceremonies to preview event attendance toggles here.'}
@@ -383,33 +368,33 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
               return (
                 <div
                   key={cid}
-                  className="rounded-xl bg-[#FAF6EE]/80 dark:bg-[#131316] border border-[#C69749]/25 dark:border-white/10 p-2 space-y-1.5"
+                  className="rounded-xl bg-[#FAF6EE]/80 border border-[#C69749]/25 p-2 space-y-1.5"
                 >
                   <div className="flex items-start justify-between gap-1.5">
                     <div className="min-w-0">
-                      <p className="text-[11px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
+                      <p className="text-[11px] font-semibold text-slate-900 leading-tight truncate">
                         {cer.title}
                       </p>
-                      <p className="text-[9.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                      <p className="text-[9.5px] text-slate-500 mt-0.5">
                         {date} · {time}
                       </p>
                     </div>
                     {cer.isPrivate && (
-                      <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/12 text-amber-800 dark:text-amber-300 text-[8.5px] font-semibold">
+                      <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/12 text-amber-800 text-[8.5px] font-semibold">
                         Private
                       </span>
                     )}
                   </div>
 
                   {venueLocked ? (
-                    <div className="rounded-lg bg-slate-100/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 px-2 py-1 text-[9.5px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1 w-full">
-                      <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <div className="rounded-lg bg-slate-100/90 border border-slate-200/80 px-2 py-1 text-[9.5px] text-slate-600 inline-flex items-center gap-1 w-full">
+                      <Lock className="w-3 h-3 text-amber-600 shrink-0" />
                       <span className="leading-snug">Venue unlocked once you RSVP Attending</span>
                     </div>
                   ) : (
                     (cer.venueName || venueCity) && (
-                      <p className="text-[9.5px] text-slate-600 dark:text-zinc-300 inline-flex items-start gap-1">
-                        <MapPin className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                      <p className="text-[9.5px] text-slate-600 inline-flex items-start gap-1">
+                        <MapPin className="w-3 h-3 text-teal-600 shrink-0 mt-0.5" />
                         <span className="leading-snug">
                           {cer.venueName || venueCity}
                           {cer.fullAddress ? ` — ${cer.fullAddress}` : ''}
@@ -419,7 +404,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                   )}
 
                   {cer.dressCode && (
-                    <p className="text-[9px] text-slate-500 dark:text-zinc-400 truncate">
+                    <p className="text-[9px] text-slate-500 truncate">
                       Attire: {cer.dressCode}
                     </p>
                   )}
@@ -438,7 +423,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                           ? 'bg-emerald-600 text-white border-emerald-600'
                           : opt.id === 'declined'
                           ? 'bg-rose-600 text-white border-rose-600'
-                          : 'bg-slate-800 dark:bg-zinc-200 text-white dark:text-slate-900 border-slate-800 dark:border-zinc-200';
+                          : 'bg-slate-800 text-white border-slate-800';
                       return (
                         <button
                           key={opt.id}
@@ -450,7 +435,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                           className={`min-h-[30px] rounded-lg border text-[9.5px] font-semibold transition cursor-pointer ${
                             active
                               ? activeClass
-                              : 'bg-white dark:bg-[#1a1c22] border-slate-200/90 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:border-teal-500/45'
+                              : 'bg-white border-slate-200/90 text-slate-600 hover:border-teal-500/45'
                           }`}
                         >
                           {opt.label}
@@ -464,16 +449,20 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
           </div>
         )}
       </section>
+    ),
 
-      {/* 2. Meals & Beverages */}
-      {((policy.askMeals && policy.dietaryOptions.length > 0) ||
-        policy.askFoodAllergies ||
-        (policy.beverageConfig.enabled && policy.beverageConfig.options.length > 0)) && (
-        <section className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2.5">
+    meals: () =>
+      (policy.askMeals && policy.dietaryOptions.length > 0) ||
+      policy.askFoodAllergies ||
+      (policy.beverageConfig.enabled && policy.beverageConfig.options.length > 0) ? (
+        <section
+          data-rsvp-preview-section="meals"
+          className="rounded-2xl bg-white/95 border border-slate-200/80 p-2.5 space-y-2.5"
+        >
           {policy.askMeals && policy.dietaryOptions.length > 0 && (
             <div className="space-y-1.5">
-              <h4 className="text-[11px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <Utensils className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <h4 className="text-[11px] font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                <Utensils className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                 <span>{policy.mealQuestionLabel || 'Meals & Dietary'}</span>
               </h4>
               <div className="flex flex-wrap gap-1.5">
@@ -490,7 +479,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                       className={`min-h-[30px] px-2.5 py-1 rounded-full border text-[9.5px] font-semibold transition cursor-pointer inline-flex items-center gap-1 ${
                         active
                           ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-[#FAF6EE] dark:bg-[#131316] border-slate-200/90 dark:border-white/10 text-slate-700 dark:text-zinc-200 hover:border-teal-500/45'
+                          : 'bg-[#FAF6EE] border-slate-200/90 text-slate-700 hover:border-teal-500/45'
                       }`}
                     >
                       <span>{opt.label}</span>
@@ -504,25 +493,32 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
             </div>
           )}
 
-          {policy.askFoodAllergies && (
-            <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-white/10">
-              <label className="text-[10px] font-semibold text-slate-700 dark:text-zinc-300 block">
-                Food Allergies / Special Prep (Optional)
+          {policy.sectionNotes?.meals?.enabled && (
+            <div className="space-y-1 pt-1 border-t border-slate-100">
+              <label className="text-[10px] font-semibold text-slate-700 block">
+                {policy.sectionNotes.meals.label}
+                {policy.sectionNotes.meals.required && (
+                  <span className="text-rose-500 ml-0.5">*</span>
+                )}
               </label>
-              <input
-                type="text"
-                value={allergyNote}
-                onChange={(e) => setAllergyNote(e.target.value)}
-                placeholder="e.g. Nut allergy, no garlic..."
-                className="w-full h-7 rounded-lg bg-[#FAF6EE] dark:bg-[#131316] border border-slate-200 dark:border-white/12 px-2 text-[10px] text-slate-900 dark:text-white"
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={sectionNotes.meals || ''}
+                onChange={(e) => {
+                  setSummaryVisible(false);
+                  setSectionNotes((prev) => ({ ...prev, meals: e.target.value }));
+                }}
+                placeholder={policy.sectionNotes.meals.placeholder}
+                className="w-full rounded-lg bg-[#FAF6EE] border border-slate-200 px-2 py-1.5 text-[10px] text-slate-900 resize-none"
               />
             </div>
           )}
 
           {policy.beverageConfig.enabled && policy.beverageConfig.options.length > 0 && (
-            <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-white/10">
-              <h4 className="text-[10.5px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <Wine className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+            <div className="space-y-1.5 pt-1 border-t border-slate-100">
+              <h4 className="text-[10.5px] font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                <Wine className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                 <span>{policy.beverageConfig.label}</span>
               </h4>
               <div className="flex flex-wrap gap-1.5">
@@ -538,8 +534,8 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                       }}
                       className={`min-h-[28px] px-2.5 py-1 rounded-full border text-[9.5px] font-semibold transition cursor-pointer ${
                         active
-                          ? 'bg-slate-900 dark:bg-zinc-100 text-white dark:text-slate-900 border-slate-900 dark:border-zinc-100'
-                          : 'bg-[#FAF6EE] dark:bg-[#131316] border-slate-200/90 dark:border-white/10 text-slate-700 dark:text-zinc-200'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-[#FAF6EE] border-slate-200/90 text-slate-700'
                       }`}
                     >
                       {opt.label}
@@ -547,28 +543,52 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                   );
                 })}
               </div>
+              {policy.sectionNotes?.drinks?.enabled && (
+                <div className="space-y-1 pt-1">
+                  <label className="text-[10px] font-semibold text-slate-700 block">
+                    {policy.sectionNotes.drinks.label}
+                    {policy.sectionNotes.drinks.required && (
+                      <span className="text-rose-500 ml-0.5">*</span>
+                    )}
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={sectionNotes.drinks || ''}
+                    onChange={(e) => {
+                      setSummaryVisible(false);
+                      setSectionNotes((prev) => ({ ...prev, drinks: e.target.value }));
+                    }}
+                    placeholder={policy.sectionNotes.drinks.placeholder}
+                    className="w-full rounded-lg bg-[#FAF6EE] border border-slate-200 px-2 py-1.5 text-[10px] text-slate-900 resize-none"
+                  />
+                </div>
+              )}
             </div>
           )}
         </section>
-      )}
+      ) : null,
 
-      {/* 3. Custom RSVP Questions (boolean, single_choice, multi_choice, text) */}
-      {visibleQuestions.length > 0 && (
-        <section className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2.5">
-          <h4 className="text-[11px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+    questions: () =>
+      visibleQuestions.length > 0 ? (
+        <section
+          data-rsvp-preview-section="questions"
+          className="rounded-2xl bg-white/95 border border-slate-200/80 p-2.5 space-y-2.5"
+        >
+          <h4 className="text-[11px] font-semibold text-slate-900 inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />
             <span>Guest Questions</span>
           </h4>
           {visibleQuestions.map((q) => {
             const val = answers[q.key];
             return (
               <div key={q.key} className="space-y-1">
-                <label className="block text-[10px] font-semibold text-slate-800 dark:text-zinc-100 leading-snug">
+                <label className="block text-[10px] font-semibold text-slate-800 leading-snug">
                   {q.label}
                   {q.required && <span className="text-rose-500 ml-0.5">*</span>}
                 </label>
                 {q.helperText && (
-                  <p className="text-[9px] text-slate-500 dark:text-zinc-400 leading-snug">
+                  <p className="text-[9px] text-slate-500 leading-snug">
                     {q.helperText}
                   </p>
                 )}
@@ -591,7 +611,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                           className={`min-h-[28px] rounded-lg border text-[9.5px] font-semibold transition cursor-pointer ${
                             active
                               ? 'bg-teal-700 text-white border-teal-700'
-                              : 'bg-[#FAF6EE] dark:bg-[#131316] border-slate-200 dark:border-white/10 text-slate-700 dark:text-zinc-200'
+                              : 'bg-[#FAF6EE] border-slate-200 text-slate-700'
                           }`}
                         >
                           {opt.label}
@@ -614,7 +634,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                           className={`min-h-[28px] px-2 py-0.5 rounded-full border text-[9.5px] font-medium transition cursor-pointer ${
                             active
                               ? 'bg-teal-700 text-white border-teal-700'
-                              : 'bg-[#FAF6EE] dark:bg-[#131316] border-slate-200 dark:border-white/10 text-slate-700 dark:text-zinc-200'
+                              : 'bg-[#FAF6EE] border-slate-200 text-slate-700'
                           }`}
                         >
                           {opt}
@@ -634,7 +654,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                           className={`min-h-[28px] px-2 py-0.5 rounded-full border text-[9.5px] font-medium transition cursor-pointer inline-flex items-center gap-1 ${
                             active
                               ? 'bg-teal-700 text-white border-teal-700'
-                              : 'bg-[#FAF6EE] dark:bg-[#131316] border-slate-200 dark:border-white/10 text-slate-700 dark:text-zinc-200'
+                              : 'bg-[#FAF6EE] border-slate-200 text-slate-700'
                           }`}
                         >
                           {active && <Check className="w-2.5 h-2.5 shrink-0" />}
@@ -652,20 +672,23 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                       setAnswers((prev) => ({ ...prev, [q.key]: e.target.value }));
                     }}
                     placeholder="Type sample answer..."
-                    className="w-full h-8 rounded-lg bg-[#FAF6EE] dark:bg-[#131316] border border-slate-200 dark:border-white/12 px-2.5 text-[10.5px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-teal-500/60"
+                    className="w-full h-8 rounded-lg bg-[#FAF6EE] border border-slate-200 px-2.5 text-[10.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500/60"
                   />
                 )}
               </div>
             );
           })}
         </section>
-      )}
+      ) : null,
 
-      {/* 4. Stay, Travel & ID Proof (driven by rsvpFieldPolicy + Native / Domestic / NRI) */}
-      <section className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2">
+    stay_travel: () => (
+      <section
+        data-rsvp-preview-section="stay_travel"
+        className="rounded-2xl bg-white/95 border border-slate-200/80 p-2.5 space-y-2"
+      >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <h4 className="text-[11px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-            <Hotel className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+          <h4 className="text-[11px] font-semibold text-slate-900 inline-flex items-center gap-1.5">
+            <Hotel className="w-3.5 h-3.5 text-teal-600 shrink-0" />
             <span>Stay, Travel &amp; ID</span>
           </h4>
         </div>
@@ -674,7 +697,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
         <div
           role="group"
           aria-label="Preview guest geography"
-          className="grid grid-cols-3 gap-0.5 rounded-xl bg-slate-100 dark:bg-[#131316] p-0.5 border border-slate-200/80 dark:border-white/10"
+          className="grid grid-cols-3 gap-0.5 rounded-xl bg-slate-100 p-0.5 border border-slate-200/80"
         >
           {GUEST_GEOGRAPHY_OPTIONS.map((opt) => {
             const active = selectedOrigin === opt.value;
@@ -688,8 +711,8 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                 }}
                 className={`min-h-[26px] rounded-[9px] text-[9.5px] font-semibold transition cursor-pointer ${
                   active
-                    ? 'bg-white dark:bg-[#23252c] text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
                 {opt.label}
@@ -699,14 +722,14 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
         </div>
 
         {!policy.showStayNeeded && !policy.showPickupNeed && !policy.showTravelArrival ? (
-          <p className="rounded-xl bg-slate-50 dark:bg-[#131316] border border-dashed border-slate-200 dark:border-white/10 px-2.5 py-2 text-[9.5px] text-slate-500 dark:text-zinc-400 leading-snug">
+          <p className="rounded-xl bg-slate-50 border border-dashed border-slate-200 px-2.5 py-2 text-[9.5px] text-slate-500 leading-snug">
             {wedding?.rsvpConfig?.askHotelStay === false &&
             wedding?.rsvpConfig?.askPickupNeed === false
               ? 'Stay & pickup prompts are turned off wedding-wide under Travel, Support & Privacy.'
               : (
                 <>
                   Stay &amp; pickup fields are hidden for{' '}
-                  <strong className="text-slate-700 dark:text-zinc-200">
+                  <strong className="text-slate-700">
                     {GUEST_GEOGRAPHY_OPTIONS.find((g) => g.value === selectedOrigin)?.label || 'Native'}
                   </strong>{' '}
                   guests
@@ -718,9 +741,9 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
         ) : (
           <div className="space-y-1.5">
             {policy.showStayNeeded && (
-              <div className="rounded-xl bg-[#FAF6EE]/85 dark:bg-[#131316] border border-[#C69749]/25 dark:border-white/10 p-2 space-y-1.5">
+              <div className="rounded-xl bg-[#FAF6EE]/85 border border-[#C69749]/25 p-2 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-semibold text-slate-800 dark:text-zinc-100">
+                  <span className="text-[10px] font-semibold text-slate-800">
                     Need Hotel Stay?
                   </span>
                   <button
@@ -729,22 +752,43 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                     className={`min-h-[24px] px-2.5 rounded-full text-[9px] font-semibold border cursor-pointer transition ${
                       needStay
                         ? 'bg-teal-700 text-white border-teal-700'
-                        : 'bg-white dark:bg-[#1a1c22] text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-white/10'
+                        : 'bg-white text-slate-600 border-slate-200'
                     }`}
                   >
                     {needStay ? 'Yes, Stay Needed' : 'Not Needed'}
                   </button>
                 </div>
-                <p className="text-[9px] text-slate-500 dark:text-zinc-400">
+                <p className="text-[9px] text-slate-500">
                   Check-in {checkInLabel} · Check-out {checkOutLabel}
                 </p>
+                {policy.sectionNotes?.rooms?.enabled && (
+                  <div className="space-y-1 pt-1 border-t border-[#C69749]/20">
+                    <label className="text-[9.5px] font-semibold text-slate-700 block">
+                      {policy.sectionNotes.rooms.label}
+                      {policy.sectionNotes.rooms.required && (
+                        <span className="text-rose-500 ml-0.5">*</span>
+                      )}
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      value={sectionNotes.rooms || ''}
+                      onChange={(e) => {
+                        setSummaryVisible(false);
+                        setSectionNotes((prev) => ({ ...prev, rooms: e.target.value }));
+                      }}
+                      placeholder={policy.sectionNotes.rooms.placeholder}
+                      className="w-full rounded-lg bg-white border border-slate-200 px-2 py-1 text-[10px] text-slate-900 resize-none"
+                    />
+                  </div>
+                )}
               </div>
             )}
 
             {(policy.showPickupNeed || policy.showTravelArrival) && (
-              <div className="rounded-xl bg-[#FAF6EE]/85 dark:bg-[#131316] border border-[#C69749]/25 dark:border-white/10 p-2 space-y-1.5">
-                <label className="text-[10px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1">
-                  <Car className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" strokeWidth={1.75} />
+              <div className="rounded-xl bg-[#FAF6EE]/85 border border-[#C69749]/25 p-2 space-y-1.5">
+                <label className="text-[10px] font-semibold text-slate-800 inline-flex items-center gap-1">
+                  <Car className="w-3 h-3 text-teal-600 shrink-0" strokeWidth={1.75} />
                   <span>Arrival Flight / Train</span>
                 </label>
                 <input
@@ -752,34 +796,55 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                   value={arrivalNote}
                   onChange={(e) => setArrivalNote(e.target.value)}
                   placeholder="e.g. AI-471 arriving 11:30 AM"
-                  className="w-full h-7 rounded-lg bg-white dark:bg-[#1a1c22] border border-slate-200 dark:border-white/12 px-2 text-[10px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-teal-500/60"
+                  className="w-full h-7 rounded-lg bg-white border border-slate-200 px-2 text-[10px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500/60"
                 />
                 {policy.allowTicketUploadInRsvp && policy.showPickupNeed && (
                   <div
                     data-testid="preview-ticket-upload-card"
-                    className="rounded-lg bg-white/90 dark:bg-[#17181b] border border-dashed border-slate-300 dark:border-white/15 px-2.5 py-2 flex items-center gap-2"
+                    className="rounded-lg bg-white/90 border border-dashed border-slate-300 px-2.5 py-2 flex items-center gap-2"
                   >
                     <FileUp
-                      className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0"
+                      className="w-3.5 h-3.5 text-teal-700 shrink-0"
                       strokeWidth={1.75}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[9.5px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
+                      <p className="text-[9.5px] font-semibold text-slate-900 leading-tight truncate">
                         Upload Flight / Train Ticket (Image / PDF)
                       </p>
-                      <p className="text-[8.5px] text-slate-500 dark:text-zinc-400 leading-tight truncate">
+                      <p className="text-[8.5px] text-slate-500 leading-tight truncate">
                         Read-only preview — guests can attach tickets in RSVP
                       </p>
                     </div>
+                  </div>
+                )}
+                {policy.sectionNotes?.travel?.enabled && (
+                  <div className="space-y-1 pt-1 border-t border-[#C69749]/20">
+                    <label className="text-[9.5px] font-semibold text-slate-700 block">
+                      {policy.sectionNotes.travel.label}
+                      {policy.sectionNotes.travel.required && (
+                        <span className="text-rose-500 ml-0.5">*</span>
+                      )}
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      value={sectionNotes.travel || ''}
+                      onChange={(e) => {
+                        setSummaryVisible(false);
+                        setSectionNotes((prev) => ({ ...prev, travel: e.target.value }));
+                      }}
+                      placeholder={policy.sectionNotes.travel.placeholder}
+                      className="w-full rounded-lg bg-white border border-slate-200 px-2 py-1 text-[10px] text-slate-900 resize-none"
+                    />
                   </div>
                 )}
               </div>
             )}
 
             {policy.requireIdProofForOutstation && (
-              <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-500/25 px-2.5 py-2 flex items-start gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
-                <div className="text-[9.5px] text-amber-900 dark:text-amber-200 leading-snug">
+              <div className="rounded-xl bg-amber-50/90 border border-amber-200/80 px-2.5 py-2 flex items-start gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="text-[9.5px] text-amber-900 leading-snug">
                   <span className="font-semibold block">
                     {selectedOrigin === 'nri' ? 'Passport / OCI Required' : 'Govt. ID Proof Required'}
                   </span>
@@ -803,7 +868,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                 className={`min-h-[26px] px-2 rounded-full border text-[9px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
                   wheelchairNeeded
                     ? 'bg-teal-700 text-white border-teal-700'
-                    : 'bg-[#FAF6EE] dark:bg-[#131316] border-slate-200 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                    : 'bg-[#FAF6EE] border-slate-200 text-slate-600'
                 }`}
               >
                 <Accessibility className="w-2.5 h-2.5 shrink-0" />
@@ -817,7 +882,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                 className={`min-h-[26px] px-2 rounded-full border text-[9px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
                   cribNeeded
                     ? 'bg-teal-700 text-white border-teal-700'
-                    : 'bg-[#FAF6EE] dark:bg-[#131316] border-slate-200 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                    : 'bg-[#FAF6EE] border-slate-200 text-slate-600'
                 }`}
               >
                 <Baby className="w-2.5 h-2.5 shrink-0" />
@@ -827,18 +892,22 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
           </div>
         )}
       </section>
+    ),
 
-      {/* 5. Optional Extras */}
-      {(policy.allowPlusOneRequests || policy.songRequestEnabled || policy.allowDanceOptIn) && (
-        <section className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2">
-          <h4 className="text-[11px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-            <Music className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+    extras: () =>
+      policy.allowPlusOneRequests || policy.songRequestEnabled || policy.allowDanceOptIn ? (
+        <section
+          data-rsvp-preview-section="extras"
+          className="rounded-2xl bg-white/95 border border-slate-200/80 p-2.5 space-y-2"
+        >
+          <h4 className="text-[11px] font-semibold text-slate-900 inline-flex items-center gap-1.5">
+            <Music className="w-3.5 h-3.5 text-teal-600 shrink-0" />
             <span>Extras</span>
           </h4>
           {policy.allowPlusOneRequests && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-[10px]">
-                <span className="inline-flex items-center gap-1 text-slate-700 dark:text-zinc-200 font-medium">
+                <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
                   <Users className="w-3 h-3 shrink-0" />
                   <span>Request +1 Guest</span>
                 </span>
@@ -847,7 +916,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                     type="button"
                     aria-label="Decrease extra guests"
                     onClick={() => setPlusOneCount((n) => Math.max(0, n - 1))}
-                    className="w-6 h-6 rounded-lg border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-[#131316] text-xs font-semibold cursor-pointer"
+                    className="w-6 h-6 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold cursor-pointer"
                   >
                     -
                   </button>
@@ -856,7 +925,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                     type="button"
                     aria-label="Increase extra guests"
                     onClick={() => setPlusOneCount((n) => Math.min(2, n + 1))}
-                    className="w-6 h-6 rounded-lg border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-[#131316] text-xs font-semibold cursor-pointer"
+                    className="w-6 h-6 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold cursor-pointer"
                   >
                     +
                   </button>
@@ -868,7 +937,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                   value={companionName}
                   onChange={(e) => setCompanionName(e.target.value)}
                   placeholder="Companion name (optional)"
-                  className="w-full h-7 rounded-lg bg-[#FAF6EE] dark:bg-[#131316] border border-slate-200 dark:border-white/12 px-2 text-[10px]"
+                  className="w-full h-7 rounded-lg bg-[#FAF6EE] border border-slate-200 px-2 text-[10px]"
                 />
               )}
             </div>
@@ -879,7 +948,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
               value={songRequest}
               onChange={(e) => setSongRequest(e.target.value)}
               placeholder="Suggest a Sangeet / DJ track..."
-              className="w-full h-8 rounded-lg bg-[#FAF6EE] dark:bg-[#131316] border border-slate-200 dark:border-white/12 px-2.5 text-[10px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-teal-500/60"
+              className="w-full h-8 rounded-lg bg-[#FAF6EE] border border-slate-200 px-2.5 text-[10px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-teal-500/60"
             />
           )}
           {policy.allowDanceOptIn && (
@@ -889,7 +958,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
               className={`w-full min-h-[28px] px-2.5 rounded-lg border text-[9.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
                 danceOptIn
                   ? 'bg-teal-700 text-white border-teal-700'
-                  : 'bg-[#FAF6EE] dark:bg-[#131316] border-slate-200 dark:border-white/10 text-slate-700 dark:text-zinc-200'
+                  : 'bg-[#FAF6EE] border-slate-200 text-slate-700'
               }`}
             >
               {danceOptIn && <Check className="w-3 h-3 shrink-0" />}
@@ -897,19 +966,22 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
             </button>
           )}
         </section>
-      )}
+      ) : null,
 
-      {/* 6. Gift Policy & Helpdesk Contacts */}
-      {(giftHeadline || helpdeskContacts.length > 0) && (
-        <section className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2">
+    gift_helpdesk: () =>
+      giftHeadline || helpdeskContacts.length > 0 ? (
+        <section
+          data-rsvp-preview-section="gift_helpdesk"
+          className="rounded-2xl bg-white/95 border border-slate-200/80 p-2.5 space-y-2"
+        >
           {giftHeadline && (
             <div className="flex items-start gap-1.5">
-              <Gift className="w-3.5 h-3.5 text-[#8B1E24] dark:text-amber-300 shrink-0 mt-0.5" />
-              <div className="text-[9.5px] text-slate-700 dark:text-zinc-200 leading-snug">
+              <Gift className="w-3.5 h-3.5 text-[#8B1E24] shrink-0 mt-0.5" />
+              <div className="text-[9.5px] text-slate-700 leading-snug">
                 <span className="font-semibold block">Gift Policy</span>
                 <span>{giftHeadline}</span>
                 {policy.giftPolicy !== 'custom' && policy.giftPolicyNote && (
-                  <span className="block text-slate-500 dark:text-zinc-400 mt-0.5">
+                  <span className="block text-slate-500 mt-0.5">
                     {policy.giftPolicyNote}
                   </span>
                 )}
@@ -918,7 +990,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
                     href={policy.giftRegistryUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-block mt-1 font-semibold text-teal-700 dark:text-teal-400 underline"
+                    className="inline-block mt-1 font-semibold text-teal-700 underline"
                   >
                     Open Gift Registry
                   </a>
@@ -927,12 +999,12 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
             </div>
           )}
           {policy.lockRsvpAfterDeadline && formattedDeadline && (
-            <div className="rounded-lg bg-slate-100 dark:bg-[#131316] border border-slate-200/80 dark:border-white/10 px-2 py-1 text-[9px] text-slate-600 dark:text-zinc-300">
+            <div className="rounded-lg bg-slate-100 border border-slate-200/80 px-2 py-1 text-[9px] text-slate-600">
               Edits lock automatically after {formattedDeadline}.
             </div>
           )}
           {policy.hotelCheckoutNote && (
-            <div className="text-[9px] text-slate-500 dark:text-zinc-400">
+            <div className="text-[9px] text-slate-500">
               Check-out note: {policy.hotelCheckoutNote}
             </div>
           )}
@@ -941,7 +1013,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
               href={policy.livestreamUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="block text-[9.5px] font-semibold text-teal-700 dark:text-teal-400 underline"
+              className="block text-[9.5px] font-semibold text-teal-700 underline"
             >
               Join Livestream (for guests unable to attend)
             </a>
@@ -950,30 +1022,30 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
           {helpdeskContacts.length > 0 && (
             <div
               className={`space-y-1.5 ${
-                giftHeadline ? 'pt-2 border-t border-slate-100 dark:border-white/10' : ''
+                giftHeadline ? 'pt-2 border-t border-slate-100' : ''
               }`}
             >
-              <h4 className="text-[10.5px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <HeartHandshake className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <h4 className="text-[10.5px] font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                <HeartHandshake className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                 <span>Hospitality Helpdesk</span>
               </h4>
               <div className="space-y-1">
                 {helpdeskContacts.slice(0, 6).map((c) => (
                   <div
                     key={c.id}
-                    className="rounded-lg bg-[#FAF6EE]/80 dark:bg-[#131316] border border-slate-200/75 dark:border-white/10 px-2 py-1.5 flex items-center justify-between gap-2"
+                    className="rounded-lg bg-[#FAF6EE]/80 border border-slate-200/75 px-2 py-1.5 flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <p className="text-[9.5px] font-semibold text-slate-900 dark:text-white truncate">
+                      <p className="text-[9.5px] font-semibold text-slate-900 truncate">
                         {c.label}
                       </p>
                       {c.contactName && (
-                        <p className="text-[8.5px] text-slate-500 dark:text-zinc-400 truncate">
+                        <p className="text-[8.5px] text-slate-500 truncate">
                           {c.contactName}
                         </p>
                       )}
                     </div>
-                    <span className="inline-flex items-center gap-1 text-[9px] font-medium text-teal-700 dark:text-teal-300 tabular-nums shrink-0">
+                    <span className="inline-flex items-center gap-1 text-[9px] font-medium text-teal-700 tabular-nums shrink-0">
                       <Phone className="w-2.5 h-2.5 shrink-0" />
                       <span>{c.phone}</span>
                     </span>
@@ -983,12 +1055,87 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
             </div>
           )}
         </section>
-      )}
+      ) : null,
+
+    general: () =>
+      policy.sectionNotes?.general?.enabled ? (
+        <section
+          data-rsvp-preview-section="general"
+          className="rounded-2xl bg-white/95 border border-slate-200/80 p-2.5 space-y-1.5"
+        >
+          <label className="text-[10.5px] font-semibold text-slate-900 block">
+            {policy.sectionNotes.general.label}
+            {policy.sectionNotes.general.required && (
+              <span className="text-rose-500 ml-0.5">*</span>
+            )}
+          </label>
+          <textarea
+            rows={2}
+            maxLength={500}
+            value={sectionNotes.general || ''}
+            onChange={(e) => {
+              setSummaryVisible(false);
+              setSectionNotes((prev) => ({ ...prev, general: e.target.value }));
+            }}
+            placeholder={policy.sectionNotes.general.placeholder}
+            className="w-full rounded-lg bg-[#FAF6EE] border border-slate-200 px-2 py-1.5 text-[10px] text-slate-900 resize-none"
+          />
+        </section>
+      ) : null,
+  };
+
+  return (
+    <div
+      data-testid="invite-rsvp-scrollable-preview"
+      className="px-2.5 pt-3 pb-5 space-y-2.5 text-[#2E1402]"
+    >
+      {/* Branded Transition Header (Hero -> RSVP & Info) */}
+      <div className="rounded-2xl bg-white/95 border border-[#C69749]/35 p-3 text-center space-y-1 shadow-2xs">
+        <div className="flex items-center justify-center gap-2 text-[#8B1E24]">
+          <span className="h-px w-10 bg-current opacity-30" />
+        </div>
+        {sacredCrest && (
+          <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[#8B1E24]">
+            {sacredCrest}
+          </p>
+        )}
+        <h3
+          className="text-[17px] font-semibold leading-tight text-[#2E1402]"
+          style={{ fontFamily: 'var(--font-serif), Georgia, serif' }}
+        >
+          {coupleLabel}
+        </h3>
+        <p className="text-[10.5px] font-medium text-[#6C4B2C]">
+          {[dateRangeLabel, venueCity].filter(Boolean).join(' · ')}
+        </p>
+        {greetingLine && (
+          <p className="text-[10px] text-[#5E4229] leading-snug pt-0.5">
+            {greetingLine}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-1 pt-1">
+          {activeGroup && (
+            <span className="px-2 py-0.5 rounded-full bg-teal-500/12 border border-teal-500/25 text-[9.5px] font-semibold text-teal-800">
+              {activeGroup.label}
+            </span>
+          )}
+          {formattedDeadline && (
+            <span className="px-2 py-0.5 rounded-full bg-[#FAF3E6] border border-[#C69749]/35 text-[9.5px] font-medium text-[#6C4B2C] inline-flex items-center gap-1">
+              <Clock className="w-2.5 h-2.5 shrink-0" />
+              <span>RSVP by {formattedDeadline}</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {policy.guestSectionOrder.map((sectionKey) => (
+        <React.Fragment key={sectionKey}>{sectionBlocks[sectionKey]()}</React.Fragment>
+      ))}
 
       {/* 7. Read-Only Sandbox Validation & Summary */}
       <div className="space-y-1.5 pt-0.5">
         {validationError && (
-          <div className="rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/30 px-2.5 py-2 text-[9.5px] text-rose-700 dark:text-rose-200 font-medium">
+          <div className="rounded-xl bg-rose-50 border border-rose-200 px-2.5 py-2 text-[9.5px] text-rose-700 font-medium">
             {validationError}
           </div>
         )}
@@ -1003,7 +1150,7 @@ export const InviteRsvpScrollableSection: React.FC<InviteRsvpScrollableSectionPr
         </button>
 
         {summaryVisible && (
-          <div className="rounded-xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-200/85 dark:border-emerald-500/30 p-2.5 text-[9.5px] text-emerald-900 dark:text-emerald-200 space-y-1">
+          <div className="rounded-xl bg-emerald-50/90 border border-emerald-200/85 p-2.5 text-[9.5px] text-emerald-900 space-y-1">
             <p className="font-semibold">All required rules validated</p>
             <p className="tabular-nums">
               {confirmedCount} attending · {declinedCount} declined ·{' '}

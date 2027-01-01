@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, ImagePlus, Music, Save, Trash2 } from 'lucide-react';
+import { ChevronDown, ImagePlus, Music, Save, Trash2 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
 import { ROYAL_HAVELI_ASSETS } from '../guest/royal-haveli/assets';
@@ -79,142 +79,142 @@ export function hydrateRoyalHaveliMediaDraft(wedding: WeddingSlotRecord | null |
       portraitKey || portraitUrl
         ? { storageKey: portraitKey, url: portraitUrl }
         : {
-            storageKey: '',
-            url: ROYAL_HAVELI_ASSETS.posters.aanganMobile,
-            caption: 'Template Courtyard Portrait',
-            isTemplateDefault: true,
-          },
+          storageKey: '',
+          url: ROYAL_HAVELI_ASSETS.posters.aanganMobile,
+          caption: 'Template Courtyard Portrait',
+          isTemplateDefault: true,
+        },
     ambientAudio:
       audioKey || audioUrl
         ? { storageKey: audioKey, url: audioUrl }
         : {
-            storageKey: '',
-            url: ROYAL_HAVELI_ASSETS.audio.ambient,
-            caption: 'Royal Haveli Ambient Song (Default)',
-            isTemplateDefault: true,
-          },
+          storageKey: '',
+          url: ROYAL_HAVELI_ASSETS.audio.ambient,
+          caption: 'Royal Haveli Ambient Song (Default)',
+          isTemplateDefault: true,
+        },
     baraatStrip:
       customBaraat.length > 0
         ? customBaraat
         : [
-            {
-              storageKey: '',
-              url: ROYAL_HAVELI_ASSETS.posters.aanganDesktop,
-              caption: 'Welcome Haveli Courtyard',
-              isTemplateDefault: true,
-            },
-            {
-              storageKey: '',
-              url: ROYAL_HAVELI_ASSETS.posters.haldiDesktop,
-              caption: 'Sunlit Haldi Morning',
-              isTemplateDefault: true,
-            },
-            {
-              storageKey: '',
-              url: ROYAL_HAVELI_ASSETS.posters.mandapDesktop,
-              caption: 'Lakeside Sacred Mandap',
-              isTemplateDefault: true,
-            },
-          ],
+          {
+            storageKey: '',
+            url: ROYAL_HAVELI_ASSETS.posters.aanganDesktop,
+            caption: 'Welcome Haveli Courtyard',
+            isTemplateDefault: true,
+          },
+          {
+            storageKey: '',
+            url: ROYAL_HAVELI_ASSETS.posters.haldiDesktop,
+            caption: 'Sunlit Haldi Morning',
+            isTemplateDefault: true,
+          },
+          {
+            storageKey: '',
+            url: ROYAL_HAVELI_ASSETS.posters.mandapDesktop,
+            caption: 'Lakeside Sacred Mandap',
+            isTemplateDefault: true,
+          },
+        ],
     shehnaiStrip:
       customShehnai.length > 0
         ? customShehnai
         : [
-            {
-              storageKey: '',
-              url: ROYAL_HAVELI_ASSETS.posters.sangeetDesktop,
-              caption: 'Twilight Sangeet Soiree',
-              isTemplateDefault: true,
-            },
-            {
-              storageKey: '',
-              url: ROYAL_HAVELI_ASSETS.posters.mandapDesktop,
-              caption: 'Evening Diyas & Music',
-              isTemplateDefault: true,
-            },
-          ],
+          {
+            storageKey: '',
+            url: ROYAL_HAVELI_ASSETS.posters.sangeetDesktop,
+            caption: 'Twilight Sangeet Soiree',
+            isTemplateDefault: true,
+          },
+          {
+            storageKey: '',
+            url: ROYAL_HAVELI_ASSETS.posters.mandapDesktop,
+            caption: 'Evening Diyas & Music',
+            isTemplateDefault: true,
+          },
+        ],
     gallerySlots: {
       mehndi:
         customMehndi.length > 0
           ? customMehndi
           : [
-              {
-                storageKey: '',
-                url: ROYAL_HAVELI_ASSETS.posters.aanganDesktop,
-                caption: 'Mehendi Garden Courtyard',
-                isTemplateDefault: true,
-              },
-              {
-                storageKey: '',
-                url: ROYAL_HAVELI_ASSETS.posters.haldiDesktop,
-                caption: 'Marigold Toran Moments',
-                isTemplateDefault: true,
-              },
-            ],
-      myra:
-        customMyra.length > 0
-          ? customMyra
-          : [
-              {
-                storageKey: '',
-                url: ROYAL_HAVELI_ASSETS.posters.haldiMobile,
-                caption: 'Family Blessings & Swings',
-                isTemplateDefault: true,
-              },
-              {
-                storageKey: '',
-                url: ROYAL_HAVELI_ASSETS.posters.aanganMobile,
-                caption: 'Heritage Haveli Welcome',
-                isTemplateDefault: true,
-              },
-            ],
-      reception:
-        customReception.length > 0
-          ? customReception
-          : [
-              {
-                storageKey: '',
-                url: ROYAL_HAVELI_ASSETS.posters.sangeetMobile,
-                caption: 'Starry Courtyard Celebration',
-                isTemplateDefault: true,
-              },
-              {
-                storageKey: '',
-                url: ROYAL_HAVELI_ASSETS.posters.mandapMobile,
-                caption: 'Golden Hour By The Lake',
-                isTemplateDefault: true,
-              },
-            ],
-    },
-    album:
-      customAlbum.length > 0
-        ? customAlbum
-        : [
             {
               storageKey: '',
               url: ROYAL_HAVELI_ASSETS.posters.aanganDesktop,
-              caption: 'The Haveli Arrival',
+              caption: 'Mehendi Garden Courtyard',
               isTemplateDefault: true,
             },
             {
               storageKey: '',
               url: ROYAL_HAVELI_ASSETS.posters.haldiDesktop,
-              caption: 'Haldi & Marigolds',
-              isTemplateDefault: true,
-            },
-            {
-              storageKey: '',
-              url: ROYAL_HAVELI_ASSETS.posters.sangeetDesktop,
-              caption: 'Under Starlit Arches',
-              isTemplateDefault: true,
-            },
-            {
-              storageKey: '',
-              url: ROYAL_HAVELI_ASSETS.posters.mandapDesktop,
-              caption: 'Vows By The Water',
+              caption: 'Marigold Toran Moments',
               isTemplateDefault: true,
             },
           ],
+      myra:
+        customMyra.length > 0
+          ? customMyra
+          : [
+            {
+              storageKey: '',
+              url: ROYAL_HAVELI_ASSETS.posters.haldiMobile,
+              caption: 'Family Blessings & Swings',
+              isTemplateDefault: true,
+            },
+            {
+              storageKey: '',
+              url: ROYAL_HAVELI_ASSETS.posters.aanganMobile,
+              caption: 'Heritage Haveli Welcome',
+              isTemplateDefault: true,
+            },
+          ],
+      reception:
+        customReception.length > 0
+          ? customReception
+          : [
+            {
+              storageKey: '',
+              url: ROYAL_HAVELI_ASSETS.posters.sangeetMobile,
+              caption: 'Starry Courtyard Celebration',
+              isTemplateDefault: true,
+            },
+            {
+              storageKey: '',
+              url: ROYAL_HAVELI_ASSETS.posters.mandapMobile,
+              caption: 'Golden Hour By The Lake',
+              isTemplateDefault: true,
+            },
+          ],
+    },
+    album:
+      customAlbum.length > 0
+        ? customAlbum
+        : [
+          {
+            storageKey: '',
+            url: ROYAL_HAVELI_ASSETS.posters.aanganDesktop,
+            caption: 'The Haveli Arrival',
+            isTemplateDefault: true,
+          },
+          {
+            storageKey: '',
+            url: ROYAL_HAVELI_ASSETS.posters.haldiDesktop,
+            caption: 'Haldi & Marigolds',
+            isTemplateDefault: true,
+          },
+          {
+            storageKey: '',
+            url: ROYAL_HAVELI_ASSETS.posters.sangeetDesktop,
+            caption: 'Under Starlit Arches',
+            isTemplateDefault: true,
+          },
+          {
+            storageKey: '',
+            url: ROYAL_HAVELI_ASSETS.posters.mandapDesktop,
+            caption: 'Vows By The Water',
+            isTemplateDefault: true,
+          },
+        ],
   };
 }
 
@@ -247,6 +247,10 @@ export function serializeRoyalHaveliMediaDraft(draft: RoyalHaveliMediaDraft) {
 
 interface PlannerRoyalHaveliStudioPanelProps {
   id?: string;
+  sectionDragHandle?: React.ReactNode;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  dragWrapperProps?: React.HTMLAttributes<HTMLElement>;
   wedding: WeddingSlotRecord;
   draft: RoyalHaveliMediaDraft;
   onChange: (next: RoyalHaveliMediaDraft) => void;
@@ -257,6 +261,10 @@ interface PlannerRoyalHaveliStudioPanelProps {
 
 export function PlannerRoyalHaveliStudioPanel({
   id,
+  sectionDragHandle,
+  collapsed,
+  onToggleCollapsed,
+  dragWrapperProps,
   wedding,
   draft,
   onChange,
@@ -269,14 +277,20 @@ export function PlannerRoyalHaveliStudioPanel({
     wedding?.themePresetKey === 'royal_haveli' ||
     wedding?.themePresetKey === 'royal_aangan_story';
   const [toggleState, setToggleState] = useState<{ forceKey: number; open: boolean } | null>(null);
-  const open =
-    toggleState && toggleState.forceKey === forceOpenKey
+  const isControlled = collapsed !== undefined && onToggleCollapsed !== undefined;
+  const open = isControlled
+    ? !collapsed
+    : toggleState && toggleState.forceKey === forceOpenKey
       ? toggleState.open
       : forceOpenKey > 0
         ? true
         : defaultOpen;
-  const setOpen = (updater: (prev: boolean) => boolean) => {
-    setToggleState({ forceKey: forceOpenKey, open: updater(open) });
+  const handleToggle = () => {
+    if (isControlled) {
+      onToggleCollapsed();
+    } else {
+      setToggleState({ forceKey: forceOpenKey, open: !open });
+    }
   };
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -439,15 +453,13 @@ export function PlannerRoyalHaveliStudioPanel({
   return (
     <section
       id={id}
-      className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightClassName}`}
+      {...dragWrapperProps}
+      className={`salon-tahoe-grid-card rounded-2xl p-4 ${open ? 'space-y-3' : ''} transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${highlightClassName} ${dragWrapperProps?.className || ''}`}
     >
       <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="flex-1 text-left flex items-center justify-between gap-2 cursor-pointer"
-        >
-          <div>
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          {sectionDragHandle}
+          <div className="min-w-0 flex-1">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
               Royal Haveli Photos &amp; Story Studio
             </h3>
@@ -455,11 +467,26 @@ export function PlannerRoyalHaveliStudioPanel({
               Assign photos per storybook placeholder (Beat 2 Portrait, Street Strips, Fallback Galleries &amp; Finale Album)
             </p>
           </div>
-          {open ? (
-            <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-          )}
+        </div>
+        <button
+          type="button"
+          data-no-preview-jump="true"
+          aria-expanded={open}
+          aria-label={open ? 'Collapse Royal Haveli Photos & Story Studio' : 'Expand Royal Haveli Photos & Story Studio'}
+          data-tahoe-tooltip={open ? 'Collapse section' : 'Expand section'}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggle();
+          }}
+          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer transition-colors motion-reduce:transition-none shrink-0"
+        >
+          <ChevronDown
+            className={`w-4 h-4 transition-transform duration-150 motion-reduce:transition-none ${
+              open ? 'rotate-180' : ''
+            }`}
+            strokeWidth={1.75}
+          />
         </button>
       </div>
 

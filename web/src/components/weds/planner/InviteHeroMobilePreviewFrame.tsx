@@ -263,9 +263,9 @@ export const InviteHeroMobilePreviewFrame: React.FC<InviteHeroMobilePreviewFrame
     if (!sharedStage) return;
     if (loading || effectiveMode === 'video' || effectiveMode === 'image_carousel') {
       sharedStage.setChrome({
-        statusTone: 'auto',
+        statusTone: 'dark',
         statusBarClassName: '',
-        screenClassName: 'h-[600px] bg-[#FAF6EE] dark:bg-[#131316] text-[#2E1402] dark:text-zinc-100',
+        screenClassName: 'h-[600px] bg-[#FAF6EE] text-[#2E1402]',
       });
     } else {
       sharedStage.setChrome(

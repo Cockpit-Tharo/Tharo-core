@@ -883,6 +883,8 @@ async function handleCatererSheetGet(req: Request, res: Response) {
       },
       rsvpMenuConfig: summary.rsvpMenuConfig,
       dashboardAllCeremonies: summary.dashboardAllCeremonies,
+      mealNotesCount: summary.mealNotesCount ?? 0,
+      drinkNotesCount: summary.drinkNotesCount ?? 0,
       perCeremony: safePerCeremony,
       weddingTitle: wedding.title,
       coupleNames: wedding.coupleNames,
@@ -901,6 +903,8 @@ async function handleCatererSheetGet(req: Request, res: Response) {
         chauviharCount: summary.chauviharCount,
         allEventsTotals: summary.allEventsTotals,
         allergySummary: summary.allergySummary,
+        mealNotesCount: summary.mealNotesCount ?? 0,
+        drinkNotesCount: summary.drinkNotesCount ?? 0,
         perCeremony: safePerCeremony,
       },
     });

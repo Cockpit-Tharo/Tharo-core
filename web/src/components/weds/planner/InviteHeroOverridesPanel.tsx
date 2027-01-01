@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -25,6 +25,12 @@ export interface InviteHeroOverrideDraft {
 }
 
 interface InviteHeroOverridesPanelProps {
+  sectionId?: string;
+  sectionDragHandle?: React.ReactNode;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  dragWrapperProps?: React.HTMLAttributes<HTMLDivElement>;
+  highlightClassName?: string;
   weddingId: string;
   overrides: InviteHeroOverrideDraft[];
   guestGroups: Array<{ _id: string; name: string }>;
@@ -35,6 +41,12 @@ interface InviteHeroOverridesPanelProps {
 }
 
 export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> = ({
+  sectionId,
+  sectionDragHandle,
+  collapsed,
+  onToggleCollapsed,
+  dragWrapperProps,
+  highlightClassName = '',
   weddingId,
   overrides,
   guestGroups,
@@ -43,7 +55,16 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
   onChange,
   disabled = false,
 }) => {
-  const [expanded, setExpanded] = useState(overrides.length > 0);
+  const [internalExpanded, setInternalExpanded] = useState(overrides.length > 0);
+  const isControlled = collapsed !== undefined && onToggleCollapsed !== undefined;
+  const expanded = isControlled ? !collapsed : internalExpanded;
+  const handleToggle = () => {
+    if (isControlled) {
+      onToggleCollapsed();
+    } else {
+      setInternalExpanded((v) => !v);
+    }
+  };
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; anchor: HTMLElement | null } | null>(
     null
   );
@@ -65,7 +86,11 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
       video: null,
       slides: [],
     };
-    setExpanded(true);
+    if (isControlled && collapsed) {
+      onToggleCollapsed();
+    } else if (!isControlled) {
+      setInternalExpanded(true);
+    }
     onChange([...overrides, nextItem]);
   };
 
@@ -74,31 +99,53 @@ export const InviteHeroOverridesPanel: React.FC<InviteHeroOverridesPanelProps> =
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151a] overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="tahoe-touch-target relative w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
-      >
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-slate-900 dark:text-white">
-            Different invite for specific Guest Groups or Function Groups? (Optional)
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-            Priority: <span className="font-semibold text-teal-700 dark:text-teal-300">Guest Group</span>{' '}
-            &gt; <span className="font-semibold text-slate-700 dark:text-zinc-200">Function Group</span>{' '}
-            &gt; Default Wedding Invite
-          </p>
+    <div
+      id={sectionId}
+      {...dragWrapperProps}
+      className={`rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151a] overflow-hidden transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${highlightClassName} ${dragWrapperProps?.className || ''}`}
+    >
+      <div className="px-4 py-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          {sectionDragHandle}
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-slate-900 dark:text-white">
+              Different invite for specific Guest Groups or Function Groups? (Optional)
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              Priority: <span className="font-semibold text-teal-700 dark:text-teal-300">Guest Group</span>{' '}
+              &gt; <span className="font-semibold text-slate-700 dark:text-zinc-200">Function Group</span>{' '}
+              &gt; Default Wedding Invite
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {overrides.length > 0 && (
             <span className="px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold tabular-nums">
               {overrides.length} active
             </span>
           )}
-          {expanded ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+          <button
+            type="button"
+            data-no-preview-jump="true"
+            aria-expanded={expanded}
+            aria-label={expanded ? 'Collapse Function Group Overrides' : 'Expand Function Group Overrides'}
+            data-tahoe-tooltip={expanded ? 'Collapse section' : 'Expand section'}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleToggle();
+            }}
+            className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer transition-colors motion-reduce:transition-none shrink-0"
+          >
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-150 motion-reduce:transition-none ${
+                expanded ? 'rotate-180' : ''
+              }`}
+              strokeWidth={1.75}
+            />
+          </button>
         </div>
-      </button>
+      </div>
 
       {expanded && (
         <div className="px-4 pb-4 pt-1 border-t border-slate-200/70 dark:border-white/[0.08] space-y-3">

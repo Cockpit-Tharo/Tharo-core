@@ -6,7 +6,9 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
+  GripVertical,
   Headphones,
   Hotel,
   LayoutDashboard,
@@ -30,9 +32,10 @@ import { openWeddingPreviewTab } from '@/weds/lib/weddingLifecycle';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
+import { reorderListItems } from '@/weds/lib/rsvpFieldPolicy';
 import {
-  WEDDING_SLATE_INPUT_CLASS,
   WeddingTahoeToggle,
+  WEDDING_SLATE_INPUT_CLASS,
 } from './WeddingFormControls';
 import {
   WeddingSectionScrollRail,
@@ -55,6 +58,42 @@ const HOST_PORTAL_SECTIONS: WeddingScrollRailSection[] = [
   { id: 'host-vis-support', indexLabel: '06', title: 'Visibility · Support' },
   { id: 'host-sec-directory', indexLabel: '07', title: 'Host Support Directory', tier: 'major' },
 ];
+
+const DEFAULT_HOST_SECTION_ORDER = ['authorized', 'visibility', 'directory'] as const;
+type HostSectionKey = (typeof DEFAULT_HOST_SECTION_ORDER)[number];
+const HOST_SECTION_KEY_SET = new Set<string>(DEFAULT_HOST_SECTION_ORDER);
+
+function resolveHostSectionOrder(raw: unknown): HostSectionKey[] {
+  const seen = new Set<HostSectionKey>();
+  const out: HostSectionKey[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const k = String(item || '').trim() as HostSectionKey;
+      if (HOST_SECTION_KEY_SET.has(k) && !seen.has(k)) {
+        seen.add(k);
+        out.push(k);
+      }
+    }
+  }
+  for (const fb of DEFAULT_HOST_SECTION_ORDER) {
+    if (!seen.has(fb)) {
+      seen.add(fb);
+      out.push(fb);
+    }
+  }
+  return out;
+}
+
+function readStoredHostSectionOrder(weddingId?: string): HostSectionKey[] {
+  if (typeof window === 'undefined' || !weddingId) return [...DEFAULT_HOST_SECTION_ORDER];
+  try {
+    const raw = window.localStorage.getItem(`tharo:weds:host-section-order:${weddingId}`);
+    if (!raw) return [...DEFAULT_HOST_SECTION_ORDER];
+    return resolveHostSectionOrder(JSON.parse(raw));
+  } catch {
+    return [...DEFAULT_HOST_SECTION_ORDER];
+  }
+}
 
 const HOST_SECTION_ID_SET = new Set(HOST_PORTAL_SECTIONS.map((s) => s.id));
 const HOST_SECTION_SELECTOR = HOST_PORTAL_SECTIONS.map((s) => `#${s.id}`).join(',');
@@ -126,68 +165,68 @@ const VISIBILITY_GROUPS: Array<{
   icon: React.ReactNode;
   items: Array<{ key: VisibilityKey; label: string; description: string }>;
 }> = [
-  {
-    id: 'dashboard',
-    title: 'Dashboard',
-    subtitle: 'Top-level celebration counts and live updates',
-    icon: <LayoutDashboard className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
-    items: [
-      { key: 'showDashboardRsvpKpis', label: 'RSVP Totals', description: 'Show confirmed, pending, and declined counts' },
-      { key: 'showDashboardRoomsKpi', label: 'Room Readiness Count', description: 'Show assigned, checked-in, and pending rooms' },
-      { key: 'showDashboardArrivalsKpi', label: 'Today’s Arrivals Count', description: 'Show arrivals scheduled for today' },
-      { key: 'showDashboardLiveCeremony', label: 'Current / Next Ceremony Card', description: 'Show the active or upcoming ceremony banner' },
-      { key: 'showDashboardRecentUpdates', label: 'Recent Updates Feed', description: 'Show latest host-visible activity entries' },
-    ],
-  },
-  {
-    id: 'guests',
-    title: 'Guests',
-    subtitle: 'Family list, meal preferences, and room tags',
-    icon: <Users className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
-    items: [
-      { key: 'showGuestsTab', label: 'Show Guests Tab', description: 'Allow hosts to browse the invited family list' },
-      { key: 'allowHostCallPrimaryContact', label: 'Call Primary Family Contact', description: 'Show one-tap phone button on family cards' },
-      { key: 'showGuestDietary', label: 'Meal Preferences', description: 'Display Veg, Jain, or configured meal tags' },
-      { key: 'showGuestTierAndTags', label: 'Function Group & Family Tags', description: 'Display function group and family tags' },
-      { key: 'showGuestArrivalRoomBadges', label: 'Arrival & Room Badges', description: 'Show quick stay and arrival status chips' },
-    ],
-  },
-  {
-    id: 'sojourn',
-    title: 'Sojourn',
-    subtitle: 'Hotel check-ins, hampers, and guest pickups',
-    icon: <Hotel className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
-    items: [
-      { key: 'showSojournArrivals', label: 'Arrivals & Pickups List', description: 'Show incoming flights, trains, and pickup batches' },
-      { key: 'showSojournDriverCall', label: 'Driver Contact Button', description: 'Allow hosts to call assigned pickup drivers' },
-      { key: 'showSojournRooms', label: 'Hotel Room Allocations', description: 'Show room numbers and guest family mapping' },
-      { key: 'showSojournCheckInKey', label: 'Check-In & Key Status', description: 'Show room check-in and key handover status' },
-      { key: 'showSojournHamper', label: 'Welcome Hamper Status', description: 'Show whether welcome hampers are placed' },
-    ],
-  },
-  {
-    id: 'events',
-    title: 'Events',
-    subtitle: 'Ceremony timetable, counts, and venue guidance',
-    icon: <CalendarDays className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-    items: [
-      { key: 'showEventsTab', label: 'Show Events Tab', description: 'Allow hosts to view the ceremony schedule' },
-      { key: 'showEventsHeadcount', label: 'Ceremony Headcounts', description: 'Show confirmed guest totals per event' },
-      { key: 'showEventsDressCodeWayfinding', label: 'Dress Code & Venue Directions', description: 'Display attire notes and map directions' },
-    ],
-  },
-  {
-    id: 'support',
-    title: 'Support',
-    subtitle: 'Helpdesk contacts and open guest requests',
-    icon: <Headphones className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
-    items: [
-      { key: 'showSupportTab', label: 'Show Support Tab', description: 'Allow hosts to open the Support directory tab' },
-      { key: 'showSupportGuestIssues', label: 'View Guest Issues', description: 'Show open and resolved hospitality issues' },
-      { key: 'allowHostLogIssue', label: 'Allow Host to Log New Issue', description: 'Off by default — lets hosts submit support items' },
-    ],
-  },
-];
+    {
+      id: 'dashboard',
+      title: 'Dashboard',
+      subtitle: 'Top-level celebration counts and live updates',
+      icon: <LayoutDashboard className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      items: [
+        { key: 'showDashboardRsvpKpis', label: 'RSVP Totals', description: 'Show confirmed, pending, and declined counts' },
+        { key: 'showDashboardRoomsKpi', label: 'Room Readiness Count', description: 'Show assigned, checked-in, and pending rooms' },
+        { key: 'showDashboardArrivalsKpi', label: 'Today’s Arrivals Count', description: 'Show arrivals scheduled for today' },
+        { key: 'showDashboardLiveCeremony', label: 'Current / Next Ceremony Card', description: 'Show the active or upcoming ceremony banner' },
+        { key: 'showDashboardRecentUpdates', label: 'Recent Updates Feed', description: 'Show latest host-visible activity entries' },
+      ],
+    },
+    {
+      id: 'guests',
+      title: 'Guests',
+      subtitle: 'Family list, meal preferences, and room tags',
+      icon: <Users className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+      items: [
+        { key: 'showGuestsTab', label: 'Show Guests Tab', description: 'Allow hosts to browse the invited family list' },
+        { key: 'allowHostCallPrimaryContact', label: 'Call Primary Family Contact', description: 'Show one-tap phone button on family cards' },
+        { key: 'showGuestDietary', label: 'Meal Preferences', description: 'Display Veg, Jain, or configured meal tags' },
+        { key: 'showGuestTierAndTags', label: 'Function Group & Family Tags', description: 'Display function group and family tags' },
+        { key: 'showGuestArrivalRoomBadges', label: 'Arrival & Room Badges', description: 'Show quick stay and arrival status chips' },
+      ],
+    },
+    {
+      id: 'sojourn',
+      title: 'Sojourn',
+      subtitle: 'Hotel check-ins, hampers, and guest pickups',
+      icon: <Hotel className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+      items: [
+        { key: 'showSojournArrivals', label: 'Arrivals & Pickups List', description: 'Show incoming flights, trains, and pickup batches' },
+        { key: 'showSojournDriverCall', label: 'Driver Contact Button', description: 'Allow hosts to call assigned pickup drivers' },
+        { key: 'showSojournRooms', label: 'Hotel Room Allocations', description: 'Show room numbers and guest family mapping' },
+        { key: 'showSojournCheckInKey', label: 'Check-In & Key Status', description: 'Show room check-in and key handover status' },
+        { key: 'showSojournHamper', label: 'Welcome Hamper Status', description: 'Show whether welcome hampers are placed' },
+      ],
+    },
+    {
+      id: 'events',
+      title: 'Events',
+      subtitle: 'Ceremony timetable, counts, and venue guidance',
+      icon: <CalendarDays className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+      items: [
+        { key: 'showEventsTab', label: 'Show Events Tab', description: 'Allow hosts to view the ceremony schedule' },
+        { key: 'showEventsHeadcount', label: 'Ceremony Headcounts', description: 'Show confirmed guest totals per event' },
+        { key: 'showEventsDressCodeWayfinding', label: 'Dress Code & Venue Directions', description: 'Display attire notes and map directions' },
+      ],
+    },
+    {
+      id: 'support',
+      title: 'Support',
+      subtitle: 'Helpdesk contacts and open guest requests',
+      icon: <Headphones className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+      items: [
+        { key: 'showSupportTab', label: 'Show Support Tab', description: 'Allow hosts to open the Support directory tab' },
+        { key: 'showSupportGuestIssues', label: 'View Guest Issues', description: 'Show open and resolved hospitality issues' },
+        { key: 'allowHostLogIssue', label: 'Allow Host to Log New Issue', description: 'Off by default — lets hosts submit support items' },
+      ],
+    },
+  ];
 
 interface SupportDirectoryEntry {
   id: string;
@@ -744,62 +783,259 @@ export function WeddingHostPortalTab({
       ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-[#172322]'
       : '';
 
-  const isSplitInlineDesktop = !useFullHeightExternalSlot && isSplitDesktop;
-  const railSections = useMemo(
-    () =>
-      useFullHeightExternalSlot || isSplitDesktop
-        ? HOST_PORTAL_SECTIONS
-        : [
-            ...HOST_PORTAL_SECTIONS,
-            {
-              id: 'host-sec-preview',
-              indexLabel: '08',
-              title: 'Live Preview',
-              tier: 'major' as const,
-            },
-          ],
-    [useFullHeightExternalSlot, isSplitDesktop]
+  const [hostSectionOrder, setHostSectionOrder] = useState<HostSectionKey[]>(() =>
+    readStoredHostSectionOrder(weddingId)
+  );
+  const hostSectionOrderRef = useRef<HostSectionKey[]>(hostSectionOrder);
+  hostSectionOrderRef.current = hostSectionOrder;
+  const pendingHostFollowIdRef = useRef<string | null>(null);
+  const [draggingHostIdx, setDraggingHostIdx] = useState<number | null>(null);
+  const [dragOverHostIdx, setDragOverHostIdx] = useState<number | null>(null);
+  const [collapsedSections, setCollapsedSections] = useState<Record<HostSectionKey, boolean>>({
+    authorized: false,
+    visibility: false,
+    directory: false,
+  });
+
+  useEffect(() => {
+    setHostSectionOrder(readStoredHostSectionOrder(weddingId));
+    setCollapsedSections({ authorized: false, visibility: false, directory: false });
+  }, [weddingId]);
+
+  useEffect(() => {
+    const targetId = pendingHostFollowIdRef.current;
+    if (!targetId) return;
+    pendingHostFollowIdRef.current = null;
+    pulseSection(targetId);
+    if (typeof window === 'undefined') return;
+    const rafId = window.requestAnimationFrame(() => {
+      const container = hostScrollRef.current;
+      const el = document.getElementById(targetId);
+      if (!container || !el) return;
+      const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+      if (maxScroll <= 0) return;
+      const cRect = container.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      if (eRect.top >= cRect.top + 4 && eRect.top <= cRect.bottom - 56) return;
+      const nextTop = Math.min(
+        maxScroll,
+        Math.max(0, eRect.top - cRect.top + container.scrollTop - 10)
+      );
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      container.scrollTo({ top: nextTop, behavior: reduced ? 'auto' : 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [hostSectionOrder, pulseSection]);
+
+  const toggleSectionCollapsed = useCallback((key: HostSectionKey) => {
+    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const moveHostSection = useCallback(
+    (fromIdx: number, toIdx: number) => {
+      const cur = resolveHostSectionOrder(hostSectionOrderRef.current);
+      if (
+        fromIdx === toIdx ||
+        fromIdx < 0 ||
+        toIdx < 0 ||
+        fromIdx >= cur.length ||
+        toIdx >= cur.length
+      ) {
+        return;
+      }
+      const movedKey = cur[fromIdx];
+      const next = reorderListItems(cur, fromIdx, toIdx);
+      hostSectionOrderRef.current = next;
+      pendingHostFollowIdRef.current =
+        movedKey === 'authorized'
+          ? 'host-sec-authorized'
+          : movedKey === 'directory'
+            ? 'host-sec-directory'
+            : 'host-sec-visibility';
+      setHostSectionOrder(next);
+      if (typeof window !== 'undefined' && weddingId) {
+        try {
+          window.localStorage.setItem(
+            `tharo:weds:host-section-order:${weddingId}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore storage quota / private mode
+        }
+      }
+    },
+    [weddingId]
   );
 
+  const areAllHostSectionsCollapsed = useMemo(
+    () => hostSectionOrder.every((key) => Boolean(collapsedSections[key])),
+    [hostSectionOrder, collapsedSections]
+  );
+
+  const getHostDragProps = (secIdx: number): React.HTMLAttributes<HTMLElement> => {
+    const isDragging = draggingHostIdx === secIdx;
+    const isDragTarget =
+      dragOverHostIdx === secIdx && draggingHostIdx !== null && draggingHostIdx !== secIdx;
+    return {
+      onDragOver: (e) => {
+        if (draggingHostIdx === null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (dragOverHostIdx !== secIdx) setDragOverHostIdx(secIdx);
+      },
+      onDrop: (e) => {
+        if (draggingHostIdx === null) return;
+        e.preventDefault();
+        if (draggingHostIdx !== secIdx) {
+          moveHostSection(draggingHostIdx, secIdx);
+        }
+        setDraggingHostIdx(null);
+        setDragOverHostIdx(null);
+      },
+      onDragEnd: () => {
+        setDraggingHostIdx(null);
+        setDragOverHostIdx(null);
+      },
+      style: { overflowAnchor: 'none' },
+      className: `${isDragging ? 'opacity-50' : ''} ${
+        isDragTarget ? 'ring-2 ring-teal-500/55 border-teal-500/60' : ''
+      }`.trim(),
+    };
+  };
+
+  const renderHostSectionGrip = (key: HostSectionKey, secIdx: number, label: string) => (
+    <span
+      role="button"
+      tabIndex={0}
+      draggable
+      data-no-preview-jump="true"
+      data-tahoe-tooltip="Drag to reorder section (or press ↑ / ↓)"
+      aria-label={`Reorder ${label}. Drag or press Up and Down arrows.`}
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          moveHostSection(secIdx, secIdx - 1);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          moveHostSection(secIdx, secIdx + 1);
+        }
+      }}
+      onDragStart={(e) => {
+        e.stopPropagation();
+        const card = e.currentTarget.closest('[data-host-section-card="true"]') as HTMLElement | null;
+        if (card && e.dataTransfer.setDragImage) {
+          const rect = card.getBoundingClientRect();
+          const offsetX = Math.max(12, Math.min(48, e.clientX - rect.left));
+          const offsetY = Math.max(12, Math.min(36, e.clientY - rect.top));
+          e.dataTransfer.setDragImage(card, offsetX, offsetY);
+        }
+        setDraggingHostIdx(secIdx);
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', key);
+      }}
+      onDragEnd={() => {
+        setDraggingHostIdx(null);
+        setDragOverHostIdx(null);
+      }}
+      className="text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-grab active:cursor-grabbing shrink-0 select-none inline-flex items-center p-0.5 -m-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/45"
+    >
+      <GripVertical className="w-4 h-4" strokeWidth={1.75} />
+    </span>
+  );
+
+  const renderSectionCollapseBtn = (key: HostSectionKey, label: string) => {
+    const isCollapsed = collapsedSections[key];
+    return (
+      <button
+        type="button"
+        data-no-preview-jump="true"
+        aria-expanded={!isCollapsed}
+        aria-label={isCollapsed ? `Expand ${label}` : `Collapse ${label}`}
+        data-tahoe-tooltip={isCollapsed ? 'Expand section' : 'Collapse section'}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleSectionCollapsed(key);
+        }}
+        className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer transition-colors motion-reduce:transition-none shrink-0"
+      >
+        <ChevronDown
+          className={`w-4 h-4 transition-transform duration-150 motion-reduce:transition-none ${
+            isCollapsed ? '' : 'rotate-180'
+          }`}
+          strokeWidth={1.75}
+        />
+      </button>
+    );
+  };
+
+  const isSplitInlineDesktop = !useFullHeightExternalSlot && isSplitDesktop;
+  const railSections = useMemo(() => {
+    const ordered: WeddingScrollRailSection[] = [];
+    for (const key of hostSectionOrder) {
+      if (key === 'authorized') {
+        ordered.push(HOST_PORTAL_SECTIONS[0]);
+      } else if (key === 'visibility') {
+        ordered.push(...HOST_PORTAL_SECTIONS.slice(1, 6));
+      } else if (key === 'directory') {
+        ordered.push(HOST_PORTAL_SECTIONS[6]);
+      }
+    }
+    const indexed = ordered.map((sec, idx) => ({
+      ...sec,
+      indexLabel: String(idx + 1).padStart(2, '0'),
+    }));
+    if (useFullHeightExternalSlot || isSplitDesktop) return indexed;
+    return [
+      ...indexed,
+      {
+        id: 'host-sec-preview',
+        indexLabel: String(indexed.length + 1).padStart(2, '0'),
+        title: 'Live Preview',
+        tier: 'major' as const,
+      },
+    ];
+  }, [hostSectionOrder, useFullHeightExternalSlot, isSplitDesktop]);
+
   const renderHostPreviewFrame = () => (
-      <HostPortalMobilePreviewFrame
-        weddingId={weddingId}
-        slug={String(wedding?.subdomainSlug || '')}
-        host={host}
-        hostPortalEnabled={hostPortalEnabled}
-        hostSideIsolation={hostSideIsolation}
-        hidePendingGuestNames={hidePendingGuestNames}
-        visibilityPerms={visibilityPerms}
-        directoryEntries={directoryEntries}
-        syncVersion={syncVersion}
-        liveSyncEnabled={effectiveLiveSync}
-        scrollRequest={effectiveLiveSync ? previewScrollRequest : null}
-        onPreviewTabSelected={handlePreviewTabSelected}
-        fitToContainer={useFullHeightExternalSlot || isSplitDesktop}
-        maxScale={useFullHeightExternalSlot ? 1.18 : 1.04}
-        sharedStage={useEmbeddedSharedStage ? sharedPhoneStage : null}
-        onPreviewAsHost={
-          wedding?.subdomainSlug
-            ? () => void openWeddingPreviewTab(wedding, host, 'host')
-            : undefined
-        }
-        inlineHeaderTitle={
-          <WeddingLiveSyncPill
-            enabled={effectiveLiveSync}
-            onToggle={handleToggleLiveSync}
-          />
-        }
-      />
+    <HostPortalMobilePreviewFrame
+      weddingId={weddingId}
+      slug={String(wedding?.subdomainSlug || '')}
+      host={host}
+      hostPortalEnabled={hostPortalEnabled}
+      hostSideIsolation={hostSideIsolation}
+      hidePendingGuestNames={hidePendingGuestNames}
+      visibilityPerms={visibilityPerms}
+      directoryEntries={directoryEntries}
+      syncVersion={syncVersion}
+      liveSyncEnabled={effectiveLiveSync}
+      scrollRequest={effectiveLiveSync ? previewScrollRequest : null}
+      onPreviewTabSelected={handlePreviewTabSelected}
+      fitToContainer={useFullHeightExternalSlot || isSplitDesktop}
+      maxScale={useFullHeightExternalSlot ? 1.18 : 1.04}
+      sharedStage={useEmbeddedSharedStage ? sharedPhoneStage : null}
+      onPreviewAsHost={
+        wedding?.subdomainSlug
+          ? () => void openWeddingPreviewTab(wedding, host, 'host')
+          : undefined
+      }
+      inlineHeaderTitle={
+        <WeddingLiveSyncPill
+          enabled={effectiveLiveSync}
+          onToggle={handleToggleLiveSync}
+        />
+      }
+    />
   );
 
   const renderHostPreviewPanel = () => (
     <aside
       data-testid="host-live-preview-pane"
-      className={`${previewGlassStyles.previewCanvasGlass} ${
-        useFullHeightExternalSlot || isSplitDesktop
-          ? 'min-w-0 h-full min-h-0 flex flex-col rounded-2xl p-2.5 sm:p-3 gap-1.5 overflow-hidden'
-          : 'min-w-0 flex flex-col rounded-2xl p-3 gap-2 overflow-hidden'
-      }`}
+      className={`${previewGlassStyles.previewCanvasGlass} ${useFullHeightExternalSlot || isSplitDesktop
+        ? 'min-w-0 h-full min-h-0 flex flex-col rounded-2xl p-2.5 sm:p-3 gap-1.5 overflow-hidden'
+        : 'min-w-0 flex flex-col rounded-2xl p-3 gap-2 overflow-hidden'
+        }`}
     >
       {renderHostPreviewFrame()}
     </aside>
@@ -823,9 +1059,8 @@ export function WeddingHostPortalTab({
         className="tahoe-touch-target relative h-9 w-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/90 hover:bg-white dark:bg-[#17181b] dark:hover:bg-[#22242c] text-slate-600 hover:text-slate-950 dark:text-zinc-300 dark:hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
       >
         <RefreshCw
-          className={`w-4 h-4 ${
-            isRefreshing || localRefreshing || loading ? 'animate-spin' : ''
-          }`}
+          className={`w-4 h-4 ${isRefreshing || localRefreshing || loading ? 'animate-spin' : ''
+            }`}
           strokeWidth={1.75}
         />
       </button>
@@ -836,11 +1071,10 @@ export function WeddingHostPortalTab({
         aria-label={copiedPortal ? 'Host link copied' : 'Copy Host Link'}
         data-tahoe-tooltip={copiedPortal ? 'Link Copied' : 'Copy Host Link'}
         onClick={() => void handleCopyPortalLink()}
-        className={`tahoe-touch-target relative h-9 w-9 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-45 shrink-0 ${
-          copiedPortal
-            ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-            : 'border-slate-200/85 dark:border-white/12 bg-white/90 hover:bg-white dark:bg-[#17181b] dark:hover:bg-[#22242c] text-slate-600 hover:text-slate-950 dark:text-zinc-300 dark:hover:text-white'
-        }`}
+        className={`tahoe-touch-target relative h-9 w-9 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-45 shrink-0 ${copiedPortal
+          ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+          : 'border-slate-200/85 dark:border-white/12 bg-white/90 hover:bg-white dark:bg-[#17181b] dark:hover:bg-[#22242c] text-slate-600 hover:text-slate-950 dark:text-zinc-300 dark:hover:text-white'
+          }`}
       >
         {copiedPortal ? (
           <Check className="w-4 h-4" strokeWidth={1.75} />
@@ -873,8 +1107,8 @@ export function WeddingHostPortalTab({
       {useEmbeddedSharedStage
         ? renderHostPreviewFrame()
         : useFullHeightExternalSlot && rightPreviewSlot
-        ? createPortal(renderHostPreviewPanel(), rightPreviewSlot)
-        : null}
+          ? createPortal(renderHostPreviewPanel(), rightPreviewSlot)
+          : null}
 
       {!headerWidgetSlot && (
         <div className="shrink-0 mb-2 ml-3.5 flex items-center justify-end">
@@ -898,20 +1132,33 @@ export function WeddingHostPortalTab({
               : 'flex-1 min-w-0 min-h-0 flex items-stretch gap-0.5 overflow-hidden'
           }
         >
-          <WeddingSectionScrollRail
-            sections={railSections}
-            scrollContainerRef={hostScrollRef}
-            externalActiveId={pulsedId}
-            onJumpToSection={(sectionId) => {
-              pulseSection(sectionId);
-              emitManualHostPreviewScroll(sectionId);
-            }}
-          />
+          {areAllHostSectionsCollapsed ? (
+            <div aria-hidden="true" className="w-3 shrink-0" />
+          ) : (
+            <WeddingSectionScrollRail
+              sections={railSections}
+              scrollContainerRef={hostScrollRef}
+              externalActiveId={pulsedId}
+              onJumpToSection={(sectionId) => {
+                if (sectionId === 'host-sec-authorized') {
+                  setCollapsedSections((p) => (p.authorized ? { ...p, authorized: false } : p));
+                } else if (sectionId.startsWith('host-vis-')) {
+                  setCollapsedSections((p) => (p.visibility ? { ...p, visibility: false } : p));
+                } else if (sectionId === 'host-sec-directory') {
+                  setCollapsedSections((p) => (p.directory ? { ...p, directory: false } : p));
+                }
+                pulseSection(sectionId);
+                emitManualHostPreviewScroll(sectionId);
+              }}
+            />
+          )}
           <div
             ref={hostScrollRef}
             data-testid="host-portal-scroll-pane"
+            style={{ overflowAnchor: 'none' }}
             onClickCapture={(e) => {
               const target = e.target as HTMLElement | null;
+              if (!target || target.closest('[data-no-preview-jump="true"]')) return;
               const secEl = target?.closest(HOST_SECTION_SELECTOR) as HTMLElement | null;
               if (secEl?.id && HOST_SECTION_ID_SET.has(secEl.id)) {
                 emitManualHostPreviewScroll(secEl.id);
@@ -919,52 +1166,103 @@ export function WeddingHostPortalTab({
             }}
             className="flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-none pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-4 pr-0.5"
           >
-      {isSetupReadOnly && (
-        <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-            <span className="font-semibold">View-only mode.</span>{' '}
-            Only the studio owner or assigned lead planner can invite hosts, change visibility rules, or update support contacts.
-          </div>
-          {onRequestLeadControl && (
-            <button
-              type="button"
-              onClick={() => void onRequestLeadControl()}
-              className="tahoe-touch-target min-h-[36px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shrink-0"
-            >
-              Request Edit Access
-            </button>
-          )}
-        </div>
-      )}
+            {isSetupReadOnly && (
+              <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                  <span className="font-semibold">View-only mode.</span>{' '}
+                  Only the studio owner or assigned lead planner can invite hosts, change visibility rules, or update support contacts.
+                </div>
+                {onRequestLeadControl && (
+                  <button
+                    type="button"
+                    onClick={() => void onRequestLeadControl()}
+                    className="tahoe-touch-target min-h-[36px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    Request Edit Access
+                  </button>
+                )}
+              </div>
+            )}
 
-      {/* Section 1: Portal Access & Authorized Family Hosts */}
+            {/* Section 1: Portal Access & Authorized Family Hosts */}
+            <section
+              id="host-sec-authorized"
+              className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-authorized')}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    <span>Authorized Family Hosts</span>
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-zinc-300 tabular-nums">
+                      {hosts.length}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Give parents and key family members read-only access to track guest progress comfortably.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSetupReadOnly}
+                  onClick={() => setShowAddHost((prev) => !prev)}
+                  className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{showAddHost ? 'Close Form' : '+ Authorize Host'}</span>
+                </button>
+              </div>
+
+      {(() => {
+        const hostSectionBlocks: Record<HostSectionKey, (secIdx: number) => React.ReactNode> = {
+          authorized: (secIdx) => {
+            const dragProps = getHostDragProps(secIdx);
+            const isCollapsed = collapsedSections.authorized;
+            return (
       <section
         id="host-sec-authorized"
-        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-authorized')}`}
+        data-host-section-card="true"
+        onDragOver={dragProps.onDragOver}
+        onDrop={dragProps.onDrop}
+        onDragEnd={dragProps.onDragEnd}
+        style={dragProps.style}
+        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 ${isCollapsed ? '' : 'space-y-4'} transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${highlightCard('host-sec-authorized')} ${dragProps.className || ''}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-              <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <span>Authorized Family Hosts</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-zinc-300 tabular-nums">
-                {hosts.length}
-              </span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Give parents and key family members read-only access to track guest progress comfortably.
-            </p>
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="pt-0.5 shrink-0">
+              {renderHostSectionGrip('authorized', secIdx, 'Authorized Family Hosts')}
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                <span>Authorized Family Hosts</span>
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-zinc-300 tabular-nums">
+                  {hosts.length}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Give parents and key family members read-only access to track guest progress comfortably.
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            disabled={isSetupReadOnly}
-            onClick={() => setShowAddHost((prev) => !prev)}
-            className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>{showAddHost ? 'Close Form' : '+ Authorize Host'}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-no-preview-jump="true"
+              disabled={isSetupReadOnly}
+              onClick={() => setShowAddHost((prev) => !prev)}
+              className="tahoe-touch-target h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{showAddHost ? 'Close Form' : '+ Authorize Host'}</span>
+            </button>
+            {renderSectionCollapseBtn('authorized', 'Authorized Family Hosts')}
+          </div>
         </div>
+
+        {!isCollapsed && (
+        <>
 
         {/* 4 Portal Access Switches */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -1065,231 +1363,336 @@ export function WeddingHostPortalTab({
                   placeholder="e.g. Rajesh Mehta"
                   className={WEDDING_SLATE_INPUT_CLASS}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold text-slate-700 dark:text-zinc-300">WhatsApp Phone</span>
-                <input
-                  type="tel"
-                  value={hostPhone}
-                  onChange={(e) => setHostPhone(e.target.value)}
-                  placeholder="+91 98200 11223"
-                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                <WeddingTahoeToggle
+                  compact
+                  disabled={isSetupReadOnly || busyKey === 'flag-hostOtpRequired'}
+                  checked={hostOtpRequired}
+                  onChange={(v) =>
+                    void handlePatchFlag(
+                      'hostOtpRequired',
+                      v,
+                      hostOtpRequired,
+                      setHostOtpRequired,
+                      v ? 'Hosts must verify with a one-time code.' : 'Direct host link sign-in enabled.'
+                    )
+                  }
+                  label="Require One-Time Code (OTP)"
+                  description="Recommended for privacy on shared family phones."
                 />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold text-slate-700 dark:text-zinc-300">Email (Optional)</span>
-                <input
-                  type="email"
-                  value={hostEmail}
-                  onChange={(e) => setHostEmail(e.target.value)}
-                  placeholder="host@example.com"
-                  className={WEDDING_SLATE_INPUT_CLASS}
+                <WeddingTahoeToggle
+                  compact
+                  disabled={isSetupReadOnly || busyKey === 'flag-hostSideIsolationEnabled'}
+                  checked={hostSideIsolation}
+                  onChange={(v) =>
+                    void handlePatchFlag(
+                      'hostSideIsolationEnabled',
+                      v,
+                      hostSideIsolation,
+                      setHostSideIsolation,
+                      v
+                        ? 'Bride & Groom sides now see only their side plus shared guests.'
+                        : 'All hosts can now view both sides together.'
+                    )
+                  }
+                  label="Separate Bride & Groom Sides"
+                  description="Restrict Bride hosts to Bride + Common and Groom hosts to Groom + Common."
                 />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold text-slate-700 dark:text-zinc-300">Family Side</span>
-                <SalonSelect
-                  value={hostSide}
-                  onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
-                  className="w-full min-h-[44px] md:min-h-0 h-11 md:h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                <WeddingTahoeToggle
+                  compact
+                  disabled={isSetupReadOnly || busyKey === 'flag-hidePendingGuestNames'}
+                  checked={hidePendingGuestNames}
+                  onChange={(v) =>
+                    void handlePatchFlag(
+                      'hidePendingGuestNames',
+                      v,
+                      hidePendingGuestNames,
+                      setHidePendingGuestNames,
+                      v ? 'Pending guest names are hidden from hosts.' : 'Pending guest names are visible to hosts.'
+                    )
+                  }
+                  label="Hide Pending Guest Names"
+                  description="Show pending totals only until families confirm their RSVP."
+                />
+              </div>
+
+              {/* Inline Authorize Host Form */}
+              {showAddHost && !isSetupReadOnly && (
+                <form
+                  onSubmit={handleInviteHost}
+                  className="rounded-2xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-4 space-y-3"
                 >
-                  <option value="both">Both Sides</option>
-                  <option value="bride">Bride Side</option>
-                  <option value="groom">Groom Side</option>
-                </SalonSelect>
-              </label>
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={busyKey === 'invite-host'}
-                className="tahoe-touch-target h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {busyKey === 'invite-host' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <UserPlus className="w-3.5 h-3.5" />
-                )}
-                <span>Authorize Host</span>
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Hosts List */}
-        {loading ? (
-          <div className="p-6 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
-            <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
-            <span>Loading authorized hosts</span>
-          </div>
-        ) : hosts.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#17181b] p-6 text-center space-y-1.5">
-            <p className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-              No family hosts authorized yet
-            </p>
-            <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
-              Tap + Authorize Host to give parents or close coordinators read-only access.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {hosts.map((h) => {
-              const id = String(h._id);
-              const isEditing = editingHostId === id;
-              return (
-                <div
-                  key={id}
-                  className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
-                        <span>{h.name}</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-200/80 dark:bg-[#23252b] text-slate-700 dark:text-zinc-200">
-                          {sideBadgeLabel(h.hostSide)}
-                        </span>
-                        {h.lastLoginAt && (
-                          <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>Signed in</span>
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 break-all">
-                        {[h.phoneE164, h.email].filter(Boolean).join(' · ') || 'No phone or email'}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        disabled={busyKey === `share-whatsapp-${id}` || !h.phoneE164}
-                        onClick={() => void handleShareMagicLink(h, 'whatsapp')}
-                        className="tahoe-touch-target h-8 px-2.5 rounded-lg bg-emerald-600/12 hover:bg-emerald-600/20 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
-                        title="Send Host Link via WhatsApp"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Send on WhatsApp</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={busyKey === `share-copy-${id}`}
-                        onClick={() => void handleShareMagicLink(h, 'copy')}
-                        aria-label={`Copy personal Host Portal link for ${h.name}`}
-                        className="tahoe-touch-target w-8 h-8 rounded-lg salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-45"
-                      >
-                        {copiedHostId === id ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isSetupReadOnly}
-                        onClick={() => {
-                          if (isEditing) {
-                            setEditingHostId(null);
-                          } else {
-                            setEditingHostId(id);
-                            setEditHostName(String(h.name || ''));
-                            setEditHostPhone(String(h.phoneE164 || ''));
-                            setEditHostEmail(String(h.email || ''));
-                            setEditHostSide(
-                              h.hostSide === 'bride' || h.hostSide === 'groom' ? h.hostSide : 'both'
-                            );
-                          }
-                        }}
-                        aria-label={`Edit ${h.name}`}
-                        className="tahoe-touch-target w-8 h-8 rounded-lg salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-45"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isSetupReadOnly || busyKey === `revoke-${id}`}
-                        onClick={(e) =>
-                          setRevokeTarget({ id, name: String(h.name || 'Host'), anchorEl: e.currentTarget })
-                        }
-                        aria-label={`Revoke access for ${h.name}`}
-                        className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/35 flex items-center justify-center cursor-pointer disabled:opacity-45"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {isEditing && !isSetupReadOnly && (
-                    <form
-                      onSubmit={handleSaveEditHost}
-                      className="pt-2.5 border-t border-slate-200/80 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs"
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                      Authorize Family Host
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddHost(false)}
+                      className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                     >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                    <label className="flex flex-col gap-1">
+                      <span className="font-semibold text-slate-700 dark:text-zinc-300">Full Name</span>
                       <input
                         required
                         type="text"
-                        value={editHostName}
-                        onChange={(e) => setEditHostName(e.target.value)}
-                        placeholder="Full Name"
+                        value={hostName}
+                        onChange={(e) => setHostName(e.target.value)}
+                        placeholder="e.g. Rajesh Mehta"
                         className={WEDDING_SLATE_INPUT_CLASS}
                       />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-semibold text-slate-700 dark:text-zinc-300">WhatsApp Phone</span>
                       <input
                         type="tel"
-                        value={editHostPhone}
-                        onChange={(e) => setEditHostPhone(e.target.value)}
+                        value={hostPhone}
+                        onChange={(e) => setHostPhone(e.target.value)}
                         placeholder="+91 98200 11223"
                         className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
                       />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-semibold text-slate-700 dark:text-zinc-300">Email (Optional)</span>
                       <input
                         type="email"
-                        value={editHostEmail}
-                        onChange={(e) => setEditHostEmail(e.target.value)}
-                        placeholder="Email (optional)"
+                        value={hostEmail}
+                        onChange={(e) => setHostEmail(e.target.value)}
+                        placeholder="host@example.com"
                         className={WEDDING_SLATE_INPUT_CLASS}
                       />
-                      <div className="flex items-center gap-1.5">
-                        <SalonSelect
-                          value={editHostSide}
-                          onChange={(e) => setEditHostSide(e.target.value as 'bride' | 'groom' | 'both')}
-                          className="flex-1 min-h-[44px] md:min-h-0 h-11 md:h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
-                        >
-                          <option value="both">Both Sides</option>
-                          <option value="bride">Bride Side</option>
-                          <option value="groom">Groom Side</option>
-                        </SalonSelect>
-                        <button
-                          type="submit"
-                          disabled={busyKey === `edit-host-${id}`}
-                          className="tahoe-touch-target h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
-                        >
-                          Save
-                        </button>
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-semibold text-slate-700 dark:text-zinc-300">Family Side</span>
+                      <SalonSelect
+                        value={hostSide}
+                        onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
+                        className="w-full min-h-[44px] md:min-h-0 h-11 md:h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="both">Both Sides</option>
+                        <option value="bride">Bride Side</option>
+                        <option value="groom">Groom Side</option>
+                      </SalonSelect>
+                    </label>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={busyKey === 'invite-host'}
+                      className="tahoe-touch-target h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {busyKey === 'invite-host' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <UserPlus className="w-3.5 h-3.5" />
+                      )}
+                      <span>Authorize Host</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Hosts List */}
+              {loading ? (
+                <div className="p-6 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                  <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
+                  <span>Loading authorized hosts</span>
+                </div>
+              ) : hosts.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#17181b] p-6 text-center space-y-1.5">
+                  <p className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                    No family hosts authorized yet
+                  </p>
+                  <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
+                    Tap + Authorize Host to give parents or close coordinators read-only access.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {hosts.map((h) => {
+                    const id = String(h._id);
+                    const isEditing = editingHostId === id;
+                    return (
+                      <div
+                        key={id}
+                        className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                              <span>{h.name}</span>
+                              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-200/80 dark:bg-[#23252b] text-slate-700 dark:text-zinc-200">
+                                {sideBadgeLabel(h.hostSide)}
+                              </span>
+                              {h.lastLoginAt && (
+                                <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Signed in</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 break-all">
+                              {[h.phoneE164, h.email].filter(Boolean).join(' · ') || 'No phone or email'}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={busyKey === `share-whatsapp-${id}` || !h.phoneE164}
+                              onClick={() => void handleShareMagicLink(h, 'whatsapp')}
+                              className="tahoe-touch-target h-8 px-2.5 rounded-lg bg-emerald-600/12 hover:bg-emerald-600/20 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                              title="Send Host Link via WhatsApp"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Send on WhatsApp</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busyKey === `share-copy-${id}`}
+                              onClick={() => void handleShareMagicLink(h, 'copy')}
+                              aria-label={`Copy personal Host Portal link for ${h.name}`}
+                              className="tahoe-touch-target w-8 h-8 rounded-lg salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-45"
+                            >
+                              {copiedHostId === id ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isSetupReadOnly}
+                              onClick={() => {
+                                if (isEditing) {
+                                  setEditingHostId(null);
+                                } else {
+                                  setEditingHostId(id);
+                                  setEditHostName(String(h.name || ''));
+                                  setEditHostPhone(String(h.phoneE164 || ''));
+                                  setEditHostEmail(String(h.email || ''));
+                                  setEditHostSide(
+                                    h.hostSide === 'bride' || h.hostSide === 'groom' ? h.hostSide : 'both'
+                                  );
+                                }
+                              }}
+                              aria-label={`Edit ${h.name}`}
+                              className="tahoe-touch-target w-8 h-8 rounded-lg salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-45"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isSetupReadOnly || busyKey === `revoke-${id}`}
+                              onClick={(e) =>
+                                setRevokeTarget({ id, name: String(h.name || 'Host'), anchorEl: e.currentTarget })
+                              }
+                              aria-label={`Revoke access for ${h.name}`}
+                              className="tahoe-touch-target w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/35 flex items-center justify-center cursor-pointer disabled:opacity-45"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isEditing && !isSetupReadOnly && (
+                          <form
+                            onSubmit={handleSaveEditHost}
+                            className="pt-2.5 border-t border-slate-200/80 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs"
+                          >
+                            <input
+                              required
+                              type="text"
+                              value={editHostName}
+                              onChange={(e) => setEditHostName(e.target.value)}
+                              placeholder="Full Name"
+                              className={WEDDING_SLATE_INPUT_CLASS}
+                            />
+                            <input
+                              type="tel"
+                              value={editHostPhone}
+                              onChange={(e) => setEditHostPhone(e.target.value)}
+                              placeholder="+91 98200 11223"
+                              className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                            />
+                            <input
+                              type="email"
+                              value={editHostEmail}
+                              onChange={(e) => setEditHostEmail(e.target.value)}
+                              placeholder="Email (optional)"
+                              className={WEDDING_SLATE_INPUT_CLASS}
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <SalonSelect
+                                value={editHostSide}
+                                onChange={(e) => setEditHostSide(e.target.value as 'bride' | 'groom' | 'both')}
+                                className="flex-1 min-h-[44px] md:min-h-0 h-11 md:h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                              >
+                                <option value="both">Both Sides</option>
+                                <option value="bride">Bride Side</option>
+                                <option value="groom">Groom Side</option>
+                              </SalonSelect>
+                              <button
+                                type="submit"
+                                disabled={busyKey === `edit-host-${id}`}
+                                className="tahoe-touch-target h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </form>
+                        )}
                       </div>
-                    </form>
-                  )}
+                    );
+                  })}
                 </div>
               );
             })}
           </div>
         )}
+        </>
+        )}
       </section>
+            );
+          },
 
-      {/* Section 2: 21 View-Only Visibility Controls */}
-      <section className="rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4">
+          visibility: (secIdx) => {
+            const dragProps = getHostDragProps(secIdx);
+            const isCollapsed = collapsedSections.visibility;
+            return (
+      <section
+        id="host-sec-visibility"
+        data-host-section-card="true"
+        onDragOver={dragProps.onDragOver}
+        onDrop={dragProps.onDrop}
+        onDragEnd={dragProps.onDragEnd}
+        style={dragProps.style}
+        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 ${isCollapsed ? '' : 'space-y-4'} transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${highlightCard('host-sec-visibility')} ${dragProps.className || ''}`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              What Family Hosts Can See (5 Tabs)
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Customize every read-only detail shown inside the Host Portal without affecting planner controls.
-            </p>
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="pt-0.5 shrink-0">
+              {renderHostSectionGrip('visibility', secIdx, 'What Family Hosts Can See')}
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                What Family Hosts Can See (5 Tabs)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Customize every read-only detail shown inside the Host Portal without affecting planner controls.
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              data-no-preview-jump="true"
               disabled={isSetupReadOnly}
               onClick={() => setVisibilityPerms({ ...DEFAULT_VISIBILITY_PERMS })}
               className="tahoe-touch-target h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
@@ -1299,6 +1702,7 @@ export function WeddingHostPortalTab({
             </button>
             <button
               type="button"
+              data-no-preview-jump="true"
               disabled={isSetupReadOnly || !visibilityDirty || busyKey === 'save-visibility'}
               onClick={() => void handleSaveVisibility()}
               className="tahoe-touch-target h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
@@ -1310,69 +1714,128 @@ export function WeddingHostPortalTab({
               )}
               <span>{visibilityDirty ? 'Save Visibility' : 'Saved'}</span>
             </button>
+            {renderSectionCollapseBtn('visibility', 'What Family Hosts Can See')}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 @[880px]:grid-cols-2 gap-4">
-          {VISIBILITY_GROUPS.map((group) => (
-            <div
-              key={group.id}
-              id={`host-vis-${group.id}`}
-              className={`rounded-2xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5 transition-shadow ${highlightCard(`host-vis-${group.id}`)}`}
-            >
-              <div className="flex items-center gap-2.5 pb-2 border-b border-slate-200/70 dark:border-white/10">
-                <div className="w-8 h-8 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 flex items-center justify-center shrink-0">
-                  {group.icon}
+        {!isCollapsed && (
+            {/* Section 2: 21 View-Only Visibility Controls */}
+            <section className="rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    What Family Hosts Can See (5 Tabs)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Customize every read-only detail shown inside the Host Portal without affecting planner controls.
+                  </p>
                 </div>
-                <div className="min-w-0">
-                  <h4 className="text-xs font-semibold text-slate-900 dark:text-white">{group.title}</h4>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">{group.subtitle}</p>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isSetupReadOnly}
+                    onClick={() => setVisibilityPerms({ ...DEFAULT_VISIBILITY_PERMS })}
+                    className="tahoe-touch-target h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Defaults</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSetupReadOnly || !visibilityDirty || busyKey === 'save-visibility'}
+                    onClick={() => void handleSaveVisibility()}
+                    className="tahoe-touch-target h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                  >
+                    {busyKey === 'save-visibility' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>{visibilityDirty ? 'Save Visibility' : 'Saved'}</span>
+                  </button>
                 </div>
               </div>
-              <div className="space-y-2">
-                {group.items.map((item) => (
-                  <WeddingTahoeToggle
-                    key={item.key}
-                    compact
-                    disabled={isSetupReadOnly}
-                    checked={visibilityPerms[item.key]}
-                    onChange={(nextVal) =>
-                      setVisibilityPerms((prev) => ({
-                        ...prev,
-                        [item.key]: nextVal,
-                      }))
-                    }
-                    label={item.label}
-                    description={item.description}
-                  />
+
+              <div className="grid grid-cols-1 @[880px]:grid-cols-2 gap-4">
+                {VISIBILITY_GROUPS.map((group) => (
+                  <div
+                    key={group.id}
+                    id={`host-vis-${group.id}`}
+                    className={`rounded-2xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5 transition-shadow ${highlightCard(`host-vis-${group.id}`)}`}
+                  >
+                    <div className="flex items-center gap-2.5 pb-2 border-b border-slate-200/70 dark:border-white/10">
+                      <div className="w-8 h-8 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 flex items-center justify-center shrink-0">
+                        {group.icon}
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-semibold text-slate-900 dark:text-white">{group.title}</h4>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">{group.subtitle}</p>
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      {group.items.map((item) => (
+                        <WeddingTahoeToggle
+                          key={item.key}
+                          compact
+                          disabled={isSetupReadOnly}
+                          checked={visibilityPerms[item.key]}
+                          onChange={(nextVal) =>
+                            setVisibilityPerms((prev) => ({
+                              ...prev,
+                              [item.key]: nextVal,
+                            }))
+                          }
+                          label={item.label}
+                          description={item.description}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
           ))}
         </div>
+        )}
       </section>
+            );
+          },
 
-      {/* Section 3: Host Support Directory */}
+          directory: (secIdx) => {
+            const dragProps = getHostDragProps(secIdx);
+            const isCollapsed = collapsedSections.directory;
+            return (
       <section
         id="host-sec-directory"
-        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-directory')}`}
+        data-host-section-card="true"
+        onDragOver={dragProps.onDragOver}
+        onDrop={dragProps.onDrop}
+        onDragEnd={dragProps.onDragEnd}
+        style={dragProps.style}
+        className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 ${isCollapsed ? '' : 'space-y-4'} transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${highlightCard('host-sec-directory')} ${dragProps.className || ''}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-              <Phone className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <span>Host Support Directory</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-zinc-300 tabular-nums">
-                {directoryEntries.length}/20
-              </span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              One-tap numbers shown inside the Host Support tab for hotel, transport, and on-ground contacts.
-            </p>
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="pt-0.5 shrink-0">
+              {renderHostSectionGrip('directory', secIdx, 'Host Support Directory')}
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Phone className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                <span>Host Support Directory</span>
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-zinc-300 tabular-nums">
+                  {directoryEntries.length}/20
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                One-tap numbers shown inside the Host Support tab for hotel, transport, and on-ground contacts.
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              data-no-preview-jump="true"
               disabled={isSetupReadOnly || directoryEntries.length >= 20}
               onClick={handleAddDirectoryRow}
               className="tahoe-touch-target h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
@@ -1382,6 +1845,7 @@ export function WeddingHostPortalTab({
             </button>
             <button
               type="button"
+              data-no-preview-jump="true"
               disabled={isSetupReadOnly || !directoryDirty || busyKey === 'save-directory'}
               onClick={() => void handleSaveDirectory()}
               className="tahoe-touch-target h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
@@ -1393,8 +1857,12 @@ export function WeddingHostPortalTab({
               )}
               <span>{directoryDirty ? 'Save Directory' : 'Saved'}</span>
             </button>
+            {renderSectionCollapseBtn('directory', 'Host Support Directory')}
           </div>
         </div>
+
+        {!isCollapsed && (
+        <>
 
         {directoryEntries.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#17181b] p-5 text-center text-xs text-slate-500 dark:text-zinc-400">
@@ -1413,96 +1881,150 @@ export function WeddingHostPortalTab({
                   </span>
                   <button
                     type="button"
-                    disabled={isSetupReadOnly}
-                    aria-label={`Remove contact ${entry.name || idx + 1}`}
-                    onClick={() => {
-                      setDirectoryEntries((prev) => prev.filter((_, i) => i !== idx));
-                      setDirectoryDirty(true);
-                    }}
-                    className="tahoe-touch-target w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/35 flex items-center justify-center cursor-pointer disabled:opacity-45"
+                    disabled={isSetupReadOnly || directoryEntries.length >= 20}
+                    onClick={handleAddDirectoryRow}
+                    className="tahoe-touch-target h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Contact</span>
                   </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Name</span>
-                    <input
-                      type="text"
-                      disabled={isSetupReadOnly}
-                      value={entry.name}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDirectoryEntries((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, name: val } : item))
-                        );
-                        setDirectoryDirty(true);
-                      }}
-                      placeholder="e.g. Vikram Sharma"
-                      className={WEDDING_SLATE_INPUT_CLASS}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Role / Desk</span>
-                    <input
-                      type="text"
-                      disabled={isSetupReadOnly}
-                      value={entry.responsibilityTag}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDirectoryEntries((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, responsibilityTag: val } : item))
-                        );
-                        setDirectoryDirty(true);
-                      }}
-                      placeholder="e.g. Transport Head"
-                      className={WEDDING_SLATE_INPUT_CLASS}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                      Phone Number
-                    </span>
-                    <input
-                      type="tel"
-                      disabled={isSetupReadOnly}
-                      value={entry.phoneE164}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDirectoryEntries((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, phoneE164: val } : item))
-                        );
-                        setDirectoryDirty(true);
-                      }}
-                      placeholder="+91 98200 11223"
-                      className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                      Hotel / Zone (Optional)
-                    </span>
-                    <input
-                      type="text"
-                      disabled={isSetupReadOnly}
-                      value={entry.propertyScope}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDirectoryEntries((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, propertyScope: val } : item))
-                        );
-                        setDirectoryDirty(true);
-                      }}
-                      placeholder="e.g. Taj Lake Palace"
-                      className={WEDDING_SLATE_INPUT_CLASS}
-                    />
-                  </label>
+                  <button
+                    type="button"
+                    disabled={isSetupReadOnly || !directoryDirty || busyKey === 'save-directory'}
+                    onClick={() => void handleSaveDirectory()}
+                    className="tahoe-touch-target h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                  >
+                    {busyKey === 'save-directory' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>{directoryDirty ? 'Save Directory' : 'Saved'}</span>
+                  </button>
                 </div>
               </div>
             ))}
           </div>
         )}
+        </>
+        )}
       </section>
+            );
+          },
+        };
+
+        return hostSectionOrder.map((key, secIdx) => (
+          <React.Fragment key={key}>{hostSectionBlocks[key](secIdx)}</React.Fragment>
+        ));
+      })()}
+
+              {directoryEntries.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#17181b] p-5 text-center text-xs text-slate-500 dark:text-zinc-400">
+                  No support contacts added yet. Add key contacts like Hotel Front Desk, Transport Head, or Venue Lead.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {directoryEntries.map((entry, idx) => (
+                    <div
+                      key={entry.id}
+                      className="rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                          Contact #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isSetupReadOnly}
+                          aria-label={`Remove contact ${entry.name || idx + 1}`}
+                          onClick={() => {
+                            setDirectoryEntries((prev) => prev.filter((_, i) => i !== idx));
+                            setDirectoryDirty(true);
+                          }}
+                          className="tahoe-touch-target w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/35 flex items-center justify-center cursor-pointer disabled:opacity-45"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Name</span>
+                          <input
+                            type="text"
+                            disabled={isSetupReadOnly}
+                            value={entry.name}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDirectoryEntries((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, name: val } : item))
+                              );
+                              setDirectoryDirty(true);
+                            }}
+                            placeholder="e.g. Vikram Sharma"
+                            className={WEDDING_SLATE_INPUT_CLASS}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Role / Desk</span>
+                          <input
+                            type="text"
+                            disabled={isSetupReadOnly}
+                            value={entry.responsibilityTag}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDirectoryEntries((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, responsibilityTag: val } : item))
+                              );
+                              setDirectoryDirty(true);
+                            }}
+                            placeholder="e.g. Transport Head"
+                            className={WEDDING_SLATE_INPUT_CLASS}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            Phone Number
+                          </span>
+                          <input
+                            type="tel"
+                            disabled={isSetupReadOnly}
+                            value={entry.phoneE164}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDirectoryEntries((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, phoneE164: val } : item))
+                              );
+                              setDirectoryDirty(true);
+                            }}
+                            placeholder="+91 98200 11223"
+                            className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            Hotel / Zone (Optional)
+                          </span>
+                          <input
+                            type="text"
+                            disabled={isSetupReadOnly}
+                            value={entry.propertyScope}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDirectoryEntries((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, propertyScope: val } : item))
+                              );
+                              setDirectoryDirty(true);
+                            }}
+                            placeholder="e.g. Taj Lake Palace"
+                            className={WEDDING_SLATE_INPUT_CLASS}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
 
             {!useFullHeightExternalSlot && !isSplitDesktop && (
               <div id="host-sec-preview" className="pt-1">

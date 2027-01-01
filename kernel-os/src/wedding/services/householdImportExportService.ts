@@ -790,6 +790,13 @@ export async function submitGuestRsvp(input: {
   earlyArrivalRequested?: boolean;
   lateCheckoutRequested?: boolean;
   importantNotes?: string;
+  sectionNotes?: {
+    meals?: string;
+    drinks?: string;
+    rooms?: string;
+    travel?: string;
+    general?: string;
+  };
   wheelchairNeeded?: boolean;
   cribNeeded?: boolean;
   stayNeeded?: 'hotel_room' | 'own_stay' | 'undecided';
@@ -1196,6 +1203,62 @@ export async function submitGuestRsvp(input: {
   if (input.importantNotes !== undefined) {
     household.importantNotes = String(input.importantNotes || '').trim().slice(0, 600) || undefined;
   }
+  if (input.sectionNotes && typeof input.sectionNotes === 'object') {
+    const nextNotes = { ...(household.sectionNotes || {}) };
+    const noteKeys: Array<'meals' | 'drinks' | 'rooms' | 'travel' | 'general'> = [
+      'meals',
+      'drinks',
+      'rooms',
+      'travel',
+      'general',
+    ];
+    for (const k of noteKeys) {
+      if ((input.sectionNotes as Record<string, any>)[k] !== undefined) {
+        const cleaned = String((input.sectionNotes as Record<string, any>)[k] || '')
+          .trim()
+          .slice(0, 500);
+        if (cleaned) nextNotes[k] = cleaned;
+        else delete nextNotes[k];
+      }
+    }
+    household.sectionNotes = Object.keys(nextNotes).length > 0 ? nextNotes : undefined;
+    household.markModified('sectionNotes');
+    // Mirror `sectionNotes.meals` <-> `importantNotes` for backward compatibility
+    if (input.sectionNotes.meals !== undefined) {
+      const mealNote = String(input.sectionNotes.meals || '').trim().slice(0, 500);
+      household.importantNotes = mealNote || undefined;
+    }
+  } else if (input.importantNotes !== undefined) {
+    const cleanedImportant = String(input.importantNotes || '').trim().slice(0, 500);
+    const nextNotes = { ...(household.sectionNotes || {}) };
+    if (cleanedImportant) nextNotes.meals = cleanedImportant;
+    else delete nextNotes.meals;
+    household.sectionNotes = Object.keys(nextNotes).length > 0 ? nextNotes : undefined;
+    household.markModified('sectionNotes');
+  }
+  if (input.mode !== 'declined' && effectiveRsvpPolicy.sectionNotes) {
+    const noteOrder: Array<'meals' | 'drinks' | 'rooms' | 'travel' | 'general'> = [
+      'meals',
+      'drinks',
+      'rooms',
+      'travel',
+      'general',
+    ];
+    for (const key of noteOrder) {
+      const rule = effectiveRsvpPolicy.sectionNotes[key];
+      if (!rule?.enabled || !rule.required) continue;
+      const val =
+        key === 'meals'
+          ? String(household.sectionNotes?.meals || household.importantNotes || '').trim()
+          : String(household.sectionNotes?.[key] || '').trim();
+      if (!val) {
+        const err: any = new Error(`Please fill in "${rule.label}" before submitting your RSVP.`);
+        err.status = 400;
+        err.code = 'SECTION_NOTE_REQUIRED';
+        throw err;
+      }
+    }
+  }
   if (input.wheelchairNeeded !== undefined) {
     household.wheelchairNeeded = Boolean(input.wheelchairNeeded);
   }
@@ -1543,6 +1606,7 @@ function extractSanitizedAllergyKeysForMember(member: any, household: any): Arra
   for (const t of member?.accessibilityTags || []) haystackParts.push(String(t || ''));
   for (const t of household?.accessibilityNeeds || []) haystackParts.push(String(t || ''));
   if (household?.importantNotes) haystackParts.push(String(household.importantNotes));
+  if (household?.sectionNotes?.meals) haystackParts.push(String(household.sectionNotes.meals));
   if (member?.rsvpAnswers && typeof member.rsvpAnswers === 'object') {
     for (const [k, v] of Object.entries(member.rsvpAnswers)) {
       const kl = k.toLowerCase();
@@ -2197,6 +2261,16 @@ export async function computeWeddingCateringSummary(
       allowMaybeRsvp: effectiveRsvp.allowMaybeRsvp !== false,
     },
     allergySummary: Array.from(globalAllergyMap.values()).sort((a, b) => b.count - a.count),
+    mealNotesCount: households.filter(
+      (h: any) =>
+        ['confirmed', 'partial'].includes(String(h.rsvpStatus || '')) &&
+        Boolean(String(h.sectionNotes?.meals || h.importantNotes || '').trim())
+    ).length,
+    drinkNotesCount: households.filter(
+      (h: any) =>
+        ['confirmed', 'partial'].includes(String(h.rsvpStatus || '')) &&
+        Boolean(String(h.sectionNotes?.drinks || '').trim())
+    ).length,
     allEventsTotals: {
       totalAttendingPlates: allEventsTotalPlates,
       totalMaybePlates: allEventsTotalMaybePlates,
@@ -2253,6 +2327,7 @@ export async function generateSafeOperationalExport(input: {
       ...dynamicBeverageKeys.map((b) => sanitizeSpreadsheetCell(`Drink: ${b}`)),
       'Dietary Split Summary',
       'Allergies / Special Prep',
+      'Drinks / Bar Notes',
     ];
     const formatAllergySummary = (items: any[] | undefined): string =>
       (Array.isArray(items) ? items : [])
@@ -2260,6 +2335,26 @@ export async function generateSafeOperationalExport(input: {
         .filter(Boolean)
         .join(' | ');
     const globalAllergyText = formatAllergySummary(summary.allergySummary);
+    const catererHouseholds = await getHouseholdModel()
+      .find(scopeFilter)
+      .select('householdName rsvpStatus sectionNotes importantNotes')
+      .lean();
+    const globalMealNotes = catererHouseholds
+      .filter(
+        (h: any) =>
+          ['confirmed', 'partial'].includes(String(h.rsvpStatus || '')) &&
+          Boolean(String(h.sectionNotes?.meals || h.importantNotes || '').trim())
+      )
+      .map((h: any) => `${h.householdName}: ${String(h.sectionNotes?.meals || h.importantNotes).trim()}`)
+      .join(' | ');
+    const globalDrinkNotes = catererHouseholds
+      .filter(
+        (h: any) =>
+          ['confirmed', 'partial'].includes(String(h.rsvpStatus || '')) &&
+          Boolean(String(h.sectionNotes?.drinks || '').trim())
+      )
+      .map((h: any) => `${h.householdName}: ${String(h.sectionNotes.drinks).trim()}`)
+      .join(' | ');
     rows = summary.perCeremony.map((c) => [
       sanitizeSpreadsheetCell(c.title),
       sanitizeSpreadsheetCell(c.phaseKey),
@@ -2275,8 +2370,11 @@ export async function generateSafeOperationalExport(input: {
           .join(', ')
       ),
       sanitizeSpreadsheetCell(
-        formatAllergySummary((c as any).allergySummary) || globalAllergyText
+        [formatAllergySummary((c as any).allergySummary) || globalAllergyText, globalMealNotes]
+          .filter(Boolean)
+          .join(' || ')
       ),
+      sanitizeSpreadsheetCell(globalDrinkNotes),
     ]);
   } else if (input.exportType === 'hotel' || input.exportType === 'hamper') {
     const [rooms, households] = await Promise.all([
@@ -2285,7 +2383,7 @@ export async function generateSafeOperationalExport(input: {
     ]);
     const hhMap = new Map(households.map((h) => [String(h._id), h]));
     if (input.exportType === 'hotel') {
-      columns = ['Hotel', 'Wing', 'Floor', 'Room #', 'Type', 'Visibility', 'Household', 'Primary Phone (Text)', 'Pax', 'Check-In IDs Uploaded', 'Host Note'];
+      columns = ['Hotel', 'Wing', 'Floor', 'Room #', 'Type', 'Visibility', 'Household', 'Primary Phone (Text)', 'Pax', 'Check-In IDs Uploaded', 'Guest Room Note', 'Host Note'];
       rows = rooms.map((r) => {
         const hh = r.assignedHouseholdId ? hhMap.get(String(r.assignedHouseholdId)) : null;
         const idCount = hh ? hh.members.filter((m) => Boolean(m.idDocKey)).length : 0;
@@ -2300,6 +2398,7 @@ export async function generateSafeOperationalExport(input: {
           hh?.primaryPhoneE164 ? sanitizeSpreadsheetCell(hh.primaryPhoneE164) : '',
           String(hh?.members?.length || 0),
           hh ? `${idCount}/${hh.members.length}` : '0/0',
+          sanitizeSpreadsheetCell((hh as any)?.sectionNotes?.rooms || ''),
           sanitizeSpreadsheetCell(r.hostPreferenceNote || ''),
         ];
       });
@@ -2342,6 +2441,10 @@ export async function generateSafeOperationalExport(input: {
       'Attending Ceremonies',
       'Dietary',
       'Food Allergies / Notes',
+      'Drinks / Bar Notes',
+      'Room / Stay Notes',
+      'Travel / Pickup Notes',
+      'General RSVP Notes',
       'Accessibility',
       'Wheelchair Needed',
       'Baby Crib Needed',
@@ -2374,7 +2477,11 @@ export async function generateSafeOperationalExport(input: {
           m.isPrimary ? 'Yes' : 'No',
           sanitizeSpreadsheetCell(attendingTitles),
           sanitizeSpreadsheetCell((m.dietaryTags || []).join(', ')),
-          sanitizeSpreadsheetCell(hh.importantNotes || ''),
+          sanitizeSpreadsheetCell(hh.sectionNotes?.meals || hh.importantNotes || ''),
+          sanitizeSpreadsheetCell(hh.sectionNotes?.drinks || ''),
+          sanitizeSpreadsheetCell(hh.sectionNotes?.rooms || ''),
+          sanitizeSpreadsheetCell(hh.sectionNotes?.travel || ''),
+          sanitizeSpreadsheetCell(hh.sectionNotes?.general || ''),
           sanitizeSpreadsheetCell((m.accessibilityTags || []).join(', ')),
           hh.wheelchairNeeded ? 'Yes' : 'No',
           hh.cribNeeded ? 'Yes' : 'No',

@@ -1,4 +1,12 @@
-import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
+import type { GuestRsvpSectionKey, PlannerRsvpCanvasKey } from '../models/Wedding';
+import {
+  resolveEffectiveRsvpConfigForWedding,
+  resolveGuestSectionOrder,
+  resolvePlannerCanvasOrder,
+  resolveSectionNotes,
+  type ResolvedSectionNote,
+  type SectionNoteKeyType,
+} from '../data/rsvpSuggestionRegistry';
 import { findWeddingFunctionGroupById, readHouseholdFunctionGroupId } from './functionGroups';
 
 export interface RsvpFieldPolicy {
@@ -7,6 +15,7 @@ export interface RsvpFieldPolicy {
   askMeals: boolean;
   mealQuestionLabel: string;
   askFoodAllergies: boolean;
+  sectionNotes: Record<SectionNoteKeyType, ResolvedSectionNote>;
   allowMaybeRsvp: boolean;
   collectDeclineBlessings: boolean;
   livestreamUrl: string;
@@ -56,6 +65,8 @@ export interface RsvpFieldPolicy {
   giftPolicy: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'registry' | 'custom';
   giftPolicyNote: string;
   giftRegistryUrl: string;
+  plannerCanvasOrder: PlannerRsvpCanvasKey[];
+  guestSectionOrder: GuestRsvpSectionKey[];
 }
 
 /**
@@ -90,12 +101,35 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
   const requireIdProofForOutstation =
     Boolean(effective.requireIdProofForOutstation) && !isLocalHousehold;
 
+  const askMeals = effective.askMeals !== false;
+  const rawSectionNotes = resolveSectionNotes(effective);
+  const sectionNotes: Record<SectionNoteKeyType, ResolvedSectionNote> = {
+    meals: {
+      ...rawSectionNotes.meals,
+      enabled: rawSectionNotes.meals.enabled && askMeals,
+    },
+    drinks: {
+      ...rawSectionNotes.drinks,
+      enabled: rawSectionNotes.drinks.enabled && Boolean(effective.beverageConfig?.enabled),
+    },
+    rooms: {
+      ...rawSectionNotes.rooms,
+      enabled: rawSectionNotes.rooms.enabled && showStayNeeded,
+    },
+    travel: {
+      ...rawSectionNotes.travel,
+      enabled: rawSectionNotes.travel.enabled && showPickupNeed,
+    },
+    general: { ...rawSectionNotes.general },
+  };
+
   return {
     rsvpDeadline: effective.rsvpDeadline ? new Date(effective.rsvpDeadline).toISOString() : null,
     lockRsvpAfterDeadline: Boolean(effective.lockRsvpAfterDeadline),
-    askMeals: effective.askMeals !== false,
+    askMeals,
     mealQuestionLabel: String(effective.mealQuestionLabel || 'Meal & Dietary Preference'),
-    askFoodAllergies: effective.askFoodAllergies !== false,
+    askFoodAllergies: sectionNotes.meals.enabled,
+    sectionNotes,
     allowMaybeRsvp: effective.allowMaybeRsvp !== false,
     collectDeclineBlessings: effective.collectDeclineBlessings !== false,
     livestreamUrl: String(effective.livestreamUrl || ''),
@@ -165,5 +199,7 @@ export function buildRsvpFieldPolicy(wedding: any, household?: any): RsvpFieldPo
     giftPolicy: (effective.giftPolicy || 'none') as RsvpFieldPolicy['giftPolicy'],
     giftPolicyNote: String(effective.giftPolicyNote || ''),
     giftRegistryUrl: String(effective.giftRegistryUrl || ''),
+    plannerCanvasOrder: resolvePlannerCanvasOrder(effective.plannerCanvasOrder),
+    guestSectionOrder: resolveGuestSectionOrder(effective.guestSectionOrder),
   };
 }

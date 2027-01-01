@@ -3321,19 +3321,58 @@ export function PlannerHouseholdsTab({
                       }
                       label="Mute Automated WhatsApp Reminders (Do Not Disturb)"
                     />
-                    {(selectedHousehold.songRequest ||
-                      selectedHousehold.sangeetPerformanceOptIn ||
-                      selectedHousehold.declineBlessingNote ||
-                      selectedHousehold.importantNotes ||
-                      selectedHousehold.wheelchairNeeded ||
-                      selectedHousehold.cribNeeded ||
-                      (selectedHousehold.customQuestionAnswers &&
-                        Object.keys(selectedHousehold.customQuestionAnswers).length > 0)) && (
+                    {(() => {
+                      const sNotes = selectedHousehold.sectionNotes || {};
+                      const mealsNote = String(sNotes.meals || selectedHousehold.importantNotes || '').trim();
+                      const drinksNote = String(sNotes.drinks || '').trim();
+                      const roomsNote = String(sNotes.rooms || '').trim();
+                      const travelNote = String(sNotes.travel || '').trim();
+                      const generalNote = String(sNotes.general || '').trim();
+                      const hasAnyNote = Boolean(
+                        mealsNote ||
+                          drinksNote ||
+                          roomsNote ||
+                          travelNote ||
+                          generalNote ||
+                          selectedHousehold.songRequest ||
+                          selectedHousehold.sangeetPerformanceOptIn ||
+                          selectedHousehold.declineBlessingNote ||
+                          selectedHousehold.wheelchairNeeded ||
+                          selectedHousehold.cribNeeded ||
+                          (selectedHousehold.customQuestionAnswers &&
+                            Object.keys(selectedHousehold.customQuestionAnswers).length > 0)
+                      );
+                      if (!hasAnyNote) return null;
+                      return (
                       <div className="rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 p-2.5 space-y-1 text-[11px]">
-                        {selectedHousehold.importantNotes && (
-                          <p className="text-slate-700 dark:text-zinc-200">
-                            <span className="font-semibold">Food Allergies / Notes:</span>{' '}
-                            {selectedHousehold.importantNotes}
+                        {mealsNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">Meals &amp; Allergies:</span>{' '}
+                            {mealsNote}
+                          </p>
+                        )}
+                        {drinksNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">Drinks &amp; Bar:</span>{' '}
+                            {drinksNote}
+                          </p>
+                        )}
+                        {roomsNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">Room &amp; Stay:</span>{' '}
+                            {roomsNote}
+                          </p>
+                        )}
+                        {travelNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">Travel &amp; Pickup:</span>{' '}
+                            {travelNote}
+                          </p>
+                        )}
+                        {generalNote && (
+                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                            <span className="font-semibold">General RSVP Note:</span>{' '}
+                            {generalNote}
                           </p>
                         )}
                         {(selectedHousehold.wheelchairNeeded || selectedHousehold.cribNeeded) && (
@@ -3387,7 +3426,8 @@ export function PlannerHouseholdsTab({
                               );
                             })}
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
 
                   {/* Guest Geography Tier & Early/Late Stay Flags */}

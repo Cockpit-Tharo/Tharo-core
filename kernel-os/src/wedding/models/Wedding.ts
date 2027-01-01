@@ -265,6 +265,30 @@ export const DEFAULT_HOST_PERMISSIONS: IHostPermissions = {
   allowHostLogIssue: false,
 };
 
+export type SectionNoteKey = 'meals' | 'drinks' | 'rooms' | 'travel' | 'general';
+
+export type PlannerRsvpCanvasKey =
+  | 'function_groups'
+  | 'rsvp_questions'
+  | 'meals_drinks'
+  | 'travel_privacy';
+
+export type GuestRsvpSectionKey =
+  | 'ceremonies'
+  | 'meals'
+  | 'stay_travel'
+  | 'questions'
+  | 'extras'
+  | 'gift_helpdesk'
+  | 'general';
+
+export interface ISectionNoteConfig {
+  enabled: boolean;
+  label: string;
+  placeholder: string;
+  required?: boolean;
+}
+
 export interface IWeddingRsvpConfig {
   presetSource?: string;
   rsvpDeadline?: Date | null;
@@ -272,6 +296,9 @@ export interface IWeddingRsvpConfig {
   askMeals?: boolean;
   mealQuestionLabel?: string;
   askFoodAllergies?: boolean;
+  sectionNotes?: Partial<Record<SectionNoteKey, ISectionNoteConfig>>;
+  plannerCanvasOrder?: PlannerRsvpCanvasKey[];
+  guestSectionOrder?: GuestRsvpSectionKey[];
   dietaryOptions: IDietaryOptionConfig[];
   beverageConfig: {
     enabled: boolean;

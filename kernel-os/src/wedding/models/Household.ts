@@ -201,6 +201,13 @@ export interface IHousehold extends Document {
   rsvpSubmittedByMemberId?: Types.ObjectId;
   rsvpSubmittedByName?: string;
   importantNotes?: string;
+  sectionNotes?: {
+    meals?: string;
+    drinks?: string;
+    rooms?: string;
+    travel?: string;
+    general?: string;
+  };
   wheelchairNeeded?: boolean;
   cribNeeded?: boolean;
   stayNeeded?: string;
@@ -464,6 +471,17 @@ const HouseholdSchema = new Schema<IHousehold>(
     rsvpSubmittedByMemberId: { type: Schema.Types.ObjectId, required: false },
     rsvpSubmittedByName: { type: String, trim: true, maxlength: 140 },
     importantNotes: { type: String, trim: true, maxlength: 600 },
+    sectionNotes: {
+      type: {
+        _id: false,
+        meals: { type: String, trim: true, maxlength: 500 },
+        drinks: { type: String, trim: true, maxlength: 500 },
+        rooms: { type: String, trim: true, maxlength: 500 },
+        travel: { type: String, trim: true, maxlength: 500 },
+        general: { type: String, trim: true, maxlength: 500 },
+      },
+      default: undefined,
+    },
     wheelchairNeeded: { type: Boolean, default: false },
     cribNeeded: { type: Boolean, default: false },
     stayNeeded: { type: String, trim: true, maxlength: 40 },

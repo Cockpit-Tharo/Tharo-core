@@ -276,7 +276,11 @@ import {
   CEREMONY_TEMPLATES_BY_COMMUNITY,
   CONTINGENCY_SUGGESTION_PRESETS,
   resolveEffectiveRsvpConfigForWedding,
+  resolveGuestSectionOrder,
+  resolvePlannerCanvasOrder,
+  resolveSectionNotes,
   RSVP_SUGGESTION_PRESETS,
+  SECTION_NOTE_KEYS,
 } from '../data/rsvpSuggestionRegistry';
 import {
   findWeddingFunctionGroupById,
@@ -3550,6 +3554,37 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       wedding.enabledLocales = req.body.enabledLocales.map((l: any) => String(l).trim()).filter(Boolean);
     }
 
+    if (req.body?.sectionNotes && typeof req.body.sectionNotes === 'object') {
+      const currentRsvp: any =
+        wedding.rsvpConfig && typeof wedding.rsvpConfig === 'object'
+          ? { ...(wedding.rsvpConfig as any) }
+          : buildDefaultRsvpConfig(wedding.tonePackKey);
+      const resolvedCurrent = resolveSectionNotes(currentRsvp);
+      const incomingNotes = req.body.sectionNotes as Record<string, any>;
+      for (const key of SECTION_NOTE_KEYS) {
+        const patch = incomingNotes[key];
+        if (!patch || typeof patch !== 'object') continue;
+        const prev = resolvedCurrent[key];
+        resolvedCurrent[key] = {
+          // Ownership rule: `enabled` is controlled in RSVP & Rules; Design & Preview customizes copy & required flag.
+          enabled: prev.enabled,
+          label:
+            typeof patch.label === 'string' && patch.label.trim()
+              ? patch.label.trim().slice(0, 80)
+              : prev.label,
+          placeholder:
+            typeof patch.placeholder === 'string'
+              ? patch.placeholder.trim().slice(0, 160)
+              : prev.placeholder,
+          required: patch.required !== undefined ? Boolean(patch.required) : prev.required,
+        };
+      }
+      currentRsvp.sectionNotes = resolvedCurrent;
+      currentRsvp.askFoodAllergies = resolvedCurrent.meals.enabled;
+      wedding.rsvpConfig = currentRsvp;
+      wedding.markModified('rsvpConfig');
+    }
+
     if (wedding.hostDesignRequest) {
       if (req.body?.declineHostRequest === true) {
         wedding.hostDesignRequest.status = 'declined';
@@ -5314,10 +5349,58 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
           nextCfg.mealQuestionLabel !== undefined
             ? normalizeMenuLabel(nextCfg.mealQuestionLabel, 'Meal & Dietary Preference')
             : current.mealQuestionLabel || 'Meal & Dietary Preference',
-        askFoodAllergies:
-          nextCfg.askFoodAllergies !== undefined
-            ? Boolean(nextCfg.askFoodAllergies)
-            : current.askFoodAllergies !== false,
+        askFoodAllergies: (() => {
+          const resolvedNotes = resolveSectionNotes(current);
+          if (nextCfg.sectionNotes?.meals?.enabled !== undefined) {
+            return Boolean(nextCfg.sectionNotes.meals.enabled);
+          }
+          if (nextCfg.askFoodAllergies !== undefined) {
+            return Boolean(nextCfg.askFoodAllergies);
+          }
+          return resolvedNotes.meals.enabled;
+        })(),
+        sectionNotes: (() => {
+          const resolvedNotes = resolveSectionNotes(current);
+          const incomingNotes =
+            nextCfg.sectionNotes && typeof nextCfg.sectionNotes === 'object'
+              ? (nextCfg.sectionNotes as Record<string, any>)
+              : {};
+          for (const key of SECTION_NOTE_KEYS) {
+            const patch = incomingNotes[key];
+            if (patch && typeof patch === 'object') {
+              const prev = resolvedNotes[key];
+              resolvedNotes[key] = {
+                enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : prev.enabled,
+                label:
+                  typeof patch.label === 'string' && patch.label.trim()
+                    ? patch.label.trim().slice(0, 80)
+                    : prev.label,
+                placeholder:
+                  typeof patch.placeholder === 'string'
+                    ? patch.placeholder.trim().slice(0, 160)
+                    : prev.placeholder,
+                required: patch.required !== undefined ? Boolean(patch.required) : prev.required,
+              };
+            }
+          }
+          if (
+            nextCfg.sectionNotes?.meals?.enabled === undefined &&
+            nextCfg.askFoodAllergies !== undefined
+          ) {
+            resolvedNotes.meals.enabled = Boolean(nextCfg.askFoodAllergies);
+          }
+          return resolvedNotes;
+        })(),
+        plannerCanvasOrder: resolvePlannerCanvasOrder(
+          nextCfg.plannerCanvasOrder !== undefined
+            ? nextCfg.plannerCanvasOrder
+            : current.plannerCanvasOrder
+        ),
+        guestSectionOrder: resolveGuestSectionOrder(
+          nextCfg.guestSectionOrder !== undefined
+            ? nextCfg.guestSectionOrder
+            : current.guestSectionOrder
+        ),
         dietaryOptions: cleanDietaryOptions,
         mealTags: syncedMealTags,
         beverageConfig: cleanBeverageConfig,

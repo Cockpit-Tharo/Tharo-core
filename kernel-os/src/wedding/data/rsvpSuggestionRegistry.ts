@@ -1,8 +1,10 @@
 import type {
+  GuestRsvpSectionKey,
   IDietaryOptionConfig,
   IFunctionGroupConfig,
   IHospQuestionConfig,
   IWeddingRsvpConfig,
+  PlannerRsvpCanvasKey,
   WeddingCommunity,
 } from '../models/Wedding';
 
@@ -372,12 +374,146 @@ export function inferSuggestedPresetFromTonePack(tonePackKey?: string): RsvpSugg
   return 'custom_blank';
 }
 
+export const SECTION_NOTE_KEYS = ['meals', 'drinks', 'rooms', 'travel', 'general'] as const;
+export type SectionNoteKeyType = (typeof SECTION_NOTE_KEYS)[number];
+
+export interface ResolvedSectionNote {
+  enabled: boolean;
+  label: string;
+  placeholder: string;
+  required: boolean;
+}
+
+export const DEFAULT_SECTION_NOTES: Record<SectionNoteKeyType, ResolvedSectionNote> = {
+  meals: {
+    enabled: true,
+    label: 'Food Allergies & Dietary Notes',
+    placeholder: 'e.g. Nut allergy, no onion/garlic for elders...',
+    required: false,
+  },
+  drinks: {
+    enabled: false,
+    label: 'Drinks & Bar Notes',
+    placeholder: 'e.g. Prefer specific mixer, non-alcoholic preference...',
+    required: false,
+  },
+  rooms: {
+    enabled: false,
+    label: 'Hotel Stay & Room Requests',
+    placeholder: 'e.g. Special bedding, extra pillow, adjoining rooms...',
+    required: false,
+  },
+  travel: {
+    enabled: false,
+    label: 'Travel & Pickup Notes',
+    placeholder: 'e.g. Extra luggage, wheelchair van, late flight...',
+    required: false,
+  },
+  general: {
+    enabled: false,
+    label: 'Additional RSVP Notes',
+    placeholder: 'Anything else the hosts or planners should know...',
+    required: false,
+  },
+};
+
+export function resolveSectionNotes(cfg: any): Record<SectionNoteKeyType, ResolvedSectionNote> {
+  const raw = cfg?.sectionNotes && typeof cfg.sectionNotes === 'object' ? cfg.sectionNotes : {};
+  const build = (key: SectionNoteKeyType, fallbackEnabled: boolean): ResolvedSectionNote => {
+    const def = DEFAULT_SECTION_NOTES[key];
+    const entry = raw[key] && typeof raw[key] === 'object' ? raw[key] : {};
+    const enabled =
+      entry.enabled !== undefined ? Boolean(entry.enabled) : fallbackEnabled;
+    const label =
+      typeof entry.label === 'string' && entry.label.trim()
+        ? entry.label.trim().slice(0, 80)
+        : def.label;
+    const placeholder =
+      typeof entry.placeholder === 'string'
+        ? entry.placeholder.trim().slice(0, 160)
+        : def.placeholder;
+    return {
+      enabled,
+      label,
+      placeholder,
+      required: Boolean(entry.required),
+    };
+  };
+
+  return {
+    meals: build('meals', cfg?.askFoodAllergies !== false),
+    drinks: build('drinks', false),
+    rooms: build('rooms', false),
+    travel: build('travel', false),
+    general: build('general', false),
+  };
+}
+
+export const DEFAULT_PLANNER_CANVAS_ORDER: PlannerRsvpCanvasKey[] = [
+  'function_groups',
+  'meals_drinks',
+  'travel_privacy',
+  'rsvp_questions',
+];
+
+export const DEFAULT_GUEST_SECTION_ORDER: GuestRsvpSectionKey[] = [
+  'ceremonies',
+  'meals',
+  'stay_travel',
+  'extras',
+  'gift_helpdesk',
+  'questions',
+  'general',
+];
+
+function resolveCanonicalOrder<T extends string>(raw: unknown, defaults: readonly T[]): T[] {
+  const allowed = new Set<T>(defaults);
+  const seen = new Set<T>();
+  const out: T[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const candidate = String(item || '').trim() as T;
+      if (allowed.has(candidate) && !seen.has(candidate)) {
+        seen.add(candidate);
+        out.push(candidate);
+      }
+    }
+  }
+  for (const fallbackKey of defaults) {
+    if (!seen.has(fallbackKey)) {
+      seen.add(fallbackKey);
+      out.push(fallbackKey);
+    }
+  }
+  return out;
+}
+
+export function resolvePlannerCanvasOrder(raw: unknown): PlannerRsvpCanvasKey[] {
+  return resolveCanonicalOrder<PlannerRsvpCanvasKey>(raw, DEFAULT_PLANNER_CANVAS_ORDER);
+}
+
+export function resolveGuestSectionOrder(raw: unknown): GuestRsvpSectionKey[] {
+  return resolveCanonicalOrder<GuestRsvpSectionKey>(raw, DEFAULT_GUEST_SECTION_ORDER);
+}
+
 export function buildDefaultRsvpConfig(tonePackKey?: string): IWeddingRsvpConfig {
   const key = inferSuggestedPresetFromTonePack(tonePackKey);
   const src = RSVP_SUGGESTION_PRESETS[key].rsvpConfig;
   return {
     presetSource: src.presetSource,
     rsvpDeadline: src.rsvpDeadline ?? null,
+    askMeals: true,
+    mealQuestionLabel: 'Meal & Dietary Preference',
+    askFoodAllergies: true,
+    sectionNotes: {
+      meals: { ...DEFAULT_SECTION_NOTES.meals },
+      drinks: { ...DEFAULT_SECTION_NOTES.drinks },
+      rooms: { ...DEFAULT_SECTION_NOTES.rooms },
+      travel: { ...DEFAULT_SECTION_NOTES.travel },
+      general: { ...DEFAULT_SECTION_NOTES.general },
+    },
+    plannerCanvasOrder: [...DEFAULT_PLANNER_CANVAS_ORDER],
+    guestSectionOrder: [...DEFAULT_GUEST_SECTION_ORDER],
     dietaryOptions: src.dietaryOptions.map((d) => ({ ...d })),
     beverageConfig: {
       enabled: src.beverageConfig.enabled,
@@ -621,6 +757,9 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
         ? cfg.giftPolicyNote.trim().slice(0, 300)
         : fallback.giftPolicyNote || '',
     giftRegistryUrl: safeUrl(cfg.giftRegistryUrl) || '',
+    sectionNotes: resolveSectionNotes(cfg),
+    plannerCanvasOrder: resolvePlannerCanvasOrder(cfg.plannerCanvasOrder),
+    guestSectionOrder: resolveGuestSectionOrder(cfg.guestSectionOrder),
   };
 }
 
