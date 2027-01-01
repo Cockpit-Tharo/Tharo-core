@@ -639,6 +639,12 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     };
     window.addEventListener('tharo:wedding-session-updated', onSessionUpdated);
     window.addEventListener('tharo:wedding-pull-refresh', onSessionUpdated);
+    const onBundleSynced = () => {
+      if (activeWeddingId) {
+        void loadActiveWeddingDetails(activeWeddingId);
+      }
+    };
+    window.addEventListener('tharo:wedding-bundle-synced', onBundleSynced);
     const onIssuesUpdatedSync = () => {
       if (!activeWeddingId) return;
       void weddingApiFetch<{ issues?: any[] }>(
@@ -653,6 +659,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     return () => {
       window.removeEventListener('tharo:wedding-session-updated', onSessionUpdated);
       window.removeEventListener('tharo:wedding-pull-refresh', onSessionUpdated);
+      window.removeEventListener('tharo:wedding-bundle-synced', onBundleSynced);
       window.removeEventListener('tharo:wedding-issues-updated', onIssuesUpdatedSync);
     };
   }, [loadPortfolio, loadActiveWeddingDetails, activeWeddingId, dispatchAuthRequired]);
@@ -743,8 +750,31 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           break;
         case 'room.updated':
         case 'room.hamper_updated':
+        case 'room.key_handover_updated':
+        case 'hospitality_config.updated':
+        case 'hotel_desk_link.updated':
         case 'pickup.updated':
+        case 'crew.gate_checkin':
+        case 'household.updated':
+        case 'household.cap_tightened':
+        case 'family_member_unlinked':
+        case 'household.family_link_lock_changed':
+        case 'chat.message_updated':
+        case 'host.guest_request_reviewed':
+        case 'wedding.updated':
+        case 'wedding.theme_updated':
         case 'wedding.theme_published':
+          refresh();
+          break;
+        case 'host.guest_request_created':
+          dispatchBell(
+            'Extra Seat / +1 Request',
+            'A guest submitted a +1 family seat request for approval.',
+            'households',
+            { priority: 'high', id: evId }
+          );
+          refresh();
+          break;
         case 'issue.updated': {
           const issData = parsed?.data || {};
           if (issData.escalatedToUrgent) {
@@ -2068,6 +2098,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   wedding={activeWedding}
                   host={host}
                   households={households}
+                  rooms={rooms}
+                  batches={batches}
                   ceremonies={ceremonies}
                   guestRequests={guestRequests}
                   headerWidgetSlot={subHeaderWidgetSlot}

@@ -10,6 +10,14 @@ import {
   type WorkspaceId,
 } from '@/hooks/useAdaptiveWorkspaceLayout';
 
+/** Matches `SALON_STANDARD_GRID_COLS_CLASS` (`1/2/3/4` cols at `460/700/1060px`) for zero orphan grid rows. */
+export const WEDDING_STANDARD_GRID_MAX_COLS = 4 as const;
+export const WEDDING_STANDARD_GRID_BREAKPOINTS = [
+  { minWidth: 460, cols: 2 },
+  { minWidth: 700, cols: 3 },
+  { minWidth: 1060, cols: 4 },
+] as const;
+
 /**
  * Isolated filter-rail controller for Wedding OS views:
  * - Every filter drawer starts closed (`false`) by default across full-screen desktop,

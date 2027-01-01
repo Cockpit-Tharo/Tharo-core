@@ -272,6 +272,12 @@ import {
   readWeddingFunctionGroups,
   sanitizeHeroOverrideTargetType,
 } from '../utils/functionGroups';
+import {
+  HospitalityRowScope,
+  resolveEffectiveHospitalityConfig,
+  sanitizeHospitalityConfig,
+  VALID_HOSPITALITY_ROW_SCOPES,
+} from '../utils/hospitalityConfig';
 
 const BASIC_DRESS_COLOR_MAP: Record<string, { label: string; hex: string }> = {
   maroon: { label: 'Maroon', hex: '#7F1D1D' },
@@ -6633,6 +6639,30 @@ router.delete('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Re
         { $pull: { roomIds: room._id } }
       );
     }
+    const prevHhId = room.assignedHouseholdId ? String(room.assignedHouseholdId) : undefined;
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'room.updated',
+      audience: prevHhId ? 'household' : 'host',
+      householdId: prevHhId,
+      data: {
+        roomId: String(room._id),
+        roomNumber: room.roomNumber,
+        deleted: true,
+        assignedHouseholdId: null,
+        prevHouseholdId: prevHhId || null,
+      },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name || 'Planner',
+        summary: `Deleted Room ${room.roomNumber}`,
+        entityType: 'room',
+        entityId: String(room._id),
+        hostVisible: true,
+      },
+    }).catch(() => {});
     return res.json({ deleted: true, roomId: String(room._id) });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -6710,6 +6740,7 @@ const handleUpdatePickupBatch = async (req: Request, res: Response) => {
       windowEnd: b.windowEnd,
       status: b.status,
       addHouseholdIds: Array.isArray(b.addHouseholdIds) ? b.addHouseholdIds.map(String) : undefined,
+      targetMemberId: b.memberId ? String(b.memberId) : undefined,
       removeHouseholdIds: Array.isArray(b.removeHouseholdIds) ? b.removeHouseholdIds.map(String) : undefined,
       actorName: req.weddingUser!.name || 'Planner',
     });
@@ -10588,16 +10619,24 @@ router.post('/weddings/:weddingId/contacts/promote', async (req: Request, res: R
 // Table QR route retired in Phase 1 (backup: backup/moments-future-scope).
 
 // ---------------------------------------------------------------------------
-// Phase 8B: Hotel-Ready Auto-Renamed ID ZIP, Hotel Desk Links & OCR Review Queue
+// Phase 8B: Check-In & ID Pack ZIP, Hospitality Desk Links & OCR Review Queue
 // ---------------------------------------------------------------------------
 router.post('/weddings/:weddingId/exports/hotel-id-zip', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
+    const rawScope = String(req.body?.rowScope || '').trim() as HospitalityRowScope;
+    const rowScope = VALID_HOSPITALITY_ROW_SCOPES.includes(rawScope) ? rawScope : undefined;
+    const configOverride =
+      req.body?.configOverride && typeof req.body.configOverride === 'object'
+        ? req.body.configOverride
+        : undefined;
     await streamHotelReadyIdZip({
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
       hotelName: typeof req.body?.hotelName === 'string' ? req.body.hotelName : undefined,
       tower: typeof req.body?.tower === 'string' ? req.body.tower : undefined,
+      rowScope,
+      configOverride,
       actorUserId: req.weddingUser?.userId,
       actorName: req.weddingUser?.name || 'Planner',
       res,
@@ -10610,27 +10649,66 @@ router.post('/weddings/:weddingId/exports/hotel-id-zip', async (req: Request, re
   }
 });
 
+router.patch('/weddings/:weddingId/hospitality-config', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const nextConfig = sanitizeHospitalityConfig(
+      req.body?.hospitalityConfig || req.body,
+      resolveEffectiveHospitalityConfig(wedding)
+    );
+    wedding.hospitalityConfig = nextConfig;
+    wedding.markModified('hospitalityConfig');
+    await wedding.save();
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'hospitality_config.updated',
+      audience: 'all',
+      data: { updated: true },
+    }).catch(() => {});
+
+    return res.json({ hospitalityConfig: nextConfig });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.get('/weddings/:weddingId/hotel-desk-links', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
     const rooms = await getRoomModel()
       .find({ weddingId: wedding._id })
-      .select('hotelName')
+      .select('hotelName wing visibility')
       .lean();
     const hotelNames = Array.from(
       new Set(rooms.map((r: any) => String(r.hotelName || '').trim()).filter(Boolean))
     ).sort((a, b) => a.localeCompare(b));
+    const wingsByHotel: Record<string, string[]> = {};
+    for (const r of rooms as any[]) {
+      const h = String(r.hotelName || '').trim();
+      const w = String(r.wing || '').trim();
+      if (!h || !w) continue;
+      if (!wingsByHotel[h]) wingsByHotel[h] = [];
+      if (!wingsByHotel[h].includes(w)) wingsByHotel[h].push(w);
+    }
+    for (const h of Object.keys(wingsByHotel)) {
+      wingsByHotel[h].sort((a, b) => a.localeCompare(b));
+    }
+    const weddingConfig = resolveEffectiveHospitalityConfig(wedding);
     const links = (wedding.hotelDeskLinks || []).map((l: any) => ({
       _id: String(l._id),
       hotelName: l.hotelName,
       token: l.enabled ? l.token : undefined,
       hasPin: Boolean(l.hasPin || l.pinHash),
       enabled: Boolean(l.enabled),
+      useWeddingDefault: l.useWeddingDefault !== false,
+      customConfig: l.customConfig ? sanitizeHospitalityConfig(l.customConfig, weddingConfig) : undefined,
       createdAt: l.createdAt,
       rotatedAt: l.rotatedAt || null,
       revokedAt: l.revokedAt || null,
     }));
-    return res.json({ hotelNames, links });
+    return res.json({ hotelNames, wingsByHotel, hospitalityConfig: weddingConfig, links });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -10651,8 +10729,12 @@ router.post('/weddings/:weddingId/hotel-desk-links', async (req: Request, res: R
     if (pinRaw && !/^\d{4}$/.test(pinRaw)) {
       return res.status(400).json({ error: 'Hotel Desk PIN must be exactly 4 digits.' });
     }
+    const weddingConfig = resolveEffectiveHospitalityConfig(wedding);
+    const hasUseDefaultFlag = typeof req.body?.useWeddingDefault === 'boolean';
+    const hasCustomConfig = req.body?.customConfig && typeof req.body.customConfig === 'object';
 
     if (!existing) {
+      const useDefault = hasUseDefaultFlag ? req.body.useWeddingDefault : true;
       const created: any = {
         _id: new Types.ObjectId(),
         hotelName,
@@ -10660,6 +10742,10 @@ router.post('/weddings/:weddingId/hotel-desk-links', async (req: Request, res: R
         hasPin: Boolean(pinRaw),
         pinHash: pinRaw ? hashWeddingSecret(pinRaw, 'hotel_desk_pin_v1') : undefined,
         enabled: req.body?.enabled !== false,
+        useWeddingDefault: useDefault,
+        ...(hasCustomConfig
+          ? { customConfig: sanitizeHospitalityConfig(req.body.customConfig, weddingConfig) }
+          : {}),
         createdAt: new Date(),
       };
       wedding.hotelDeskLinks.push(created);
@@ -10684,10 +10770,24 @@ router.post('/weddings/:weddingId/hotel-desk-links', async (req: Request, res: R
         existing.pinHash = hashWeddingSecret(pinRaw, 'hotel_desk_pin_v1');
         existing.hasPin = true;
       }
+      if (hasUseDefaultFlag) {
+        existing.useWeddingDefault = req.body.useWeddingDefault;
+      }
+      if (hasCustomConfig) {
+        existing.customConfig = sanitizeHospitalityConfig(req.body.customConfig, weddingConfig);
+      }
     }
 
     wedding.markModified('hotelDeskLinks');
     await wedding.save();
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'hotel_desk_link.updated',
+      audience: 'all',
+      data: { hotelName: existing.hotelName, enabled: Boolean(existing.enabled) },
+    }).catch(() => {});
 
     return res.status(200).json({
       link: {
@@ -10696,6 +10796,10 @@ router.post('/weddings/:weddingId/hotel-desk-links', async (req: Request, res: R
         token: existing.enabled ? existing.token : undefined,
         hasPin: Boolean(existing.hasPin || existing.pinHash),
         enabled: Boolean(existing.enabled),
+        useWeddingDefault: existing.useWeddingDefault !== false,
+        customConfig: existing.customConfig
+          ? sanitizeHospitalityConfig(existing.customConfig, weddingConfig)
+          : undefined,
         createdAt: existing.createdAt,
         rotatedAt: existing.rotatedAt || null,
         revokedAt: existing.revokedAt || null,
@@ -10715,6 +10819,15 @@ router.delete('/weddings/:weddingId/hotel-desk-links/:linkId', async (req: Reque
     link.revokedAt = new Date();
     wedding.markModified('hotelDeskLinks');
     await wedding.save();
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'hotel_desk_link.updated',
+      audience: 'all',
+      data: { hotelName: link.hotelName, enabled: false },
+    }).catch(() => {});
+
     return res.json({ ok: true, linkId: String(link._id) });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });

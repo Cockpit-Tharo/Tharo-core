@@ -145,6 +145,8 @@ interface PlannerHouseholdsTabProps {
   wedding: any;
   host: string;
   households: any[];
+  rooms?: any[];
+  batches?: any[];
   ceremonies?: any[];
   guestRequests?: any[];
   showKpiWidgets?: boolean;
@@ -161,6 +163,8 @@ export function PlannerHouseholdsTab({
   wedding,
   host,
   households,
+  rooms = [],
+  batches = [],
   ceremonies = [],
   guestRequests = [],
   headerWidgetSlot,

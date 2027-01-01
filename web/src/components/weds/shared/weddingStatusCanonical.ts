@@ -201,7 +201,7 @@ export function getHouseholdRsvpSummary(hh: any): {
     status === 'confirmed' ? 'Confirmed' : status === 'declined' ? 'Declined' : 'Pending';
   const showSuffix =
     status === 'confirmed' && members.length > 1 && repliedMembers < members.length;
-  const inlineCountSuffix = showSuffix ? ` · ${repliedMembers}/${members.length}` : '';
+  const inlineCountSuffix = showSuffix ? `${repliedMembers}/${members.length}` : '';
 
   return {
     status,
@@ -256,6 +256,34 @@ export function normalizeNeedsRoom(raw?: string | null): CanonicalNeedsRoom {
       return 'not_needed';
     default:
       return 'unknown';
+  }
+}
+
+export function formatGuestSide(raw?: string | null): 'Bride Side' | 'Groom Side' | 'Both Sides' {
+  switch (String(raw || '').trim().toLowerCase()) {
+    case 'bride':
+      return 'Bride Side';
+    case 'groom':
+      return 'Groom Side';
+    case 'both':
+    case 'common':
+    default:
+      return 'Both Sides';
+  }
+}
+
+export function formatGuestOrigin(raw?: string | null): 'Local' | 'Domestic' | 'NRI' {
+  switch (String(raw || '').trim().toLowerCase()) {
+    case 'local':
+    case 'native':
+      return 'Local';
+    case 'nri':
+    case 'international':
+      return 'NRI';
+    case 'outstation':
+    case 'domestic':
+    default:
+      return 'Domestic';
   }
 }
 

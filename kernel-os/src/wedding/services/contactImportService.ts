@@ -17,6 +17,7 @@ import { normalizeToE164 } from '../utils/phoneUtils';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { assertWithinGuestQuota } from './entitlementService';
 import { findWeddingFunctionGroupById, normalizeGuestOriginInput } from '../utils/functionGroups';
+import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 
 export interface ParsedContactRow {
   rowIndex: number;
@@ -609,6 +610,16 @@ export async function promoteContactsToHouseholds(input: {
       { _id: { $in: bucket.map((b) => b._id) }, agencyId: input.agencyId },
       { $addToSet: { linkedWeddingIds: new Types.ObjectId(input.weddingId) } }
     );
+  }
+
+  if (createdHouseholds > 0 || mergedIntoExisting > 0) {
+    await emitWeddingDomainEvent({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      eventName: 'household.updated',
+      audience: 'host',
+      data: { action: 'contacts_promoted', createdHouseholds, mergedIntoExisting, createdMembers },
+    }).catch(() => null);
   }
 
   return { createdHouseholds, mergedIntoExisting, createdMembers, skippedDuplicates };

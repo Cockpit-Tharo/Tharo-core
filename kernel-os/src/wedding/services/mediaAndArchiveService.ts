@@ -58,6 +58,15 @@ import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { buildGuestPortalUrl, resolveHouseholdWhatsAppRecipients } from './messagingOrchestrator';
 import { resolveWeddingToneCopy } from './toneResolverService';
 import { generateSafeOperationalExport } from './householdImportExportService';
+import {
+  HospitalityRowScope,
+  IHospitalitySheetConfig,
+  resolveEffectiveHospitalityConfig,
+} from '../utils/hospitalityConfig';
+import {
+  HAMPER_STATUS_LABELS,
+  normalizeHamperStatus,
+} from '../utils/weddingStatusCanonical';
 
 const ALLOWED_MEDIA_MIME_TYPES = new Set([
   'image/jpeg',
@@ -2103,6 +2112,8 @@ export async function streamHotelReadyIdZip(input: {
   weddingId: string;
   hotelName?: string;
   tower?: string;
+  rowScope?: HospitalityRowScope;
+  configOverride?: Partial<IHospitalitySheetConfig>;
   actorUserId?: string;
   actorName?: string;
   res: Response;
@@ -2121,15 +2132,35 @@ export async function streamHotelReadyIdZip(input: {
 
   const filterHotel = String(input.hotelName || '').trim();
   const filterTower = String(input.tower || '').trim();
-  const roomQuery: Record<string, any> = { weddingId: wedding._id, agencyId: wedding.agencyId };
+  const matchedLink =
+    filterHotel && filterHotel.toLowerCase() !== 'all'
+      ? (wedding.hotelDeskLinks || []).find(
+          (l: any) => String(l.hotelName || '').trim().toLowerCase() === filterHotel.toLowerCase()
+        )
+      : undefined;
+  const effectiveConfig = resolveEffectiveHospitalityConfig(
+    wedding,
+    matchedLink,
+    input.configOverride
+  );
+  const cols = effectiveConfig.columns;
+  const rowScope: HospitalityRowScope =
+    input.rowScope ||
+    (effectiveConfig.defaultRowScope === 'all' ? 'assigned' : effectiveConfig.defaultRowScope);
+
+  const roomQuery: Record<string, any> = {
+    weddingId: wedding._id,
+    agencyId: wedding.agencyId,
+    visibility: { $ne: 'maintenance' },
+  };
   if (filterHotel && filterHotel.toLowerCase() !== 'all') {
     roomQuery.hotelName = new RegExp(`^${filterHotel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
   }
   if (filterTower) {
-    roomQuery.wing = new RegExp(filterTower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    roomQuery.wing = new RegExp(`^${filterTower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
   }
 
-  const rooms = await Room.find(roomQuery).sort({ hotelName: 1, wing: 1, roomNumber: 1 }).lean();
+  const rooms = await Room.find(roomQuery).sort({ hotelName: 1, wing: 1, floor: 1, roomNumber: 1 }).lean();
   const assignedHhIds = Array.from(
     new Set(rooms.map((r: any) => (r.assignedHouseholdId ? String(r.assignedHouseholdId) : '')).filter(Boolean))
   );
@@ -2206,136 +2237,278 @@ export async function streamHotelReadyIdZip(input: {
   };
 
   const allowFullIdNumber = wedding.maskSensitiveIds === false;
-  const manifestRows: string[] = [
-    [
-      'Room',
-      'Tower/Floor',
-      'Household',
-      'Member Name',
-      'Age',
-      'Gender',
-      'DOB',
+  const headerColumns: string[] = [];
+  if (cols.roomDetails) {
+    headerColumns.push('Hotel', 'Room', 'Wing/Floor', 'Room Type', 'Capacity');
+  }
+  if (cols.guestDetails) {
+    headerColumns.push('Household', 'Member Name', 'Age', 'Gender', 'DOB');
+  }
+  if (cols.stayAndArrival) {
+    headerColumns.push(
       'Check-In',
       'Check-Out',
-      'Flight/Train',
+      'Arrival Flight/Train',
       `Arrival Time (${venueTz})`,
       'Early Check-In',
-      'ID Type',
-      'ID Number',
-      'ID Proof Status',
-      'ID File',
-    ]
-      .map(escapeCsvCellSafe)
-      .join(','),
-  ];
+      'Late Checkout'
+    );
+  }
+  if (cols.departureFlight) {
+    headerColumns.push('Departure Flight/Train', `Departure Time (${venueTz})`);
+  }
+  if (cols.accessibility) {
+    headerColumns.push('Accessibility / Elder-Friendly');
+  }
+  if (cols.dietaryAndAllergy) {
+    headerColumns.push('Dietary / Allergy');
+  }
+  if (cols.welcomeHamper) {
+    headerColumns.push('Welcome Hamper');
+    if (cols.hamperDetails) {
+      headerColumns.push('Hamper Tier', 'Hamper Notes');
+    }
+  }
+  if (cols.keyHandover) {
+    headerColumns.push('Key Handover');
+  }
+  if (cols.idProofKyc) {
+    headerColumns.push('ID Type', 'ID Number', 'ID Proof Status', 'ID File');
+  }
+
+  const manifestRows: string[] = [headerColumns.map(escapeCsvCellSafe).join(',')];
 
   let fileCount = 0;
   let manifestRowCount = 0;
   const handledHhIds = new Set<string>();
 
-  const processHouseholdMembers = async (hh: any, room: any | null) => {
+  const matchesRowScope = (hhRooms: any[], hh: any | null): boolean => {
+    if (rowScope === 'all') return true;
+    if (rowScope === 'assigned') return Boolean(hh);
+    if (rowScope === 'early_checkin') {
+      return Boolean(hh?.earlyArrivalRequested || hhRooms.some((r) => Boolean(r.earlyArrivalReserved)));
+    }
+    if (rowScope === 'hampers_pending') {
+      if (!hh) return false;
+      return hhRooms.some((r) => {
+        const eff = normalizeHamperStatus(r.hamperStatus, r.hamperPlaced);
+        return eff === 'pending' || eff === 'packed';
+      });
+    }
+    if (rowScope === 'keys_pending') {
+      return Boolean(hh) && hhRooms.some((r) => !r.keyHandedOver);
+    }
+    if (rowScope === 'missing_id') {
+      return Boolean(hh) && (hh.members || []).some((m: any) => !m.idDocKey);
+    }
+    return true;
+  };
+
+  const buildManifestRow = (hhRooms: any[], hh: any | null, m: any | null, idFileName: string, idStatus: string, idNumberOut: string) => {
+    const primaryRoom = hhRooms[0] || null;
+    const roomNumbers = hhRooms.map((r) => r.roomNumber).filter(Boolean).join(', ') || 'Unassigned';
+    const wingFloor =
+      Array.from(
+        new Set(
+          hhRooms
+            .map((r) => [r.wing, r.floor].filter(Boolean).join(' / '))
+            .filter(Boolean)
+        )
+      ).join('; ') || '-';
+    const roomTypes =
+      Array.from(new Set(hhRooms.map((r) => r.roomType || r.unitType).filter(Boolean))).join(', ') || '-';
+    const totalCap = hhRooms.reduce((sum, r) => sum + (Number(r.capacity) || 0), 0);
+
+    const arrivalLeg = m
+      ? (m.travelLegs || []).find((l: any) => l.direction === 'arrival') || m.travelLegs?.[0]
+      : null;
+    const departureLeg = m
+      ? (m.travelLegs || []).find((l: any) => l.direction === 'departure')
+      : null;
+
+    const effHampers = Array.from(
+      new Set(
+        hhRooms.map((r) => {
+          const eff = normalizeHamperStatus(r.hamperStatus, r.hamperPlaced);
+          return HAMPER_STATUS_LABELS[eff] || eff;
+        })
+      )
+    ).join('; ');
+    const hamperTiers = Array.from(new Set(hhRooms.map((r) => r.hamperTier).filter(Boolean))).join('; ');
+    const hamperNotes = Array.from(new Set(hhRooms.map((r) => r.hamperNotes).filter(Boolean))).join('; ');
+    const anyKey = hhRooms.some((r) => Boolean(r.keyHandedOver));
+
+    const accFlags: string[] = [];
+    if (hhRooms.some((r) => r.elderFriendly) || hh?.seniorAssisted) accFlags.push('Elder-Friendly');
+    if (hhRooms.some((r) => r.isAccessible)) accFlags.push('Accessible');
+
+    const rowCells: string[] = [];
+    if (cols.roomDetails) {
+      rowCells.push(
+        primaryRoom?.hotelName || (filterHotel && filterHotel.toLowerCase() !== 'all' ? filterHotel : '-'),
+        roomNumbers,
+        wingFloor,
+        roomTypes,
+        totalCap > 0 ? String(totalCap) : '-'
+      );
+    }
+    if (cols.guestDetails) {
+      rowCells.push(
+        hh?.householdName || 'Vacant / Unassigned',
+        m?.fullName || '-',
+        m && typeof m.age === 'number' ? String(m.age) : '',
+        m?.gender || '',
+        m?.dateOfBirth || m?.idDateOfBirth || ''
+      );
+    }
+    if (cols.stayAndArrival) {
+      rowCells.push(
+        formatDate(primaryRoom?.checkInDate || wedding.startDate),
+        formatDate(primaryRoom?.checkOutDate || wedding.endDate),
+        arrivalLeg?.carrierCode || '',
+        formatDateTime(arrivalLeg?.arrivalTime),
+        hh?.earlyArrivalRequested || hhRooms.some((r) => r.earlyArrivalReserved) ? 'Yes' : 'No',
+        hh?.lateCheckoutRequested || hhRooms.some((r) => r.lateCheckoutReserved) ? 'Yes' : 'No'
+      );
+    }
+    if (cols.departureFlight) {
+      rowCells.push(
+        departureLeg?.carrierCode || '',
+        formatDateTime(departureLeg?.departureTime || departureLeg?.arrivalTime)
+      );
+    }
+    if (cols.accessibility) {
+      rowCells.push(accFlags.join(', ') || '-');
+    }
+    if (cols.dietaryAndAllergy) {
+      rowCells.push(m ? (m.dietaryTags || []).join(', ') || '-' : '-');
+    }
+    if (cols.welcomeHamper) {
+      rowCells.push(effHampers || '-');
+      if (cols.hamperDetails) {
+        rowCells.push(hamperTiers || '-', hamperNotes || '-');
+      }
+    }
+    if (cols.keyHandover) {
+      rowCells.push(hh ? (anyKey ? 'Handed Over' : 'Pending') : '-');
+    }
+    if (cols.idProofKyc) {
+      rowCells.push(m?.idDocumentType || '', idNumberOut, idStatus, idFileName);
+    }
+    manifestRows.push(rowCells.map(escapeCsvCellSafe).join(','));
+    manifestRowCount += 1;
+  };
+
+  const processHouseholdMembers = async (hh: any, hhRooms: any[]) => {
+    const primaryRoom = hhRooms[0] || null;
     const hhLabel = safeFileSegment(hh.householdName || 'Household');
-    const roomPrefix = room?.roomNumber ? `Room-${safeFileSegment(room.roomNumber)}` : 'Unassigned';
-    const hotelWmLabel = room?.hotelName || (filterHotel && filterHotel.toLowerCase() !== 'all' ? filterHotel : wedding.venueName || 'Partner Hotel');
+    const joinedRoomNum = hhRooms.map((r) => safeFileSegment(r.roomNumber)).filter(Boolean).join('_');
+    const roomPrefix = joinedRoomNum ? `Room-${joinedRoomNum}` : 'Unassigned';
+    const hotelWmLabel =
+      primaryRoom?.hotelName ||
+      (filterHotel && filterHotel.toLowerCase() !== 'all' ? filterHotel : wedding.venueName || 'Partner Hotel');
 
     for (const m of hh.members || []) {
-      const arrivalLeg = (m.travelLegs || []).find((l: any) => l.direction === 'arrival') || m.travelLegs?.[0];
       const memberLabel = safeFileSegment(m.fullName || 'Guest');
       const idTypeLabel = safeFileSegment(m.idDocumentType || 'id_proof');
       let idFileName = '';
-      let idStatus = 'Missing';
+      let idStatus = cols.idProofKyc ? 'Missing' : 'Hidden by Planner';
       let idNumberOut = '';
-      if (allowFullIdNumber && m.idNumberEncrypted) {
-        try {
-          idNumberOut = decryptSecret(m.idNumberEncrypted) || '';
-        } catch {
-          idNumberOut = '';
-        }
-      }
-      if (!idNumberOut && m.idMaskedLast4) {
-        idNumberOut = `XXXX-${m.idMaskedLast4}`;
-      }
 
-      if (m.idDocKey) {
-        try {
-          assertValidWeddingStorageKey(m.idDocKey, {
-            agencyId: String(wedding.agencyId),
-            weddingId: String(wedding._id),
-          });
-          const objStream = await storage.getObjectStream(m.idDocKey);
-          if (objStream) {
-            const chunks: Buffer[] = [];
-            let totalBytes = 0;
-            for await (const chunk of objStream) {
-              const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-              totalBytes += b.length;
-              if (totalBytes <= WEDDING_MAX_DOC_UPLOAD_BYTES) chunks.push(b);
-            }
-            const rawBuf = Buffer.concat(chunks);
-            if (rawBuf.length > 0 && rawBuf.length <= WEDDING_MAX_DOC_UPLOAD_BYTES) {
-              const watermarked = await buildWatermarkedIdAsset(
-                rawBuf,
-                m.idDocKey,
-                `For check-in at ${hotelWmLabel} only`,
-                `WEDDING: ${wedding.title}`
-              );
-              const pdfBuf =
-                watermarked.contentType === 'application/pdf'
-                  ? watermarked.buffer
-                  : await wrapPngBufferAsPdf(watermarked.buffer);
-              rawBuf.fill(0);
-              idFileName = uniqueZipName(`${roomPrefix}_${hhLabel}_${memberLabel}_${idTypeLabel}`);
-              await appendStreamSequentially(archive, Readable.from(pdfBuf), idFileName);
-              fileCount += 1;
-              idStatus = m.idMaskedOnServer ? 'Verified (Masked)' : 'Uploaded';
-            }
+      if (cols.idProofKyc) {
+        if (allowFullIdNumber && m.idNumberEncrypted) {
+          try {
+            idNumberOut = decryptSecret(m.idNumberEncrypted) || '';
+          } catch {
+            idNumberOut = '';
           }
-        } catch {
-          idStatus = 'Unavailable';
+        }
+        if (!idNumberOut && m.idMaskedLast4) {
+          idNumberOut = `XXXX-${m.idMaskedLast4}`;
+        }
+
+        if (m.idDocKey) {
+          try {
+            assertValidWeddingStorageKey(m.idDocKey, {
+              agencyId: String(wedding.agencyId),
+              weddingId: String(wedding._id),
+            });
+            const objStream = await storage.getObjectStream(m.idDocKey);
+            if (objStream) {
+              const chunks: Buffer[] = [];
+              let totalBytes = 0;
+              for await (const chunk of objStream) {
+                const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                totalBytes += b.length;
+                if (totalBytes <= WEDDING_MAX_DOC_UPLOAD_BYTES) chunks.push(b);
+              }
+              const rawBuf = Buffer.concat(chunks);
+              if (rawBuf.length > 0 && rawBuf.length <= WEDDING_MAX_DOC_UPLOAD_BYTES) {
+                const watermarked = await buildWatermarkedIdAsset(
+                  rawBuf,
+                  m.idDocKey,
+                  `For check-in at ${hotelWmLabel} only`,
+                  `WEDDING: ${wedding.title}`
+                );
+                const pdfBuf =
+                  watermarked.contentType === 'application/pdf'
+                    ? watermarked.buffer
+                    : await wrapPngBufferAsPdf(watermarked.buffer);
+                rawBuf.fill(0);
+                idFileName = uniqueZipName(`${roomPrefix}_${hhLabel}_${memberLabel}_${idTypeLabel}`);
+                await appendStreamSequentially(archive, Readable.from(pdfBuf), idFileName);
+                fileCount += 1;
+                idStatus = m.idMaskedOnServer ? 'Verified (Masked)' : 'Uploaded';
+              }
+            }
+          } catch {
+            idStatus = 'Unavailable';
+          }
         }
       }
 
-      manifestRows.push(
-        [
-          room?.roomNumber || 'Unassigned',
-          [room?.wing, room?.floor].filter(Boolean).join(' / ') || '-',
-          hh.householdName || '',
-          m.fullName || '',
-          typeof m.age === 'number' ? String(m.age) : '',
-          m.gender || '',
-          m.dateOfBirth || m.idDateOfBirth || '',
-          formatDate(room?.checkInDate || wedding.startDate),
-          formatDate(room?.checkOutDate || wedding.endDate),
-          arrivalLeg?.carrierCode || '',
-          formatDateTime(arrivalLeg?.arrivalTime),
-          hh.earlyArrivalRequested || room?.earlyArrivalReserved ? 'Yes' : 'No',
-          m.idDocumentType || '',
-          idNumberOut,
-          idStatus,
-          idFileName,
-        ]
-          .map(escapeCsvCellSafe)
-          .join(',')
-      );
-      manifestRowCount += 1;
+      buildManifestRow(hhRooms, hh, m, idFileName, idStatus, idNumberOut);
     }
   };
 
+  // Group multi-room allocations per household so a family with 2+ rooms is never duplicated in PDFs/CSV
+  const roomsByHhId = new Map<string, any[]>();
+  const vacantRooms: any[] = [];
   for (const room of rooms) {
-    if (!room.assignedHouseholdId) continue;
+    if (!room.assignedHouseholdId) {
+      vacantRooms.push(room);
+      continue;
+    }
     const hid = String(room.assignedHouseholdId);
+    if (!roomsByHhId.has(hid)) roomsByHhId.set(hid, []);
+    roomsByHhId.get(hid)!.push(room);
+  }
+
+  for (const [hid, hhRooms] of roomsByHhId.entries()) {
     const hh = hhById.get(hid);
     if (!hh) continue;
     handledHhIds.add(hid);
-    await processHouseholdMembers(hh, room);
+    if (!matchesRowScope(hhRooms, hh)) continue;
+    await processHouseholdMembers(hh, hhRooms);
   }
 
-  // Include unassigned households with IDs only when exporting All Hotels
-  if (!filterHotel || filterHotel.toLowerCase() === 'all') {
+  if (rowScope === 'all') {
+    for (const room of vacantRooms) {
+      buildManifestRow([room], null, null, '', '-', '');
+    }
+  }
+
+  // Include unassigned households with IDs only when exporting All Hotels and enabled by config
+  if (
+    (!filterHotel || filterHotel.toLowerCase() === 'all') &&
+    effectiveConfig.includeUnassignedIdsInAllZip !== false &&
+    (rowScope === 'all' || rowScope === 'assigned' || rowScope === 'missing_id' || rowScope === 'early_checkin')
+  ) {
     for (const hh of households) {
       if (handledHhIds.has(String(hh._id))) continue;
-      if ((hh.members || []).some((m: any) => Boolean(m.idDocKey))) {
-        await processHouseholdMembers(hh, null);
+      if (!matchesRowScope([], hh)) continue;
+      if ((hh.members || []).some((m: any) => Boolean(m.idDocKey)) || rowScope === 'missing_id' || rowScope === 'early_checkin') {
+        await processHouseholdMembers(hh, []);
       }
     }
   }

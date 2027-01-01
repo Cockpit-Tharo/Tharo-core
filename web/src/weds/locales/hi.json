@@ -678,7 +678,7 @@
   "msg_hospitality_desk_disabled_hint": "इस प्रॉपर्टी का हॉस्पिटैलिटी डेस्क लिंक बंद है। बिना निजी फोन नंबर के लाइव रूम और चेक-इन स्थिति साझा करने के लिए चालू करें।",
   "msg_hospitality_desk_readonly_hint": "केवल देखने की अनुमति — लिंक बदलने के लिए लीड प्लानर से अनुरोध करें।",
   "msg_hospitality_desk_no_hotel": "हॉस्पिटैलिटी डेस्क लिंक चालू करने के लिए पहले कमरों की रेंज जोड़ें।",
-  "cta_manage_pin_properties": "PIN और प्रॉपर्टी प्रबंधित करें",
+  "cta_manage_pin_properties": "कॉलम, PIN व प्रॉपर्टी",
   "title_rotate_hospitality_desk_link": "हॉस्पिटैलिटी डेस्क लिंक बदलें?",
   "desc_rotate_hospitality_desk_link": "मौजूदा हॉस्पिटैलिटी डेस्क लिंक तुरंत बंद हो जाएगा और नया लिंक साझा करने तक खुला पेज काम नहीं करेगा।",
   "title_disable_hospitality_desk_link": "हॉस्पिटैलिटी डेस्क लिंक बंद करें?",
@@ -690,7 +690,7 @@
   "sub_download_rooms_sample": "जरूरी कॉलम हेडर वाली शुरुआती CSV",
   "cta_export_rooming_xlsx": "रूमिंग शीट एक्सपोर्ट (.xlsx)",
   "sub_export_rooming_xlsx": "संपूर्ण कमरा सूची व चेक-इन स्टेटस",
-  "cta_hotel_checkin_id_zip": "होटल चेक-इन व ID पैक (.zip)",
+  "cta_hotel_checkin_id_zip": "चेक-इन व ID पैक (.zip)",
   "sub_hotel_checkin_id_zip": "मैनिफेस्ट CSV, DPDP सूचना व KYC ID",
   "cta_export": "एक्सपोर्ट",
   "cta_export_pickups_tooltip": "वाहन, पिकअप व ड्राइवर शीट इम्पोर्ट या एक्सपोर्ट करें",
@@ -704,6 +704,7 @@
   "sub_driver_dispatch_sheet_csv": "वाहन, ड्राइवर, नंबर प्लेट व आवंटित परिवार",
   "msg_pickup_schedule_downloaded": "पिकअप व यात्रा शेड्यूल (.xlsx) डाउनलोड हो गया",
   "label_hospitality_desk_widget": "हॉस्पिटैलिटी डेस्क",
-  "sub_hospitality_desk_portal": "लाइव होटल चेक-इन पोर्टल",
-  "cta_open_desk": "डेस्क खोलें"
+  "sub_hospitality_desk_portal": "लाइव चेक-इन व हॉस्पिटैलिटी पोर्टल",
+  "cta_open_desk": "डेस्क खोलें",
+  "cta_enable_desk_link": "डेस्क लिंक चालू करें"
 }

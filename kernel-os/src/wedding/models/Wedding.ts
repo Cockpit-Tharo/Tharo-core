@@ -1,6 +1,7 @@
 import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 import { IThemeTokens } from './ThemePreset';
+import type { IHospitalitySheetConfig } from '../utils/hospitalityConfig';
 
 export type WeddingStatus = 'draft' | 'active' | 'live' | 'post_wedding' | 'archived';
 
@@ -349,6 +350,8 @@ export interface IHotelDeskLink {
   pinHash?: string;
   hasPin: boolean;
   enabled: boolean;
+  useWeddingDefault?: boolean;
+  customConfig?: IHospitalitySheetConfig;
   createdAt: Date;
   rotatedAt?: Date;
   revokedAt?: Date;
@@ -446,6 +449,7 @@ export interface IWedding extends Document {
   catererLinkToken?: string;
   catererLinkEnabled?: boolean;
   hotelDeskLinks?: IHotelDeskLink[];
+  hospitalityConfig?: IHospitalitySheetConfig;
   hostIntake?: {
     status: 'not_started' | 'submitted' | 'applied';
     submittedAt?: Date;
@@ -526,6 +530,7 @@ export interface IWedding extends Document {
     optedInAt: Date;
   }>;
   isDemo: boolean;
+  demoSeedVersion?: number;
   isPublished: boolean;
   status: WeddingStatus;
   activeCeremonyId?: Types.ObjectId | null;
@@ -662,6 +667,37 @@ const FunctionGroupSubSchema = new Schema<IFunctionGroupConfig>(
   { _id: false }
 );
 
+const HospitalityColumnsSchema = new Schema(
+  {
+    roomDetails: { type: Boolean, default: true },
+    guestDetails: { type: Boolean, default: true },
+    stayAndArrival: { type: Boolean, default: true },
+    welcomeHamper: { type: Boolean, default: true },
+    hamperDetails: { type: Boolean, default: true },
+    keyHandover: { type: Boolean, default: true },
+    idProofKyc: { type: Boolean, default: true },
+    accessibility: { type: Boolean, default: true },
+    dietaryAndAllergy: { type: Boolean, default: false },
+    departureFlight: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
+const HospitalitySheetConfigSchema = new Schema(
+  {
+    columns: { type: HospitalityColumnsSchema, default: () => ({}) },
+    defaultRowScope: {
+      type: String,
+      enum: ['all', 'assigned', 'early_checkin', 'hampers_pending', 'keys_pending', 'missing_id'],
+      default: 'all',
+    },
+    includeUnassignedIdsInAllZip: { type: Boolean, default: true },
+    allowDeskHamperEdit: { type: Boolean, default: true },
+    allowDeskKeyHandover: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
+
 const HotelDeskLinkSchema = new Schema<IHotelDeskLink>(
   {
     hotelName: { type: String, required: true, trim: true, maxlength: 140 },
@@ -669,6 +705,8 @@ const HotelDeskLinkSchema = new Schema<IHotelDeskLink>(
     pinHash: { type: String, trim: true },
     hasPin: { type: Boolean, default: false },
     enabled: { type: Boolean, default: true },
+    useWeddingDefault: { type: Boolean, default: true },
+    customConfig: { type: HospitalitySheetConfigSchema },
     createdAt: { type: Date, default: Date.now },
     rotatedAt: { type: Date },
     revokedAt: { type: Date },
@@ -824,6 +862,7 @@ const WeddingSchema = new Schema<IWedding>(
     catererLinkToken: { type: String, trim: true },
     catererLinkEnabled: { type: Boolean, default: false },
     hotelDeskLinks: { type: [HotelDeskLinkSchema], default: [] },
+    hospitalityConfig: { type: HospitalitySheetConfigSchema, default: () => ({}) },
     hostIntake: {
       status: {
         type: String,
@@ -929,6 +968,7 @@ const WeddingSchema = new Schema<IWedding>(
       default: [],
     },
     isDemo: { type: Boolean, default: false, index: true },
+    demoSeedVersion: { type: Number, default: 0 },
     isPublished: { type: Boolean, default: false },
     status: {
       type: String,

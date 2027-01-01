@@ -30,7 +30,9 @@ import {
   weddingPinVerifyLimiter,
   weddingSlotClaimLimiter,
 } from '../middleware/weddingRateLimits';
-import { authorizeWeddingPusherChannel } from '../adapters/events/WeddingEventBus';
+import { authorizeWeddingPusherChannel, subscribeWeddingSse } from '../adapters/events/WeddingEventBus';
+import { resolveEffectiveHospitalityConfig } from '../utils/hospitalityConfig';
+import { normalizeHamperStatus } from '../utils/weddingStatusCanonical';
 import { resolveWeddingUserFromCoreToken } from '../services/coreBridgeService';
 import getWeddingUserModel from '../models/WeddingUser';
 import getGuestSessionModel from '../models/GuestSession';
@@ -980,12 +982,20 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
       });
     }
 
+    const effectiveConfig = resolveEffectiveHospitalityConfig(ctx.wedding, ctx.link);
+    const cols = effectiveConfig.columns;
+
     const hotelRegex = new RegExp(
       `^${String(ctx.link.hotelName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
       'i'
     );
     const rooms = await getRoomModel()
-      .find({ weddingId: ctx.wedding._id, agencyId: ctx.wedding.agencyId, hotelName: hotelRegex })
+      .find({
+        weddingId: ctx.wedding._id,
+        agencyId: ctx.wedding.agencyId,
+        hotelName: hotelRegex,
+        visibility: { $ne: 'maintenance' },
+      })
       .sort({ wing: 1, floor: 1, roomNumber: 1 })
       .lean();
 
@@ -998,7 +1008,7 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
             _id: { $in: assignedIds.map((id) => new Types.ObjectId(id)) },
             weddingId: ctx.wedding._id,
           })
-          .select('householdName earlyArrivalRequested lateCheckoutRequested members._id members.fullName members.ageGroup members.age members.dateOfBirth members.gender members.idDateOfBirth members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.idNumberEncrypted members.travelLegs')
+          .select('householdName seniorAssisted earlyArrivalRequested lateCheckoutRequested members._id members.fullName members.ageGroup members.age members.dateOfBirth members.gender members.dietaryTags members.idDateOfBirth members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.idNumberEncrypted members.travelLegs')
           .lean()
       : [];
     const hhMap = new Map<string, any>();
@@ -1006,35 +1016,36 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
 
     const rows = rooms.map((r: any) => {
       const hh = r.assignedHouseholdId ? hhMap.get(String(r.assignedHouseholdId)) : null;
+      const effHamper = normalizeHamperStatus(r.hamperStatus, r.hamperPlaced);
       return {
         roomId: String(r._id),
         roomNumber: r.roomNumber,
         wing: r.wing || '',
         floor: r.floor || '',
         unitType: r.unitType || 'room',
+        roomType: r.roomType || 'standard',
+        capacity: typeof r.capacity === 'number' ? r.capacity : 2,
+        elderFriendly: Boolean(r.elderFriendly || hh?.seniorAssisted),
+        isAccessible: Boolean(r.isAccessible),
         visibility: r.visibility,
         keyHandedOver: Boolean(r.keyHandedOver),
         keyHandedOverAt: r.keyHandedOverAt || null,
         hamperPlaced: Boolean(r.hamperPlaced),
-        hamperStatus:
-          r.hamperStatus && r.hamperStatus !== 'not_needed'
-            ? r.hamperStatus
-            : r.hamperPlaced
-            ? 'placed_in_room'
-            : 'not_needed',
-        hamperTier: r.hamperTier || '',
-        hamperNotes: r.hamperNotes || '',
+        hamperStatus: effHamper,
+        hamperTier: cols.hamperDetails ? (r.hamperTier || '') : '',
+        hamperNotes: cols.hamperDetails ? (r.hamperNotes || '') : '',
         hamperUpdatedAt: r.hamperUpdatedAt || null,
         earlyArrivalReserved: Boolean(r.earlyArrivalReserved || hh?.earlyArrivalRequested),
         lateCheckoutReserved: Boolean(r.lateCheckoutReserved || hh?.lateCheckoutRequested),
-        checkInDate: r.checkInDate || ctx.wedding.startDate,
-        checkOutDate: r.checkOutDate || ctx.wedding.endDate,
+        checkInDate: cols.stayAndArrival ? (r.checkInDate || ctx.wedding.startDate) : null,
+        checkOutDate: cols.stayAndArrival ? (r.checkOutDate || ctx.wedding.endDate) : null,
         householdName: hh?.householdName || null,
         guests: hh
           ? (hh.members || []).map((m: any) => {
               const arrLeg = (m.travelLegs || []).find((l: any) => l.direction === 'arrival') || m.travelLegs?.[0];
+              const depLeg = (m.travelLegs || []).find((l: any) => l.direction === 'departure');
               let idNumberOut: string | null = null;
-              if (ctx.wedding.maskSensitiveIds === false && m.idNumberEncrypted) {
+              if (cols.idProofKyc && ctx.wedding.maskSensitiveIds === false && m.idNumberEncrypted) {
                 try {
                   idNumberOut = decryptSecret(m.idNumberEncrypted) || null;
                 } catch {
@@ -1048,12 +1059,15 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
                 age: typeof m.age === 'number' ? m.age : null,
                 dateOfBirth: m.dateOfBirth || m.idDateOfBirth || null,
                 gender: m.gender || null,
-                carrierCode: arrLeg?.carrierCode || '',
-                arrivalTime: arrLeg?.arrivalTime || null,
-                hasIdDoc: Boolean(m.idDocKey),
-                idDocumentType: m.idDocumentType || null,
-                idMaskedOnServer: Boolean(m.idMaskedOnServer),
-                idMaskedLast4: m.idMaskedLast4 || null,
+                carrierCode: cols.stayAndArrival ? (arrLeg?.carrierCode || '') : '',
+                arrivalTime: cols.stayAndArrival ? (arrLeg?.arrivalTime || null) : null,
+                departureCarrier: cols.departureFlight ? (depLeg?.carrierCode || '') : '',
+                departureTime: cols.departureFlight ? (depLeg?.departureTime || depLeg?.arrivalTime || null) : null,
+                dietaryTags: cols.dietaryAndAllergy ? (m.dietaryTags || []) : [],
+                hasIdDoc: cols.idProofKyc ? Boolean(m.idDocKey) : false,
+                idDocumentType: cols.idProofKyc ? (m.idDocumentType || null) : null,
+                idMaskedOnServer: cols.idProofKyc ? Boolean(m.idMaskedOnServer) : false,
+                idMaskedLast4: cols.idProofKyc ? (m.idMaskedLast4 || null) : null,
                 idNumber: idNumberOut,
               };
             })
@@ -1062,7 +1076,9 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
     });
 
     const totalGuests = rows.reduce((sum, r) => sum + r.guests.length, 0);
-    const verifiedIds = rows.reduce((sum, r) => sum + r.guests.filter((g: any) => g.hasIdDoc).length, 0);
+    const verifiedIds = cols.idProofKyc
+      ? rows.reduce((sum, r) => sum + r.guests.filter((g: any) => g.hasIdDoc).length, 0)
+      : 0;
     const earlyCheckIns = rows.filter((r) => r.earlyArrivalReserved).length;
 
     return res.json({
@@ -1072,6 +1088,7 @@ weddingRouter.get('/:slug/hotel-desk', weddingPinVerifyLimiter, async (req: Requ
       hotelName: ctx.link.hotelName,
       venueTimezone: ctx.wedding.venueTimezone || 'Asia/Kolkata',
       generatedAt: new Date().toISOString(),
+      config: effectiveConfig,
       stats: {
         assignedRooms: rows.filter((r) => Boolean(r.householdName)).length,
         totalRooms: rows.length,
@@ -1092,6 +1109,13 @@ weddingRouter.patch('/:slug/hotel-desk/rooms/:roomId/hamper', weddingPinVerifyLi
     if (!ctx) return;
     if (ctx.pinRequired) {
       return res.status(403).json({ error: 'PIN required to update hamper status.', code: 'PIN_REQUIRED' });
+    }
+    const effectiveConfig = resolveEffectiveHospitalityConfig(ctx.wedding, ctx.link);
+    if (!effectiveConfig.allowDeskHamperEdit) {
+      return res.status(403).json({
+        error: 'Hamper updates are disabled on this hospitality desk link.',
+        code: 'HAMPER_EDIT_DISABLED',
+      });
     }
     const roomId = String(req.params.roomId || '');
     if (!Types.ObjectId.isValid(roomId)) {
@@ -1117,6 +1141,7 @@ weddingRouter.patch('/:slug/hotel-desk/rooms/:roomId/hamper', weddingPinVerifyLi
           hamperUpdatedBy: `hotel_desk:${ctx.link.hotelName}`,
           hamperUpdatedAt: new Date(),
         },
+        $inc: { version: 1 },
       },
       { new: true }
     ).lean();
@@ -1149,12 +1174,101 @@ weddingRouter.patch('/:slug/hotel-desk/rooms/:roomId/hamper', weddingPinVerifyLi
   }
 });
 
-weddingRouter.get('/:slug/hotel-desk/id-preview/:memberId', async (req: Request, res: Response) => {
+weddingRouter.patch('/:slug/hotel-desk/rooms/:roomId/key-handover', weddingPinVerifyLimiter, async (req: Request, res: Response) => {
+  try {
+    const ctx = await resolveScopedHotelDeskAccess(req, res);
+    if (!ctx) return;
+    if (ctx.pinRequired) {
+      return res.status(403).json({ error: 'PIN required to update key handover.', code: 'PIN_REQUIRED' });
+    }
+    const effectiveConfig = resolveEffectiveHospitalityConfig(ctx.wedding, ctx.link);
+    if (!effectiveConfig.allowDeskKeyHandover) {
+      return res.status(403).json({
+        error: 'Key handover toggles are disabled on this hospitality desk link.',
+        code: 'KEY_HANDOVER_DISABLED',
+      });
+    }
+    const roomId = String(req.params.roomId || '');
+    if (!Types.ObjectId.isValid(roomId)) {
+      return res.status(400).json({ error: 'Invalid roomId.' });
+    }
+    const nextHandedOver = Boolean(req.body?.keyHandedOver);
+    const hotelRegex = new RegExp(
+      `^${String(ctx.link.hotelName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+      'i'
+    );
+    const existingRoom = await getRoomModel().findOne({
+      _id: roomId,
+      weddingId: ctx.wedding._id,
+      agencyId: ctx.wedding.agencyId,
+      hotelName: hotelRegex,
+      visibility: { $ne: 'maintenance' },
+    }).lean();
+    if (!existingRoom) {
+      return res.status(404).json({ error: 'Room not found for this hospitality desk link.' });
+    }
+    const nextVisibility = nextHandedOver
+      ? 'checked_in'
+      : existingRoom.assignedHouseholdId
+      ? existingRoom.visibility === 'draft_assigned'
+        ? 'draft_assigned'
+        : 'published'
+      : 'available';
+    const now = new Date();
+    const updated = await getRoomModel().findOneAndUpdate(
+      { _id: roomId, weddingId: ctx.wedding._id, agencyId: ctx.wedding.agencyId, hotelName: hotelRegex },
+      {
+        $set: {
+          keyHandedOver: nextHandedOver,
+          keyHandedOverAt: nextHandedOver ? now : null,
+          visibility: nextVisibility,
+        },
+        $inc: { version: 1 },
+      },
+      { new: true }
+    ).lean();
+    if (!updated) {
+      return res.status(404).json({ error: 'Room not found for this hospitality desk link.' });
+    }
+
+    await emitWeddingDomainEvent({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      eventName: 'room.key_handover_updated',
+      audience: 'all',
+      data: {
+        roomId: String(updated._id),
+        roomNumber: updated.roomNumber,
+        keyHandedOver: Boolean(updated.keyHandedOver),
+        visibility: updated.visibility,
+      },
+    }).catch(() => {});
+
+    return res.json({
+      ok: true,
+      roomId: String(updated._id),
+      keyHandedOver: Boolean(updated.keyHandedOver),
+      keyHandedOverAt: updated.keyHandedOverAt || null,
+      visibility: updated.visibility,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+weddingRouter.get('/:slug/hotel-desk/id-preview/:memberId', weddingPinVerifyLimiter, async (req: Request, res: Response) => {
   try {
     const ctx = await resolveScopedHotelDeskAccess(req, res);
     if (!ctx) return;
     if (ctx.pinRequired) {
       return res.status(403).json({ error: 'PIN required to preview Guest ID Proof.', code: 'PIN_REQUIRED' });
+    }
+    const effectiveConfig = resolveEffectiveHospitalityConfig(ctx.wedding, ctx.link);
+    if (!effectiveConfig.columns.idProofKyc) {
+      return res.status(403).json({
+        error: 'ID proof access is disabled on this hospitality desk link.',
+        code: 'ID_PREVIEW_DISABLED',
+      });
     }
     if (!Types.ObjectId.isValid(String(req.params.memberId))) {
       return res.status(400).json({ error: 'Invalid member ID.' });
@@ -1169,6 +1283,7 @@ weddingRouter.get('/:slug/hotel-desk/id-preview/:memberId', async (req: Request,
         weddingId: ctx.wedding._id,
         agencyId: ctx.wedding.agencyId,
         hotelName: hotelRegex,
+        visibility: { $ne: 'maintenance' },
         assignedHouseholdId: { $ne: null },
       })
       .select('assignedHouseholdId roomNumber')
@@ -1212,6 +1327,54 @@ weddingRouter.get('/:slug/hotel-desk/id-preview/:memberId', async (req: Request,
     return res.send(watermarked.buffer);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+weddingRouter.get('/:slug/hotel-desk/stream', weddingPinVerifyLimiter, async (req: Request, res: Response) => {
+  try {
+    const ctx = await resolveScopedHotelDeskAccess(req, res);
+    if (!ctx) return;
+    if (ctx.pinRequired) {
+      return res.status(403).json({ error: 'PIN required for live Hospitality Desk stream.', code: 'PIN_REQUIRED' });
+    }
+    const ALLOWED_SYNC_EVENTS = new Set([
+      'room.updated',
+      'room.created',
+      'room.deleted',
+      'room.hamper_updated',
+      'room.key_handover_updated',
+      'rsvp.updated',
+      'household.updated',
+      'wedding.updated',
+      'hospitality_config.updated',
+      'hotel_desk_link.updated',
+    ]);
+    const channelKey = `wed:${String(ctx.wedding._id)}:planner`;
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    res.write(
+      `event: connected\ndata: ${JSON.stringify({ role: 'hospitality_desk', hotelName: ctx.link.hotelName })}\n\n`
+    );
+
+    const unsub = subscribeWeddingSse(channelKey, (payload: any) => {
+      const evName = String(payload?.eventName || '');
+      if (!ALLOWED_SYNC_EVENTS.has(evName)) return;
+      res.write(
+        `event: desk_sync\ndata: ${JSON.stringify({ reason: evName, timestamp: payload?.timestamp || new Date().toISOString() })}\n\n`
+      );
+    });
+    const hb = setInterval(() => res.write(`: heartbeat ${Date.now()}\n\n`), 25000);
+    req.on('close', () => {
+      clearInterval(hb);
+      unsub();
+    });
+  } catch (err: any) {
+    if (!res.headersSent) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
   }
 });
 

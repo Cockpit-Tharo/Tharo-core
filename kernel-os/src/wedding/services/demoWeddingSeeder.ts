@@ -557,6 +557,8 @@ function istTimestamp(baseUtcDayStartMs: number, dayOffset: number, hourIst: num
   );
 }
 
+export const WEDDING_DEMO_SEED_VERSION = 2;
+
 const inFlightDemoWeddingSeeds = new Map<string, Promise<IWedding>>();
 
 /**
@@ -599,7 +601,9 @@ async function ensureDemoWeddingForAgencyInner(agencyId: string): Promise<IWeddi
     const hasInvalidSlug = !/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$/.test(
       String(existing.subdomainSlug || '')
     );
+    const staleDemoVersion = Number((existing as any).demoSeedVersion || 0) < WEDDING_DEMO_SEED_VERSION;
     const isStaleDemo =
+      staleDemoVersion ||
       hasInvalidSlug ||
       Boolean(legacyDemoMedia) ||
       groupCount === 0 ||
@@ -961,6 +965,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     leadPartnerName: 'Riya Kapoor',
     leadPartnerPhoneE164: '+919820111222',
     isDemo: true,
+    demoSeedVersion: WEDDING_DEMO_SEED_VERSION,
     isPublished: true,
     status: 'active',
     lifecycleStatus: 'active',

@@ -30,6 +30,14 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiDownload, weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
+import {
+  DEFAULT_HOSPITALITY_CONFIG,
+  HOSPITALITY_COLUMN_DESCRIPTIONS,
+  HOSPITALITY_ROW_SCOPE_OPTIONS,
+  HospitalityRowScope,
+  HospitalitySheetConfig,
+  mergeHospitalityConfig,
+} from '@/weds/lib/hospitalityConfig';
 import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
@@ -219,14 +227,31 @@ export function WeddingRoomsView({
   const [sheetsMenuAnchorEl, setSheetsMenuAnchorEl] = useState<HTMLButtonElement | null>(null);
   const [downloadingRooming, setDownloadingRooming] = useState(false);
 
-  // Phase 8B: Hotel-Ready ID ZIP & Read-Only Hospitality Desk Links state
+  // Check-In & ID Pack ZIP & Hospitality Desk Links state
   const [zipHotelFilter, setZipHotelFilter] = useState<string>('all');
   const [zipTowerFilter, setZipTowerFilter] = useState<string>('');
+  const [zipRowScope, setZipRowScope] = useState<HospitalityRowScope>('assigned');
+  const [zipShowColumnsOverride, setZipShowColumnsOverride] = useState(false);
+  const [zipConfigOverride, setZipConfigOverride] = useState<HospitalitySheetConfig>(DEFAULT_HOSPITALITY_CONFIG);
   const [zipDownloading, setZipDownloading] = useState(false);
   const [deskLinks, setDeskLinks] = useState<
-    Array<{ _id: string; hotelName: string; token?: string; hasPin: boolean; enabled: boolean }>
+    Array<{
+      _id: string;
+      hotelName: string;
+      token?: string;
+      hasPin: boolean;
+      enabled: boolean;
+      useWeddingDefault?: boolean;
+      customConfig?: HospitalitySheetConfig;
+    }>
   >([]);
   const [deskHotelNames, setDeskHotelNames] = useState<string[]>([]);
+  const [deskWingsByHotel, setDeskWingsByHotel] = useState<Record<string, string[]>>({});
+  const [weddingHospitalityConfig, setWeddingHospitalityConfig] =
+    useState<HospitalitySheetConfig>(DEFAULT_HOSPITALITY_CONFIG);
+  const [deskConfigMode, setDeskConfigMode] = useState<'default' | 'custom'>('default');
+  const [deskDraftConfig, setDeskDraftConfig] = useState<HospitalitySheetConfig>(DEFAULT_HOSPITALITY_CONFIG);
+  const [deskConfigSaving, setDeskConfigSaving] = useState(false);
   const [deskTargetHotel, setDeskTargetHotel] = useState<string>('');
   const [deskPinInput, setDeskPinInput] = useState<string>('');
   const [deskCopiedId, setDeskCopiedId] = useState<string | null>(null);
@@ -254,6 +279,19 @@ export function WeddingRoomsView({
     setDeskMenuAnchorEl(null);
     setDeskConfirmTarget(null);
     setDeskSelectedHotel('');
+    setDeskTargetHotel('');
+    setDeskPinInput('');
+    setDeskLinks([]);
+    setDeskHotelNames([]);
+    setDeskWingsByHotel({});
+    setWeddingHospitalityConfig(DEFAULT_HOSPITALITY_CONFIG);
+    setDeskDraftConfig(DEFAULT_HOSPITALITY_CONFIG);
+    setDeskConfigMode('default');
+    setZipHotelFilter('all');
+    setZipTowerFilter('');
+    setZipRowScope('assigned');
+    setZipShowColumnsOverride(false);
+    setZipConfigOverride(DEFAULT_HOSPITALITY_CONFIG);
   }, [wedding?._id]);
 
   useEffect(() => {
@@ -543,10 +581,18 @@ export function WeddingRoomsView({
   const loadHotelDeskLinks = async () => {
     if (!wedding?._id) return;
     try {
-      const res = await weddingApiFetch<{ hotelNames: string[]; links: any[] }>(
+      const res = await weddingApiFetch<{
+        hotelNames: string[];
+        wingsByHotel?: Record<string, string[]>;
+        hospitalityConfig?: HospitalitySheetConfig;
+        links: any[];
+      }>(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links`
       );
+      const nextDefaultCfg = mergeHospitalityConfig(DEFAULT_HOSPITALITY_CONFIG, res.hospitalityConfig);
       setDeskHotelNames(res.hotelNames || []);
+      setDeskWingsByHotel(res.wingsByHotel || {});
+      setWeddingHospitalityConfig(nextDefaultCfg);
       setDeskLinks(res.links || []);
       if (!deskTargetHotel && (res.hotelNames?.[0] || hotels[0])) {
         setDeskTargetHotel(res.hotelNames?.[0] || hotels[0] || '');
@@ -561,6 +607,52 @@ export function WeddingRoomsView({
       void loadHotelDeskLinks();
     }
   }, [wedding?._id]);
+
+  // Keep draft Hospitality Desk columns/scope aligned when switching target property or config mode
+  useEffect(() => {
+    const targetLink = deskLinks.find(
+      (l) => String(l.hotelName || '').toLowerCase() === String(deskTargetHotel || '').toLowerCase()
+    );
+    if (targetLink && targetLink.useWeddingDefault === false && targetLink.customConfig) {
+      setDeskConfigMode('custom');
+      setDeskDraftConfig(mergeHospitalityConfig(weddingHospitalityConfig, targetLink.customConfig));
+    } else {
+      setDeskConfigMode('default');
+      setDeskDraftConfig(weddingHospitalityConfig);
+    }
+  }, [deskTargetHotel, deskLinks, weddingHospitalityConfig]);
+
+  // Sync ZIP preview columns with the selected hotel's active desk profile when hotel filter changes
+  useEffect(() => {
+    if (zipHotelFilter === 'all') {
+      setZipConfigOverride(weddingHospitalityConfig);
+    } else {
+      const matched = deskLinks.find(
+        (l) => String(l.hotelName || '').toLowerCase() === zipHotelFilter.toLowerCase()
+      );
+      setZipConfigOverride(
+        matched && matched.useWeddingDefault === false && matched.customConfig
+          ? mergeHospitalityConfig(weddingHospitalityConfig, matched.customConfig)
+          : weddingHospitalityConfig
+      );
+    }
+  }, [zipHotelFilter, deskLinks, weddingHospitalityConfig]);
+
+  const availableZipTowers = useMemo(() => {
+    if (zipHotelFilter !== 'all') {
+      const fromLinks = deskWingsByHotel[zipHotelFilter] || [];
+      const fromRooms = rooms
+        .filter((r) => String(r.hotelName || '').toLowerCase() === zipHotelFilter.toLowerCase())
+        .map((r) => String(r.wing || '').trim())
+        .filter(Boolean);
+      return Array.from(new Set([...fromLinks, ...fromRooms])).sort((a, b) => a.localeCompare(b));
+    }
+    const allWings = [
+      ...Object.values(deskWingsByHotel).flat(),
+      ...rooms.map((r) => String(r.wing || '').trim()).filter(Boolean),
+    ];
+    return Array.from(new Set(allWings)).sort((a, b) => a.localeCompare(b));
+  }, [zipHotelFilter, deskWingsByHotel, rooms]);
 
   const markDeskPopoverCopied = () => {
     setDeskPopoverCopied(true);
@@ -651,7 +743,10 @@ export function WeddingRoomsView({
   const handleDownloadHotelIdZip = async () => {
     setZipDownloading(true);
     try {
-      const bodyPayload: Record<string, string> = {};
+      const bodyPayload: Record<string, any> = {
+        rowScope: zipRowScope,
+        configOverride: zipConfigOverride,
+      };
       if (zipHotelFilter !== 'all') bodyPayload.hotelName = zipHotelFilter;
       if (zipTowerFilter.trim()) bodyPayload.tower = zipTowerFilter.trim();
       const res = await fetch(
@@ -665,23 +760,81 @@ export function WeddingRoomsView({
       );
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        throw new Error(j?.error || 'Could not generate Hotel Check-In & ID Pack ZIP.');
+        throw new Error(j?.error || 'Could not generate Check-In & ID Pack ZIP.');
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       const suffix = zipHotelFilter !== 'all' ? `-${zipHotelFilter.replace(/[^a-zA-Z0-9]+/g, '_')}` : '';
-      a.download = `${wedding?.subdomainSlug || 'wedding'}-hotel-id-pack${suffix}.zip`;
+      a.download = `${wedding?.subdomainSlug || 'wedding'}-checkin-id-pack${suffix}.zip`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setNotice('Downloaded Hotel Check-In & ID Pack ZIP with check-in manifest & DPDP notice.');
+      setNotice('Downloaded Check-In & ID Pack (.zip) with custom manifest CSV & DPDP notice.');
     } catch (err: any) {
-      setNotice(err?.message || 'Could not download Hotel Check-In & ID Pack ZIP.');
+      setNotice(err?.message || 'Could not download Check-In & ID Pack (.zip).');
     } finally {
       setZipDownloading(false);
+    }
+  };
+
+  const handleSaveHospitalityColumns = async () => {
+    if (!wedding?._id) return;
+    setDeskConfigSaving(true);
+    try {
+      if (deskConfigMode === 'default') {
+        const saved = await weddingApiFetch<{ hospitalityConfig: HospitalitySheetConfig }>(
+          `/planner/weddings/${encodeURIComponent(wedding._id)}/hospitality-config`,
+          { method: 'PATCH', body: JSON.stringify({ hospitalityConfig: deskDraftConfig }) }
+        );
+        if (saved?.hospitalityConfig) {
+          setWeddingHospitalityConfig(saved.hospitalityConfig);
+        }
+        // If this property had custom overrides before, switch it back to wedding default
+        const existingTargetLink = deskLinks.find(
+          (l) => String(l.hotelName || '').toLowerCase() === String(deskTargetHotel || '').toLowerCase()
+        );
+        if (existingTargetLink && existingTargetLink.useWeddingDefault === false && deskTargetHotel) {
+          await weddingApiFetch(
+            `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                hotelName: deskTargetHotel,
+                enabled: existingTargetLink.enabled,
+                useWeddingDefault: true,
+              }),
+            }
+          );
+        }
+        setNotice('Saved default Hospitality Desk & Check-In Pack columns for this wedding.');
+      } else {
+        const target = (deskTargetHotel || resolvedDeskHotel || hotels[0] || '').trim();
+        if (!target) return;
+        const existingTargetLink = deskLinks.find(
+          (l) => String(l.hotelName || '').toLowerCase() === target.toLowerCase()
+        );
+        await weddingApiFetch(
+          `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              hotelName: target,
+              enabled: existingTargetLink ? existingTargetLink.enabled : true,
+              useWeddingDefault: false,
+              customConfig: deskDraftConfig,
+            }),
+          }
+        );
+        setNotice(`Saved custom Hospitality columns & permissions for ${target}.`);
+      }
+      await loadHotelDeskLinks();
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not save hospitality configuration.');
+    } finally {
+      setDeskConfigSaving(false);
     }
   };
 
@@ -1500,10 +1653,9 @@ export function WeddingRoomsView({
             }}
             data-testid="rooms-hospitality-desk-open-btn"
             data-tahoe-tooltip={t('msg_hospitality_desk_disabled_hint')}
-            className="flex-1 min-w-0 px-2 rounded-l-lg inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+            className="flex-1 min-w-0 px-2 rounded-l-lg inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
           >
-            <span className="truncate">{t('cta_open_desk')}</span>
-            <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
+            <span className="truncate">{t('cta_enable_desk_link')}</span>
           </button>
         )}
         <div
@@ -1573,11 +1725,10 @@ export function WeddingRoomsView({
           }}
           data-testid="rooms-hospitality-desk-open-btn"
           data-tahoe-tooltip={t('msg_hospitality_desk_disabled_hint')}
-          className="tahoe-touch-target relative focus:z-10 h-9 px-3 rounded-l-xl inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 dark:text-zinc-500 hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] transition-colors whitespace-nowrap min-w-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+          className="tahoe-touch-target relative focus:z-10 h-9 px-3 rounded-l-xl inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] transition-colors whitespace-nowrap min-w-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
         >
-          <Building2 className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
-          <span className="truncate">{t('cta_open_hospitality_desk')}</span>
-          <ExternalLink className="w-3 h-3 opacity-50 shrink-0" />
+          <Building2 className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
+          <span className="truncate">{t('cta_enable_desk_link')}</span>
         </button>
       )}
       <div
@@ -2638,10 +2789,10 @@ export function WeddingRoomsView({
               <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    Hotel Check-In &amp; ID Pack (ZIP)
+                    {t('cta_hotel_checkin_id_zip')}
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Watermarked Guest ID PDFs + check-in manifest CSV + DPDP notice (zero phone numbers)
+                    Manifest CSV + watermarked Guest ID PDFs + DPDP notice (zero phone numbers)
                   </p>
                 </div>
                 <button
@@ -2656,9 +2807,12 @@ export function WeddingRoomsView({
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Hotel / Property Filter</span>
                   <SalonSelect
-                    aria-label="Select hotel for ID pack"
+                    aria-label="Select hotel for check-in pack"
                     value={zipHotelFilter}
-                    onChange={(e) => setZipHotelFilter(e.target.value)}
+                    onChange={(e) => {
+                      setZipHotelFilter(e.target.value);
+                      setZipTowerFilter('');
+                    }}
                     className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                   >
                     <option value="all">All Properties ({hotels.length})</option>
@@ -2669,20 +2823,124 @@ export function WeddingRoomsView({
                     ))}
                   </SalonSelect>
                 </label>
+
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Tower / Wing (Optional)</span>
-                  <input
-                    type="text"
+                  <SalonSelect
+                    aria-label="Select tower or wing"
                     value={zipTowerFilter}
                     onChange={(e) => setZipTowerFilter(e.target.value)}
-                    placeholder="e.g. Royal Wing"
-                    className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
-                  />
+                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                  >
+                    <option value="">All Towers / Wings ({availableZipTowers.length})</option>
+                    {availableZipTowers.map((w) => (
+                      <option key={w} value={w}>
+                        {w}
+                      </option>
+                    ))}
+                  </SalonSelect>
                 </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Rows to Include</span>
+                  <SalonSelect
+                    aria-label="Select row scope for check-in pack"
+                    value={zipRowScope}
+                    onChange={(e) => setZipRowScope(e.target.value as HospitalityRowScope)}
+                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                  >
+                    {HOSPITALITY_ROW_SCOPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                  <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                    {zipHotelFilter === 'all' && (zipRowScope === 'assigned' || zipRowScope === 'all')
+                      ? 'Includes assigned rooms (grouped cleanly once per family) + unassigned guests with IDs if enabled.'
+                      : 'Exports strictly active rooms (excludes maintenance rooms), deduplicated per multi-room family.'}
+                  </p>
+                </label>
+
+                <div className="rounded-xl bg-slate-100/90 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setZipShowColumnsOverride((prev) => !prev)}
+                    className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                  >
+                    <div>
+                      <p className="text-[11.5px] font-semibold text-slate-900 dark:text-white">
+                        Customize Export Columns
+                      </p>
+                      <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                        {Object.values(zipConfigOverride.columns).filter(Boolean).length} of{' '}
+                        {HOSPITALITY_COLUMN_DESCRIPTIONS.length} sections active
+                      </p>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-500 transition-transform ${
+                        zipShowColumnsOverride ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {zipShowColumnsOverride && (
+                    <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-1.5">
+                      {HOSPITALITY_COLUMN_DESCRIPTIONS.map((col) => (
+                        <label
+                          key={col.key}
+                          className="flex items-start justify-between gap-2 py-1 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-100 block">
+                              {col.label}
+                            </span>
+                            <span className="text-[10px] text-slate-500 dark:text-zinc-400 block">
+                              {col.hint}
+                            </span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={zipConfigOverride.columns[col.key]}
+                            onChange={(e) =>
+                              setZipConfigOverride((prev) => ({
+                                ...prev,
+                                columns: { ...prev.columns, [col.key]: e.target.checked },
+                              }))
+                            }
+                            className="mt-0.5 rounded border-slate-300 dark:border-white/20 text-teal-700 focus:ring-teal-600"
+                          />
+                        </label>
+                      ))}
+                      {zipHotelFilter === 'all' && (
+                        <label className="flex items-start justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-white/10 cursor-pointer">
+                          <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-200">
+                            Include unassigned guests with uploaded IDs
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={zipConfigOverride.includeUnassignedIdsInAllZip}
+                            onChange={(e) =>
+                              setZipConfigOverride((prev) => ({
+                                ...prev,
+                                includeUnassignedIdsInAllZip: e.target.checked,
+                              }))
+                            }
+                            className="mt-0.5 rounded border-slate-300 dark:border-white/20 text-teal-700 focus:ring-teal-600"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div className="rounded-xl bg-slate-100/90 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3 text-[11px] text-slate-600 dark:text-zinc-300 space-y-1">
                   <p className="font-semibold text-slate-900 dark:text-white">Included in ZIP</p>
-                  <p>• Watermarked files named <span className="font-mono">Room-101_Family_Guest_IDType.pdf</span></p>
-                  <p>• <span className="font-mono">Hotel_CheckIn_Manifest.csv</span> with flights, check-in/out &amp; ID status</p>
+                  {zipConfigOverride.columns.idProofKyc ? (
+                    <p>• Watermarked ID PDFs named <span className="font-mono">Room-101_Family_Guest_IDType.pdf</span> (1 per guest)</p>
+                  ) : (
+                    <p>• Manifest CSV only (ID Proof PDFs excluded per your column settings)</p>
+                  )}
+                  <p>• <span className="font-mono">Hotel_CheckIn_Manifest.csv</span> aligned with selected columns</p>
                   <p>• <span className="font-mono">README-DPDP-NOTICE.txt</span> compliance log</p>
                   <p>
                     •{' '}
@@ -2698,7 +2956,7 @@ export function WeddingRoomsView({
                   className="w-full min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{zipDownloading ? 'Building ZIP...' : 'Download Hotel Check-In & ID ZIP'}</span>
+                  <span>{zipDownloading ? 'Building ZIP...' : 'Download Check-In & ID Pack (.zip)'}</span>
                 </button>
               </div>
             </div>
@@ -2709,10 +2967,10 @@ export function WeddingRoomsView({
               <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    Hospitality Desk Links &amp; PINs
+                    Hospitality Desk — Columns, PIN &amp; Links
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Read-only, per-hotel check-in sheets with optional 4-digit PIN &amp; zero phone numbers
+                    For your hospitality team &amp; hotel desks · Live SSE sync · Zero guest phone numbers
                   </p>
                 </div>
                 <button
@@ -2761,7 +3019,157 @@ export function WeddingRoomsView({
                     className="w-full min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Link2 className="w-3.5 h-3.5" />
-                    <span>Create / Update Desk Link</span>
+                    <span>Create / Update Desk Link &amp; PIN</span>
+                  </button>
+                </div>
+
+                {/* Configurable Columns, Row Scope & Desk Permissions */}
+                <div className="rounded-xl bg-white/95 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-slate-900 dark:text-white text-xs">
+                      Visible Columns &amp; Permissions
+                    </p>
+                    <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#17181b] p-0.5 border border-slate-200/80 dark:border-white/10 text-[10.5px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeskConfigMode('default');
+                          setDeskDraftConfig(weddingHospitalityConfig);
+                        }}
+                        className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                          deskConfigMode === 'default'
+                            ? 'bg-white dark:bg-[#24262e] text-slate-950 dark:text-white shadow-2xs'
+                            : 'text-slate-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        Wedding Default
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!deskTargetHotel}
+                        onClick={() => {
+                          setDeskConfigMode('custom');
+                        }}
+                        className={`px-2 py-1 rounded-md font-semibold cursor-pointer disabled:opacity-40 ${
+                          deskConfigMode === 'custom'
+                            ? 'bg-white dark:bg-[#24262e] text-slate-950 dark:text-white shadow-2xs'
+                            : 'text-slate-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        Custom ({deskTargetHotel || 'Property'})
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                    {deskConfigMode === 'default'
+                      ? 'Applies cleanly to all Hospitality Desk links & Check-In Pack (.zip) exports unless overridden per hotel.'
+                      : `Overrides only ${deskTargetHotel || 'this hotel'} for both its live Hospitality Desk and Check-In Pack (.zip).`}
+                  </p>
+
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Default Desk Rows Shown
+                    </span>
+                    <SalonSelect
+                      aria-label="Default row scope"
+                      value={deskDraftConfig.defaultRowScope}
+                      onChange={(e) =>
+                        setDeskDraftConfig((prev) => ({
+                          ...prev,
+                          defaultRowScope: e.target.value as HospitalityRowScope,
+                        }))
+                      }
+                      className="w-full h-8 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                    >
+                      {HOSPITALITY_ROW_SCOPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </label>
+
+                  <div className="space-y-1.5 pt-1 border-t border-slate-200/70 dark:border-white/10">
+                    {HOSPITALITY_COLUMN_DESCRIPTIONS.map((col) => (
+                      <label
+                        key={col.key}
+                        className="flex items-start justify-between gap-2 py-1 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-100 block">
+                            {col.label}
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-zinc-400 block">
+                            {col.hint}
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={deskDraftConfig.columns[col.key]}
+                          onChange={(e) =>
+                            setDeskDraftConfig((prev) => ({
+                              ...prev,
+                              columns: { ...prev.columns, [col.key]: e.target.checked },
+                            }))
+                          }
+                          className="mt-0.5 rounded border-slate-300 dark:border-white/20 text-teal-700 focus:ring-teal-600"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1.5 pt-1.5 border-t border-slate-200/70 dark:border-white/10">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+                      Live Desk Staff Permissions
+                    </span>
+                    <label className="flex items-center justify-between gap-2 py-1 cursor-pointer">
+                      <span className="text-[11px] text-slate-800 dark:text-zinc-100">
+                        Allow updating Welcome Hamper status
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={deskDraftConfig.allowDeskHamperEdit}
+                        onChange={(e) =>
+                          setDeskDraftConfig((prev) => ({
+                            ...prev,
+                            allowDeskHamperEdit: e.target.checked,
+                          }))
+                        }
+                        className="rounded border-slate-300 dark:border-white/20 text-teal-700 focus:ring-teal-600"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 py-1 cursor-pointer">
+                      <span className="text-[11px] text-slate-800 dark:text-zinc-100">
+                        Allow marking Key Handed Over / Checked-In
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={deskDraftConfig.allowDeskKeyHandover}
+                        onChange={(e) =>
+                          setDeskDraftConfig((prev) => ({
+                            ...prev,
+                            allowDeskKeyHandover: e.target.checked,
+                          }))
+                        }
+                        className="rounded border-slate-300 dark:border-white/20 text-teal-700 focus:ring-teal-600"
+                      />
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={deskConfigSaving}
+                    onClick={() => void handleSaveHospitalityColumns()}
+                    className="w-full min-h-[40px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>
+                      {deskConfigSaving
+                        ? 'Saving...'
+                        : deskConfigMode === 'default'
+                        ? 'Save Wedding Default Columns'
+                        : `Save Custom Config for ${deskTargetHotel}`}
+                    </span>
                   </button>
                 </div>
 
@@ -2792,6 +3200,11 @@ export function WeddingRoomsView({
                               {link.hasPin && (
                                 <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold inline-flex items-center gap-0.5">
                                   <Lock className="w-2.5 h-2.5" /> PIN Protected
+                                </span>
+                              )}
+                              {link.useWeddingDefault === false && (
+                                <span className="px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300 font-semibold">
+                                  Custom Columns
                                 </span>
                               )}
                             </div>

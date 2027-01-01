@@ -46,6 +46,7 @@ import {
   resolvePortalCeremonyStateForHousehold,
 } from '../services/ceremonyStateService';
 import {
+  emitHouseholdRsvpUpdatedEvent,
   resolveCountryIso2,
   submitGuestRsvp,
   syncHouseholdRecipientsToContacts,
@@ -1007,6 +1008,7 @@ router.post(
           : 'attending',
         expectedVersion: req.body.expectedVersion,
         requirePendingStatus: !isVerified,
+        deferRsvpUpdatedEvent: cleanPendingTickets.length > 0,
         submittedByMemberId: cleanSubmittedByMemberId,
         declineBlessingNote: req.body.declineBlessingNote,
         songRequest: req.body.songRequest,
@@ -1041,10 +1043,13 @@ router.post(
           uploadedByRole: 'guest' as const,
           sourceChannel: 'portal' as const,
         }));
-        await getHouseholdModel().findByIdAndUpdate(updated._id, {
-          $push: { ticketAttachments: { $each: ticketDocs } },
-        });
+        const withTickets = await getHouseholdModel().findByIdAndUpdate(
+          updated._id,
+          { $push: { ticketAttachments: { $each: ticketDocs } } },
+          { new: true }
+        );
         await markPendingUploadsAttached(cleanPendingTickets.map((t) => t.storageKey)).catch(() => null);
+        await emitHouseholdRsvpUpdatedEvent(withTickets || updated, 0, 'portal');
       }
 
       if (isVerified) {

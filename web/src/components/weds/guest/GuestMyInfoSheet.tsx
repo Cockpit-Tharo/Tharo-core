@@ -347,6 +347,9 @@ export function GuestMyInfoSheet({
       const rsvpCeremonyIds = visibleCeremonies
         .filter((c) => !c.rsvpOverrides?.skipRsvp)
         .map((c) => String(c._id));
+      const skipRsvpCeremonyIds = visibleCeremonies
+        .filter((c) => Boolean(c.rsvpOverrides?.skipRsvp))
+        .map((c) => String(c._id));
       const statuses = members.map((m) => memberDraft[String(m._id)]?.status || 'pending');
       const anyAttending = statuses.some((s) => s === 'attending');
       const anyPending = statuses.some((s) => s === 'pending');
@@ -366,10 +369,18 @@ export function GuestMyInfoSheet({
               ceremonyIds: rsvpCeremonyIds,
             };
             const chosenCerIds = draft.ceremonyIds.length > 0 ? draft.ceremonyIds : rsvpCeremonyIds;
+            const attendingIds =
+              draft.status === 'attending'
+                ? Array.from(new Set([...chosenCerIds, ...skipRsvpCeremonyIds]))
+                : [];
+            const maybeIds =
+              draft.status === 'pending'
+                ? Array.from(new Set([...chosenCerIds, ...skipRsvpCeremonyIds]))
+                : [];
             return {
               memberId: mId,
-              attendingCeremonyIds: draft.status === 'attending' ? chosenCerIds : [],
-              maybeCeremonyIds: [],
+              attendingCeremonyIds: attendingIds,
+              maybeCeremonyIds: maybeIds,
               dietaryTags: draft.status !== 'declined' && draft.mealTag ? [draft.mealTag] : [],
               ...(draft.status !== 'declined' && policy.beverageConfig?.enabled && draft.beverageChoice
                 ? { beverageChoice: draft.beverageChoice }
@@ -938,6 +949,7 @@ export function GuestMyInfoSheet({
               const draft = memberDraft[mId] || {
                 status: 'attending' as const,
                 mealTag: mealTagOptions[0] || 'Veg',
+                beverageChoice: String(m.beverageChoice || ''),
                 ceremonyIds: rsvpEligibleCers.map((c) => String(c._id)),
               };
               const hasId = Boolean(m.hasIdDoc);
@@ -1024,7 +1036,7 @@ export function GuestMyInfoSheet({
                       <div className="flex flex-wrap gap-1.5">
                         {rsvpEligibleCers.map((cer) => {
                           const cid = String(cer._id);
-                          const selected = draft.ceremonyIds.includes(cid);
+                          const selected = (draft.ceremonyIds || []).includes(cid);
                           return (
                             <button
                               key={cid}
@@ -1080,7 +1092,8 @@ export function GuestMyInfoSheet({
                           No Preference
                         </button>
                         {mealTagOptions.map((tag) => {
-                          const selected = draft.mealTag.toLowerCase() === tag.toLowerCase();
+                          const selected =
+                            String(draft.mealTag || '').toLowerCase() === String(tag || '').toLowerCase();
                           return (
                             <button
                               key={tag}
@@ -1107,6 +1120,7 @@ export function GuestMyInfoSheet({
 
                   {draft.status !== 'declined' &&
                     policy.beverageConfig?.enabled &&
+                    Array.isArray(policy.beverageConfig.options) &&
                     policy.beverageConfig.options.length > 0 && (
                       <div className="space-y-1.5">
                         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[color:var(--wed-muted-ink)]">
@@ -1115,7 +1129,8 @@ export function GuestMyInfoSheet({
                         <div className="flex flex-wrap gap-1.5">
                           {policy.beverageConfig.options.map((opt) => {
                             const selected =
-                              draft.beverageChoice.toLowerCase() === opt.label.toLowerCase();
+                              String(draft.beverageChoice || '').toLowerCase() ===
+                              String(opt?.label || '').toLowerCase();
                             return (
                               <button
                                 key={opt.key}

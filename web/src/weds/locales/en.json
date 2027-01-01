@@ -678,7 +678,7 @@
   "msg_hospitality_desk_disabled_hint": "Hospitality desk link is off for this property. Enable to share live rooming & check-in status without guest phone numbers.",
   "msg_hospitality_desk_readonly_hint": "View-only access — ask a Lead Planner to update or rotate this link.",
   "msg_hospitality_desk_no_hotel": "Add a room range first to enable a Hospitality Desk link.",
-  "cta_manage_pin_properties": "Manage PIN & Properties",
+  "cta_manage_pin_properties": "Columns, PIN & Properties",
   "title_rotate_hospitality_desk_link": "Rotate Hospitality Desk Link?",
   "desc_rotate_hospitality_desk_link": "The current hospitality desk link will stop working immediately and any open front-desk screen will expire until you share the new link.",
   "title_disable_hospitality_desk_link": "Disable Hospitality Desk Link?",
@@ -690,8 +690,8 @@
   "sub_download_rooms_sample": "Starter CSV template with headers",
   "cta_export_rooming_xlsx": "Export Rooming Sheet (.xlsx)",
   "sub_export_rooming_xlsx": "Full room inventory & check-in list",
-  "cta_hotel_checkin_id_zip": "Hotel Check-In & ID Pack (.zip)",
-  "sub_hotel_checkin_id_zip": "Manifest CSV, DPDP notice & KYC IDs",
+  "cta_hotel_checkin_id_zip": "Check-In & ID Pack (.zip)",
+  "sub_hotel_checkin_id_zip": "Rooming manifest CSV, DPDP notice & KYC IDs",
   "cta_export": "Export",
   "cta_export_pickups_tooltip": "Import or export vehicle, pickup & driver sheets",
   "cta_upload_vehicle_sheet": "Upload Vehicle Sheet (.xlsx / .csv)",
@@ -704,6 +704,7 @@
   "sub_driver_dispatch_sheet_csv": "Vehicles, chauffeurs, plates & assigned families",
   "msg_pickup_schedule_downloaded": "Downloaded Pickup & Travel Schedule (.xlsx)",
   "label_hospitality_desk_widget": "Hospitality Desk",
-  "sub_hospitality_desk_portal": "Live hotel check-in portal",
-  "cta_open_desk": "Open Desk"
+  "sub_hospitality_desk_portal": "Live check-in & hospitality portal",
+  "cta_open_desk": "Open Desk",
+  "cta_enable_desk_link": "Enable Desk Link"
 }

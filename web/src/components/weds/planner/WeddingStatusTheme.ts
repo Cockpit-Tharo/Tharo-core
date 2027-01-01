@@ -5,6 +5,8 @@
  * one semantic state across light and dark appearances).
  */
 
+export { formatGuestOrigin, formatGuestSide } from '../shared/weddingStatusCanonical';
+
 export const WEDDING_STATUS_PILL_BASE =
   'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold leading-tight border whitespace-nowrap';
 
@@ -80,7 +82,7 @@ export function getRsvpStatusTone(status?: string | null): WeddingStatusTone {
     case 'unable':
       return 'rose';
     default:
-      return 'neutral';
+      return 'amber';
   }
 }
 

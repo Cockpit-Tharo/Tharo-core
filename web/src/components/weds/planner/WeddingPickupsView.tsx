@@ -378,9 +378,31 @@ export function WeddingPickupsView({
     }
   }, [wedding?._id, activeDirection]);
 
+  const travelSyncSignature = useMemo(() => {
+    const batchSig = batches
+      .map((b: any) => {
+        const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+        return `${b._id}:${b.version ?? ''}:${b.status || ''}:${b.updatedAt || ''}:${stops.length}`;
+      })
+      .join('|');
+    const hhSig = households
+      .map((h: any) => {
+        const legs = (h.members || [])
+          .flatMap((m: any) => m.travelLegs || [])
+          .map(
+            (l: any) =>
+              `${l.direction || ''}:${l.batchId || ''}:${l.arrivalTime || ''}:${l.departureTime || ''}`
+          )
+          .join(',');
+        return `${h._id}:${h.__v ?? ''}:${h.rsvpStatus || ''}:${h.needsPickup || ''}:${h.updatedAt || ''}:${legs}`;
+      })
+      .join('|');
+    return `${batchSig}::${hhSig}`;
+  }, [batches, households]);
+
   useEffect(() => {
     void fetchQueues();
-  }, [fetchQueues, batches.length, households.length]);
+  }, [fetchQueues, travelSyncSignature]);
 
   const fetchTravelManifest = useCallback(async () => {
     if (!wedding?._id) return;
@@ -404,7 +426,7 @@ export function WeddingPickupsView({
 
   useEffect(() => {
     void fetchTravelManifest();
-  }, [fetchTravelManifest, batches.length, households.length]);
+  }, [fetchTravelManifest, travelSyncSignature]);
 
   // Client fallback queue computation while loading or offline
   const computedFallbackQueues = useMemo(() => {
@@ -1020,12 +1042,12 @@ export function WeddingPickupsView({
     setInspectorMode('waba_dispatch');
   };
 
-  const handleQuickAssignVehicle = (householdId: string, batchId: string) => {
+  const handleQuickAssignVehicle = (householdId: string, batchId: string, memberId?: string) => {
     const targetBatch = batches.find((b) => String(b._id) === String(batchId));
     const hh = hhMap.get(String(householdId));
     void handlePatchBatchQuick(
       batchId,
-      { addHouseholdIds: [householdId] },
+      { addHouseholdIds: [householdId], ...(memberId ? { memberId } : {}) },
       `Assigned ${hh?.householdName || 'family'} to ${targetBatch?.vehicleLabel || 'vehicle'}.`
     );
   };
@@ -1974,7 +1996,7 @@ export function WeddingPickupsView({
               id: 'en_route',
               label: 'En Route',
               count: dirEnRouteCount,
-              tone: 'amber',
+              tone: 'teal',
               isActive: statusFilter === 'en_route',
               onSelect: () => {
                 setStatusFilter((prev) => (prev === 'en_route' ? 'all' : 'en_route'));
@@ -1985,7 +2007,7 @@ export function WeddingPickupsView({
               id: 'picked_up',
               label: 'Picked Up',
               count: dirPickedUpCount,
-              tone: 'sky',
+              tone: 'amber',
               isActive: statusFilter === 'picked_up',
               onSelect: () => {
                 setStatusFilter((prev) => (prev === 'picked_up' ? 'all' : 'picked_up'));

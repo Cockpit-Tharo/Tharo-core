@@ -325,13 +325,25 @@ const SHARED_PLANNER_SSE_EVENTS = [
   'wedding.esign_approved',
   'host.esign_approved',
   'host.invite_draft_uploaded',
+  'host.guest_request_created',
+  'host.guest_request_reviewed',
   'family_member_joined',
   'family_slot_claimed',
+  'family_member_unlinked',
   'room.published',
   'room.updated',
   'room.hamper_updated',
+  'room.key_handover_updated',
+  'hospitality_config.updated',
+  'hotel_desk_link.updated',
   'pickup.updated',
+  'crew.gate_checkin',
   'rsvp.updated',
+  'household.updated',
+  'household.cap_tightened',
+  'household.family_link_lock_changed',
+  'wedding.updated',
+  'wedding.theme_updated',
   'wedding.theme_published',
   'edit_access.requested',
   'edit_access.resolved',
@@ -620,10 +632,12 @@ function useActiveWeddingBundleState(
     };
     window.addEventListener(WEDDING_SENDER_EVENT, onSenderChanged);
     window.addEventListener(WEDDING_ACTIVE_CHANGED_EVENT, onSenderChanged);
+    window.addEventListener('tharo:wedding-session-updated', onSenderChanged);
     window.addEventListener('tharo:wedding-auth-required', onAuthRequired);
     return () => {
       window.removeEventListener(WEDDING_SENDER_EVENT, onSenderChanged);
       window.removeEventListener(WEDDING_ACTIVE_CHANGED_EVENT, onSenderChanged);
+      window.removeEventListener('tharo:wedding-session-updated', onSenderChanged);
       window.removeEventListener('tharo:wedding-auth-required', onAuthRequired);
     };
   }, [enabled, load]);
@@ -766,7 +780,12 @@ function useActiveWeddingBundleState(
   }, [enabled, wedding?._id, load]);
 
   const reload = useCallback(() => load(false), [load]);
-  const silentReload = useCallback(() => load(true), [load]);
+  const silentReload = useCallback(async () => {
+    await load(true);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('tharo:wedding-bundle-synced'));
+    }
+  }, [load]);
   const canEditActiveWedding = wedding?.myAccess !== 'view';
 
   return useMemo(

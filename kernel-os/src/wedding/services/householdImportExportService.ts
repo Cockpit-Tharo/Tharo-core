@@ -765,7 +765,45 @@ export async function commitStagedHouseholds(input: {
     }
   }
 
+  if (createdHouseholds > 0) {
+    await emitWeddingDomainEvent({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      eventName: 'household.updated',
+      audience: 'host',
+      data: { action: 'csv_imported', createdHouseholds, createdMembers },
+    }).catch(() => null);
+  }
+
   return { createdHouseholds, createdMembers };
+}
+
+export async function emitHouseholdRsvpUpdatedEvent(
+  household: any,
+  cancelledNudges = 0,
+  source?: string
+): Promise<void> {
+  await emitWeddingDomainEvent({
+    agencyId: String(household.agencyId),
+    weddingId: String(household.weddingId),
+    eventName: 'rsvp.updated',
+    audience: 'all',
+    householdId: String(household._id),
+    data: {
+      householdId: String(household._id),
+      householdName: household.householdName,
+      rsvpStatus: household.rsvpStatus,
+      cancelledNudges,
+    },
+    activity: {
+      actorRole: source && source !== 'portal' ? 'planner' : 'guest',
+      actorName: household.householdName,
+      summary: `${household.householdName} updated RSVP to "${household.rsvpStatus}"`,
+      entityType: 'household',
+      entityId: String(household._id),
+      hostVisible: true,
+    },
+  });
 }
 
 /**
@@ -779,6 +817,7 @@ export async function submitGuestRsvp(input: {
   mode: 'attending' | 'maybe' | 'declined' | 'preserve';
   expectedVersion?: number;
   requirePendingStatus?: boolean;
+  deferRsvpUpdatedEvent?: boolean;
   submittedByMemberId?: string;
   declineBlessingNote?: string;
   songRequest?: string;
@@ -857,6 +896,20 @@ export async function submitGuestRsvp(input: {
     err.code = 'RSVP_CONFLICT_RETRY';
     throw err;
   }
+
+  const [weddingDoc, ceremonyDocs] = await Promise.all([
+    getWeddingModelDef()
+      .findOne({ _id: household.weddingId, agencyId: household.agencyId })
+      .lean(),
+    getCeremonyModel()
+      .find({ agencyId: household.agencyId, weddingId: household.weddingId })
+      .lean(),
+  ]);
+  const skipRsvpCeremonyIds = new Set(
+    (ceremonyDocs || [])
+      .filter((c: any) => Boolean(c?.rsvpOverrides?.skipRsvp))
+      .map((c: any) => String(c._id))
+  );
 
   if (input.mode === 'declined') {
     household.rsvpStatus = 'declined';
@@ -949,6 +1002,11 @@ export async function submitGuestRsvp(input: {
 
     for (const member of household.members) {
       const upd = input.memberUpdates?.find((u) => u.memberId === String(member._id));
+      const prevStatusByCid = new Map(
+        (member.ceremonyRsvps || [])
+          .filter((r) => r?.ceremonyId)
+          .map((r) => [String(r.ceremonyId), r.status] as const)
+      );
       if (upd?.allInvitedAttending) {
         member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => ({
           ceremonyId: cid,
@@ -973,6 +1031,33 @@ export async function submitGuestRsvp(input: {
             });
           }
         }
+        // Preserve / derive informational-only (`skipRsvp`) ceremonies without defaulting them to pending/declined
+        if (skipRsvpCeremonyIds.size > 0) {
+          const sentCids = new Set(upd.ceremonyRsvps.map((cr) => String(cr.ceremonyId)));
+          const memberHasAtt = member.ceremonyRsvps.some(
+            (cr) => !skipRsvpCeremonyIds.has(String(cr.ceremonyId)) && cr.status === 'attending'
+          );
+          const memberHasMaybe = member.ceremonyRsvps.some(
+            (cr) =>
+              !skipRsvpCeremonyIds.has(String(cr.ceremonyId)) &&
+              (cr.status === 'pending' || cr.status === 'maybe')
+          );
+          const derivedSkipStatus: 'attending' | 'pending' | 'declined' = memberHasAtt
+            ? 'attending'
+            : memberHasMaybe
+            ? 'pending'
+            : 'declined';
+          for (const cid of member.invitedCeremonyIds || []) {
+            const cidStr = String(cid);
+            if (!skipRsvpCeremonyIds.has(cidStr) || sentCids.has(cidStr)) continue;
+            const existing = member.ceremonyRsvps.find((x) => String(x.ceremonyId) === cidStr);
+            if (existing) {
+              existing.status = derivedSkipStatus;
+            } else {
+              member.ceremonyRsvps.push({ ceremonyId: cid, status: derivedSkipStatus });
+            }
+          }
+        }
       } else if (Array.isArray(upd?.attendingCeremonyIds) || Array.isArray(upd?.maybeCeremonyIds)) {
         const invitedSet = new Set((member.invitedCeremonyIds || []).map((id) => String(id)));
         const chosenAttending = new Set((upd?.attendingCeremonyIds || []).map(String));
@@ -985,8 +1070,29 @@ export async function submitGuestRsvp(input: {
             throw err;
           }
         }
+        const nonSkipInvited = (member.invitedCeremonyIds || []).filter(
+          (cid) => !skipRsvpCeremonyIds.has(String(cid))
+        );
+        const hasAnyAttending = chosenAttending.size > 0;
+        const hasAnyMaybe = chosenMaybe.size > 0;
         member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => {
           const cidStr = String(cid);
+          if (skipRsvpCeremonyIds.has(cidStr)) {
+            const skipStatus = chosenAttending.has(cidStr)
+              ? 'attending'
+              : chosenMaybe.has(cidStr)
+              ? 'pending'
+              : hasAnyAttending
+              ? 'attending'
+              : hasAnyMaybe
+              ? 'pending'
+              : input.mode === 'preserve'
+              ? prevStatusByCid.get(cidStr) || 'pending'
+              : nonSkipInvited.length === 0 && input.mode === 'attending'
+              ? 'attending'
+              : 'declined';
+            return { ceremonyId: cid, status: skipStatus };
+          }
           return {
             ceremonyId: cid,
             status: chosenAttending.has(cidStr)
@@ -1322,6 +1428,119 @@ export async function submitGuestRsvp(input: {
     // Non-blocking session revocation / cap tighten event
   }
 
+  // Auto-release hotel rooms and vehicle stops cleanly when guest opts out or declines
+  try {
+    const shouldReleaseRooms =
+      household.rsvpStatus === 'declined' ||
+      ['own_stay', 'not_needed'].includes(String(household.needsRoom || ''));
+    if (shouldReleaseRooms) {
+      const Room = getRoomModel();
+      const assignedRooms = await Room.find({
+        agencyId: household.agencyId,
+        weddingId: household.weddingId,
+        assignedHouseholdId: household._id,
+      })
+        .select('_id visibility')
+        .lean();
+      if (assignedRooms.length > 0) {
+        const openRoomIds = assignedRooms
+          .filter((r: any) => r.visibility !== 'maintenance')
+          .map((r: any) => r._id);
+        const maintRoomIds = assignedRooms
+          .filter((r: any) => r.visibility === 'maintenance')
+          .map((r: any) => r._id);
+        const clearFields = {
+          assignedHouseholdId: null,
+          keyHandedOver: false,
+          keyHandedOverAt: null,
+          hamperPlaced: false,
+          hamperStatus: 'not_needed',
+          hamperTier: '',
+          hamperNotes: '',
+        };
+        if (openRoomIds.length > 0) {
+          await Room.updateMany(
+            { _id: { $in: openRoomIds }, agencyId: household.agencyId, weddingId: household.weddingId },
+            { $set: { ...clearFields, visibility: 'available' }, $inc: { version: 1 } }
+          );
+        }
+        if (maintRoomIds.length > 0) {
+          await Room.updateMany(
+            { _id: { $in: maintRoomIds }, agencyId: household.agencyId, weddingId: household.weddingId },
+            { $set: clearFields, $inc: { version: 1 } }
+          );
+        }
+        await Household.updateOne(
+          { _id: household._id, agencyId: household.agencyId, weddingId: household.weddingId },
+          { $set: { roomIds: [] } }
+        );
+        household.roomIds = [];
+        await emitWeddingDomainEvent({
+          agencyId: String(household.agencyId),
+          weddingId: String(household.weddingId),
+          eventName: 'room.updated',
+          audience: 'all',
+          householdId: String(household._id),
+          data: {
+            householdId: String(household._id),
+            releasedByGuestOptOut: true,
+            roomIds: assignedRooms.map((r: any) => String(r._id)),
+          },
+          dispatchOutboundWebhooks: false,
+        });
+      }
+    }
+
+    const shouldReleasePickups =
+      household.rsvpStatus === 'declined' ||
+      ['self_arranged', 'not_needed'].includes(String(household.needsPickup || ''));
+    if (shouldReleasePickups) {
+      const TravelBatch = getTravelBatchModel();
+      const affectedBatches = await TravelBatch.find({
+        agencyId: household.agencyId,
+        weddingId: household.weddingId,
+        'memberStops.householdId': household._id,
+      });
+      if (affectedBatches.length > 0) {
+        const hhIdStr = String(household._id);
+        for (const batch of affectedBatches) {
+          const prevCount = (batch.memberStops || []).length;
+          batch.memberStops = (batch.memberStops || []).filter(
+            (s: any) => String(s.householdId) !== hhIdStr
+          );
+          if (batch.memberStops.length !== prevCount) {
+            batch.version += 1;
+            await batch.save();
+          }
+        }
+        await Household.updateOne(
+          { _id: household._id, agencyId: household.agencyId, weddingId: household.weddingId },
+          { $set: { 'members.$[].travelLegs.$[].batchId': null } }
+        );
+        for (const m of household.members || []) {
+          for (const leg of m.travelLegs || []) {
+            leg.batchId = null;
+          }
+        }
+        await emitWeddingDomainEvent({
+          agencyId: String(household.agencyId),
+          weddingId: String(household.weddingId),
+          eventName: 'pickup.updated',
+          audience: 'all',
+          householdId: hhIdStr,
+          data: {
+            householdId: hhIdStr,
+            releasedByGuestOptOut: true,
+            batchIds: affectedBatches.map((b) => String(b._id)),
+          },
+          dispatchOutboundWebhooks: false,
+        });
+      }
+    }
+  } catch {
+    // Non-blocking clean unassignment on opt-out
+  }
+
   // Auto-cancel pending RSVP nudges immediately upon confirm or decline!
   const cancelled = await getMessageJobModel().updateMany(
     {
@@ -1336,14 +1555,6 @@ export async function submitGuestRsvp(input: {
 
   // Sync automated T-2h ceremony prep reminders cleanly with confirmed Split RSVP attendance
   try {
-    const [weddingDoc, ceremonyDocs] = await Promise.all([
-      getWeddingModelDef()
-        .findOne({ _id: household.weddingId, agencyId: household.agencyId })
-        .lean(),
-      getCeremonyModel()
-        .find({ agencyId: household.agencyId, weddingId: household.weddingId })
-        .lean(),
-    ]);
     if (weddingDoc) {
       await syncHouseholdPrepReminders({
         wedding: weddingDoc as any,
@@ -1355,27 +1566,9 @@ export async function submitGuestRsvp(input: {
     // Non-blocking reminder sync
   }
 
-  await emitWeddingDomainEvent({
-    agencyId: String(household.agencyId),
-    weddingId: String(household.weddingId),
-    eventName: 'rsvp.updated',
-    audience: 'all',
-    householdId: String(household._id),
-    data: {
-      householdId: String(household._id),
-      householdName: household.householdName,
-      rsvpStatus: household.rsvpStatus,
-      cancelledNudges: cancelled.modifiedCount,
-    },
-    activity: {
-      actorRole: input.source && input.source !== 'portal' ? 'planner' : 'guest',
-      actorName: household.householdName,
-      summary: `${household.householdName} updated RSVP to "${household.rsvpStatus}"`,
-      entityType: 'household',
-      entityId: String(household._id),
-      hostVisible: true,
-    },
-  });
+  if (!input.deferRsvpUpdatedEvent) {
+    await emitHouseholdRsvpUpdatedEvent(household, cancelled.modifiedCount, input.source);
+  }
 
   return household;
 }

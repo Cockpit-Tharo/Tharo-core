@@ -161,9 +161,10 @@ export function buildWeddingPusherChannels(input: {
   weddingId: string;
   audience: 'planner' | 'host' | 'all' | 'household' | 'crew';
   householdId?: string;
+  householdIds?: string[];
 }): string[] {
   const channels: string[] = [`private-wedding-${input.weddingId}-planner`];
-  if (input.audience === 'host' || input.audience === 'all') {
+  if (input.audience === 'host' || input.audience === 'all' || input.audience === 'household') {
     channels.push(`private-wedding-${input.weddingId}-host`);
   }
   if (input.audience === 'crew' || input.audience === 'all') {
@@ -171,8 +172,17 @@ export function buildWeddingPusherChannels(input: {
   }
   if (input.audience === 'all') {
     channels.push(`private-wedding-${input.weddingId}-guests`);
-  } else if (input.audience === 'household' && input.householdId) {
-    channels.push(`private-wedding-${input.weddingId}-hh-${input.householdId}`);
+  } else if (input.audience === 'household') {
+    const uniqueHhIds = Array.from(
+      new Set(
+        [input.householdId, ...(input.householdIds || [])]
+          .map((id) => String(id || '').trim())
+          .filter(Boolean)
+      )
+    );
+    for (const hid of uniqueHhIds) {
+      channels.push(`private-wedding-${input.weddingId}-hh-${hid}`);
+    }
   }
   return channels.slice(0, 10);
 }
@@ -256,6 +266,7 @@ export interface EmitWeddingEventInput {
   eventName: string;
   audience: 'planner' | 'host' | 'all' | 'household' | 'crew';
   householdId?: string;
+  householdIds?: string[];
   side?: 'bride' | 'groom' | 'both';
   data: Record<string, any>;
   activity?: {
@@ -324,7 +335,7 @@ export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Prom
 
   // 2. Role-scoped SSE emit (Strict Role Isolation: Guest never receives Planner/Host private events)
   const targetChannels: string[] = [`wed:${input.weddingId}:planner`];
-  if (input.audience === 'host' || input.audience === 'all') {
+  if (input.audience === 'host' || input.audience === 'all' || input.audience === 'household') {
     targetChannels.push(`wed:${input.weddingId}:host`);
   }
   if (input.audience === 'crew' || input.audience === 'all') {
@@ -332,8 +343,17 @@ export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Prom
   }
   if (input.audience === 'all') {
     targetChannels.push(`wed:${input.weddingId}:guests_public`);
-  } else if (input.audience === 'household' && input.householdId) {
-    targetChannels.push(`wed:${input.weddingId}:household:${input.householdId}`);
+  } else if (input.audience === 'household') {
+    const uniqueHhIds = Array.from(
+      new Set(
+        [input.householdId, ...(input.householdIds || [])]
+          .map((id) => String(id || '').trim())
+          .filter(Boolean)
+      )
+    );
+    for (const hid of uniqueHhIds) {
+      targetChannels.push(`wed:${input.weddingId}:household:${hid}`);
+    }
   }
   await Promise.all(targetChannels.map((ch) => publishChannelEvent(ch, payload)));
 
@@ -344,6 +364,7 @@ export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Prom
         weddingId: input.weddingId,
         audience: input.audience,
         householdId: input.householdId,
+        householdIds: input.householdIds,
       });
       await weddingPusher.trigger(channels, input.eventName, payload);
     } catch {
