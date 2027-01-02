@@ -1,12 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import './WeddingPlannerDarkSurfaces.css';
 import {
   ArrowLeft,
-  CalendarDays,
-  ChevronUp,
   Clock,
-  Copy,
   Download,
   Eye,
   LayoutGrid,
@@ -18,14 +16,12 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
-  ShieldAlert,
-  Users,
   X,
 } from 'lucide-react';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
-import { IPhone18ProFrame } from '@/components/weds/themes/IPhone18ProFrame';
+import { BroadcastPhonePreviewStage } from './BroadcastPhonePreviewStage';
 import { normalizeCampaignStatusLabel } from '../shared/weddingStatusCanonical';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
@@ -77,7 +73,6 @@ import {
   readHouseholdFunctionGroupIdClient,
   readWeddingFunctionGroupsClient,
 } from '@/weds/lib/functionGroups';
-import { buildWeddingAbsoluteUrl, copyTextSafe } from '@/weds/lib/routing';
 import {
   pluralize,
   WEDDING_SLATE_INPUT_CLASS,
@@ -91,6 +86,7 @@ import {
   useActiveWeddingBundle,
   WEDDING_META_GST_RATE,
   type WeddingCampaignLogItem,
+  type WeddingTemplateItem,
 } from './weddingTopBarShared';
 
 interface WeddingBroadcastViewProps {
@@ -139,6 +135,10 @@ const VARIABLE_CHIPS = [
   '{{portal_link}}',
 ];
 
+const DEFAULT_BROADCAST_TITLE = 'Ceremony & Hospitality Update';
+const DEFAULT_BROADCAST_BODY =
+  'Warmest greetings {{salutation}} {{household_name}}! Your live wedding schedule and room updates are ready: {{portal_link}}';
+
 export function WeddingBroadcastView({
   isReadOnly = false,
   initialTemplateBody,
@@ -164,6 +164,10 @@ export function WeddingBroadcastView({
   const [viewMode, setViewMode] = useState<'pipeline' | 'composer'>(
     initialTemplateBody ? 'composer' : 'pipeline'
   );
+  const [composerContext, setComposerContext] = useState<{
+    mode: 'new' | 'edit_campaign' | 'edit_group' | 'retarget';
+    title?: string;
+  }>({ mode: 'new' });
   const [pipelineTab, setPipelineTab] = useState<'all' | 'groups' | 'sent'>('all');
   const [audienceFilter, setAudienceFilter] = useState<'all' | 'household' | 'individual_member'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'az' | 'reach'>('recent');
@@ -185,7 +189,7 @@ export function WeddingBroadcastView({
   const [sortSectionOpen, setSortSectionOpen] = useState(true);
 
   // Studio Composer State
-  const [campaignTitle, setCampaignTitle] = useState('Ceremony & Hospitality Update');
+  const [campaignTitle, setCampaignTitle] = useState(DEFAULT_BROADCAST_TITLE);
   const [audienceMode, setAudienceMode] = useState<'household' | 'individual_member'>('household');
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [filterSide, setFilterSide] = useState<string>('');
@@ -197,13 +201,14 @@ export function WeddingBroadcastView({
   const [ceremonyGateMode, setCeremonyGateMode] = useState<
     'gate1_invited' | 'gate2_attending' | 'full_3_gate'
   >('full_3_gate');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [pricingCategory, setPricingCategory] = useState<'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>(
     'MARKETING'
   );
   const [messageTemplate, setMessageTemplate] = useState<string>(
-    initialTemplateBody ||
-      'Warmest greetings {{salutation}} {{household_name}}! Your live wedding schedule and room updates are ready: {{portal_link}}'
+    initialTemplateBody || DEFAULT_BROADCAST_BODY
   );
+  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Schedule State (Now vs Date + Time)
   const [scheduleMode, setScheduleMode] = useState<'now' | 'later'>('now');
@@ -244,6 +249,7 @@ export function WeddingBroadcastView({
   useEffect(() => {
     if (initialTemplateBody) {
       setMessageTemplate(initialTemplateBody);
+      setComposerContext({ mode: 'new' });
       setViewMode('composer');
     }
   }, [initialTemplateBody]);
@@ -264,12 +270,23 @@ export function WeddingBroadcastView({
           setRetargetHouseholdIds(null);
           setFilterRsvp('pending');
           setAudienceMode('household');
+          setComposerContext({ mode: 'new' });
           setViewMode('composer');
           setCampaignTitle('Gentle RSVP Reminder');
           const nudgeTpl = templates.find(
             (t) => t.name === 'tharo_wedding_rsvp_nudge_v1' || t.id === 'tpl_rsvp_gentle'
           );
-          if (nudgeTpl?.body) setMessageTemplate(nudgeTpl.body);
+          if (nudgeTpl?.body) {
+            setMessageTemplate(nudgeTpl.body);
+            setSelectedTemplateId(String(nudgeTpl.id));
+            setPricingCategory(
+              nudgeTpl.category === 'MARKETING'
+                ? 'MARKETING'
+                : nudgeTpl.category === 'AUTHENTICATION'
+                ? 'AUTHENTICATION'
+                : 'UTILITY'
+            );
+          }
         }
       } catch {}
     };
@@ -306,7 +323,7 @@ export function WeddingBroadcastView({
 
   const filterController = useWeddingFilterController(
     'tharo_wedding_broadcast_filters_open',
-    false,
+    true,
     inspectorOpen,
     'wedding-os-workspace'
   );
@@ -405,6 +422,7 @@ export function WeddingBroadcastView({
     gridCardHeight: 195,
     mobileCardHeight: 158,
     maxGridCols: 3,
+    workspaceId: 'wedding-os-workspace',
     containerRef: listContainerRef,
   });
 
@@ -601,6 +619,51 @@ export function WeddingBroadcastView({
     }, 0);
   }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterCustomTag, filterFunctionGroupId, filterCeremonyId, ceremonyGateMode, audienceMode]);
 
+  const optOutExcludedCount = useMemo(() => {
+    if (typeof dryRunPreview?.optOutExcludedCount === 'number') {
+      return dryRunPreview.optOutExcludedCount;
+    }
+    if (typeof dryRunPreview?.excludedOptOutCount === 'number') {
+      return dryRunPreview.excludedOptOutCount;
+    }
+    return households.filter((hh: any) => {
+      if (!hh?.whatsappOptOut) return false;
+      if (retargetHouseholdIds && retargetHouseholdIds.length > 0) {
+        return retargetHouseholdIds.includes(String(hh._id));
+      }
+      if (selectedGroupId) {
+        const grp = (groups || []).find((g: any) => String(g._id) === String(selectedGroupId));
+        if (grp && Array.isArray(grp.householdIds) && grp.householdIds.length > 0) {
+          return grp.householdIds.some((id: any) => String(id) === String(hh._id));
+        }
+      }
+      if (filterSide && hh.side !== filterSide) return false;
+      if (filterRsvp && hh.rsvpStatus !== filterRsvp) return false;
+      if (filterCustomTag && !(Array.isArray(hh.customTags) && hh.customTags.includes(filterCustomTag))) {
+        return false;
+      }
+      if (filterFunctionGroupId) {
+        const hhGroupId = readHouseholdFunctionGroupIdClient(hh);
+        if (filterFunctionGroupId === '__unassigned__') {
+          if (hhGroupId) return false;
+        } else if (hhGroupId !== filterFunctionGroupId) {
+          return false;
+        }
+      }
+      return true;
+    }).length;
+  }, [
+    dryRunPreview,
+    households,
+    retargetHouseholdIds,
+    selectedGroupId,
+    groups,
+    filterSide,
+    filterRsvp,
+    filterCustomTag,
+    filterFunctionGroupId,
+  ]);
+
   const costForecast = useMemo(() => {
     const rate = getWeddingMetaCategoryRate(pricingCategory);
     const exGstTotal = estimatedRecipientCount * rate.exGst;
@@ -608,6 +671,29 @@ export function WeddingBroadcastView({
     const inclGstTotal = exGstTotal + gstTotal;
     return { rate, exGstTotal, gstTotal, inclGstTotal };
   }, [pricingCategory, estimatedRecipientCount]);
+
+  const insertVariableChip = (chip: string) => {
+    const el = composerTextareaRef.current;
+    if (!el) {
+      setMessageTemplate((prev) => (prev.endsWith(' ') || !prev ? `${prev}${chip}` : `${prev} ${chip}`));
+      return;
+    }
+    const start = el.selectionStart ?? messageTemplate.length;
+    const end = el.selectionEnd ?? messageTemplate.length;
+    const before = messageTemplate.slice(0, start);
+    const after = messageTemplate.slice(end);
+    const padLeft = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+    const padRight = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
+    const nextValue = `${before}${padLeft}${chip}${padRight}${after}`;
+    setMessageTemplate(nextValue);
+    const nextCaret = before.length + padLeft.length + chip.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      try {
+        el.setSelectionRange(nextCaret, nextCaret);
+      } catch {}
+    });
+  };
 
   const handleDryRun = async () => {
     if (!wedding?._id) return;
@@ -754,24 +840,74 @@ export function WeddingBroadcastView({
 
   const eSignApproved = Boolean(wedding?.hostESign?.approved || wedding?.eSignApproval?.approved);
 
+  const openNewComposer = () => {
+    setComposerContext({ mode: 'new' });
+    setRetargetHouseholdIds(null);
+    setSelectedGroupId('');
+    setCampaignTitle(DEFAULT_BROADCAST_TITLE);
+    setViewMode('composer');
+  };
+
+  const handleResetDraft = () => {
+    setComposerContext({ mode: 'new' });
+    setCampaignTitle(DEFAULT_BROADCAST_TITLE);
+    setAudienceMode('household');
+    setSelectedGroupId('');
+    setFilterSide('');
+    setFilterRsvp('');
+    setFilterCustomTag('');
+    setFilterCeremonyId('');
+    setFilterFunctionGroupId('');
+    setCeremonyGateMode('full_3_gate');
+    setRetargetHouseholdIds(null);
+    setSaveGroupOpen(false);
+    setNewGroupName('');
+    setSelectedTemplateId('');
+    setPricingCategory('MARKETING');
+    setMessageTemplate(DEFAULT_BROADCAST_BODY);
+    setScheduleMode('now');
+    const tmr = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    setScheduleDate(tmr.toISOString().slice(0, 10));
+    setScheduleTime('10:00');
+    setDryRunPreview(null);
+    notifyBroadcast('Broadcast draft reset to defaults', 'info');
+  };
+
   const launchGroupInStudio = (g: any) => {
     setSelectedGroupId(String(g._id));
-    setCampaignTitle(g.name || 'Segment Broadcast');
+    const nextTitle = g.name || 'Segment Broadcast';
+    setCampaignTitle(nextTitle);
+    setRetargetHouseholdIds(null);
     if (g.audienceMode) setAudienceMode(g.audienceMode);
+    setComposerContext({ mode: 'edit_group', title: nextTitle });
     setSelectedPipelineItem(null);
     setViewMode('composer');
   };
 
-  const sampleRendered = useMemo(() => {
-    const first = households[0];
-    const slug = wedding?.subdomainSlug || 'your-wedding';
-    const token = first?.accessToken || 'guest';
-    return messageTemplate
-      .replaceAll('{{salutation}}', first?.salutation || 'Shri')
-      .replaceAll('{{household_name}}', first?.householdName || 'Sharma Parivar')
-      .replaceAll('{{member_name}}', first?.members?.[0]?.fullName || 'Rajesh Sharma')
-      .replaceAll('{{portal_link}}', buildWeddingAbsoluteUrl(slug, `g/${token}`));
-  }, [messageTemplate, households, wedding?.subdomainSlug]);
+  const isEditingExistingBroadcast =
+    viewMode === 'composer' && composerContext.mode !== 'new';
+  const composerHeaderTitle = isEditingExistingBroadcast
+    ? campaignTitle.trim() || composerContext.title || 'Broadcast Studio'
+    : 'New Broadcast';
+  const composerHeaderSubtitle =
+    composerContext.mode === 'edit_campaign'
+      ? 'Re-opening dispatched campaign — review message, adjust audience, and preview live'
+      : composerContext.mode === 'edit_group'
+      ? 'Editing saved segment — adjust filters, copy, and preview personalized links'
+      : composerContext.mode === 'retarget'
+      ? 'Smart follow-up targeting pending or failed households from this campaign'
+      : 'Choose wedding families or saved groups, preview personalized invite links, and schedule delivery';
+  const composerSegmentLabel = isEditingExistingBroadcast ? 'Broadcast Studio' : 'New Broadcast';
+
+  const selectedTemplate: WeddingTemplateItem | null = useMemo(() => {
+    if (selectedTemplateId) {
+      const match = templates.find((t) => String(t.id) === String(selectedTemplateId));
+      if (match) return match;
+    }
+    const normalizedBody = messageTemplate.trim();
+    if (!normalizedBody) return null;
+    return templates.find((t) => String(t.body || '').trim() === normalizedBody) || null;
+  }, [selectedTemplateId, templates, messageTemplate]);
 
   const workspaceBody = (
     <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden gap-3">
@@ -975,7 +1111,7 @@ export function WeddingBroadcastView({
                       mobileLabel="Studio"
                       compact={broadcastToolbar.isCompact}
                       icon={<Plus className="w-3.5 h-3.5" />}
-                      onClick={() => setViewMode('composer')}
+                      onClick={openNewComposer}
                     />
                   ) : (
                     <WeddingToolbarSplitPrimaryButton
@@ -993,7 +1129,7 @@ export function WeddingBroadcastView({
                       menuAriaLabel="More broadcast options"
                       onPrimaryClick={() => {
                         setBroadcastMenuAnchorEl(null);
-                        setViewMode('composer');
+                        openNewComposer();
                       }}
                       onChevronClick={() => {
                         const trigger = broadcastSplitChevronRef.current;
@@ -1024,7 +1160,7 @@ export function WeddingBroadcastView({
                     title="No saved segments or broadcasts match"
                     hint="Clear search or reset pipeline and audience filters, or create a new broadcast."
                     actionLabel="New Broadcast"
-                    onAction={() => setViewMode('composer')}
+                    onAction={openNewComposer}
                     secondaryLabel={activeBroadcastFilterCount > 0 || search.trim() !== '' ? 'Reset Filters' : undefined}
                     onSecondaryAction={activeBroadcastFilterCount > 0 || search.trim() !== '' ? resetAllBroadcastFilters : undefined}
                   />
@@ -1051,24 +1187,24 @@ export function WeddingBroadcastView({
                 ) : (
                   <>
                     {pipelineLayout === 'table' && (
-                      <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                        <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                          <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                            <thead className="sticky top-0 z-10">
+                      <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
+                        <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                          <table data-tahoe-grid-table="true" className="w-full table-fixed text-xs border-collapse">
+                            <thead className="sticky top-0 z-20">
                               <tr>
                                 <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                                   Campaign / Segment
                                 </th>
-                                <th className="hidden @[740px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                                <th className="hidden @[740px]:table-cell w-[26%] py-2.5 px-2.5 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                                   Audience / Sender
                                 </th>
-                                <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                                <th className="hidden @[620px]:table-cell w-[72px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                                   Reach
                                 </th>
-                                <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                                <th className="w-[124px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                                   Status
                                 </th>
-                                <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                                <th className="w-[76px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                                   Action
                                 </th>
                               </tr>
@@ -1085,12 +1221,16 @@ export function WeddingBroadcastView({
                                       isSelected ? 'salon-row-selected' : ''
                                     } ${highlightedBroadcastId === row.id ? 'salon-atlas-target-ring' : ''}`}
                                   >
-                                    <td className="py-2.5 px-3 align-middle text-left">
+                                    <td className="py-2.5 px-3 align-middle text-left max-w-[300px] min-w-0">
                                       <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                                         {row.title}
                                       </p>
                                       <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
                                         {row.subtitle}
+                                      </p>
+                                      <p className="@[740px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug">
+                                        {row.audienceLabel}
+                                        <span className="@[620px]:hidden tabular-nums"> · {row.count}</span>
                                       </p>
                                     </td>
                                     <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300">
@@ -1237,6 +1377,10 @@ export function WeddingBroadcastView({
                                 setMessageTemplate(selectedPipelineItem.rawLog.messagePreview);
                                 setCampaignTitle(selectedPipelineItem.title);
                                 setRetargetHouseholdIds(null);
+                                setComposerContext({
+                                  mode: 'edit_campaign',
+                                  title: selectedPipelineItem.title,
+                                });
                                 setSelectedPipelineItem(null);
                                 setViewMode('composer');
                               }
@@ -1364,10 +1508,12 @@ export function WeddingBroadcastView({
                                 type="button"
                                 onClick={() => {
                                   setRetargetHouseholdIds(retargetIds);
-                                  setCampaignTitle(`Follow-Up: ${selectedPipelineItem.title}`);
+                                  const nextTitle = `Follow-Up: ${selectedPipelineItem.title}`;
+                                  setCampaignTitle(nextTitle);
                                   if (selectedPipelineItem.rawLog?.messagePreview) {
                                     setMessageTemplate(selectedPipelineItem.rawLog.messagePreview);
                                   }
+                                  setComposerContext({ mode: 'retarget', title: nextTitle });
                                   setSelectedPipelineItem(null);
                                   setViewMode('composer');
                                   notifyBroadcast(
@@ -1398,6 +1544,10 @@ export function WeddingBroadcastView({
                           setMessageTemplate(selectedPipelineItem.rawLog.messagePreview);
                           setCampaignTitle(selectedPipelineItem.title);
                           setRetargetHouseholdIds(null);
+                          setComposerContext({
+                            mode: 'edit_campaign',
+                            title: selectedPipelineItem.title,
+                          });
                           setSelectedPipelineItem(null);
                           setViewMode('composer');
                         }
@@ -1414,210 +1564,206 @@ export function WeddingBroadcastView({
           </div>
         </>
       ) : (
-        /* ── STUDIO COMPOSER VIEW (Mobile + Tablet + Desktop Responsive Dual Pane) ── */
+        /* ── STUDIO COMPOSER VIEW (Decluttered 3-Step Hierarchy + Exact IPhone18ProFrame Stage) ── */
         <div
-          className={`flex-1 min-h-0 flex flex-col lg:overflow-y-auto scrollbar-none ${
-            !embedded ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-2'
+          className={`flex-1 min-h-0 flex flex-col lg:overflow-hidden overflow-y-auto scrollbar-none ${
+            !embedded ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-1' : 'pb-1'
           }`}
         >
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-3 items-start">
-            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Megaphone className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                    Audience &amp; Message Composer
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_clamp(304px,34%,468px)] gap-3.5 lg:h-full items-stretch">
+            <div className="min-w-0 flex flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain lg:pr-0.5 scrollbar-none">
+              {/* Step 1: Campaign & Audience */}
+              <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3.5 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white leading-snug">
+                    1. Campaign &amp; Audience
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                    Target saved wedding segments or dynamic household filters
+                  <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                    Who receives this? Target saved wedding segments or live family filters
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
-                    <Phone className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-                    <span>
-                      {senderCfg.mode === 'platform_shared'
-                        ? 'Our Number · Wedding Invite'
-                        : `Own Number · ${senderCfg.brandName}`}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    data-wedding-mutating="true"
-                    disabled={effectiveReadOnly || sending}
-                    onClick={(e) => setConfirmDispatch({ mode: 'invites', anchorEl: e.currentTarget })}
-                    className="h-8 px-3 rounded-xl border border-teal-500/35 bg-teal-50/80 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 text-xs font-semibold hover:bg-teal-100/80 cursor-pointer disabled:opacity-45"
-                  >
-                    Queue Official Invites
-                  </button>
-                </div>
-              </div>
 
-              {filterRsvp === 'pending' && !selectedGroupId && !retargetHouseholdIds && (
-                <div className="rounded-xl border border-teal-500/25 bg-teal-500/[0.08] dark:bg-teal-500/[0.12] px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-teal-900 dark:text-teal-200">
-                    Active audience filter: Pending RSVP · Non-Opted-Out
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setFilterRsvp('')}
-                    aria-label="Clear pending RSVP filter"
-                    className="text-[11px] font-semibold text-teal-800 dark:text-teal-300 hover:underline cursor-pointer inline-flex items-center gap-1"
-                  >
-                    <X className="w-3 h-3" />
-                    <span>Clear</span>
-                  </button>
-                </div>
-              )}
-
-              {retargetHouseholdIds && retargetHouseholdIds.length > 0 && (
-                <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-amber-900 dark:text-amber-200 tabular-nums">
-                    Smart Retarget active: targeting {retargetHouseholdIds.length} failed/pending household(s)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setRetargetHouseholdIds(null)}
-                    className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:underline cursor-pointer"
-                  >
-                    Clear Retarget
-                  </button>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Campaign Title
-                  </span>
-                  <input
-                    type="text"
-                    value={campaignTitle}
-                    onChange={(e) => setCampaignTitle(e.target.value)}
-                    className={WEDDING_SLATE_INPUT_CLASS}
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Granularity
-                  </span>
-                  <SalonSelect
-                    value={audienceMode}
-                    onChange={(e) => setAudienceMode(e.target.value as any)}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs font-semibold text-slate-900 dark:text-white"
-                  >
-                    <option value="household">Household Primary (1/Family)</option>
-                    <option value="individual_member">Individual Members</option>
-                  </SalonSelect>
-                </label>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                      Saved Group
+                {filterRsvp === 'pending' && !selectedGroupId && !retargetHouseholdIds && (
+                  <div className="rounded-xl border border-teal-500/25 bg-teal-500/[0.08] dark:bg-teal-500/[0.12] px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-teal-900 dark:text-teal-200 truncate">
+                      Active filter: Pending RSVP · Non-Opted-Out
                     </span>
                     <button
                       type="button"
-                      onClick={() => setSaveGroupOpen((v) => !v)}
-                      className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                      onClick={() => setFilterRsvp('')}
+                      aria-label="Clear pending RSVP filter"
+                      className="text-[11px] font-semibold text-teal-800 dark:text-teal-300 hover:underline cursor-pointer inline-flex items-center gap-0.5 shrink-0"
                     >
-                      {saveGroupOpen ? 'Cancel' : '+ Save Filter as Group'}
+                      <X className="w-3 h-3" />
+                      <span>Clear</span>
                     </button>
                   </div>
-                  <SalonSelect
-                    value={selectedGroupId}
-                    onChange={(e) => setSelectedGroupId(e.target.value)}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
-                  >
-                    <option value="">Dynamic Filter (All Matching)</option>
-                    {groups.map((g) => (
-                      <option key={String(g._id)} value={String(g._id)}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
+                )}
 
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Side / RSVP Filter
-                  </span>
-                  <SalonSelect
-                    value={`${filterSide}:${filterRsvp}`}
-                    onChange={(e) => {
-                      const [s, r] = e.target.value.split(':');
-                      setFilterSide(s || '');
-                      setFilterRsvp(r || '');
-                    }}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
-                  >
-                    <option value=":">Any Side · Any RSVP</option>
-                    <option value="bride:">Bride Side</option>
-                    <option value="groom:">Groom Side</option>
-                    <option value=":pending">Pending RSVP Only</option>
-                    <option value=":confirmed">Confirmed Guests Only</option>
-                  </SalonSelect>
-                </label>
-                <div className="block space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                      Function Group
+                {retargetHouseholdIds && retargetHouseholdIds.length > 0 && (
+                  <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-medium text-amber-900 dark:text-amber-200 tabular-nums truncate">
+                      Smart Retarget active: {retargetHouseholdIds.length} failed/pending household(s)
                     </span>
                     <button
                       type="button"
-                      onClick={() => openFunctionGroupsManager()}
-                      className="text-[10.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+                      onClick={() => setRetargetHouseholdIds(null)}
+                      className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:underline cursor-pointer shrink-0"
                     >
-                      Manage groups ↗
+                      Clear Retarget
                     </button>
                   </div>
-                  <SalonSelect
-                    value={filterFunctionGroupId}
-                    onChange={(e) => setFilterFunctionGroupId(e.target.value)}
-                    aria-label="Filter recipients by Function Group"
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
-                  >
-                    <option value="">All Function Groups</option>
-                    {weddingFunctionGroups.map((fg) => (
-                      <option key={fg.groupId} value={fg.groupId}>
-                        {fg.label}
-                      </option>
-                    ))}
-                    <option value="__unassigned__">Custom / Unassigned</option>
-                  </SalonSelect>
-                </div>
+                )}
 
-                {distinctCustomTags.length > 0 && (
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                      Sub-Tag Filter
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <label className="block space-y-1.5 min-w-0">
+                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                      Campaign Title
                     </span>
+                    <input
+                      type="text"
+                      value={campaignTitle}
+                      onChange={(e) => setCampaignTitle(e.target.value)}
+                      className={`${WEDDING_SLATE_INPUT_CLASS} !h-9 !text-xs`}
+                    />
+                  </label>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 truncate">
+                        Sender WhatsApp Line
+                      </span>
+                      {onNavigateWeddingSubTab && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateWeddingSubTab('connectors')}
+                          className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          Connectors ↗
+                        </button>
+                      )}
+                    </div>
+                    <div className="h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/85 dark:bg-[#17181b] flex items-center justify-between gap-2 text-xs text-slate-900 dark:text-white min-w-0">
+                      <span className="inline-flex items-center gap-1.5 font-medium min-w-0 truncate">
+                        <Phone className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                        <span className="truncate">
+                          {senderCfg.mode === 'platform_shared'
+                            ? 'Our Number · Wedding Invite'
+                            : `Own Number · ${senderCfg.brandName || 'Wedding Desk'}`}
+                        </span>
+                      </span>
+                      {senderCfg.phoneNumber && (
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                          {senderCfg.phoneNumber}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 truncate">
+                        Saved Group
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSaveGroupOpen((v) => !v)}
+                        className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {saveGroupOpen ? 'Cancel' : '+ Save Filter'}
+                      </button>
+                    </div>
                     <SalonSelect
-                      value={filterCustomTag}
-                      onChange={(e) => setFilterCustomTag(e.target.value)}
-                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                      value={selectedGroupId}
+                      onChange={(e) => setSelectedGroupId(e.target.value)}
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs text-slate-900 dark:text-white"
                     >
-                      <option value="">All Sub-Tags</option>
-                      {distinctCustomTags.map((tag) => (
-                        <option key={tag} value={tag}>
-                          #{tag}
+                      <option value="">Dynamic Filter (All Matching)</option>
+                      {groups.map((g) => (
+                        <option key={String(g._id)} value={String(g._id)}>
+                          {g.name}
                         </option>
                       ))}
                     </SalonSelect>
-                  </label>
-                )}
+                  </div>
 
-                {ceremonies.length > 0 && (
-                  <>
-                    <label className="block space-y-1">
-                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                  <label className="block space-y-1.5 min-w-0">
+                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                      Recipient Granularity
+                    </span>
+                    <SalonSelect
+                      value={audienceMode}
+                      onChange={(e) => setAudienceMode(e.target.value as any)}
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs font-medium text-slate-900 dark:text-white"
+                    >
+                      <option value="household">Household Primary (1/Family)</option>
+                      <option value="individual_member">Individual Members</option>
+                    </SalonSelect>
+                  </label>
+
+                  <label className="block space-y-1.5 min-w-0">
+                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                      Side &amp; RSVP Filter
+                    </span>
+                    <SalonSelect
+                      value={`${filterSide}:${filterRsvp}`}
+                      onChange={(e) => {
+                        const [s, r] = e.target.value.split(':');
+                        setFilterSide(s || '');
+                        setFilterRsvp(r || '');
+                      }}
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                    >
+                      <option value=":">Any Side · Any RSVP</option>
+                      <option value="bride:">Bride Side</option>
+                      <option value="groom:">Groom Side</option>
+                      <option value=":pending">Pending RSVP Only</option>
+                      <option value=":confirmed">Confirmed Guests Only</option>
+                    </SalonSelect>
+                  </label>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 truncate">
+                        Function Group
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openFunctionGroupsManager()}
+                        className="text-[11px] font-semibold text-teal-700 hover:underline dark:text-teal-300 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Manage ↗
+                      </button>
+                    </div>
+                    <SalonSelect
+                      value={filterFunctionGroupId}
+                      onChange={(e) => setFilterFunctionGroupId(e.target.value)}
+                      aria-label="Filter recipients by Function Group"
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                    >
+                      <option value="">All Function Groups</option>
+                      {weddingFunctionGroups.map((fg) => (
+                        <option key={fg.groupId} value={fg.groupId}>
+                          {fg.label}
+                        </option>
+                      ))}
+                      <option value="__unassigned__">Custom / Unassigned</option>
+                    </SalonSelect>
+                  </div>
+
+                  {ceremonies.length > 0 ? (
+                    <label
+                      className={`block space-y-1.5 min-w-0 ${
+                        filterCeremonyId || distinctCustomTags.length > 0 ? '' : 'md:col-span-2'
+                      }`}
+                    >
+                      <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 block">
                         Ceremony Eligibility
                       </span>
                       <SalonSelect
                         value={filterCeremonyId}
                         onChange={(e) => setFilterCeremonyId(e.target.value)}
-                        className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
+                        className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs text-slate-900 dark:text-white"
                       >
                         <option value="">All Ceremonies (No Ceremony Filter)</option>
                         {ceremonies.map((c: any) => (
@@ -1627,103 +1773,183 @@ export function WeddingBroadcastView({
                         ))}
                       </SalonSelect>
                     </label>
-                    {filterCeremonyId && (
-                      <label className="block space-y-1">
-                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                          Delivery Eligibility
-                        </span>
-                        <SalonSelect
-                          value={ceremonyGateMode}
-                          onChange={(e) => setCeremonyGateMode(e.target.value as any)}
-                          className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
-                        >
-                          <option value="full_3_gate">Invited, Attending &amp; Arrived</option>
-                          <option value="gate2_attending">Invited &amp; Attending Only</option>
-                          <option value="gate1_invited">All Invited Families</option>
-                        </SalonSelect>
-                      </label>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* Inline Save Filter Segment as Persistent Group */}
-              {saveGroupOpen && (
-                <form
-                  onSubmit={handleCreateInlineGroup}
-                  className="rounded-xl bg-slate-50/90 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3 flex flex-wrap items-center gap-2"
-                >
-                  <input
-                    type="text"
-                    required
-                    value={newGroupName}
-                    onChange={(e) => setNewGroupName(e.target.value)}
-                    placeholder="e.g. Bride Side Confirmed"
-                    className={`${WEDDING_SLATE_INPUT_CLASS} flex-1 min-w-[180px] !h-8`}
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingGroup}
-                    className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                  >
-                    {savingGroup ? 'Saving' : 'Save Segment'}
-                  </button>
-                </form>
-              )}
-
-              {/* Quick Template Picker */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  Load Curated Wedding Template
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {templates.slice(0, 6).map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => {
-                        setCampaignTitle(tpl.title);
-                        setMessageTemplate(tpl.body);
-                        setPricingCategory(tpl.category === 'MARKETING' ? 'MARKETING' : 'UTILITY');
-                      }}
-                      className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#14151a] text-[11px] font-medium text-slate-700 dark:text-zinc-200 cursor-pointer"
-                    >
-                      {tpl.title}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Message Body & Dynamic Variable Tokens */}
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    WhatsApp Message Body
-                  </span>
-                  <div className="flex flex-wrap gap-1">
-                    {VARIABLE_CHIPS.map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        onClick={() => setMessageTemplate((prev) => `${prev} ${chip}`)}
-                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#17181b] hover:bg-slate-200 dark:hover:bg-white/[0.12] text-[11px] font-mono text-slate-700 dark:text-zinc-200 cursor-pointer"
+                  ) : (
+                    <label className="block space-y-1.5 min-w-0 md:col-span-2">
+                      <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                        Sub-Tag Filter
+                      </span>
+                      <SalonSelect
+                        value={filterCustomTag}
+                        onChange={(e) => setFilterCustomTag(e.target.value)}
+                        disabled={distinctCustomTags.length === 0}
+                        className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs text-slate-900 dark:text-white disabled:opacity-55"
                       >
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <textarea
-                  rows={4}
-                  value={messageTemplate}
-                  onChange={(e) => setMessageTemplate(e.target.value)}
-                  className={WEDDING_SLATE_TEXTAREA_CLASS}
-                />
-              </div>
+                        <option value="">
+                          {distinctCustomTags.length === 0 ? 'No Sub-Tags' : 'All Sub-Tags'}
+                        </option>
+                        {distinctCustomTags.map((tag) => (
+                          <option key={tag} value={tag}>
+                            #{tag}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </label>
+                  )}
 
-              {/* Schedule Dispatch & Meta Oct 2026 India Pricing Forecast */}
-              <div className="rounded-xl bg-slate-50/90 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {filterCeremonyId && (
+                    <label className="block space-y-1.5 min-w-0">
+                      <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                        Delivery Eligibility
+                      </span>
+                      <SalonSelect
+                        value={ceremonyGateMode}
+                        onChange={(e) => setCeremonyGateMode(e.target.value as any)}
+                        className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="full_3_gate">Invited, Attending &amp; Arrived</option>
+                        <option value="gate2_attending">Invited &amp; Attending Only</option>
+                        <option value="gate1_invited">All Invited Families</option>
+                      </SalonSelect>
+                    </label>
+                  )}
+
+                  {ceremonies.length > 0 && distinctCustomTags.length > 0 && (
+                    <label className="block space-y-1.5 min-w-0">
+                      <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                        Sub-Tag Filter
+                      </span>
+                      <SalonSelect
+                        value={filterCustomTag}
+                        onChange={(e) => setFilterCustomTag(e.target.value)}
+                        className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="">All Sub-Tags</option>
+                        {distinctCustomTags.map((tag) => (
+                          <option key={tag} value={tag}>
+                            #{tag}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </label>
+                  )}
+                </div>
+
+                {saveGroupOpen && (
+                  <form
+                    onSubmit={handleCreateInlineGroup}
+                    className="rounded-xl bg-slate-50/90 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-wrap items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      required
+                      value={newGroupName}
+                      onChange={(e) => setNewGroupName(e.target.value)}
+                      placeholder="e.g. Bride Side Confirmed"
+                      className={`${WEDDING_SLATE_INPUT_CLASS} flex-1 min-w-[160px] !h-8 !text-xs`}
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingGroup}
+                      className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {savingGroup ? 'Saving' : 'Save Segment'}
+                    </button>
+                  </form>
+                )}
+              </section>
+
+              {/* Step 2: Template & Message */}
+              <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white leading-snug">
+                    2. Template &amp; Message
+                  </h3>
+                  <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                    What are we sending? Select a curated template or customize your copy
+                  </p>
+                </div>
+
+                <label className="block space-y-1.5 min-w-0">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                    Wedding Template
+                  </span>
+                  <SalonSelect
+                    aria-label="Wedding Template"
+                    value={selectedTemplate?.id ? String(selectedTemplate.id) : ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      if (!nextId) {
+                        setSelectedTemplateId('');
+                        return;
+                      }
+                      const tpl = templates.find((t) => String(t.id) === nextId);
+                      if (!tpl) return;
+                      setSelectedTemplateId(String(tpl.id));
+                      setCampaignTitle(tpl.title || tpl.name);
+                      setMessageTemplate(tpl.body || '');
+                      setPricingCategory(
+                        tpl.category === 'MARKETING'
+                          ? 'MARKETING'
+                          : tpl.category === 'AUTHENTICATION'
+                          ? 'AUTHENTICATION'
+                          : 'UTILITY'
+                      );
+                    }}
+                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#17181b] px-3 text-base md:text-xs font-medium text-slate-900 dark:text-white"
+                  >
+                    <option value="">Custom Message</option>
+                    {templates.map((tpl) => (
+                      <option key={String(tpl.id)} value={String(tpl.id)}>
+                        {tpl.title} ·{' '}
+                        {tpl.category === 'MARKETING'
+                          ? 'Marketing'
+                          : tpl.category === 'AUTHENTICATION'
+                          ? 'Auth'
+                          : 'Utility'}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </label>
+
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200">
+                      Message Body
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {VARIABLE_CHIPS.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => insertVariableChip(chip)}
+                          className="px-2 py-0.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-white/[0.1] text-[10.5px] font-mono text-slate-700 dark:text-zinc-200 cursor-pointer transition-colors"
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <textarea
+                    ref={composerTextareaRef}
+                    rows={4}
+                    value={messageTemplate}
+                    onChange={(e) => setMessageTemplate(e.target.value)}
+                    className={`${WEDDING_SLATE_TEXTAREA_CLASS} min-h-[104px] !text-xs leading-relaxed`}
+                  />
+                </div>
+              </section>
+
+              {/* Step 3: Delivery & Action Bar */}
+              <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3 shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white leading-snug">
+                      3. Delivery &amp; Action Bar
+                    </h3>
+                    <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                      When to send? Dispatch now or schedule a ceremony window
+                    </p>
+                  </div>
                   <SalonSegmentedControl
                     layoutId="wedding-broadcast-sched-mode"
                     ariaLabel="Dispatch timing"
@@ -1732,84 +1958,44 @@ export function WeddingBroadcastView({
                     onChange={(v) => setScheduleMode(v as 'now' | 'later')}
                     options={[
                       { value: 'now', label: 'Send Immediately' },
-                      { value: 'later', label: 'Schedule Date & Time' },
+                      { value: 'later', label: 'Schedule' },
                     ]}
                   />
-                  <SalonSelect
-                    aria-label="Message billing category"
-                    value={pricingCategory}
-                    onChange={(e) => setPricingCategory(e.target.value as any)}
-                    className="h-8 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] px-2 text-base md:text-[11px] font-semibold"
-                  >
-                    <option value="MARKETING">Marketing Rate</option>
-                    <option value="UTILITY">Hospitality Utility Rate</option>
-                  </SalonSelect>
                 </div>
 
                 {scheduleMode === 'later' && (
                   <div className="space-y-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                          Scheduled Date
-                        </span>
-                        <SalonDatePicker
-                          value={scheduleDate}
-                          onValueChange={setScheduleDate}
-                          className="w-full h-8 rounded-xl"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                            Scheduled Time
-                          </span>
-                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 truncate">
-                            {wedding?.venueTimezone || 'Asia/Kolkata'}
-                          </span>
-                        </div>
-                        <SalonTimePicker
-                          value={scheduleTime}
-                          onValueChange={setScheduleTime}
-                          className="w-full h-8 rounded-xl"
-                        />
-                      </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <SalonDatePicker
+                        value={scheduleDate}
+                        onValueChange={setScheduleDate}
+                        className="w-full h-9 rounded-xl"
+                      />
+                      <SalonTimePicker
+                        value={scheduleTime}
+                        onValueChange={setScheduleTime}
+                        className="w-full h-9 rounded-xl"
+                      />
                     </div>
                     {(() => {
                       const hr = parseLocalHour(scheduleTime);
                       if (hr === null || (hr >= 7 && hr < 22)) return null;
                       return (
-                        <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.08] dark:bg-amber-500/[0.12] px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
-                          Quiet hours notice: {scheduleTime} ({wedding?.venueTimezone || 'Asia/Kolkata'}) falls outside
-                          07:00–22:00 guest-friendly hours.
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] dark:bg-amber-500/[0.12] px-3 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                          Quiet hours notice: {scheduleTime} ({wedding?.venueTimezone || 'Asia/Kolkata'}) is
+                          outside 07:00–22:00.
                         </div>
                       );
                     })()}
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums pt-1 border-t border-slate-200/60 dark:border-white/[0.06]">
-                  <span>
-                    Estimated billable: {estimatedRecipientCount}{' '}
-                    {pluralize(estimatedRecipientCount, 'phone')} · ₹
-                    {costForecast.exGstTotal.toFixed(2)} + 18% GST ={' '}
-                    <strong className="text-slate-900 dark:text-white">
-                      ₹{costForecast.inclGstTotal.toFixed(2)}
-                    </strong>
-                  </span>
-                  <span className="font-semibold text-teal-700 dark:text-teal-300">
-                    Personalized links included
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08]">
                   <button
                     type="button"
                     disabled={sending}
                     onClick={handleDryRun}
-                    className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     <span>Dry-Run Preview</span>
@@ -1819,104 +2005,33 @@ export function WeddingBroadcastView({
                     data-wedding-mutating="true"
                     disabled={effectiveReadOnly || sending}
                     onClick={(e) => setConfirmDispatch({ mode: 'custom', anchorEl: e.currentTarget })}
-                    className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 whitespace-nowrap shadow-xs"
                   >
-                    {scheduleMode === 'later' ? <Clock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                    {scheduleMode === 'later' ? (
+                      <Clock className="w-3.5 h-3.5" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
                     <span>{scheduleMode === 'later' ? 'Schedule Broadcast' : 'Queue Broadcast'}</span>
                   </button>
                 </div>
-              </div>
-            </section>
+              </section>
+            </div>
 
-            {/* Right Pane: Live WhatsApp Mobile Frame Preview + Matched Dry-Run Recipients */}
-            <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/[0.08] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                  WhatsApp Preview
-                </h4>
-                <span className="text-[11px] font-medium text-teal-700 dark:text-teal-300">
-                  {senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
-                </span>
-              </div>
-
-              {!eSignApproved && (
-                <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 p-2.5 text-[11px] text-amber-950 dark:text-amber-200 flex items-start gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
-                  <span>Host Pre-Broadcast E-Sign approval is pending in Host View</span>
-                </div>
-              )}
-
-              {/* Live iPhone 18 Pro WhatsApp Frame Preview */}
-              <IPhone18ProFrame
-                compact
-                maxWidthClass="max-w-[288px]"
-                statusTone="light"
-                statusBarClassName="bg-[#075e54]"
-                screenClassName="bg-[#efeae2] dark:bg-[#131316]"
-              >
-                <div className="px-3.5 py-2 bg-[#075e54] text-white flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center text-[10px] font-bold">
-                    {senderCfg.mode === 'platform_shared' ? 'WI' : senderCfg.brandName.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold whitespace-normal break-words">
-                      {senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
-                    </div>
-                    <div className="text-[10px] text-white/75 tabular-nums whitespace-normal break-words">
-                      {senderCfg.phoneNumber}
-                    </div>
-                  </div>
-                </div>
-                <div className="p-3 flex-1">
-                  <div className="rounded-xl rounded-tl-sm bg-white dark:bg-[#202c33] text-slate-900 dark:text-zinc-100 p-3 text-xs leading-relaxed shadow-2xs break-words">
-                    {sampleRendered}
-                  </div>
-                </div>
-              </IPhone18ProFrame>
-
-              {dryRunPreview && (
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5 text-teal-600" />
-                      {dryRunPreview.billablePhoneCount ?? dryRunPreview.totalRecipients ?? 0} billable phone(s) · {dryRunPreview.householdCount ?? 0} families
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void copyTextSafe(sampleRendered);
-                        notifyBroadcast('Copied sample WhatsApp copy', 'info');
-                      }}
-                      className="text-[11px] font-medium text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Copy className="w-3 h-3" />
-                      Copy sample
-                    </button>
-                  </div>
-                  {dryRunPreview.skippedCounts && dryRunPreview.skippedCounts.total > 0 && (
-                    <p className="text-[11px] text-amber-800 dark:text-amber-300 tabular-nums">
-                      Filtered out: {dryRunPreview.skippedCounts.total} (Not Invited:{' '}
-                      {dryRunPreview.skippedCounts.gate1}, Not Attending:{' '}
-                      {dryRunPreview.skippedCounts.gate2}, Arriving After Start:{' '}
-                      {dryRunPreview.skippedCounts.gate3})
-                    </p>
-                  )}
-                  <div className="space-y-1.5 max-h-56 overflow-y-auto scrollbar-none">
-                    {(dryRunPreview.samplePreviews || dryRunPreview.targets || dryRunPreview.samples || dryRunPreview.preview || []).slice(0, 4).map((s: any, i: number) => (
-                      <div
-                        key={i}
-                        className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 text-[11px] space-y-0.5"
-                      >
-                        <p className="font-semibold text-slate-900 dark:text-white">
-                          {s.recipientName || s.householdName}
-                        </p>
-                        <p className="text-slate-500 dark:text-zinc-400 tabular-nums">{s.phoneE164}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </aside>
+            {/* Right Pane: Exact IPhone18ProFrame Studio Stage + Event Planner Chats UI + Audience & Cost Forecast */}
+            <BroadcastPhonePreviewStage
+              wedding={wedding}
+              households={households}
+              ceremonies={ceremonies}
+              senderCfg={senderCfg}
+              selectedTemplate={selectedTemplate}
+              messageTemplate={messageTemplate}
+              estimatedRecipientCount={estimatedRecipientCount}
+              optOutExcludedCount={optOutExcludedCount}
+              pricingCategory={pricingCategory}
+              eSignApproved={eSignApproved}
+              dryRunPreview={dryRunPreview}
+            />
           </div>
         </div>
       )}
@@ -1941,7 +2056,7 @@ export function WeddingBroadcastView({
             data-testid="broadcast-menu-custom-btn"
             onClick={() => {
               setBroadcastMenuAnchorEl(null);
-              setViewMode('composer');
+              openNewComposer();
             }}
             className="tahoe-touch-target relative w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/[0.08] flex items-start gap-2.5 text-left cursor-pointer transition-colors"
           >
@@ -2030,21 +2145,35 @@ export function WeddingBroadcastView({
             ariaLabel="Broadcast workspace mode"
             equalWidth={false}
             value={viewMode}
-            onChange={(v) => setViewMode(v as 'pipeline' | 'composer')}
+            onChange={(v) => {
+              if (v === 'composer') openNewComposer();
+              else setViewMode('pipeline');
+            }}
             options={[
               { value: 'pipeline', label: 'Campaigns' },
-              { value: 'composer', label: 'New Broadcast' },
+              { value: 'composer', label: composerSegmentLabel },
             ]}
           />
           {viewMode === 'composer' && (
-            <button
-              type="button"
-              onClick={() => setViewMode('pipeline')}
-              className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Pipeline</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleResetDraft}
+                className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Draft</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void bundle.reload()}
+                aria-label="Refresh wedding broadcasts"
+                data-tahoe-tooltip="Refresh wedding broadcasts"
+                className="h-8 w-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
           )}
         </div>
         {workspaceBody}
@@ -2059,7 +2188,7 @@ export function WeddingBroadcastView({
       className="relative flex-1 flex flex-col h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
     >
       <TahoeDelegatedTooltips />
-      <header className="px-3 sm:px-6 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 shrink-0">
+      <header className="px-3 sm:px-5 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 shrink-0">
         <div className="min-w-0 flex items-center gap-2.5">
           {viewMode === 'composer' && (
             <button
@@ -2074,11 +2203,11 @@ export function WeddingBroadcastView({
           )}
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
-              {viewMode === 'composer' ? 'New Broadcast' : 'Wedding Broadcasts'}
+              {viewMode === 'composer' ? composerHeaderTitle : 'Wedding Broadcasts'}
             </h1>
             <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
               {viewMode === 'composer'
-                ? 'Choose wedding families or saved groups, preview personalized invite links, and schedule delivery'
+                ? composerHeaderSubtitle
                 : 'Schedule, preview, and review WhatsApp invite & hospitality campaigns for your wedding families'}
             </p>
           </div>
@@ -2090,22 +2219,35 @@ export function WeddingBroadcastView({
             ariaLabel="Broadcast workspace mode"
             equalWidth={false}
             value={viewMode}
-            onChange={(next) => setViewMode(next as 'pipeline' | 'composer')}
+            onChange={(next) => {
+              if (next === 'composer') openNewComposer();
+              else setViewMode('pipeline');
+            }}
             options={[
               { value: 'pipeline', label: 'Campaigns' },
-              { value: 'composer', label: 'New Broadcast' },
+              { value: 'composer', label: composerSegmentLabel },
             ]}
           />
           {viewMode === 'composer' && (
-            <button
-              type="button"
-              onClick={() => void bundle.reload()}
-              aria-label="Refresh wedding broadcasts"
-              data-tahoe-tooltip="Refresh wedding broadcasts"
-              className="h-8 w-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleResetDraft}
+                className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Draft</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void bundle.reload()}
+                aria-label="Refresh wedding broadcasts"
+                data-tahoe-tooltip="Refresh wedding broadcasts"
+                className="h-8 w-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            </>
           )}
         </div>
       </header>
