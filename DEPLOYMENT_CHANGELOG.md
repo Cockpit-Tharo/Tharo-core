@@ -15,6 +15,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.36-dev (02 January 2027)
+
+### Event Planner WhatsApp Chats Row Action Alignment & Keydown Guard (`589e150` / `a064807`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 January 2027
+* **Feature / Modification (`web/src/components/weds/chats/WeddingChatsView.tsx`)**:
+  - Removed the extra right-side `pr-5` gap between chat thread rows and the scrollbar in Wedding OS WhatsApp Chats.
+  - Moved the `ChevronDown` row-actions button inline beside the timestamp (collapsing to `w-0 opacity-0` on hover-capable desktop pointers and expanding on hover, focus, or touch — matching Salon `ChatsView.tsx`).
+  - Converted the outer thread row wrapper to `<div role="button">` (removing the nested `<button>` inside `<button>`) and added `if (e.target !== e.currentTarget) return;` in the outer `onKeyDown` handler so pressing `Enter` / `Space` on the nested actions button does not accidentally switch the active thread.
+  - Merged latest `origin/develop` (`6e8b22d`, 9 Event Planner commits across `web/src/components/weds/planner/`) cleanly with zero conflicts.
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=wedding npm run verify:zone`, `--staged`, and `--range origin/develop..HEAD`)**: PASS (exit `0`).
+  - **Diff Hygiene (`git diff --check origin/develop..HEAD`)**: PASS (exit `0`).
+  - **Type-Checks**: `kernel-os` `npm run type-check` PASS (exit `0`); `web` `npx tsc --noEmit` PASS (exit `0`).
+* **Why Added / Business Necessity**: Eliminates wasted horizontal spacing in the Wedding OS chat list next to the scrollbar, fixes invalid nested button markup, and prevents unintended thread switching when operating the row-action menu with the keyboard.
+* **Decision Rationale & Architecture**: Scoped strictly to the `wedding` zone (`WeddingChatsView.tsx` only) with zero changes to Salon OS or shared platform files.
+
+---
+
 ## Release: v3.14.35-dev (02 January 2027)
 
 ### Clean WhatsApp Single/Default Channel Disconnect, Job/Cache Cleanup & Embedded Signup v5 Race Guard (`adf13db` / `e6634e3`)
