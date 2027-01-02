@@ -17,7 +17,6 @@ import {
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
-import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   WEDDING_SLATE_INPUT_CLASS,
@@ -673,27 +672,22 @@ export function WeddingGuestIssuesPanel({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <SalonSegmentedControl
-              layoutId="wedding-issues-view-tab"
-              ariaLabel="Filter issues by status"
-              compact
-              equalWidth={false}
-              className="shrink-0"
-              buttonClassName="px-2.5"
+          <div className="grid grid-cols-2 gap-2 items-stretch">
+            <SalonSelect
+              aria-label="Filter issues by status"
               value={viewTab}
-              onChange={(v) => setViewTab(v as 'all' | 'open' | 'urgent')}
-              options={[
-                { value: 'all', label: `All (${contextScopedIssues.length})` },
-                { value: 'open', label: `Open (${scopedOpenCount})` },
-                { value: 'urgent', label: `Urgent (${scopedUrgentCount})` },
-              ]}
-            />
+              onChange={(e) => setViewTab(e.target.value as 'all' | 'open' | 'urgent')}
+              className="w-full min-w-0 flex items-center justify-between gap-1.5 min-h-[36px] rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 py-1.5 text-base md:text-[11.5px] font-medium text-slate-900 dark:text-white"
+            >
+              <option value="all">All Status ({contextScopedIssues.length})</option>
+              <option value="open">Open ({scopedOpenCount})</option>
+              <option value="urgent">Urgent ({scopedUrgentCount})</option>
+            </SalonSelect>
             <SalonSelect
               aria-label="Filter issues by category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value as 'all' | GuestIssueCategoryValue)}
-              className="flex-1 min-w-[132px] h-8 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-[11px] font-medium text-slate-900 dark:text-white"
+              className="w-full min-w-0 flex items-center justify-between gap-1.5 min-h-[36px] rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 py-1.5 text-base md:text-[11.5px] font-medium text-slate-900 dark:text-white"
             >
               <option value="all">All Categories ({scopedOpenCount})</option>
               {GUEST_ISSUE_CATEGORIES.map((c) => (
