@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './WeddingPlannerDarkSurfaces.css';
 import {
-  ArrowLeft,
   Clock,
   Download,
   Eye,
@@ -16,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Users,
   X,
 } from 'lucide-react';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
@@ -1606,14 +1606,13 @@ export function WeddingBroadcastView({
           </div>
         </>
       ) : (
-        /* ── STUDIO COMPOSER VIEW (Decluttered 3-Step Hierarchy + Exact IPhone18ProFrame Stage) ── */
+        /* ── STUDIO COMPOSER VIEW (Decluttered 3-Step Hierarchy; Desktop phone lives full-height beside header) ── */
         <div
           className={`flex-1 min-h-0 flex flex-col lg:overflow-hidden overflow-y-auto scrollbar-none ${
             !embedded ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-1' : 'pb-1'
           }`}
         >
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_clamp(304px,34%,468px)] gap-3.5 lg:h-full items-stretch">
-            <div className="min-w-0 flex flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain lg:pr-0.5 scrollbar-none">
+          <div className="min-w-0 flex flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain lg:pr-0.5 scrollbar-none">
               {/* Step 1: Campaign & Audience */}
               <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3.5 shrink-0">
                 <div className="min-w-0">
@@ -2058,22 +2057,64 @@ export function WeddingBroadcastView({
                   </button>
                 </div>
               </section>
-            </div>
 
-            {/* Right Pane: Exact IPhone18ProFrame Studio Stage + Event Planner Chats UI + Audience & Cost Forecast */}
-            <BroadcastPhonePreviewStage
-              wedding={wedding}
-              households={households}
-              ceremonies={ceremonies}
-              senderCfg={senderCfg}
-              selectedTemplate={selectedTemplate}
-              messageTemplate={messageTemplate}
-              estimatedRecipientCount={estimatedRecipientCount}
-              optOutExcludedCount={optOutExcludedCount}
-              pricingCategory={pricingCategory}
-              eSignApproved={eSignApproved}
-              dryRunPreview={dryRunPreview}
-            />
+              {/* Audience & Cost Forecast Card (placed under Step 3 so right glass phone canvas stays full top-to-bottom) */}
+              <section
+                data-testid="broadcast-cost-forecast-card"
+                className="shrink-0 salon-tahoe-grid-card rounded-2xl p-3.5 space-y-2 tabular-nums"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5 min-w-0">
+                    <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span className="truncate">Audience &amp; Cost Forecast</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#1c1e24] border border-slate-200/80 dark:border-white/10 text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 shrink-0">
+                    {costForecast.rate.label} Rate
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                  <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/[0.08] px-3 py-2 min-w-0">
+                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Target Recipients</div>
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {estimatedRecipientCount} {pluralize(estimatedRecipientCount, 'phone')}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/[0.08] px-3 py-2 min-w-0">
+                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Opt-Out / DND Excluded</div>
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {dryRunPreview?.skippedCounts?.total ?? optOutExcludedCount} excluded
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/[0.08] px-3 py-2 min-w-0">
+                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Est. Cost (incl. 18% GST)</div>
+                    <div className="text-xs font-semibold text-teal-700 dark:text-teal-300 mt-0.5">
+                      ₹{costForecast.inclGstTotal.toFixed(2)}{' '}
+                      <span className="font-normal text-[10px] text-slate-500 dark:text-zinc-400">
+                        (₹{costForecast.exGstTotal.toFixed(2)} + GST)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+            {/* Mobile / Tablet Preview (< 1024px) */}
+            <div className="lg:hidden">
+              <BroadcastPhonePreviewStage
+                wedding={wedding}
+                households={households}
+                ceremonies={ceremonies}
+                senderCfg={senderCfg}
+                selectedTemplate={selectedTemplate}
+                messageTemplate={messageTemplate}
+                estimatedRecipientCount={estimatedRecipientCount}
+                optOutExcludedCount={optOutExcludedCount}
+                pricingCategory={pricingCategory}
+                eSignApproved={eSignApproved}
+                dryRunPreview={dryRunPreview}
+                showCostForecast
+              />
+            </div>
           </div>
         </div>
       )}
@@ -2180,32 +2221,10 @@ export function WeddingBroadcastView({
 
   if (embedded) {
     return (
-      <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden gap-3">
-        <div className="flex items-center justify-between gap-2 shrink-0">
-          <SalonSegmentedControl
-            layoutId="wedding-broadcast-embedded-mode"
-            ariaLabel="Broadcast workspace mode"
-            equalWidth={false}
-            value={viewMode}
-            onChange={(v) => {
-              if (v === 'composer') openNewComposer();
-              else setViewMode('pipeline');
-            }}
-            options={[
-              { value: 'pipeline', label: 'Campaigns' },
-              { value: 'composer', label: composerSegmentLabel },
-            ]}
-          />
-          {viewMode === 'composer' && (
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleResetDraft}
-                className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Draft</span>
-              </button>
+      <div className="flex-1 min-h-0 flex flex-row lg:overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col lg:overflow-hidden gap-3">
+          <div className="flex items-center flex-wrap gap-2 shrink-0">
+            {viewMode === 'composer' && (
               <button
                 type="button"
                 onClick={() => void bundle.reload()}
@@ -2215,10 +2234,54 @@ export function WeddingBroadcastView({
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               </button>
-            </div>
-          )}
+            )}
+            <SalonSegmentedControl
+              layoutId="wedding-broadcast-embedded-mode"
+              ariaLabel="Broadcast workspace mode"
+              equalWidth={false}
+              value={viewMode}
+              onChange={(v) => {
+                if (v === 'composer') openNewComposer();
+                else setViewMode('pipeline');
+              }}
+              options={[
+                { value: 'pipeline', label: 'Campaigns' },
+                { value: 'composer', label: composerSegmentLabel },
+              ]}
+            />
+            {viewMode === 'composer' && (
+              <button
+                type="button"
+                onClick={handleResetDraft}
+                className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Draft</span>
+              </button>
+            )}
+          </div>
+          {workspaceBody}
         </div>
-        {workspaceBody}
+        {viewMode === 'composer' && (
+          <div
+            data-testid="broadcast-right-preview-slot"
+            className="hidden lg:flex w-[clamp(304px,34%,468px)] shrink-0 h-full min-h-0 flex-col p-3.5 sm:p-4 pl-2.5 overflow-visible"
+          >
+            <BroadcastPhonePreviewStage
+              wedding={wedding}
+              households={households}
+              ceremonies={ceremonies}
+              senderCfg={senderCfg}
+              selectedTemplate={selectedTemplate}
+              messageTemplate={messageTemplate}
+              estimatedRecipientCount={estimatedRecipientCount}
+              optOutExcludedCount={optOutExcludedCount}
+              pricingCategory={pricingCategory}
+              eSignApproved={eSignApproved}
+              dryRunPreview={dryRunPreview}
+            />
+          </div>
+        )}
       </div>
     );
   }
@@ -2227,22 +2290,11 @@ export function WeddingBroadcastView({
     <div
       data-tahoe-tooltip-scope="true"
       data-wedding-surface="true"
-      className="relative flex-1 flex flex-col h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
+      className="relative flex-1 flex flex-row h-full min-h-0 min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
     >
       <TahoeDelegatedTooltips />
-      <header className="px-3 sm:px-5 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 shrink-0">
-        <div className="min-w-0 flex items-center gap-2.5">
-          {viewMode === 'composer' && (
-            <button
-              type="button"
-              onClick={() => setViewMode('pipeline')}
-              data-tahoe-tooltip="Back to Campaigns"
-              aria-label="Back to Campaigns"
-              className="w-8 h-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-          )}
+      <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col overflow-hidden">
+        <header className="px-3 sm:px-5 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 shrink-0">
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
               {viewMode === 'composer' ? composerHeaderTitle : 'Wedding Broadcasts'}
@@ -2253,25 +2305,34 @@ export function WeddingBroadcastView({
                 : 'Schedule, preview, and review WhatsApp invite & hospitality campaigns for your wedding families'}
             </p>
           </div>
-        </div>
 
-        <div className="flex items-center flex-wrap gap-2 shrink-0">
-          <SalonSegmentedControl
-            layoutId="wedding-broadcast-header-mode"
-            ariaLabel="Broadcast workspace mode"
-            equalWidth={false}
-            value={viewMode}
-            onChange={(next) => {
-              if (next === 'composer') openNewComposer();
-              else setViewMode('pipeline');
-            }}
-            options={[
-              { value: 'pipeline', label: 'Campaigns' },
-              { value: 'composer', label: composerSegmentLabel },
-            ]}
-          />
-          {viewMode === 'composer' && (
-            <>
+          <div className="flex items-center flex-wrap gap-2 shrink-0">
+            {viewMode === 'composer' && (
+              <button
+                type="button"
+                onClick={() => void bundle.reload()}
+                aria-label="Refresh wedding broadcasts"
+                data-tahoe-tooltip="Refresh wedding broadcasts"
+                className="h-8 w-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+            <SalonSegmentedControl
+              layoutId="wedding-broadcast-header-mode"
+              ariaLabel="Broadcast workspace mode"
+              equalWidth={false}
+              value={viewMode}
+              onChange={(next) => {
+                if (next === 'composer') openNewComposer();
+                else setViewMode('pipeline');
+              }}
+              options={[
+                { value: 'pipeline', label: 'Campaigns' },
+                { value: 'composer', label: composerSegmentLabel },
+              ]}
+            />
+            {viewMode === 'composer' && (
               <button
                 type="button"
                 onClick={handleResetDraft}
@@ -2280,33 +2341,46 @@ export function WeddingBroadcastView({
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Draft</span>
               </button>
-              <button
-                type="button"
-                onClick={() => void bundle.reload()}
-                aria-label="Refresh wedding broadcasts"
-                data-tahoe-tooltip="Refresh wedding broadcasts"
-                className="h-8 w-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              </button>
-            </>
-          )}
-        </div>
-      </header>
+            )}
+          </div>
+        </header>
 
-      <div
-        id="wedding-broadcast-workspace"
-        data-wedding-surface="true"
-        data-tharo-workspace="true"
-        data-salon-mint-selects="true"
-        className={`@container flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 ${
-          !embedded ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-3 sm:pb-4'
-        }`}
-      >
-        <WeddingReadOnlyGuard isReadOnly={effectiveReadOnly}>
-          {workspaceBody}
-        </WeddingReadOnlyGuard>
+        <div
+          id="wedding-broadcast-workspace"
+          data-wedding-surface="true"
+          data-tharo-workspace="true"
+          data-salon-mint-selects="true"
+          className={`@container flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 ${
+            !embedded ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-3 sm:pb-4'
+          }`}
+        >
+          <WeddingReadOnlyGuard isReadOnly={effectiveReadOnly}>
+            {workspaceBody}
+          </WeddingReadOnlyGuard>
+        </div>
       </div>
+
+      {/* Right Full-Height Edge-to-Edge Studio Phone Stage (1:1 Design & Preview / Host Portal) */}
+      {viewMode === 'composer' && (
+        <div
+          data-testid="broadcast-right-preview-slot"
+          className="hidden lg:flex w-[clamp(304px,34%,468px)] shrink-0 h-full min-h-0 flex-col p-3.5 sm:p-4 pl-2.5 overflow-visible"
+        >
+          <BroadcastPhonePreviewStage
+            wedding={wedding}
+            households={households}
+            ceremonies={ceremonies}
+            senderCfg={senderCfg}
+            selectedTemplate={selectedTemplate}
+            messageTemplate={messageTemplate}
+            estimatedRecipientCount={estimatedRecipientCount}
+            optOutExcludedCount={optOutExcludedCount}
+            pricingCategory={pricingCategory}
+            eSignApproved={eSignApproved}
+            dryRunPreview={dryRunPreview}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -68,6 +68,8 @@ export interface BroadcastPhonePreviewStageProps {
   pricingCategory: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
   eSignApproved: boolean;
   dryRunPreview: { skippedCounts?: { total?: number } } | null;
+  /** Default false so desktop right slot stays pure 1:1 edge-to-edge glass like Design & Preview / Host Portal. */
+  showCostForecast?: boolean;
 }
 
 function stripTrailingPortalUrl(raw: string, hasPortalCta: boolean): string {
@@ -111,6 +113,7 @@ export const BroadcastPhonePreviewStage: React.FC<BroadcastPhonePreviewStageProp
   pricingCategory,
   eSignApproved,
   dryRunPreview,
+  showCostForecast = false,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const phoneMeasureRef = useRef<HTMLDivElement | null>(null);
@@ -194,20 +197,22 @@ export const BroadcastPhonePreviewStage: React.FC<BroadcastPhonePreviewStageProp
     [substitutedBody, hasPortalTokenOrLink]
   );
 
-  // Match Design & Preview / Host Portal ResizeObserver hardware scaling
+  // Match Design & Preview / Host Portal WeddingSharedPhoneStage ResizeObserver scaling 1:1
   useIsoLayoutEffect(() => {
     const stageEl = stageRef.current;
     const contentEl = phoneMeasureRef.current;
     if (!stageEl || !contentEl) return;
 
     const recompute = () => {
-      const availW = Math.max(140, stageEl.clientWidth - 20);
-      const availH = Math.max(200, stageEl.clientHeight - 20);
+      const availW = Math.max(120, stageEl.clientWidth - 28);
+      const availH = Math.max(120, stageEl.clientHeight - 28);
       const natW = contentEl.offsetWidth || 294;
       const natH = contentEl.offsetHeight || 628;
       if (natW <= 0 || natH <= 0) return;
 
-      const nextScale = Math.max(0.45, Math.min(1.18, availW / natW, availH / natH));
+      const scaleX = availW / natW;
+      const scaleY = availH / natH;
+      const nextScale = Math.max(0.45, Math.min(1.3, scaleX, scaleY));
       const nextWidth = Math.max(1, Math.floor(natW * nextScale));
       const nextHeight = Math.max(1, Math.floor(natH * nextScale));
 
@@ -225,7 +230,7 @@ export const BroadcastPhonePreviewStage: React.FC<BroadcastPhonePreviewStageProp
     obs?.observe(stageEl);
     obs?.observe(contentEl);
     return () => obs?.disconnect();
-  }, [eSignApproved, dryRunPreview]);
+  }, [eSignApproved, dryRunPreview, showCostForecast]);
 
   useEffect(() => {
     if (sandboxMessages.length > 0 && phoneScreenView === 'chat') {
@@ -285,11 +290,13 @@ export const BroadcastPhonePreviewStage: React.FC<BroadcastPhonePreviewStageProp
     : wedding?.title || 'Wedding Celebration';
 
   return (
-    <div className="min-w-0 flex flex-col gap-2.5 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-      {/* Studio Glass Preview Stage — exact Design & Preview / Host Portal material & IPhone18ProFrame size */}
+    <div className={showCostForecast ? 'min-w-0 flex flex-col gap-2.5' : 'min-w-0 h-full min-h-0 flex flex-col'}>
+      {/* Studio Glass Preview Stage — exact 1:1 Design & Preview / Host Portal WeddingSharedPhoneStage */}
       <aside
         data-testid="broadcast-live-preview-pane"
-        className={`${previewGlassStyles.previewCanvasGlass} min-w-0 flex-1 min-h-[580px] sm:min-h-[620px] flex flex-col rounded-2xl p-2.5 sm:p-3 gap-1.5 overflow-hidden`}
+        className={`${previewGlassStyles.previewCanvasGlass} min-w-0 ${
+          showCostForecast ? 'h-[660px]' : 'h-full min-h-0'
+        } flex flex-col rounded-2xl p-2.5 sm:p-3 gap-1.5 overflow-hidden`}
       >
         {/* Compact Studio Preview Header */}
         <div className="shrink-0 space-y-1.5">
@@ -342,11 +349,11 @@ export const BroadcastPhonePreviewStage: React.FC<BroadcastPhonePreviewStageProp
           )}
         </div>
 
-        {/* Permanently Framed iPhone 18 Pro Hardware Stage (1:1 aspect scale with Design & Preview / Host Portal) */}
+        {/* Persistent Phone Stage — exact 1:1 padding & scale math with WeddingSharedPhoneStage */}
         <div
           ref={stageRef}
           data-testid="broadcast-preview-phone-stage"
-          className="flex-1 min-h-0 w-full flex items-center justify-center overflow-visible py-2.5 px-2"
+          className="flex-1 min-h-0 w-full flex items-center justify-center overflow-visible py-3.5 px-3"
         >
           <div
             style={{ width: `${fitMetrics.width}px`, height: `${fitMetrics.height}px` }}
@@ -629,7 +636,8 @@ export const BroadcastPhonePreviewStage: React.FC<BroadcastPhonePreviewStageProp
         </div>
       </aside>
 
-      {/* Compact Audience & Cost Forecast Card Below Phone (Read-Only Rate & Live GST Math) */}
+      {/* Optional Compact Audience & Cost Forecast Card (hidden in full-height right slot) */}
+      {showCostForecast && (
       <div
         data-testid="broadcast-cost-forecast-card"
         className="shrink-0 salon-tahoe-grid-card rounded-2xl p-3 space-y-2 tabular-nums"
@@ -670,6 +678,7 @@ export const BroadcastPhonePreviewStage: React.FC<BroadcastPhonePreviewStageProp
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };
