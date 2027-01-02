@@ -15,6 +15,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.35-dev (02 January 2027)
+
+### Clean WhatsApp Single/Default Channel Disconnect, Job/Cache Cleanup & Embedded Signup v5 Race Guard (`adf13db` / `e6634e3`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 January 2027
+* **Feature / Modification (`channelRouter.ts`, `TeamRoutingChannelsCard.tsx`, `metaEmbeddedSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`)**:
+  - Removed the single-channel `400` block on `DELETE /api/channels/:channelId` so `TENANT_ADMIN` / `SUPER_ADMIN` can disconnect their last/only or default WhatsApp channel; promotes `tenant.channels[0]` if `wasDefault`, resets `multiNumberEnabled = false` when `<= 1`, cancels pending `coex_history_sync` jobs, pauses other pinned pending `ScheduledMessage` jobs (`pausedReason: 'CHANNEL_DISCONNECTED'`), clears Redis `wa:portfolio_limit:${phoneNumberId}` and `cache:tenant:phone:${phoneNumberId}`, and logs `CHANNEL_DISCONNECTED`.
+  - Updated `TeamRoutingChannelsCard.tsx` to expose 2-step inline **`Confirm` + `Cancel`** disconnect controls on any channel for admins (with amber `"Stops WhatsApp messaging until you reconnect"` notice on the last line), immediate `setChannels(res.channels)`, plain punctuation notice, and API-synced `multiNumberEnabled`.
+  - Updated `launchMetaEmbeddedSignupV5` (`web/src/lib/metaEmbeddedSignup.ts`) with a direct-callback wait (max `450ms`, zero `setInterval`, cleared in `finally`) when `FB.login` returns `code` before `WA_EMBEDDED_SIGNUP` `FINISH` arrives.
+  - Added Scenario E in `testMultiNumberInvitesAndCoexOnboarding.ts` covering `409` while bound, last-channel `DELETE` (`200`), pending job cleanup, and re-bind to Workspace #2 (`201`).
+* **Verification**:
+  - **Zone Guard (`ACTIVE_OS=wedding UNLOCK_ZONES=shared_platform npm run verify:zone`)**: PASS.
+  - **Backend (`kernel-os`)**: `npm run type-check`, `npm run build`, `testMultiNumberInvitesAndCoexOnboarding.ts`, `testP02CoexWebhooksAndSignup.ts`, `testP03WabaTemplatesIsolationAndAuth.ts`, `testMeta2026AndCoexParity.ts` — PASS (exit `0`).
+  - **Frontend (`web`)**: `npx tsc --noEmit`, `npm run build` (`19/19` static pages) — PASS (exit `0`).
+* **Why Added / Business Necessity**: Enables clean single-number disconnect and workspace re-binding (dry run -> `meta-reviewer@tharo.tech` App Review screencast) without manual DB edits or orphaned scheduled messages.
+* **Decision Rationale & Architecture**: Reuses existing `ScheduledMessage` `'paused'` schema state, Redis invalidation helpers, and direct event-callback resolution with zero extra polling or new dependencies.
+
+---
+
 ## Release: v3.14.34-dev (02 January 2027)
 
 ### Optimize GitHub Actions Triggers for Direct-Push Workflow (`ci.yml` + `zone-guard.yml`)
