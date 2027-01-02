@@ -14,10 +14,7 @@ import {
   GUEST_ISSUE_CATEGORIES,
   getIssueCategoryLabel,
   getIssueStatusLabel,
-  getIssueStatusTone,
-  getWeddingStatusClass,
 } from './WeddingStatusTheme';
-import { WeddingOccupancyRing, clampPct } from './WeddingKpiVisuals';
 
 export interface BentoIssueItem {
   _id: string;
@@ -42,6 +39,25 @@ interface WeddingGuestIssuesBentoWidgetProps {
   isDarkMode?: boolean;
   innerTileClass: string;
 }
+
+type IssueTab = 'all' | 'open' | 'urgent' | 'resolved';
+
+const COOL_PALETTE = {
+  emerald: '#10B981',
+  blue: '#3B82F6',
+  purpleDeep: '#6366F1',
+  purpleBase: '#7C3AED',
+  purpleLight: '#A78BFA',
+};
+
+/* Exact AURA dual-mode Bottom-Left Black -> Top-Right (45deg) parity:
+   - Dark Mode: Violet (#6D28D9 -> #A78BFA)
+   - Light Mode: Crimson (#991B1B -> #FF746C) */
+const ISSUES_DARK_BG =
+  'radial-gradient(ellipse 70% 68% at 14% 86%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(45deg, #06070A 0%, #6D28D9 56%, #A78BFA 100%)';
+
+const ISSUES_LIGHT_BG =
+  'radial-gradient(ellipse 70% 68% at 14% 86%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(45deg, #06070A 0%, #991B1B 56%, #FF746C 100%)';
 
 function openIssuesDrawer(opts?: {
   weddingId?: string | null;
@@ -77,67 +93,97 @@ function sortIssuesByPriority(items: BentoIssueItem[]): BentoIssueItem[] {
   });
 }
 
+function issueBadgeCls(status?: string, priority?: string, isDarkMode?: boolean): string {
+  if (isDarkMode) {
+    if (status === 'resolved') return 'bg-white/[0.16] text-white';
+    if (priority === 'urgent' || status === 'in_progress') return 'bg-[#EDE9FE]/24 text-white';
+    return 'bg-[#DDD6FE]/18 text-[#EDE9FE]';
+  }
+  if (status === 'resolved') return 'bg-white/[0.16] text-white';
+  if (priority === 'urgent' || status === 'in_progress') return 'bg-[#FFE4E6]/24 text-white';
+  return 'bg-[#FECACA]/18 text-[#FFE4E6]';
+}
+
+function shortCatLabel(label: string): string {
+  const clean = String(label || 'Other').trim();
+  return clean.split(/[\s/&]+/)[0];
+}
+
+/**
+ * AURA Cool-Theme Guest Issues Widget (`md` compact card, `xl` 244px full-width `md:flex-row` split):
+ * - Both Light Mode & Dark Mode feature exact AURA Deep Violet & Electric Blue blooms
+ * - Flush-left titles & flush-right controls (ZERO pr-7)
+ * - Plain flexbox (`md:flex-row`) — NEVER collapses
+ * - Smooth translucent vertical solid bars (ZERO diagonal hatching, ZERO tick-strips, ZERO blur lag)
+ */
 export const WeddingGuestIssuesBentoWidget: React.FC<WeddingGuestIssuesBentoWidgetProps> = ({
   size,
   weddingId,
   issues,
   isReadOnly = false,
   isPreview = false,
-  innerTileClass,
+  isDarkMode = false,
 }) => {
-  const [mdFilter, setMdFilter] = useState<'all' | 'open' | 'urgent'>('all');
-  const [xlFilter, setXlFilter] = useState<'all' | 'open' | 'urgent' | 'resolved'>('all');
+  const [activeTab, setActiveTab] = useState<IssueTab>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [hoveredCat, setHoveredCat] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  const tabFilteredIssues = useMemo(() => {
+    const sorted = sortIssuesByPriority(issues);
+    return sorted.filter((iss) => {
+      if (activeTab === 'open') return iss.status !== 'resolved';
+      if (activeTab === 'urgent') return iss.status !== 'resolved' && iss.priority === 'urgent';
+      if (activeTab === 'resolved') return iss.status === 'resolved';
+      return true;
+    });
+  }, [issues, activeTab]);
 
   const counts = useMemo(() => {
     let open = 0;
     let inProgress = 0;
     let resolved = 0;
     let urgent = 0;
-    const byCategory: Record<string, number> = {};
-    for (const c of GUEST_ISSUE_CATEGORIES) byCategory[c.value] = 0;
-
     for (const iss of issues) {
       const st = iss.status || 'open';
       if (st === 'resolved') resolved += 1;
       else if (st === 'in_progress') inProgress += 1;
       else open += 1;
       if (st !== 'resolved' && iss.priority === 'urgent') urgent += 1;
+    }
+    return { total: issues.length, open, inProgress, resolved, active: open + inProgress, urgent };
+  }, [issues]);
+
+  const categoryBars = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const c of GUEST_ISSUE_CATEGORIES) map[c.value] = 0;
+    for (const iss of tabFilteredIssues) {
       const cat = GUEST_ISSUE_CATEGORIES.some((c) => c.value === iss.category)
         ? String(iss.category)
         : 'other';
-      byCategory[cat] = (byCategory[cat] || 0) + 1;
+      map[cat] = (map[cat] || 0) + 1;
     }
-
-    return {
-      total: issues.length,
-      open,
-      inProgress,
-      resolved,
-      active: open + inProgress,
-      urgent,
-      byCategory,
-    };
-  }, [issues]);
-
-  const sortedAll = useMemo(() => sortIssuesByPriority(issues), [issues]);
+    const list = GUEST_ISSUE_CATEGORIES.map((c) => ({
+      value: c.value,
+      label: c.label,
+      short: shortCatLabel(c.label),
+      count: map[c.value] || 0,
+    }));
+    const total = list.reduce((s, x) => s + x.count, 0);
+    const maxCount = Math.max(0, ...list.map((x) => x.count));
+    const avgCount = list.length > 0 ? total / list.length : 0;
+    return { list, total, maxCount, avgCount };
+  }, [tabFilteredIssues]);
 
   const visibleIssues = useMemo(() => {
-    const activeFilter = size === 'xl' ? xlFilter : size === 'md' ? mdFilter : 'all';
-    return sortedAll.filter((iss) => {
-      if (categoryFilter !== 'all') {
-        const cat = GUEST_ISSUE_CATEGORIES.some((c) => c.value === iss.category)
-          ? String(iss.category)
-          : 'other';
-        if (cat !== categoryFilter) return false;
-      }
-      if (activeFilter === 'open') return iss.status !== 'resolved';
-      if (activeFilter === 'urgent') return iss.status !== 'resolved' && iss.priority === 'urgent';
-      if (activeFilter === 'resolved') return iss.status === 'resolved';
-      return true;
+    if (categoryFilter === 'all') return tabFilteredIssues;
+    return tabFilteredIssues.filter((iss) => {
+      const cat = GUEST_ISSUE_CATEGORIES.some((c) => c.value === iss.category)
+        ? String(iss.category)
+        : 'other';
+      return cat === categoryFilter;
     });
-  }, [sortedAll, size, mdFilter, xlFilter, categoryFilter]);
+  }, [tabFilteredIssues, categoryFilter]);
 
   const handleQuickStatus = async (
     e: React.MouseEvent,
@@ -150,102 +196,66 @@ export const WeddingGuestIssuesBentoWidget: React.FC<WeddingGuestIssuesBentoWidg
     try {
       await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(weddingId)}/issues/${encodeURIComponent(issue._id)}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ status: nextStatus }),
-        }
+        { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) }
       );
       if (typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('tharo:wedding-issues-updated', { detail: { source: 'widget' } })
-        );
+        window.dispatchEvent(new CustomEvent('tharo:wedding-issues-updated', { detail: { source: 'widget' } }));
       }
     } catch {
-      // Non-blocking inline widget quick action; drawer surfaces detailed errors
+      // Drawer surfaces detailed errors
     } finally {
       setBusyId(null);
     }
   };
 
-  const openPct = clampPct(counts.open, counts.total);
-  const inProgPct = clampPct(counts.inProgress, counts.total);
-  const resolvedPct = Math.max(0, 100 - openPct - inProgPct);
-  const maxCatCount = Math.max(1, ...Object.values(counts.byCategory));
+  const heroValue =
+    activeTab === 'resolved'
+      ? counts.resolved
+      : activeTab === 'urgent'
+        ? counts.urgent
+        : activeTab === 'open'
+          ? counts.active
+          : categoryFilter !== 'all'
+            ? visibleIssues.length
+            : counts.active;
 
-  // ── SIZE: S (Compact) ──
-  if (size === 'sm') {
-    return (
-      <div
-        role={!isPreview ? 'button' : undefined}
-        tabIndex={!isPreview ? 0 : undefined}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (!isPreview) openIssuesDrawer({ weddingId });
-        }}
-        onKeyDown={(e) => {
-          if (!isPreview && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            openIssuesDrawer({ weddingId });
-          }
-        }}
-        className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-      >
-        <div className="flex items-center justify-between gap-2 min-w-0 pr-5">
-          <h4 className="text-[12.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
-            Guest Issues
-          </h4>
-          {counts.urgent > 0 ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded-full text-[9.5px] font-semibold bg-rose-500/14 text-rose-700 dark:text-rose-300 tabular-nums shrink-0">
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-              {counts.urgent}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded-full text-[9.5px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 shrink-0">
-              Clear
-            </span>
-          )}
-        </div>
+  const statusPillLabel = counts.urgent > 0 ? `${counts.urgent} urgent` : counts.active === 0 ? 'All clear' : `${counts.resolved} resolved`;
+  const isAllClear = counts.urgent === 0;
 
-        <div className="my-auto flex items-baseline gap-2">
-          <span className="text-[28px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-            {counts.active}
-          </span>
-          <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-            open
-          </span>
-        </div>
+  const headingCls = 'text-[#FFFFFF]';
+  const mutedCls = 'text-white/[0.74]';
+  const tileCls = 'bg-white/[0.08] hover:bg-white/[0.13]';
+  const tabBarCls = 'bg-white/[0.09]';
+  const tabActiveCls = 'bg-[#FFFFFF] text-[#0F0F12]';
+  const tabIdleCls = 'text-white/[0.76] hover:text-white';
+  const ctaCls = 'bg-[#FFFFFF] text-[#0F0F12] hover:bg-white/[0.92]';
+  const statusPillCls = isDarkMode
+    ? isAllClear
+      ? 'bg-white/[0.16] text-white'
+      : 'bg-[#EDE9FE]/24 text-white'
+    : isAllClear
+      ? 'bg-white/[0.16] text-white'
+      : 'bg-[#FFE4E6]/24 text-white';
+  const readoutCls = 'bg-white/[0.09] text-white/[0.90]';
 
-        <div className="space-y-1.5">
-          <div className="flex h-1.5 w-full rounded-full overflow-hidden bg-slate-200/85 dark:bg-white/[0.08] gap-[1px]">
-            {counts.total === 0 ? (
-              <div className="h-full w-full bg-slate-200/60 dark:bg-white/[0.06]" />
-            ) : (
-              <>
-                {counts.open > 0 && (
-                  <div style={{ width: `${Math.max(4, openPct)}%` }} className="h-full bg-amber-500 dark:bg-amber-400" />
-                )}
-                {counts.inProgress > 0 && (
-                  <div style={{ width: `${Math.max(4, inProgPct)}%` }} className="h-full bg-teal-600 dark:bg-teal-400" />
-                )}
-                {counts.resolved > 0 && (
-                  <div style={{ width: `${Math.max(4, resolvedPct)}%` }} className="h-full bg-emerald-500 dark:bg-emerald-400" />
-                )}
-              </>
-            )}
-          </div>
-          <div className="flex items-center justify-between text-[9.5px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums">
-            <span>{counts.inProgress} active</span>
-            <span>{counts.resolved} done</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const backdrop = (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute ${isPreview ? '-inset-3.5' : '-inset-4'} z-0 rounded-[24px] overflow-hidden border-0 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.52)]`}
+      style={{
+        backgroundColor: '#06070A',
+        backgroundImage: isDarkMode ? ISSUES_DARK_BG : ISSUES_LIGHT_BG,
+      }}
+    />
+  );
 
-  const renderIssueRow = (issue: BentoIssueItem, compact: boolean, showQuickActions: boolean) => {
+  const topCatValue = useMemo(() => {
+    const sorted = [...categoryBars.list].sort((a, b) => b.count - a.count);
+    return sorted[0]?.count > 0 ? sorted[0].value : null;
+  }, [categoryBars.list]);
+  const highlightedBarVal = categoryFilter !== 'all' ? categoryFilter : topCatValue;
+
+  const renderIssueRow = (issue: BentoIssueItem, allowQuickActions: boolean) => {
     const isResolved = issue.status === 'resolved';
     const isUrgent = !isResolved && issue.priority === 'urgent';
     const isStarting = busyId === `${issue._id}:in_progress`;
@@ -256,44 +266,31 @@ export const WeddingGuestIssuesBentoWidget: React.FC<WeddingGuestIssuesBentoWidg
         key={issue._id}
         role={!isPreview ? 'button' : undefined}
         tabIndex={!isPreview ? 0 : undefined}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (!isPreview) openIssuesDrawer({ weddingId, issueId: issue._id });
-        }}
+        onClick={(e) => { e.stopPropagation(); if (!isPreview) openIssuesDrawer({ weddingId, issueId: issue._id }); }}
         onKeyDown={(e) => {
           if (!isPreview && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            e.stopPropagation();
-            openIssuesDrawer({ weddingId, issueId: issue._id });
+            e.preventDefault(); e.stopPropagation(); openIssuesDrawer({ weddingId, issueId: issue._id });
           }
         }}
-        className={`group/issrow ${innerTileClass} px-2.5 py-2 rounded-[11px] flex items-center justify-between gap-2 min-w-0 transition-colors hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.08] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/50 ${
-          isResolved ? 'opacity-70' : ''
-        }`}
+        className={`group/issrow ${tileCls} px-2.5 py-2 rounded-[9px] flex items-center justify-between gap-2 min-w-0 cursor-pointer ${isResolved ? 'opacity-65' : ''}`}
       >
-        <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="min-w-0 flex-1 overflow-hidden">
           <div className="flex items-center gap-1.5 min-w-0">
             {isUrgent && (
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0 animate-pulse motion-reduce:animate-none"
-                aria-label="Urgent"
-              />
+              <span className={`w-1.5 h-1.5 rounded-[2px] shrink-0 ${isDarkMode ? 'bg-[#EDE9FE]' : 'bg-[#FFE4E6]'}`} aria-label="Urgent" />
             )}
-            <span className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate">
+            <span className={`text-[12px] font-semibold leading-tight whitespace-nowrap overflow-hidden text-ellipsis ${headingCls}`}>
               {issue.title}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-slate-500 dark:text-zinc-400 truncate">
-            <span className="truncate">{getIssueCategoryLabel(issue.category)}</span>
-            {issue.familyName && <span className="truncate">· {issue.familyName}</span>}
-            {!compact && issue.roomLabel && <span className="truncate">· {issue.roomLabel}</span>}
-            {!compact && issue.assignedToName && <span className="truncate">· {issue.assignedToName}</span>}
+          <div className={`text-[10px] font-medium leading-tight mt-0.5 whitespace-nowrap overflow-hidden text-ellipsis ${mutedCls}`}>
+            {getIssueCategoryLabel(issue.category)}{issue.familyName ? ` · ${issue.familyName}` : ''}
           </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {showQuickActions && !isReadOnly && !isResolved && !isPreview && (
-            <div className="hidden group-hover/issrow:flex group-focus-within/issrow:flex [@media(pointer:coarse)]:flex items-center gap-1">
+          {allowQuickActions && !isReadOnly && !isResolved && !isPreview && (
+            <div className="hidden group-hover/issrow:flex group-focus-within/issrow:flex items-center gap-1">
               {issue.status !== 'in_progress' && (
                 <button
                   type="button"
@@ -301,10 +298,10 @@ export const WeddingGuestIssuesBentoWidget: React.FC<WeddingGuestIssuesBentoWidg
                   onClick={(e) => void handleQuickStatus(e, issue, 'in_progress')}
                   title="Start Progress"
                   aria-label={`Start progress on ${issue.title}`}
-                  className="h-6 px-1.5 rounded-md bg-teal-600/12 hover:bg-teal-600/20 text-teal-800 dark:text-teal-300 text-[10px] font-semibold inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                  className={`h-6 w-6 rounded-[6px] inline-flex items-center justify-center cursor-pointer disabled:opacity-50 ${isDarkMode ? 'bg-white/[0.14] text-[#EDE9FE]' : 'bg-white/[0.14] text-[#FFE4E6]'
+                    }`}
                 >
-                  {isStarting ? <Loader2 className="w-3 h-3 animate-spin" /> : <PlayCircle className="w-3 h-3" />}
-                  <span className="hidden @[440px]:inline">Start</span>
+                  {isStarting ? <Loader2 className="w-3 h-3 animate-spin" /> : <PlayCircle className="w-3.5 h-3.5" />}
                 </button>
               )}
               <button
@@ -313,289 +310,224 @@ export const WeddingGuestIssuesBentoWidget: React.FC<WeddingGuestIssuesBentoWidg
                 onClick={(e) => void handleQuickStatus(e, issue, 'resolved')}
                 title="Mark Resolved"
                 aria-label={`Mark ${issue.title} resolved`}
-                className="h-6 px-1.5 rounded-md bg-emerald-600/12 hover:bg-emerald-600/20 text-emerald-800 dark:text-emerald-300 text-[10px] font-semibold inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                className="h-6 w-6 rounded-[6px] inline-flex items-center justify-center cursor-pointer disabled:opacity-50 bg-white/[0.22] text-white"
               >
-                {isResolving ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
-                <span className="hidden @[440px]:inline">Resolve</span>
+                {isResolving ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
               </button>
             </div>
           )}
-          <span className={`${getWeddingStatusClass(getIssueStatusTone(issue.status))} shrink-0`}>
-            {getIssueStatusLabel(issue.status)}
+          <span className={`inline-flex items-center rounded-[7px] px-2 py-[3px] text-[10px] font-semibold leading-none whitespace-nowrap shrink-0 ${issueBadgeCls(issue.status, issue.priority, isDarkMode)}`}>
+            {isUrgent ? 'Urgent' : getIssueStatusLabel(issue.status)}
           </span>
         </div>
       </div>
     );
   };
 
-  const renderEmptyState = (label = 'No open guest issues') => (
-    <div className={`${innerTileClass} flex-1 min-h-[72px] rounded-[12px] p-3 flex flex-col items-center justify-center text-center gap-1.5`}>
-      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-      <p className="text-[11px] font-medium text-slate-600 dark:text-zinc-300">{label}</p>
+  const renderCategoryChart = (barAreaH: number) => {
+    const showAvgLine = categoryBars.maxCount >= 2 && categoryBars.avgCount > 0;
+    const avgBottomPct = showAvgLine ? Math.max(12, Math.min(88, (categoryBars.avgCount / categoryBars.maxCount) * 100)) : 0;
+    const hoveredObj = hoveredCat ? categoryBars.list.find((c) => c.value === hoveredCat) || null : null;
+
+    return (
+      <div className="shrink-0 flex flex-col gap-1.5 min-w-0 w-full">
+        <div
+          className="relative flex items-end justify-between gap-2 w-full shrink-0"
+          style={{ height: `${barAreaH}px` }}
+          onMouseLeave={() => setHoveredCat(null)}
+        >
+          {showAvgLine && (
+            <div aria-hidden="true" className="pointer-events-none absolute left-0 right-0 flex items-center gap-1.5 z-10" style={{ bottom: `${avgBottomPct}%` }}>
+              <span className={`text-[8.5px] font-semibold tabular-nums shrink-0 ${mutedCls}`}>Avg {categoryBars.avgCount.toFixed(1)}</span>
+              <div className={`flex-1 border-t border-dashed ${isDarkMode ? 'border-white/[0.18]' : 'border-white/[0.24]'}`} />
+            </div>
+          )}
+
+          {categoryBars.list.map((bar) => {
+            const isSelected = categoryFilter === bar.value;
+            const isActive = bar.value === highlightedBarVal;
+            const barPx = bar.count <= 0 || categoryBars.maxCount <= 0 ? 5 : Math.max(12, Math.round((bar.count / categoryBars.maxCount) * barAreaH));
+            const dim = hoveredCat !== null && hoveredCat !== bar.value;
+            return (
+              <button
+                key={bar.value}
+                type="button"
+                aria-pressed={isSelected}
+                aria-label={`${bar.label}: ${bar.count} issues`}
+                onMouseEnter={() => setHoveredCat(bar.value)}
+                onClick={(e) => { e.stopPropagation(); setCategoryFilter((prev) => (prev === bar.value ? 'all' : bar.value)); }}
+                className={`relative z-20 flex-1 h-full flex flex-col items-center justify-end min-w-0 cursor-pointer transition-opacity duration-100 focus:outline-none ${dim ? 'opacity-45' : 'opacity-100'}`}
+              >
+                <div
+                  className="w-full max-w-[34px] rounded-[5px]"
+                  style={{
+                    height: `${barPx}px`,
+                    background:
+                      bar.count <= 0
+                        ? 'rgba(255,255,255,0.12)'
+                        : isActive
+                          ? '#FFFFFF'
+                          : isDarkMode
+                            ? 'rgba(237,233,254,0.34)'
+                            : 'rgba(255,228,230,0.34)',
+                  }}
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center justify-between gap-1.5 w-full min-w-0 overflow-hidden">
+          {categoryBars.list.map((bar) => (
+            <span
+              key={`${bar.value}-lbl`}
+              className={`flex-1 min-w-0 truncate text-center text-[9.5px] font-medium ${bar.value === highlightedBarVal && bar.count > 0
+                ? 'text-white font-semibold'
+                : mutedCls
+                }`}
+              title={`${bar.label}: ${bar.count}`}
+            >
+              {hoveredObj?.value === bar.value ? `${bar.short} (${bar.count})` : bar.short}
+            </span>
+          ))}
+        </div>
+
+        <div className={`h-[22px] px-2.5 rounded-[7px] flex items-center justify-between gap-2 text-[10px] font-semibold tabular-nums min-w-0 overflow-hidden ${readoutCls}`}>
+          {hoveredObj ? (
+            <>
+              <span className="truncate">{hoveredObj.label}</span>
+              <span className="shrink-0">{hoveredObj.count} ({categoryBars.total > 0 ? Math.round((hoveredObj.count / categoryBars.total) * 100) : 0}%)</span>
+            </>
+          ) : (
+            <>
+              <span className="truncate">Click a bar to filter by category</span>
+              <span className="shrink-0">{categoryBars.total} total</span>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderTabBar = () => (
+    <div onClick={(e) => e.stopPropagation()} role="tablist" aria-label="Filter guest issues" className={`inline-flex items-center gap-0.5 rounded-[8px] p-0.5 shrink-0 max-w-full overflow-x-auto [scrollbar-width:none] ${tabBarCls}`}>
+      {(['all', 'open', 'urgent', 'resolved'] as IssueTab[]).map((tab) => (
+        <button
+          key={tab}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === tab}
+          onClick={() => setActiveTab(tab)}
+          className={`rounded-[6px] ${size === 'sm' ? 'px-1.5' : 'px-2'} py-[3px] text-[10px] font-semibold capitalize cursor-pointer whitespace-nowrap shrink-0 ${activeTab === tab ? tabActiveCls : tabIdleCls}`}
+        >
+          {tab}
+        </button>
+      ))}
+    </div>
+  );
+
+  const renderEmptyState = (label = 'No matching guest issues') => (
+    <div className={`${tileCls} rounded-[9px] px-3 py-2.5 flex items-center justify-between gap-2`}>
+      <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${headingCls}`}>
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-white" />
+        <span>{label}</span>
+      </span>
       {!isReadOnly && !isPreview && (
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            openIssuesDrawer({ weddingId, openCreateForm: true });
-          }}
-          className="h-6 px-2.5 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.10] hover:bg-slate-900/[0.10] dark:hover:bg-white/[0.14] text-[10.5px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
+          onClick={(e) => { e.stopPropagation(); openIssuesDrawer({ weddingId, openCreateForm: true }); }}
+          className={`h-6 px-2.5 rounded-[7px] text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${ctaCls}`}
         >
           <Plus className="w-3 h-3" />
-          <span>Log Issue</span>
+          <span>Log</span>
         </button>
       )}
     </div>
   );
 
-  const renderCategoryBars = (interactive: boolean) => (
-    <div className="space-y-1.5" role={interactive ? 'group' : undefined} aria-label="Issues by category">
-      {GUEST_ISSUE_CATEGORIES.map((cat) => {
-        const count = counts.byCategory[cat.value] || 0;
-        const widthPct = count > 0 ? Math.max(8, Math.round((count / maxCatCount) * 100)) : 0;
-        const isActive = interactive && categoryFilter === cat.value;
-        const content = (
-          <>
-            <div className="flex items-center justify-between gap-2 text-[10px] min-w-0">
-              <span className="text-slate-600 dark:text-zinc-300 truncate">{cat.label}</span>
-              <span className="font-semibold tabular-nums text-slate-900 dark:text-white shrink-0">{count}</span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/[0.08] overflow-hidden">
-              <div
-                style={{ width: `${widthPct}%` }}
-                className={`h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none ${
-                  isActive
-                    ? 'bg-teal-600 dark:bg-teal-400'
-                    : count > 0
-                    ? 'bg-amber-500/85 dark:bg-amber-400/85'
-                    : 'bg-transparent'
-                }`}
-              />
-            </div>
-          </>
-        );
-        if (interactive) {
-          return (
-            <button
-              key={cat.value}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setCategoryFilter((prev) => (prev === cat.value ? 'all' : cat.value));
-              }}
-              aria-pressed={isActive}
-              className={`w-full text-left space-y-1 px-1.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                isActive ? 'bg-teal-600/10 ring-1 ring-teal-500/35' : 'hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]'
-              }`}
-            >
-              {content}
-            </button>
-          );
-        }
-        return (
-          <div key={cat.value} className="space-y-1">
-            {content}
-          </div>
-        );
-      })}
-    </div>
-  );
-
-  // ── SIZE: M (Standard) ──
-  if (size === 'md') {
-    const top2 = visibleIssues.slice(0, 2);
+  /* ── SIZE: SM (4 cols, h-[268px] compact card) ── */
+  if (size === 'sm') {
     return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-        <div className="flex items-center justify-between gap-2 min-w-0 pr-5">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <h4 className="text-[12.5px] sm:text-[13px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
-              Guest Issues
-            </h4>
-            <span className="px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold tabular-nums bg-slate-900/[0.06] dark:bg-white/[0.09] text-slate-700 dark:text-zinc-200 shrink-0">
-              {counts.active} open
-            </span>
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        {backdrop}
+        <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 overflow-hidden justify-between gap-2.5">
+          <div className="shrink-0 min-h-[28px] flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+              <AlertCircle className={`w-3.5 h-3.5 shrink-0 ${headingCls}`} />
+              <h4 className={`text-[14px] font-semibold truncate ${headingCls}`}>Guest Issues</h4>
+            </div>
+            <span className={`px-2 py-[3px] rounded-[7px] text-[10px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${statusPillCls}`}>{statusPillLabel}</span>
           </div>
-          <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.07] shrink-0">
-            {(['all', 'open', 'urgent'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMdFilter(tab);
-                }}
-                aria-pressed={mdFilter === tab}
-                className={`px-2 py-0.5 rounded-full text-[9.5px] font-semibold capitalize transition-colors cursor-pointer ${
-                  mdFilter === tab
-                    ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-w-0">
+            <div className="flex items-baseline gap-1 shrink-0">
+              <span className={`text-[22px] font-bold tabular-nums leading-none ${headingCls}`}>{heroValue}</span>
+              <span className={`text-[10px] font-medium ${mutedCls}`}>open</span>
+            </div>
+            {renderTabBar()}
           </div>
-        </div>
-
-        <div className="flex-1 min-h-0 flex flex-col justify-center gap-1.5">
-          {top2.length > 0
-            ? top2.map((issue) => renderIssueRow(issue, true, false))
-            : renderEmptyState(mdFilter === 'urgent' ? 'No urgent guest issues' : 'No open guest issues')}
+          {renderCategoryChart(64)}
         </div>
       </div>
     );
   }
 
-  // ── SIZE: L (Detailed) ──
-  if (size === 'lg') {
-    const top4 = visibleIssues.slice(0, 4);
-    return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
-        <div className="flex items-center justify-between gap-2 min-w-0 pr-5">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-            <h4 className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
-              Guest Issues
-            </h4>
-            <span className="text-[10.5px] font-semibold tabular-nums text-slate-500 dark:text-zinc-400 shrink-0">
-              {counts.active} open · {counts.urgent} urgent · {counts.resolved} done
-            </span>
-          </div>
-          {!isReadOnly && !isPreview && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openIssuesDrawer({ weddingId, openCreateForm: true });
-              }}
-              className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3 h-3" />
-              <span>Log Issue</span>
-            </button>
-          )}
-        </div>
+  const isLarge = size === 'lg' || size === 'xl';
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 shrink-0">
-          {GUEST_ISSUE_CATEGORIES.slice(0, 6).map((cat) => {
-            const count = counts.byCategory[cat.value] || 0;
-            const widthPct = count > 0 ? Math.max(8, Math.round((count / maxCatCount) * 100)) : 0;
-            return (
-              <div key={cat.value} className="space-y-0.5 min-w-0">
-                <div className="flex items-center justify-between gap-1 text-[9.5px]">
-                  <span className="text-slate-500 dark:text-zinc-400 truncate">{cat.label}</span>
-                  <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{count}</span>
-                </div>
-                <div className="h-1 rounded-full bg-slate-200/80 dark:bg-white/[0.08] overflow-hidden">
-                  <div
-                    style={{ width: `${widthPct}%` }}
-                    className={`h-full rounded-full ${count > 0 ? 'bg-amber-500 dark:bg-amber-400' : 'bg-transparent'}`}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-y-auto scrollbar-none">
-          {top4.length > 0
-            ? top4.map((issue) => renderIssueRow(issue, true, true))
-            : renderEmptyState()}
-        </div>
-      </div>
-    );
-  }
-
-  // ── SIZE: XL (Command View — 2-Column Split) ──
+  /* ── SIZE: MD (8 cols) & LG (12 cols) — uniform h-[268px] `md:flex-row` split ── */
   return (
-    <div className="relative z-10 h-full w-full grid grid-cols-1 @[580px]:grid-cols-12 gap-3.5 min-w-0 min-h-0">
-      {/* Left: Status ring & clickable 6-category breakdown */}
-      <div className="@[580px]:col-span-5 flex flex-col justify-between gap-2.5 min-w-0 @[580px]:border-r border-slate-200/70 dark:border-white/[0.08] @[580px]:pr-3.5">
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="min-w-0">
-            <h4 className="text-[13.5px] font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
-              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span>Guest Issues</span>
-            </h4>
-            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-              {counts.open} open · {counts.inProgress} in progress · {counts.resolved} resolved
-            </p>
-          </div>
-          <WeddingOccupancyRing
-            pct={clampPct(counts.resolved, counts.total)}
-            tone={counts.urgent > 0 ? 'rose' : 'emerald'}
-            sizePx={46}
-            label={`${clampPct(counts.resolved, counts.total)}% resolved`}
-          />
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
-          {renderCategoryBars(true)}
-        </div>
-
-        {categoryFilter !== 'all' && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setCategoryFilter('all');
-            }}
-            className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline self-start cursor-pointer"
-          >
-            Clear category filter
-          </button>
-        )}
-      </div>
-
-      {/* Right: Filter pills + scrollable prioritized issue feed + Log Issue */}
-      <div className="@[580px]:col-span-7 flex flex-col min-w-0 min-h-0 gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 pr-5">
-          <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.07]">
-            {(['all', 'open', 'urgent', 'resolved'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setXlFilter(tab);
-                }}
-                aria-pressed={xlFilter === tab}
-                className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold capitalize transition-colors cursor-pointer ${
-                  xlFilter === tab
-                    ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
-          {!isReadOnly && !isPreview && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openIssuesDrawer({ weddingId, openCreateForm: true });
-              }}
-              className="h-7 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Log Issue</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5 [scrollbar-width:thin]">
-          {visibleIssues.length > 0
-            ? visibleIssues.map((issue) => renderIssueRow(issue, false, true))
-            : renderEmptyState(
-                xlFilter === 'resolved'
-                  ? 'No resolved issues yet'
-                  : xlFilter === 'urgent'
-                  ? 'No urgent guest issues'
-                  : 'No open guest issues'
+    <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+      {backdrop}
+      <div className="relative z-10 flex flex-col md:flex-row h-full min-h-0 min-w-0 overflow-hidden gap-4">
+        {/* Left column: Header + Tabs + Hero + Fixed-height bar chart + readout */}
+        <div className={`w-full ${isLarge ? 'md:w-[38%]' : 'md:w-[46%]'} flex flex-col justify-between gap-2 min-w-0 overflow-hidden md:border-r md:border-white/[0.12] md:pr-4`}>
+          <div className="shrink-0 min-h-[28px] flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+              <h4 className={`text-[14px] font-semibold truncate ${headingCls}`}>Guest Issues</h4>
+              <span className={`px-2 py-[3px] rounded-[7px] text-[10px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${statusPillCls}`}>
+                {statusPillLabel}
+              </span>
+              {categoryFilter !== 'all' && (
+                <button type="button" onClick={(e) => { e.stopPropagation(); setCategoryFilter('all'); }} className="text-[10px] font-semibold text-white hover:underline cursor-pointer whitespace-nowrap shrink-0">
+                  Clear
+                </button>
               )}
+            </div>
+            <div className="flex items-baseline gap-1 shrink-0">
+              <span className={`text-[24px] font-bold tabular-nums leading-none ${headingCls}`}>{heroValue}</span>
+              <span className={`text-[10px] font-medium ${mutedCls}`}>open</span>
+            </div>
+          </div>
+
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-w-0 overflow-hidden">
+            {renderTabBar()}
+            <span className={`text-[10px] font-medium tabular-nums truncate min-w-0 ${mutedCls}`}>
+              {counts.inProgress} active · {counts.resolved} done
+            </span>
+          </div>
+
+          {renderCategoryChart(isLarge ? 80 : 70)}
+        </div>
+
+        {/* Right column: Scrollable live clickable issue feed (2-col grid on LG) + flush-right Log Issue CTA */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden gap-3">
+          <div className="shrink-0 min-h-[28px] flex items-center justify-between gap-2 min-w-0">
+            <span className={`text-[11px] font-semibold tabular-nums truncate min-w-0 ${mutedCls}`}>
+              {visibleIssues.length} {visibleIssues.length === 1 ? 'issue' : 'issues'} matching
+            </span>
+            {!isReadOnly && !isPreview && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); openIssuesDrawer({ weddingId, openCreateForm: true }); }}
+                className={`h-7 px-3 rounded-[8px] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 ${ctaCls}`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Log Issue</span>
+              </button>
+            )}
+          </div>
+          <div className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 [scrollbar-width:thin] ${isLarge ? 'grid grid-cols-1 xl:grid-cols-2 gap-1.5 content-start' : 'space-y-1.5'}`}>
+            {visibleIssues.length > 0 ? visibleIssues.map((iss) => renderIssueRow(iss, true)) : renderEmptyState()}
+          </div>
         </div>
       </div>
     </div>

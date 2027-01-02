@@ -15,6 +15,7 @@ import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import styles from './WeddingAutomateCanvas.module.css';
 import type { WeddingWorkflowRunRecord } from './weddingWorkflowTypes';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 
 interface WeddingWorkflowEventsDrawerProps {
   weddingId: string;
@@ -183,7 +184,7 @@ export const WeddingWorkflowEventsDrawer: React.FC<WeddingWorkflowEventsDrawerPr
                         {run.workflowName}
                       </span>
                       {run.mode === 'dry_run' && (
-                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-semibold">
+                        <span className={`${getWeddingStatusClass('sky')} !px-1.5 !text-[10px]`}>
                           Dry Run
                         </span>
                       )}
@@ -195,13 +196,13 @@ export const WeddingWorkflowEventsDrawer: React.FC<WeddingWorkflowEventsDrawerPr
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      className={`${getWeddingStatusClass(
                         run.status === 'completed'
-                          ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                          ? 'emerald'
                           : run.status === 'failed'
-                          ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300'
-                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                      }`}
+                          ? 'rose'
+                          : 'amber'
+                      )} !text-[10px] !font-bold uppercase`}
                     >
                       {run.status}
                     </span>

@@ -29,6 +29,7 @@ import {
 import { copyTextSafe } from '@/weds/lib/routing';
 import styles from '@/components/chats/ChatsView.module.css';
 import type { WeddingChatThread } from './useWeddingChats';
+import { getWeddingStatusClass } from '../planner/WeddingStatusTheme';
 
 interface WeddingFamilyDrawerProps {
   thread: WeddingChatThread;
@@ -328,7 +329,15 @@ export function WeddingFamilyDrawer({
                 label="RSVP Status"
                 emphasis
                 value={
-                  <span className="capitalize text-teal-700 dark:text-teal-300">
+                  <span
+                    className={`${getWeddingStatusClass(
+                      thread.rsvpStatus === 'confirmed' || thread.rsvpStatus === 'partial'
+                        ? 'emerald'
+                        : thread.rsvpStatus === 'declined'
+                        ? 'rose'
+                        : 'amber'
+                    )} capitalize`}
+                  >
                     {thread.rsvpStatus === 'confirmed' || thread.rsvpStatus === 'partial'
                       ? 'Confirmed'
                       : thread.rsvpStatus === 'declined'
@@ -359,7 +368,7 @@ export function WeddingFamilyDrawer({
                 {thread.household.customTags.map((tag: string) => (
                   <span
                     key={tag}
-                    className="px-2 py-0.5 rounded-full bg-teal-500/12 text-teal-800 dark:text-teal-200 text-[10.5px] font-semibold"
+                    className={getWeddingStatusClass('teal')}
                   >
                     #{tag}
                   </span>
@@ -442,13 +451,13 @@ export function WeddingFamilyDrawer({
                     Reply Handling Mode
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    className={`${getWeddingStatusClass(
                       !conciergeEnabled
-                        ? 'bg-slate-200/80 text-slate-700 dark:bg-white/10 dark:text-zinc-300'
+                        ? 'neutral'
                         : thread.pipoChatMode === 'human'
-                        ? 'bg-amber-500/15 text-amber-900 dark:text-amber-300'
-                        : 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
-                    }`}
+                        ? 'amber'
+                        : 'emerald'
+                    )} !text-[10px]`}
                   >
                     {!conciergeEnabled ? 'AI Off (Manual)' : thread.pipoChatMode === 'human' ? 'Human' : 'Pipo 24×7'}
                   </span>

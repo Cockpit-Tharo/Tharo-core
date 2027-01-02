@@ -41,6 +41,7 @@ import {
 import { useActiveWeddingBundle } from './weddingTopBarShared';
 import { readWeddingFunctionGroupsClient } from '@/weds/lib/functionGroups';
 import { WeddingReadOnlyGuard, WeddingTahoeToggle } from './WeddingFormControls';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 import {
   WeddingAutomateRuleInspector,
   type WeddingAutomationCategory,
@@ -646,7 +647,11 @@ export function WeddingAutomateView({
                                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
                                     {rule.name}
                                   </h3>
-                                  <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 text-[10px] font-semibold text-slate-600 dark:text-zinc-300">
+                                  <span
+                                    className={`${getWeddingStatusClass(
+                                      rule.isSystemBlueprint ? 'sky' : 'neutral'
+                                    )} !px-1.5 !text-[10px]`}
+                                  >
                                     {rule.isSystemBlueprint ? 'Blueprint' : 'Custom'}
                                   </span>
                                 </div>
@@ -683,7 +688,7 @@ export function WeddingAutomateView({
                                 Quiet {rule.quietHours.startLocal}–{rule.quietHours.endLocal}
                               </span>
                             )}
-                            <span className="px-2 py-0.5 rounded-lg bg-teal-500/10 text-teal-800 dark:text-teal-300 font-medium inline-flex items-center gap-1">
+                            <span className={`${getWeddingStatusClass('emerald')} !text-[11px]`}>
                               <ShieldCheck className="w-3 h-3" />
                               Opt-Out Safe
                             </span>

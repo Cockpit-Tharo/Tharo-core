@@ -59,10 +59,6 @@ import {
   useSalonScrollSelectedIntoView,
 } from '@/components/salon/shared/SalonSemanticAtlas';
 import {
-  SALON_BENTO_STATUS_SURFACES,
-  SALON_STATUS_BADGE_BASE,
-} from '@/components/salon/shared/SalonStatusTheme';
-import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
   SalonInspectorKvRow,
@@ -327,7 +323,6 @@ export function WeddingContactsView({
       contacts.map((c: any, index) => {
         const linked = isAlreadyInActiveWedding(c);
         const sideLabel = String(c.defaultSide || 'bride').replace(/\b\w/g, (ch) => ch.toUpperCase());
-        const statusSurface = linked ? SALON_BENTO_STATUS_SURFACES.teal : SALON_BENTO_STATUS_SURFACES.slate;
         const isViewing =
           (drawerMode === 'view' || drawerMode === 'edit') &&
           String(inspectingContact?._id || '') === String(c._id);
@@ -338,7 +333,7 @@ export function WeddingContactsView({
           subtitle: `${c.phoneE164}${c.familyTag ? ` · ${c.familyTag}` : ''}`,
           metric: `${sideLabel} · ${formatOriginLabel(c.defaultOrigin)}`,
           statusLabel: linked ? 'In Wedding' : 'Not Added',
-          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          statusBadgeClass: getWeddingStatusClass(linked ? 'emerald' : 'neutral'),
           secondaryBadge: c.sourceFile || undefined,
           domainGroup: sideLabel,
           isSelected: isViewing,
@@ -1616,7 +1611,7 @@ export function WeddingContactsView({
                                   <div className="text-slate-700 dark:text-zinc-300">
                                     {c.familyTag || '—'}
                                     {c.sourceType === 'household_sync' && (
-                                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[9.5px] font-semibold">
+                                      <span className={`${getWeddingStatusClass('teal')} ml-1.5 !px-1.5 !py-0 !text-[9.5px]`}>
                                         Synced
                                       </span>
                                     )}
@@ -1645,13 +1640,7 @@ export function WeddingContactsView({
                                   )}
                                 </td>
                                 <td className="py-2.5 px-3 text-center align-middle">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
-                                      linked
-                                        ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                                        : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
-                                    }`}
-                                  >
+                                  <span className={getWeddingStatusClass(linked ? 'emerald' : 'neutral')}>
                                     {linked ? 'In Wedding' : 'Not Added'}
                                   </span>
                                 </td>
@@ -1737,13 +1726,7 @@ export function WeddingContactsView({
                                   </p>
                                 </div>
                               </div>
-                              <span
-                                className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold shrink-0 ${
-                                  linked
-                                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                                    : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
-                                }`}
-                              >
+                              <span className={`${getWeddingStatusClass(linked ? 'emerald' : 'neutral')} shrink-0`}>
                                 {linked ? 'In Wedding' : 'Not Added'}
                               </span>
                             </div>
@@ -2293,7 +2276,7 @@ export function WeddingContactsView({
                                     <span className="text-xs font-semibold text-slate-900 dark:text-white break-words">
                                       {sug.title}
                                     </span>
-                                    <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/5 dark:bg-white/10 text-slate-600 dark:text-zinc-300 tabular-nums shrink-0">
+                                    <span className={`${getWeddingStatusClass('neutral')} tabular-nums shrink-0`}>
                                       {Math.round(Number(sug.confidence || 0.9) * 100)}% match
                                     </span>
                                   </div>
@@ -2301,7 +2284,7 @@ export function WeddingContactsView({
                                     {sug.description}
                                   </p>
                                   {sug.suggestedSide && (
-                                    <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-500/12 text-teal-800 dark:text-teal-300 capitalize">
+                                    <span className={`${getWeddingStatusClass('teal')} capitalize`}>
                                       Side hint: {sug.suggestedSide}
                                     </span>
                                   )}

@@ -1026,17 +1026,62 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const attendingHh = confirmedHh;
     const rsvpPct = totalHouseholds > 0 ? Math.round((attendingHh / totalHouseholds) * 100) : 0;
 
-    const assignedRooms = rooms.filter((r) => Boolean(r.assignedHouseholdId)).length;
-    const revealedRooms = rooms.filter(
+    // Strictly MECE Side & Geography (Native · Domestic · NRI) household breakdowns
+    const sideBreakdown = {
+      bride: { confirmed: 0, pending: 0, declined: 0, total: 0 },
+      groom: { confirmed: 0, pending: 0, declined: 0, total: 0 },
+      both: { confirmed: 0, pending: 0, declined: 0, total: 0 },
+    };
+    const originBreakdown = {
+      native: { confirmed: 0, pending: 0, declined: 0, total: 0 },
+      domestic: { confirmed: 0, pending: 0, declined: 0, total: 0 },
+      nri: { confirmed: 0, pending: 0, declined: 0, total: 0 },
+    };
+    for (const h of households) {
+      const st = normalizeRsvpStatus(h.rsvpStatus);
+      const bucketKey: 'confirmed' | 'declined' | 'pending' =
+        st === 'confirmed' ? 'confirmed' : st === 'declined' ? 'declined' : 'pending';
+      const sideRaw = String(h.side || 'both').toLowerCase();
+      const sideKey: 'bride' | 'groom' | 'both' =
+        sideRaw === 'bride' ? 'bride' : sideRaw === 'groom' ? 'groom' : 'both';
+      sideBreakdown[sideKey][bucketKey] += 1;
+      sideBreakdown[sideKey].total += 1;
+
+      const origRaw = String(h.guestOrigin || 'outstation').toLowerCase();
+      const origKey: 'native' | 'domestic' | 'nri' =
+        origRaw === 'local' ? 'native' : origRaw === 'nri' ? 'nri' : 'domestic';
+      originBreakdown[origKey][bucketKey] += 1;
+      originBreakdown[origKey].total += 1;
+    }
+
+    // Strictly MECE Active Room States: Checked-In + Assigned (No Key) + Available Open === totalActiveRooms
+    const activeRoomsList = rooms.filter((r) => r.visibility !== 'maintenance');
+    const maintenanceRooms = rooms.length - activeRoomsList.length;
+    const checkedInCount = activeRoomsList.filter(
+      (r) =>
+        Boolean(r.assignedHouseholdId) &&
+        (r.visibility === 'checked_in' || Boolean(r.keyHandedOver || r.keyHandedOverAt))
+    ).length;
+    const assignedAwaitingKeyCount = activeRoomsList.filter(
+      (r) =>
+        Boolean(r.assignedHouseholdId) &&
+        !(r.visibility === 'checked_in' || Boolean(r.keyHandedOver || r.keyHandedOverAt))
+    ).length;
+    const assignedRooms = checkedInCount + assignedAwaitingKeyCount;
+    const revealedRooms = activeRoomsList.filter(
       (r) =>
         r.visibility === 'published' ||
         r.visibility === 'checked_in' ||
         r.visibility === 'draft_assigned'
     ).length;
     const draftLockedRooms = 0;
-    const maintenanceRooms = rooms.filter((r) => r.visibility === 'maintenance').length;
-    const keyHandedOverCount = rooms.filter(
-      (r) => r.visibility !== 'maintenance' && (r.visibility === 'checked_in' || Boolean(r.keyHandedOver || r.keyHandedOverAt))
+    const keyHandedOverCount = checkedInCount;
+    const hamperPlacedAssignedCount = activeRoomsList.filter(
+      (r) =>
+        Boolean(r.assignedHouseholdId) &&
+        (r.hamperStatus === 'placed_in_room' ||
+          r.hamperStatus === 'handed_over' ||
+          Boolean(r.hamperPlaced))
     ).length;
     const hamperDeliveredCount = rooms.filter(
       (r) =>
@@ -1044,10 +1089,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         r.hamperStatus === 'handed_over' ||
         Boolean(r.hamperPlaced)
     ).length;
-    const availableRoomsCount = rooms.filter(
-      (r) => !r.assignedHouseholdId && r.visibility !== 'maintenance'
-    ).length;
-    const roomPct = rooms.length > 0 ? Math.round((assignedRooms / rooms.length) * 100) : 0;
+    const availableRoomsCount = activeRoomsList.filter((r) => !r.assignedHouseholdId).length;
+    const roomPct =
+      activeRoomsList.length > 0
+        ? Math.round((assignedRooms / activeRoomsList.length) * 100)
+        : 0;
 
     const hhNameById = new Map<string, string>();
     for (const h of households) {
@@ -1236,6 +1282,187 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         return 'Time TBD';
       }
     };
+    const fmtCeremonyDate = (iso?: string) => {
+      if (!iso) return '';
+      try {
+        return new Date(iso).toLocaleDateString('en-IN', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          timeZone: venueTz,
+        });
+      } catch {
+        return '';
+      }
+    };
+
+    // Map per-ceremony catering stats strictly excluding servesFood: false from catering widget
+    const rawPerCeremony: any[] = Array.isArray(catering?.perCeremony) ? catering.perCeremony : [];
+    const cateringByCerId = new Map<string, any>();
+    for (const row of rawPerCeremony) {
+      if (row?.ceremonyId) cateringByCerId.set(String(row.ceremonyId), row);
+    }
+    const foodCeremonies = rawPerCeremony
+      .filter((row: any) => row?.servesFood !== false)
+      .map((row: any) => {
+        const foodBreakdown = Array.isArray(row?.foodBreakdown)
+          ? row.foodBreakdown.map((f: any) => ({
+              label: String(f?.label || 'Meal'),
+              count: Math.max(0, Number(f?.count || 0)),
+              ...(f?.isNonVeg ? { isNonVeg: true } : {}),
+            }))
+          : [];
+        const totalPlates = foodBreakdown.reduce((s: number, f: any) => s + f.count, 0) || Math.max(0, Number(row?.attendingCount || 0));
+        return {
+          ceremonyId: String(row.ceremonyId),
+          title: String(row.title || 'Ceremony'),
+          totalPlates,
+          kidsCount: Math.max(0, Number(row?.kidsCount || 0)),
+          chauviharCount: Math.max(0, Number(row?.chauviharCount || 0)),
+          foodBreakdown,
+        };
+      });
+    // Aggregate All Food Events strictly from servesFood !== false ceremonies
+    const allFoodTotalsMap = new Map<string, number>();
+    for (const fc of foodCeremonies) {
+      for (const fb of fc.foodBreakdown) {
+        if (fb.count > 0) {
+          allFoodTotalsMap.set(fb.label, (allFoodTotalsMap.get(fb.label) || 0) + fb.count);
+        }
+      }
+    }
+    const allEventsFoodBreakdown = Array.from(allFoodTotalsMap.entries())
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count);
+
+    // Build deduplicated searchable WhatsApp threads list (zero mock threads)
+    const threadSeen = new Set<string>();
+    const inboxThreads: Array<{
+      id: string;
+      name: string;
+      snippet: string;
+      type: 'audio' | 'text' | 'followup' | 'unlinked';
+      timeLabel: string;
+    }> = [];
+    const pushThread = (
+      id: string,
+      name: string,
+      snippet: string,
+      type: 'audio' | 'text' | 'followup' | 'unlinked',
+      ts?: string
+    ) => {
+      const key = id || `${type}:${name}:${snippet}`;
+      if (threadSeen.has(key)) return;
+      threadSeen.add(key);
+      inboxThreads.push({
+        id: key,
+        name: name || 'Guest',
+        snippet: String(snippet || (type === 'audio' ? 'Voice note awaiting review' : 'Message awaiting review')).slice(0, 80),
+        type,
+        timeLabel: ts ? fmtCeremonyTime(ts) : '',
+      });
+    };
+    for (const m of triage?.audioReplies || []) {
+      pushThread(
+        String(m.replyId || m._id || m.householdId || ''),
+        m.householdName || m.senderProfileName || m.fromPhoneE164 || 'Guest',
+        'Voice note awaiting review',
+        'audio',
+        m.lastInboundAt || m.receivedAt || m.createdAt
+      );
+    }
+    for (const m of triage?.textReplies || []) {
+      pushThread(
+        String(m.replyId || m._id || m.householdId || ''),
+        m.householdName || m.senderProfileName || m.fromPhoneE164 || 'Guest',
+        m.textBody || 'Text reply awaiting review',
+        'text',
+        m.lastInboundAt || m.receivedAt || m.createdAt
+      );
+    }
+    for (const m of triage?.changedFollowUp || []) {
+      pushThread(
+        `fu:${String(m.householdId || m._id || '')}`,
+        m.householdName || m.senderProfileName || m.fromPhoneE164 || 'Guest',
+        m.textBody || 'RSVP changed with unread reply',
+        'followup',
+        m.lastInboundAt || m.receivedAt || m.createdAt
+      );
+    }
+    for (const m of triage?.unlinkedNumbers || []) {
+      pushThread(
+        `ul:${String(m._id || m.fromPhoneE164 || '')}`,
+        m.senderProfileName || m.fromPhoneE164 || 'Unknown Number',
+        m.textBody || 'Unlinked WhatsApp reply',
+        'unlinked',
+        m.receivedAt || m.createdAt
+      );
+    }
+    const latestAudioSnippet = (triage?.audioReplies || []).find((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed')?.householdName
+      ? `Latest from ${(triage?.audioReplies || []).find((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed')?.householdName}`
+      : '';
+    const latestTextRow = (triage?.textReplies || []).find((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed');
+    const latestTextSnippet = latestTextRow
+      ? `${latestTextRow.householdName || 'Guest'}: ${String(latestTextRow.textBody || 'Text reply').slice(0, 40)}`
+      : '';
+    const latestFollowUpRow = (triage?.changedFollowUp || [])[0];
+    const latestFollowUpSnippet = latestFollowUpRow
+      ? `${latestFollowUpRow.householdName || 'Guest'} updated RSVP`
+      : '';
+
+    // Real chronological pickup batch slots (up to 7, zero fabricated filler bars)
+    const pickupSlots = [...batches]
+      .sort((a: any, b: any) => {
+        const ta = new Date(a?.windowStart || a?.memberStops?.[0]?.arrivalTime || a?.createdAt || 0).getTime();
+        const tb = new Date(b?.windowStart || b?.memberStops?.[0]?.arrivalTime || b?.createdAt || 0).getTime();
+        return ta - tb;
+      })
+      .slice(0, 7)
+      .map((b: any) => {
+        const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+        const stopPax = stops.reduce(
+          (sum: number, st: any) => sum + Math.max(1, Number(st?.paxCount || 1)),
+          0
+        );
+        const totalUnits = stopPax > 0 ? stopPax : Math.max(0, stops.length);
+        const completed = isPickupBatchCompleted(b.status);
+        const timeIso = b.windowStart || stops[0]?.arrivalTime;
+        return {
+          id: String(b._id || b.batchLabel || b.vehicleLabel),
+          label: String(b.batchLabel || b.vehicleLabel || 'Shuttle'),
+          direction: String(b.direction || 'arrival'),
+          timeLabel: timeIso ? fmtCeremonyTime(timeIso) : '',
+          vehicleLabel: String(b.vehicleLabel || b.batchLabel || 'Vehicle'),
+          driverName: String(b.driverName || ''),
+          completedCount: completed ? totalUnits : 0,
+          scheduledCount: completed ? 0 : totalUnits,
+          totalStops: stops.length,
+          status: String(b.status || 'scheduled'),
+        };
+      });
+
+    // Rich ceremony rows joined with catering confirmed/invited counts
+    const ceremonyRows = displayCeremonies.map((c: any) => {
+      const cCat = cateringByCerId.get(String(c._id));
+      const dKey = c.startTime ? toDayKey(new Date(c.startTime)) : '';
+      return {
+        id: String(c._id || c.title),
+        title: String(c.title || 'Ceremony'),
+        phaseKey: c.phaseKey,
+        state: String(c.state || 'scheduled'),
+        isToday: Boolean(dKey && dKey === todayKey),
+        startTimeIso: c.startTime ? new Date(c.startTime).toISOString() : undefined,
+        timeLabel: fmtCeremonyTime(c.startTime),
+        dateLabel: fmtCeremonyDate(c.startTime),
+        venueName: c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName,
+        usingBackupVenue: Boolean(c.usingBackupVenue),
+        activeNoticeReason: c.activeNoticeReason,
+        delayMinutes: Number(c.delayMinutes || 0),
+        confirmedCount: Number(cCat?.counts?.confirmed ?? cCat?.attendingCount ?? 0),
+        totalInvited: Number(cCat?.counts?.totalInvited ?? 0),
+        servesFood: c.servesFood !== false,
+      };
+    });
 
     return {
       wedding_confirmed_guests: {
@@ -1243,29 +1470,39 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         status: `${attendingHh}/${totalHouseholds} ${pluralize(totalHouseholds, 'family', 'families')} attending`,
         percentage: rsvpPct,
         change: `${rsvpPct}% RSVP`,
+        confirmedPax,
+        totalHouseholds,
+        optOutCount,
         confirmedHh,
         partialHh,
         maybeHh,
         pendingHh,
         declinedHh,
+        sideBreakdown,
+        originBreakdown,
         items: households.slice(0, 4).map((h) => ({
           name: h.householdName,
-          category: `${h.side || 'common'} · ${h.members?.length || 0} ${pluralize(h.members?.length || 0, 'guest')}`,
+          category: `${h.side || 'both'} · ${h.members?.length || 0} ${pluralize(h.members?.length || 0, 'guest')}`,
           status: h.rsvpStatus || 'pending',
           time: h.familyInviteCode || '',
         })),
       },
       wedding_room_readiness: {
-        formatted: `${assignedRooms}/${rooms.length}`,
+        formatted: `${assignedRooms}/${activeRoomsList.length}`,
         status: `${revealedRooms} assigned · ${keyHandedOverCount} keys · ${hamperDeliveredCount} hampers`,
         percentage: roomPct,
         totalRooms: rooms.length,
+        totalActiveRooms: activeRoomsList.length,
+        checkedInCount,
+        assignedAwaitingKeyCount,
+        availableOpenCount: availableRoomsCount,
         assignedRooms,
         publishedRooms: revealedRooms,
         draftRooms: draftLockedRooms,
         availableRooms: availableRoomsCount,
         maintenanceRooms,
         keyHandedOverCount,
+        hamperPlacedAssignedCount,
         hamperDeliveredCount,
         needsRoomPendingCount: unassignedConfirmed,
         items: rooms.slice(0, 4).map((r) => ({
@@ -1293,6 +1530,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         unlinkedNums,
         noReplyCount,
         pendingEligibleCount,
+        latestAudioSnippet,
+        latestTextSnippet,
+        latestFollowUpSnippet,
+        threads: inboxThreads,
         items:
           Array.isArray(overview?.inboxPreview) && overview.inboxPreview.length > 0
             ? overview.inboxPreview.slice(0, 2).map((m: any) => ({
@@ -1322,6 +1563,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         nextTime: nextCeremony ? fmtCeremonyTime(nextCeremony.startTime) : '',
         isLiveNow: Boolean(liveCeremony),
         upcomingNext: nextCeremony?.venueName || activeWedding?.venueCity || 'Venue ready',
+        venueTimezone: venueTz,
+        ceremonyRows,
         items: displayCeremonies.slice(0, 5).map((c: any) => ({
           name: c.title,
           phaseKey: c.phaseKey,
@@ -1335,10 +1578,12 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       wedding_catering_dietary: {
         formatted: `${confirmedPax} ${pluralize(confirmedPax, 'Plate')}`,
         status:
-          dietaryEntries.length > 0
-            ? dietaryEntries.map((e) => `${e.label} ${e.count}`).join(' · ')
+          allEventsFoodBreakdown.length > 0
+            ? allEventsFoodBreakdown.map((e) => `${e.label} ${e.count}`).join(' · ')
             : 'No confirmed plates yet',
         dietaryEntries,
+        allEventsFoodBreakdown,
+        perCeremony: foodCeremonies,
         chauviharCount,
         maybePax: Number(catering?.totalMaybePax ?? 0),
         kidsCount: Number(catering?.kidsCount ?? 0),
@@ -1347,14 +1592,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         vegPlates,
         nonVegPlates,
         items:
-          dietaryEntries.length > 0
-            ? dietaryEntries.map((e) => ({
+          allEventsFoodBreakdown.length > 0
+            ? allEventsFoodBreakdown.map((e) => ({
                 name: e.label,
                 category: 'Configured dietary preference',
                 status: `${e.count}`,
               }))
             : [
-                { name: 'Confirmed Ceremonies', category: 'Active meal events', status: `${displayCeremonies.length}` },
+                { name: 'Confirmed Ceremonies', category: 'Active meal events', status: `${foodCeremonies.length}` },
               ],
       },
       wedding_pickup_batches: {
@@ -1366,6 +1611,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         driverAssignedCount,
         awaitingDriverCount,
         detailsPendingCount,
+        venueTimezone: venueTz,
+        slotUnitLabel: 'pax',
+        slots: pickupSlots,
         readyToClusterCount: Number(overview?.pickupSummary?.readyToClusterCount ?? 0),
         pendingFlightCount: Number(overview?.pickupSummary?.pendingFlightCount ?? 0),
         nextArrivalLabel: overview?.pickupSummary?.nextArrival

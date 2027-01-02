@@ -8,21 +8,32 @@
 export { formatGuestOrigin, formatGuestSide } from '../shared/weddingStatusCanonical';
 
 export const WEDDING_STATUS_PILL_BASE =
-  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold leading-tight border whitespace-nowrap';
+  'inline-flex items-center gap-1 rounded-[7px] px-2 py-0.5 text-[10.5px] font-semibold leading-tight border whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)]';
 
-export type WeddingStatusTone = 'neutral' | 'teal' | 'emerald' | 'amber' | 'rose';
+export type WeddingStatusTone =
+  | 'neutral'
+  | 'teal'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'sky'
+  | 'violet';
 
 export const WEDDING_STATUS_TONE_CLASSES: Record<WeddingStatusTone, string> = {
   neutral:
-    'bg-slate-100 text-slate-700 border-slate-200/90 dark:bg-[#1f2128] dark:text-zinc-200 dark:border-white/12',
+    'bg-[linear-gradient(125deg,rgba(226,232,240,0.78)_0%,rgba(248,250,252,0.58)_52%,rgba(203,213,225,0.74)_100%)] text-slate-700 border-slate-300/85 dark:bg-[linear-gradient(125deg,rgba(148,163,184,0.22)_0%,rgba(100,116,139,0.11)_52%,rgba(148,163,184,0.22)_100%)] dark:text-zinc-200 dark:border-white/18',
   teal:
-    'bg-teal-500/12 text-teal-800 border-teal-500/25 dark:bg-teal-500/18 dark:text-teal-200 dark:border-teal-400/30',
+    'bg-[linear-gradient(125deg,rgba(20,184,166,0.28)_0%,rgba(45,212,191,0.11)_52%,rgba(6,182,212,0.30)_100%)] text-teal-900 border-teal-500/40 dark:bg-[linear-gradient(125deg,rgba(45,212,191,0.30)_0%,rgba(56,189,248,0.14)_52%,rgba(20,184,166,0.30)_100%)] dark:text-teal-100 dark:border-teal-400/42',
   emerald:
-    'bg-emerald-500/12 text-emerald-800 border-emerald-500/25 dark:bg-emerald-500/18 dark:text-emerald-200 dark:border-emerald-400/30',
+    'bg-[linear-gradient(125deg,rgba(16,185,129,0.28)_0%,rgba(52,211,153,0.11)_52%,rgba(20,184,166,0.30)_100%)] text-emerald-900 border-emerald-500/40 dark:bg-[linear-gradient(125deg,rgba(16,185,129,0.30)_0%,rgba(52,211,153,0.14)_52%,rgba(45,212,191,0.30)_100%)] dark:text-emerald-100 dark:border-emerald-400/42',
   amber:
-    'bg-amber-500/14 text-amber-900 border-amber-500/28 dark:bg-amber-500/18 dark:text-amber-200 dark:border-amber-400/30',
+    'bg-[linear-gradient(125deg,rgba(245,158,11,0.30)_0%,rgba(253,224,71,0.14)_52%,rgba(249,115,22,0.30)_100%)] text-amber-950 border-amber-500/42 dark:bg-[linear-gradient(125deg,rgba(251,191,36,0.30)_0%,rgba(245,158,11,0.14)_52%,rgba(251,146,60,0.30)_100%)] dark:text-amber-100 dark:border-amber-400/42',
   rose:
-    'bg-rose-500/12 text-rose-800 border-rose-500/25 dark:bg-rose-500/18 dark:text-rose-200 dark:border-rose-400/30',
+    'bg-[linear-gradient(125deg,rgba(244,63,94,0.27)_0%,rgba(251,113,133,0.12)_52%,rgba(239,68,68,0.29)_100%)] text-rose-900 border-rose-500/40 dark:bg-[linear-gradient(125deg,rgba(251,113,133,0.30)_0%,rgba(244,63,94,0.14)_52%,rgba(248,113,113,0.30)_100%)] dark:text-rose-100 dark:border-rose-400/42',
+  sky:
+    'bg-[linear-gradient(125deg,rgba(14,165,233,0.26)_0%,rgba(56,189,248,0.11)_52%,rgba(37,99,235,0.28)_100%)] text-sky-900 border-sky-500/40 dark:bg-[linear-gradient(125deg,rgba(56,189,248,0.28)_0%,rgba(96,165,250,0.14)_52%,rgba(14,165,233,0.30)_100%)] dark:text-sky-100 dark:border-sky-400/42',
+  violet:
+    'bg-[linear-gradient(125deg,rgba(139,92,246,0.26)_0%,rgba(167,139,250,0.11)_52%,rgba(99,102,241,0.28)_100%)] text-violet-900 border-violet-500/40 dark:bg-[linear-gradient(125deg,rgba(167,139,250,0.28)_0%,rgba(196,181,253,0.14)_52%,rgba(129,140,248,0.30)_100%)] dark:text-violet-100 dark:border-violet-400/42',
 };
 
 export function getWeddingStatusClass(tone: WeddingStatusTone): string {

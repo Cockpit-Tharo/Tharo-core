@@ -69,26 +69,26 @@ export const WEDDING_WIDGET_SECTIONS: WidgetSectionMeta[] = [
   },
 ];
 
-export const WEDDING_ADMIN_ONLY_WIDGET_KEYS = new Set<string>(['wedding_whatsapp_delivery_health']);
+export const WEDDING_ADMIN_ONLY_WIDGET_KEYS = new Set<string>();
 
 export const WEDDING_WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   wedding_confirmed_guests: {
     id: 'wedding_confirmed_guests',
     title: 'RSVP Overview',
-    sublabel: 'Attending, maybe, pending & declined',
+    sublabel: 'Confirmed, pending & declined',
     category: 'pulse',
     vertical: 'wedding_os',
     iconName: 'Users',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'md',
+    defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'households',
-    description: 'Track attending, maybe, pending, and declined families plus total confirmed headcount.',
+    description: 'Track confirmed, pending, and declined families plus side and geography breakdowns.',
     sizeSummaries: {
-      sm: 'Confirmed headcount and RSVP progress ring',
-      md: '4-status RSVP donut across families and headcount',
-      lg: 'Full RSVP breakdown with direct Households shortcut',
+      sm: 'Compact donut ring with 3-state breakdown',
+      md: 'Split donut view with rich breakdown cards',
+      lg: 'Executive strip across Status, Side & Geography',
     },
   },
   wedding_ceremony_pulse: {
@@ -99,40 +99,40 @@ export const WEDDING_WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     vertical: 'wedding_os',
     iconName: 'Calendar',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'md',
+    defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'ceremonies',
     description: 'Highlights what is happening now, today, or next up in the wedding venue timezone.',
     sizeSummaries: {
-      sm: 'Current or next ceremony title and local time',
-      md: 'Chronological ceremony timeline with live/delay tags',
-      lg: 'Full lineup with venues, timing, and Ceremonies shortcut',
+      sm: 'Spotlight tile with compact upcoming list',
+      md: 'Spotlight pane plus scrollable upcoming timeline',
+      lg: 'Full-width spotlight and 2-column schedule grid',
     },
   },
   wedding_reply_triage: {
     id: 'wedding_reply_triage',
-    title: 'Pending Replies & WhatsApp Inbox',
-    sublabel: 'Unread replies & 1-tap pending nudge',
+    title: 'WhatsApp Inbox',
+    sublabel: 'Searchable replies & 1-tap pending nudge',
     category: 'compliance',
     vertical: 'wedding_os',
     iconName: 'MessageCircle',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'md',
+    defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'chats',
-    description: 'Preview top unread guest replies and nudge pending non-opted-out families in one tap.',
+    description: 'Search live guest replies and nudge pending non-opted-out families in one tap.',
     sizeSummaries: {
-      sm: 'Top unread replies count and inbox jump',
-      md: 'Top-2 unread replies with Nudge Pending Families CTA',
-      lg: 'Full WhatsApp inbox preview with quick Broadcast nudge',
+      sm: 'Compact search with 4 live queue counters',
+      md: 'Queue counters plus live searchable reply feed',
+      lg: 'Full-width inbox with 2-column thread stream',
     },
   },
   wedding_room_readiness: {
     id: 'wedding_room_readiness',
-    title: 'Rooms, Check-In & Hampers',
-    sublabel: 'Allotted, needs-room, keys & hampers',
+    title: 'Rooms & Hampers',
+    sublabel: 'Checked-in, assigned, open & hampers',
     category: 'operations',
     vertical: 'wedding_os',
     iconName: 'Building2',
@@ -141,106 +141,106 @@ export const WEDDING_WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'rooms',
-    description: 'Track allotted rooms, Domestic & NRI families needing rooms, handed-over keys, and delivered hampers.',
+    description: 'Track checked-in rooms, assigned awaiting key, open rooms, and placed hampers.',
     sizeSummaries: {
-      sm: 'Allotted ratio, keys handed over, and hampers placed',
-      md: 'Concentric room readiness rings with key & hamper counts',
-      lg: 'Complete room, check-in, and welcome hamper overview',
+      sm: 'Segmented bar with 3 KPIs and Rooms & Keys action',
+      md: 'Bar & KPIs left, scrollable room list right',
+      lg: 'Full-width readiness bar and 2-column room feed',
     },
   },
   wedding_pickup_batches: {
     id: 'wedding_pickup_batches',
-    title: "Today's Arrivals & Pickups",
-    sublabel: 'Picked up, assigned, awaiting & pending',
+    title: 'Arrivals & Pickups',
+    sublabel: 'Real vehicle batches & arrival progress',
     category: 'operations',
     vertical: 'wedding_os',
     iconName: 'Activity',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'md',
+    defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'pickups',
-    description: 'Chronological arrivals breakdown across Picked Up, Driver Assigned, Awaiting Driver, and Details Pending.',
+    description: 'Real arrival and pickup batches across Picked Up and Scheduled pax.',
     sizeSummaries: {
-      sm: 'Upcoming arrival and pickup dispatch count',
-      md: 'Mutually exclusive arrival statuses with shuttle progress',
-      lg: 'Full arrivals schedule with Pickups & Vehicles shortcut',
+      sm: 'Dual KPIs with compact stacked batch bars',
+      md: 'Wide stacked chart left, batch list right',
+      lg: 'Full-width chart and 2-column vehicle grid',
     },
   },
   wedding_catering_dietary: {
     id: 'wedding_catering_dietary',
-    title: 'Catering & Dietary Headcount',
-    sublabel: 'Confirmed RSVP food & drink plates',
+    title: 'Catering & Plates',
+    sublabel: 'Confirmed RSVP food & meal counts',
     category: 'analytics',
     vertical: 'wedding_os',
     iconName: 'PieChart',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'md',
+    defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'ceremonies',
-    description: 'Proportional meal and drink counts for the next or selected ceremony synced to dietary configuration.',
+    description: 'Food plate distribution scoped strictly to ceremonies serving food.',
     sizeSummaries: {
-      sm: 'Confirmed plates with proportional dietary bar',
-      md: 'Dynamic food and drink plate distribution',
-      lg: 'Detailed dietary matrix with Ceremonies shortcut',
+      sm: 'Stacked dietary bars with ceremony meal selector',
+      md: 'Dietary bars left, per-ceremony plates right',
+      lg: 'Full-width bars and 2-column ceremony meal grid',
     },
   },
   wedding_host_approvals: {
     id: 'wedding_host_approvals',
-    title: 'Host Sign-Off & Theme',
+    title: 'Host Approvals',
     sublabel: 'Invite draft, approval & active theme',
     category: 'compliance',
     vertical: 'wedding_os',
     iconName: 'Sparkles',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'md',
-    isStaffDefault: false,
+    defaultSize: 'sm',
+    isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'theme_design',
     description: 'Monitor Host approval status, Host custom invite drafts, and active invitation theme.',
     sizeSummaries: {
-      sm: 'Host approval state and active theme name',
-      md: 'Approval, invite draft, and theme request status',
-      lg: 'Complete Host collaboration summary with Theme Studio link',
+      sm: 'Host approval ratio and gate checklist',
+      md: 'Progress panel left, gate cards right',
+      lg: 'Summary panel and 3-column gate strip',
     },
   },
   wedding_id_and_tickets_tracker: {
     id: 'wedding_id_and_tickets_tracker',
-    title: 'Guest ID Proof & Tickets',
+    title: 'ID Proofs & Tickets',
     sublabel: 'Verified IDs & uploaded travel tickets',
     category: 'compliance',
     vertical: 'wedding_os',
     iconName: 'Ticket',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'md',
-    isStaffDefault: false,
+    defaultSize: 'sm',
+    isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'households',
     description: 'Track Domestic & NRI Guest ID Proof uploads and mapped flight or train tickets before arrival.',
     sizeSummaries: {
       sm: 'Uploaded ID proofs ratio and ticket count',
-      md: 'ID verification vs pending Domestic & NRI guests & tickets',
-      lg: 'Household ID Proof and ticket checklist',
+      md: 'ID & ticket bars left, checklist right',
+      lg: '3-column vault, ticket & compliance strip',
     },
   },
   wedding_whatsapp_delivery_health: {
     id: 'wedding_whatsapp_delivery_health',
-    title: 'WhatsApp Delivery Health',
+    title: 'WhatsApp Health',
     sublabel: '24h sent, queued, failed & opt-outs',
     category: 'analytics',
     vertical: 'wedding_os',
     iconName: 'MessageCircle',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'md',
-    isStaffDefault: false,
-    isSuperAdminOnly: true,
+    defaultSize: 'sm',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
     targetSubTab: 'broadcast',
     description: 'Monitor 24-hour Meta WhatsApp dispatches, scheduled jobs, failed deliveries, and opt-outs.',
     sizeSummaries: {
-      sm: 'Messages sent in 24h and queued job count',
-      md: 'Sent today, queued 24h, failed alerts & opt-outs',
-      lg: 'Full messaging funnel readiness with approved templates',
+      sm: 'Sent today, queued 24h, failed & opt-outs',
+      md: 'Stat tiles left, delivery details right',
+      lg: '4-column messaging funnel & templates strip',
     },
   },
   wedding_guest_issues: {
@@ -250,29 +250,36 @@ export const WEDDING_WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     category: 'compliance',
     vertical: 'wedding_os',
     iconName: 'ShieldCheck',
-    supportedSizes: ['sm', 'md', 'lg', 'xl'],
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'issues',
     description: 'Track live room, travel, dietary, medical, and RSVP requests with quick status actions.',
     sizeSummaries: {
-      sm: 'Live open count, urgent dot & 3-segment status bar',
-      md: 'All / Open / Urgent filter + top 2 priority issues',
-      lg: 'Category mini-bars, top 4 issues & hover quick-actions',
-      xl: '2-column command view with status ring & scrollable feed',
+      sm: 'Compact card with tabs, count & bar chart',
+      md: 'Category chart left, live issue list right',
+      lg: 'Full-width chart and 2-column issue feed',
     },
   },
 };
 
+/* Exact 9-slot horizontal row-by-row default layout (ALL 10 widgets visible, zero hidden):
+   Row 1 (12 cols): [RSVP Overview + Happening Now] Smart Stack (S, 4) · Guest Issues (M, 8)
+   Row 2 (12 cols): Arrivals & Pickups (M, 8) · ID Proofs & Tickets (S, 4)
+   Row 3 (12 cols): Rooms & Hampers (M, 8) · Catering & Plates (S, 4)
+   Row 4 (12 cols): Host Approvals (S, 4) · WhatsApp Inbox (S, 4) · WhatsApp Health (S, 4) */
 export const WEDDING_DEFAULT_LAYOUT: UserWidgetConfig[] = [
-  { id: 'wedding_confirmed_guests', size: 'md' },
-  { id: 'wedding_ceremony_pulse', size: 'md' },
-  { id: 'wedding_reply_triage', size: 'md' },
-  { id: 'wedding_room_readiness', size: 'md' },
-  { id: 'wedding_pickup_batches', size: 'md' },
-  { id: 'wedding_catering_dietary', size: 'md' },
+  { id: 'wedding_confirmed_guests', size: 'sm', stackId: 'stack_rsvp_ceremony', stackOrder: 0 },
+  { id: 'wedding_ceremony_pulse', size: 'sm', stackId: 'stack_rsvp_ceremony', stackOrder: 1 },
   { id: 'wedding_guest_issues', size: 'md' },
+  { id: 'wedding_pickup_batches', size: 'md' },
+  { id: 'wedding_id_and_tickets_tracker', size: 'sm' },
+  { id: 'wedding_room_readiness', size: 'md' },
+  { id: 'wedding_catering_dietary', size: 'sm' },
+  { id: 'wedding_host_approvals', size: 'sm' },
+  { id: 'wedding_reply_triage', size: 'sm' },
+  { id: 'wedding_whatsapp_delivery_health', size: 'sm' },
 ];
 
 export const WEDDING_SMART_STACK_PRESETS: SmartStackPreset[] = [
@@ -296,7 +303,7 @@ export const WEDDING_LAYOUT_PRESETS: DashboardLayoutPreset[] = [
   {
     id: 'wedding_command_center',
     label: 'Event Planner Cockpit',
-    description: '6 high-signal live widgets: RSVP, Ceremony, Inbox, Rooms/Hampers, Arrivals & Catering (Default)',
+    description: 'All 10 live Event Planner OS widgets packed cleanly across 4 uniform rows (Default)',
     widgets: WEDDING_DEFAULT_LAYOUT,
   },
   {
@@ -422,23 +429,19 @@ export function useWeddingWidgets({
             .filter((w) => !!WEDDING_WIDGET_REGISTRY[w.id])
             .map((w) => {
               const def = WEDDING_WIDGET_REGISTRY[w.id];
-              const normalizedSize = def.supportedSizes.includes(w.size) ? w.size : def.defaultSize;
+              const mappedSize: WidgetSize = w.size === 'xl' ? 'lg' : w.size;
+              const normalizedSize = def.supportedSizes.includes(mappedSize) ? mappedSize : def.defaultSize;
               return normalizedSize === w.size ? w : { ...w, size: normalizedSize };
             });
           if (valid.length > 0) {
-            const migKey = `${storageKey}:migrated_issues_v1`;
-            if (!valid.some((w) => w.id === 'wedding_guest_issues') && !localStorage.getItem(migKey)) {
-              const migrated = [...valid, { id: 'wedding_guest_issues', size: 'md' as WidgetSize }];
+            const auraMigKey = `${storageKey}:migrated_aura_v6`;
+            if (!localStorage.getItem(auraMigKey)) {
+              const defaults = WEDDING_DEFAULT_LAYOUT.map((w) => ({ ...w }));
               try {
-                localStorage.setItem(migKey, '1');
-                localStorage.setItem(storageKey, JSON.stringify(migrated));
-              } catch {}
-              return migrated;
-            }
-            if (!localStorage.getItem(migKey)) {
-              try {
-                localStorage.setItem(migKey, '1');
-              } catch {}
+                localStorage.setItem(auraMigKey, '1');
+                localStorage.setItem(storageKey, JSON.stringify(defaults));
+              } catch { }
+              return defaults;
             }
             return valid;
           }
@@ -644,8 +647,8 @@ export function useWeddingWidgets({
       const updated =
         remaining.length === 1
           ? filtered.map((w) =>
-              w.stackId === stackId ? { ...w, stackId: undefined, stackOrder: undefined } : w
-            )
+            w.stackId === stackId ? { ...w, stackId: undefined, stackOrder: undefined } : w
+          )
           : filtered;
       persistAndBroadcast(updated);
     },
@@ -680,6 +683,40 @@ export function useWeddingWidgets({
       const reordered = [...groups];
       const [moved] = reordered.splice(idx, 1);
       reordered.splice(swapIdx, 0, moved);
+      persistAndBroadcast(reordered.flatMap((g) => g.items));
+    },
+    [persistAndBroadcast]
+  );
+
+  const reorderRenderUnits = useCallback(
+    (sourceUnitId: string, targetUnitId: string) => {
+      if (!sourceUnitId || !targetUnitId || sourceUnitId === targetUnitId) return;
+      const prev = widgetsRef.current;
+      const groups: Array<{ key: string; items: UserWidgetConfig[] }> = [];
+      const seenStacks = new Set<string>();
+      prev.forEach((w) => {
+        if (w.stackId) {
+          if (!seenStacks.has(w.stackId)) {
+            seenStacks.add(w.stackId);
+            groups.push({
+              key: w.stackId,
+              items: prev
+                .filter((x) => x.stackId === w.stackId)
+                .sort((a, b) => (a.stackOrder || 0) - (b.stackOrder || 0)),
+            });
+          }
+        } else {
+          groups.push({ key: w.id, items: [w] });
+        }
+      });
+
+      const fromIdx = groups.findIndex((g) => g.key === sourceUnitId);
+      const toIdx = groups.findIndex((g) => g.key === targetUnitId);
+      if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+      const reordered = [...groups];
+      const [moved] = reordered.splice(fromIdx, 1);
+      reordered.splice(toIdx, 0, moved);
       persistAndBroadcast(reordered.flatMap((g) => g.items));
     },
     [persistAndBroadcast]
@@ -773,6 +810,7 @@ export function useWeddingWidgets({
     addToStack,
     removeFromStack,
     moveRenderUnit,
+    reorderRenderUnits,
     applySmartStackPreset,
     applyLayoutPreset,
     resetToDefaults,
