@@ -48,6 +48,13 @@ import { ensureFlatIdImageFile } from '@/weds/lib/pdfIdRasterizer';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingMetaPipeRow,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
+import {
   useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
@@ -59,6 +66,7 @@ import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   paginateSalonItems,
+  SALON_MOBILE_CARD_GRID_CLASS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonEmptyState,
@@ -439,6 +447,7 @@ export function PlannerHouseholdsTab({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [inspectorEditMode, setInspectorEditMode] = useState(false);
   const [selectedHouseholdIds, setSelectedHouseholdIds] = useState<string[]>([]);
+  const rowExpand = useWeddingRowExpandState();
   const [bulkGroupId, setBulkGroupId] = useState<string>('');
   const [bulkAssignBusy, setBulkAssignBusy] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
@@ -1539,7 +1548,7 @@ export function PlannerHouseholdsTab({
     return (
       <div className="min-w-0 space-y-0.5 text-left text-[11px] leading-[1.35]">
         {showStayAndTravel && model.stayStatus && (
-          <div className="min-w-0 truncate" title={stayFullText}>
+          <div className="min-w-0 whitespace-normal break-words" title={stayFullText}>
             <span className="text-slate-500 dark:text-zinc-400 font-medium">Stay: </span>
             <span className={toneClass(model.stayStatus.tone)}>
               {model.stayStatus.symbol ? `${model.stayStatus.symbol} ` : ''}
@@ -1551,7 +1560,7 @@ export function PlannerHouseholdsTab({
           </div>
         )}
         {showStayAndTravel && model.travelStatus && (
-          <div className="min-w-0 truncate" title={travelFullText}>
+          <div className="min-w-0 whitespace-normal break-words" title={travelFullText}>
             <span className="text-slate-500 dark:text-zinc-400 font-medium">Travel: </span>
             <span className={toneClass(model.travelStatus.tone)}>
               {model.travelStatus.symbol ? `${model.travelStatus.symbol} ` : ''}
@@ -1563,13 +1572,13 @@ export function PlannerHouseholdsTab({
           </div>
         )}
         {showDeclineLine && (
-          <div className="min-w-0 truncate text-slate-600 dark:text-zinc-300" title={declineFullText}>
+          <div className="min-w-0 whitespace-normal break-words text-slate-600 dark:text-zinc-300" title={declineFullText}>
             <span className="text-slate-500 dark:text-zinc-400 font-medium">Decline Note: </span>
             <span>{model.declineNote}</span>
           </div>
         )}
         {showGeneralLine && (
-          <div className="min-w-0 truncate text-slate-600 dark:text-zinc-300" title={generalFullText}>
+          <div className="min-w-0 whitespace-normal break-words text-slate-600 dark:text-zinc-300" title={generalFullText}>
             <span className="text-slate-500 dark:text-zinc-400 font-medium">General: </span>
             <span>{model.generalSummary}</span>
           </div>
@@ -1586,10 +1595,10 @@ export function PlannerHouseholdsTab({
                 });
               }}
               title={`View ${model.openIssues.length} open ${pluralize(model.openIssues.length, 'issue')} for ${hh.householdName}`}
-              className="inline-flex items-center gap-1 max-w-full truncate text-[11px] font-semibold text-rose-700 dark:text-rose-400 hover:underline cursor-pointer tabular-nums"
+              className="inline-flex items-center gap-1 max-w-full text-[11px] font-semibold text-rose-700 dark:text-rose-400 hover:underline cursor-pointer tabular-nums"
             >
               <Flag className="w-3 h-3 shrink-0" />
-              <span className="truncate">
+              <span className="whitespace-normal break-words text-left">
                 {model.openIssues.length} Open {pluralize(model.openIssues.length, 'Issue')} ↗
               </span>
             </button>
@@ -1666,7 +1675,7 @@ export function PlannerHouseholdsTab({
 
   const filterController = useWeddingFilterController(
     'tharo_wedding_households_filters_open',
-    false,
+    true,
     inspectorOpen,
     'wedding-os-workspace'
   );
@@ -1692,6 +1701,7 @@ export function PlannerHouseholdsTab({
     gridCardHeight: 220,
     mobileCardHeight: 196,
     maxGridCols: 4,
+    workspaceId: 'wedding-os-workspace',
     containerRef: listContainerRef,
   });
 
@@ -2584,75 +2594,12 @@ export function PlannerHouseholdsTab({
                 compact={householdsToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[300px]"
               />
-              {!isReadOnly && selectedHouseholdIds.length > 0 && (
-                <div
-                  className={`inline-flex items-center h-8 rounded-xl border shrink-0 transition-all shadow-[0_1px_2px_rgba(15,23,42,0.06)] ${
-                    activeDrawer === 'bulk_assign_group'
-                      ? 'bg-teal-700 border-teal-700 text-white dark:bg-teal-600 dark:border-teal-500'
-                      : 'bg-teal-50/95 hover:bg-teal-100/90 border-teal-600/35 text-teal-900 dark:bg-teal-500/18 dark:hover:bg-teal-500/24 dark:border-teal-400/35 dark:text-teal-100'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    aria-label={`Assign Function Group to ${selectedHouseholdIds.length} selected families`}
-                    aria-pressed={activeDrawer === 'bulk_assign_group'}
-                    data-tahoe-tooltip={`Assign Function Group to ${selectedHouseholdIds.length} selected ${pluralize(selectedHouseholdIds.length, 'family', 'families')}`}
-                    data-testid="households-bulk-assign-btn"
-                    onClick={() => {
-                      if (activeDrawer === 'bulk_assign_group') {
-                        setActiveDrawer(null);
-                      } else {
-                        if (!bulkGroupId) {
-                          setBulkGroupId(weddingFunctionGroups[0]?.groupId || '');
-                        }
-                        setActiveDrawer('bulk_assign_group');
-                      }
-                    }}
-                    className="tahoe-touch-target relative h-full px-2.5 rounded-l-xl inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer tabular-nums"
-                  >
-                    <Layers className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden min-[440px]:inline whitespace-nowrap">Assign Group</span>
-                    <span
-                      className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center leading-none ${
-                        activeDrawer === 'bulk_assign_group'
-                          ? 'bg-white/22 text-white'
-                          : 'bg-teal-700 dark:bg-teal-500 text-white'
-                      }`}
-                    >
-                      {selectedHouseholdIds.length}
-                    </span>
-                  </button>
-                  <span
-                    className={`w-px h-4 shrink-0 ${
-                      activeDrawer === 'bulk_assign_group'
-                        ? 'bg-white/25'
-                        : 'bg-teal-600/25 dark:bg-teal-300/20'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    aria-label="Clear selected families"
-                    data-tahoe-tooltip="Clear selection"
-                    onClick={() => {
-                      setSelectedHouseholdIds([]);
-                      if (activeDrawer === 'bulk_assign_group') setActiveDrawer(null);
-                    }}
-                    className={`tahoe-touch-target relative h-full w-7 rounded-r-xl inline-flex items-center justify-center cursor-pointer transition-colors ${
-                      activeDrawer === 'bulk_assign_group'
-                        ? 'text-white/85 hover:text-white hover:bg-white/15'
-                        : 'text-teal-700/80 hover:text-teal-950 dark:text-teal-300 dark:hover:text-white hover:bg-teal-500/15'
-                    }`}
-                  >
-                    <X className="w-3 h-3 shrink-0" />
-                  </button>
-                </div>
-              )}
               {pendingHostRequests.length > 0 && activeDrawer !== 'host_requests' && (
                 <WeddingToolbarActionButton
                   icon={<UserPlus className="w-3.5 h-3.5 shrink-0" />}
                   label="Host Requests"
                   badgeCount={pendingHostRequests.length}
-                  compact={householdsToolbar.isCompact}
+                  compact
                   tone="amber"
                   onClick={() => setActiveDrawer('host_requests')}
                 />
@@ -2662,7 +2609,7 @@ export function PlannerHouseholdsTab({
                   icon={<ScanText className="w-3.5 h-3.5 shrink-0" />}
                   label="Needs Review"
                   badgeCount={ocrNeedsReviewCount}
-                  compact={householdsToolbar.isCompact}
+                  compact
                   tone="amber"
                   onClick={() => setActiveDrawer('ocr_review')}
                 />
@@ -2706,12 +2653,13 @@ export function PlannerHouseholdsTab({
                   )
                 }
                 label={t('cta_csv_export')}
+                tooltip={t('cta_csv_export')}
                 ariaHasPopup="menu"
                 ariaExpanded={Boolean(csvMenuAnchorEl)}
                 ariaControls={csvMenuAnchorEl ? 'households-csv-export-menu' : undefined}
                 testId="households-csv-export-btn"
                 hasDropdown
-                compact={householdsToolbar.isCompact}
+                compact
                 isActive={Boolean(csvMenuAnchorEl)}
                 onClick={() => {
                   const trigger = csvMenuBtnRef.current;
@@ -2762,6 +2710,75 @@ export function PlannerHouseholdsTab({
               )}
             </div>
           </SalonToolbarBar>
+
+          {!isReadOnly && selectedHouseholdIds.length > 0 && (
+            <div
+              data-testid="households-selection-action-bar"
+              className="flex flex-wrap items-center justify-start gap-2 shrink-0"
+            >
+              <div
+                className={`inline-flex items-center h-8 rounded-xl border shrink-0 transition-all shadow-[0_1px_2px_rgba(15,23,42,0.06)] ${
+                  activeDrawer === 'bulk_assign_group'
+                    ? 'bg-teal-700 border-teal-700 text-white dark:bg-teal-600 dark:border-teal-500'
+                    : 'bg-teal-50/95 hover:bg-teal-100/90 border-teal-600/35 text-teal-900 dark:bg-teal-500/18 dark:hover:bg-teal-500/24 dark:border-teal-400/35 dark:text-teal-100'
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-label={`Assign Function Group to ${selectedHouseholdIds.length} selected families`}
+                  aria-pressed={activeDrawer === 'bulk_assign_group'}
+                  data-tahoe-tooltip={`Assign Function Group to ${selectedHouseholdIds.length} selected ${pluralize(selectedHouseholdIds.length, 'family', 'families')}`}
+                  data-testid="households-bulk-assign-btn"
+                  onClick={() => {
+                    if (activeDrawer === 'bulk_assign_group') {
+                      setActiveDrawer(null);
+                    } else {
+                      if (!bulkGroupId) {
+                        setBulkGroupId(weddingFunctionGroups[0]?.groupId || '');
+                      }
+                      setActiveDrawer('bulk_assign_group');
+                    }
+                  }}
+                  className="tahoe-touch-target relative h-full px-2.5 rounded-l-xl inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer tabular-nums"
+                >
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span className="whitespace-nowrap">Assign Group</span>
+                  <span
+                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center leading-none ${
+                      activeDrawer === 'bulk_assign_group'
+                        ? 'bg-white/22 text-white'
+                        : 'bg-teal-700 dark:bg-teal-500 text-white'
+                    }`}
+                  >
+                    {selectedHouseholdIds.length}
+                  </span>
+                </button>
+                <span
+                  className={`w-px h-4 shrink-0 ${
+                    activeDrawer === 'bulk_assign_group'
+                      ? 'bg-white/25'
+                      : 'bg-teal-600/25 dark:bg-teal-300/20'
+                  }`}
+                />
+                <button
+                  type="button"
+                  aria-label="Clear selected families"
+                  data-tahoe-tooltip="Clear selection"
+                  onClick={() => {
+                    setSelectedHouseholdIds([]);
+                    if (activeDrawer === 'bulk_assign_group') setActiveDrawer(null);
+                  }}
+                  className={`tahoe-touch-target relative h-full w-7 rounded-r-xl inline-flex items-center justify-center cursor-pointer transition-colors ${
+                    activeDrawer === 'bulk_assign_group'
+                      ? 'text-white/85 hover:text-white hover:bg-white/15'
+                      : 'text-teal-700/80 hover:text-teal-950 dark:text-teal-300 dark:hover:text-white hover:bg-teal-500/15'
+                  }`}
+                >
+                  <X className="w-3 h-3 shrink-0" />
+                </button>
+              </div>
+            </div>
+          )}
 
           <div
             ref={listContainerRef}
@@ -2815,19 +2832,19 @@ export function PlannerHouseholdsTab({
               />
             ) : (
               <>
-                {/* Table View (Functional on ALL viewports — compact horizontal scroll on < lg) */}
+                {/* Desktop Table View (Responsive container-query column folding, zero horizontal scroll) */}
                 {viewMode === 'table' && (() => {
                   const pageIds = pagedHouseholds.map((hh) => String(hh._id));
                   const allPageSelected =
                     pageIds.length > 0 && pageIds.every((id) => selectedHouseholdIds.includes(id));
                   return (
-                  <div className="@container flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
-                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full min-w-[660px] lg:min-w-0 text-xs border-collapse">
-                        <thead className="sticky top-0 z-10">
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
+                    <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full table-fixed text-xs border-collapse">
+                        <thead className="sticky top-0 z-20">
                           <tr>
                             {!isReadOnly && (
-                              <th className="w-10 py-2.5 px-2 text-center align-middle">
+                              <th className="w-11 py-2.5 px-2 text-center align-middle">
                                 <button
                                   type="button"
                                   aria-label={allPageSelected ? 'Deselect visible families' : 'Select visible families'}
@@ -2860,10 +2877,10 @@ export function PlannerHouseholdsTab({
                                 onClick={() => toggleSort('name')}
                               />
                             </th>
-                            <th className="hidden @[640px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[680px]:table-cell w-[19%] py-2.5 px-2.5 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Function Group
                             </th>
-                            <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold max-w-[280px]">
+                            <th className="hidden @[820px]:table-cell w-[27%] py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
                                 label="Needs & Notes"
                                 active={sortBy === 'attention'}
@@ -2871,7 +2888,7 @@ export function PlannerHouseholdsTab({
                                 onClick={() => toggleSort('attention')}
                               />
                             </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="w-[132px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
                                 label="RSVP"
                                 active={sortBy === 'rsvp'}
@@ -2879,7 +2896,7 @@ export function PlannerHouseholdsTab({
                                 onClick={() => toggleSort('rsvp')}
                               />
                             </th>
-                            <th className="w-16 py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="w-[96px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Action
                             </th>
                           </tr>
@@ -2889,21 +2906,29 @@ export function PlannerHouseholdsTab({
                             const hhId = String(hh._id);
                             const isChecked = selectedHouseholdIds.includes(hhId);
                             const isSelected = activeDrawer === 'inspector' && hhId === selectedId;
+                            const isExpanded = rowExpand.isRowExpanded(hhId);
+                            const canExpand = rowExpand.canRowExpand(hhId);
+                            const tdAlign = isExpanded ? 'align-top' : 'align-middle';
                             const rsvpSum = getHouseholdRsvpSummary(hh);
-                            const rsvpText = [rsvpSum.badgeText, rsvpSum.inlineCountSuffix].filter(Boolean).join(' · ');
+                            const rsvpText = [rsvpSum.badgeText, rsvpSum.inlineCountSuffix].filter(Boolean).join(' | ');
                             const hhGroupId = readHouseholdFunctionGroupIdClient(hh);
                             const groupLabel =
                               weddingFunctionGroups.find((g) => g.groupId === hhGroupId)?.label || 'Custom';
                             const needsModel = needsNotesByHouseholdId.get(hhId);
+                            const hasNeedsNotes = Boolean(
+                              needsModel &&
+                                ((!needsModel.isDeclined && !needsModel.isPendingUnknown && (needsModel.stayStatus || needsModel.travelStatus)) ||
+                                  (needsModel.isDeclined && needsModel.declineNote) ||
+                                  needsModel.generalSummary ||
+                                  needsModel.openIssues.length > 0)
+                            );
                             const membersCount = (hh.members || []).length;
-                            const metaLine = [
+                            const metaSegments = [
                               `${membersCount} ${pluralize(membersCount, 'member')}`,
                               formatGuestSide(hh.side),
                               formatGuestOriginLabel(hh.guestOrigin),
                               hh.primaryPhoneE164 ? String(hh.primaryPhoneE164).trim() : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ');
+                            ];
                             return (
                               <tr
                                 key={hhId}
@@ -2916,7 +2941,7 @@ export function PlannerHouseholdsTab({
                               >
                                 {!isReadOnly && (
                                   <td
-                                    className="py-2.5 px-2 align-middle text-center"
+                                    className={`py-2.5 px-2 ${tdAlign} text-center`}
                                     onClick={(e) => e.stopPropagation()}
                                   >
                                     <button
@@ -2943,38 +2968,69 @@ export function PlannerHouseholdsTab({
                                     </button>
                                   </td>
                                 )}
-                                <td className="py-2.5 px-3 align-middle text-left max-w-[240px]">
-                                  <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                    {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate" title={metaLine}>
-                                    {metaLine}
-                                  </p>
-                                  <div className="@[640px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
-                                    {groupLabel}
-                                  </div>
+                                <td className={`py-2.5 px-3 ${tdAlign} text-left min-w-0`}>
+                                  <WeddingExpandableCell
+                                    rowKey={hhId}
+                                    expanded={isExpanded}
+                                    onCanExpandChange={rowExpand.reportCanExpand}
+                                  >
+                                    <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                                      {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
+                                    </p>
+                                    <WeddingMetaPipeRow
+                                      as="p"
+                                      segments={metaSegments}
+                                      className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5"
+                                    />
+                                    <WeddingFoldedColumnBlock
+                                      className="mt-1"
+                                      entries={[
+                                        {
+                                          columnLabel: 'Function Group',
+                                          visibleWhenClass: '@[680px]:hidden',
+                                          content: (
+                                            <span className="text-slate-700 dark:text-zinc-300">{groupLabel}</span>
+                                          ),
+                                        },
+                                        {
+                                          columnLabel: 'Needs & Notes',
+                                          visibleWhenClass: '@[820px]:hidden',
+                                          content: hasNeedsNotes ? renderNeedsAndNotesBlock(hh, needsModel) : null,
+                                          className: 'flex flex-col gap-0.5',
+                                        },
+                                      ]}
+                                    />
+                                  </WeddingExpandableCell>
                                 </td>
-                                <td className="hidden @[640px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300 max-w-[180px]">
-                                  <span className="block truncate" title={groupLabel}>{groupLabel}</span>
+                                <td className={`hidden @[680px]:table-cell py-2.5 px-2.5 ${tdAlign} text-center text-slate-700 dark:text-zinc-300`}>
+                                  <span className="block whitespace-normal break-words leading-snug">{groupLabel}</span>
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-left max-w-[280px] min-w-[180px]">
+                                <td className={`hidden @[820px]:table-cell py-2.5 px-3 ${tdAlign} text-left min-w-0`}>
                                   {renderNeedsAndNotesBlock(hh, needsModel)}
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
+                                <td className={`py-2.5 px-2 ${tdAlign} text-center whitespace-nowrap`}>
                                   <span className={getWeddingStatusClass(getRsvpStatusTone(rsvpSum.status))}>
                                     {rsvpText}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
-                                  <SalonViewActionButton
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openInspector(hhId);
-                                    }}
-                                    isSelected={isSelected}
-                                    tooltip="View household"
-                                    label={`View ${hh.householdName}`}
-                                  />
+                                <td className={`py-2.5 px-2 ${tdAlign} text-center`}>
+                                  <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                                    <WeddingRowExpandButton
+                                      expanded={isExpanded}
+                                      canExpand={canExpand}
+                                      onToggle={() => rowExpand.toggleRowExpand(hhId)}
+                                      rowLabel={hh.householdName}
+                                    />
+                                    <SalonViewActionButton
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openInspector(hhId);
+                                      }}
+                                      isSelected={isSelected}
+                                      tooltip="View household"
+                                      label={`View ${hh.householdName}`}
+                                    />
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -2986,10 +3042,9 @@ export function PlannerHouseholdsTab({
                   );
                 })()}
 
-                {/* Card Grid View (Functional on ALL viewports — responsive 1/2/3/4 columns) */}
-                {viewMode === 'grid' && (
-                <SalonZoomCanvas modeKey="wedding-households-grid">
-                  <div className={SALON_STANDARD_GRID_COLS_CLASS}>
+                {/* Mobile Auto-Cards (< 1024px) & Desktop Card Grid */}
+                <SalonZoomCanvas modeKey="wedding-households-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
+                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
                     {pagedHouseholds.map((hh) => {
                       const hhId = String(hh._id);
                       const isChecked = selectedHouseholdIds.includes(hhId);
@@ -3088,7 +3143,6 @@ export function PlannerHouseholdsTab({
                     })}
                   </div>
                 </SalonZoomCanvas>
-                )}
               </>
             )}
           </div>

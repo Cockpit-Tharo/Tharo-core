@@ -33,6 +33,12 @@ import { readWeddingFunctionGroupsClient } from '@/weds/lib/functionGroups';
 import { useWeddingFilterController, useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
+import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
   SALON_STANDARD_GRID_COLS_CLASS,
@@ -247,6 +253,7 @@ export function WeddingCeremoniesView({
   const [sortBy, setSortBy] = useState<'chronological' | 'title' | 'attendance'>('chronological');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
+  const rowExpand = useWeddingRowExpandState();
   const [currentPage, setCurrentPage] = useState(1);
   const [privacyOpen, setPrivacyOpen] = useState(true);
   const [sortOpen, setSortOpen] = useState(true);
@@ -984,7 +991,7 @@ export function WeddingCeremoniesView({
 
   const filterController = useWeddingFilterController(
     'tharo_wedding_ceremonies_filters_open',
-    false,
+    true,
     drawerMode !== null,
     'wedding-os-workspace'
   );
@@ -1011,6 +1018,7 @@ export function WeddingCeremoniesView({
     gridCardHeight: 215,
     mobileCardHeight: 165,
     maxGridCols: 4,
+    workspaceId: 'wedding-os-workspace',
     containerRef: listContainerRef,
   });
 
@@ -2257,12 +2265,12 @@ export function WeddingCeremoniesView({
             ) : (
               <>
                 {viewMode === 'table' && (
-                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
-                        <thead className="sticky top-0 z-10">
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
+                    <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full table-fixed border-collapse text-xs">
+                        <thead className="sticky top-0 z-20">
                           <tr>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
                                 label="Ceremony & Timing"
                                 active={sortBy === 'chronological' || sortBy === 'title'}
@@ -2270,10 +2278,10 @@ export function WeddingCeremoniesView({
                                 onClick={() => toggleSort('chronological')}
                               />
                             </th>
-                            <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[720px]:table-cell w-[24%] py-2.5 px-2.5 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Active Venue
                             </th>
-                            <th className="hidden @[880px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[880px]:table-cell w-[15%] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
                                 label="Guests"
                                 active={sortBy === 'attendance'}
@@ -2281,10 +2289,10 @@ export function WeddingCeremoniesView({
                                 onClick={() => toggleSort('attendance')}
                               />
                             </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="w-[118px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Status
                             </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="w-[96px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Action
                             </th>
                           </tr>
@@ -2297,6 +2305,9 @@ export function WeddingCeremoniesView({
                             const activeVenue =
                               c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName;
                             const isSelected = (drawerMode === 'view' || drawerMode === 'edit') && cid === editingId;
+                            const isExpanded = rowExpand.isRowExpanded(cid);
+                            const canExpand = rowExpand.canRowExpand(cid);
+                            const tdAlign = isExpanded ? 'align-top' : 'align-middle';
                             return (
                               <tr
                                 key={cid}
@@ -2306,22 +2317,53 @@ export function WeddingCeremoniesView({
                                   isSelected ? 'salon-row-selected' : ''
                                 }`}
                               >
-                                <td className="py-3 px-3 align-middle text-left">
-                                  <p className="font-semibold text-slate-950 dark:text-white whitespace-normal break-words">
-                                    {c.title}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                    {formatInVenueTz(c.startTime, venueTimezone, {
-                                      day: 'numeric',
-                                      month: 'short',
-                                      hour: 'numeric',
-                                      minute: '2-digit',
-                                      hour12: true,
-                                    })}
-                                    {Number(c.delayMinutes) > 0 ? ` (+${c.delayMinutes}m)` : ''}
-                                  </p>
+                                <td className={`py-3 px-3 ${tdAlign} text-left min-w-0`}>
+                                  <WeddingExpandableCell
+                                    rowKey={cid}
+                                    expanded={isExpanded}
+                                    onCanExpandChange={rowExpand.reportCanExpand}
+                                  >
+                                    <p className="font-semibold text-slate-950 dark:text-white whitespace-normal break-words">
+                                      {c.title}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                      {formatInVenueTz(c.startTime, venueTimezone, {
+                                        day: 'numeric',
+                                        month: 'short',
+                                        hour: 'numeric',
+                                        minute: '2-digit',
+                                        hour12: true,
+                                      })}
+                                      {Number(c.delayMinutes) > 0 ? ` (+${c.delayMinutes}m)` : ''}
+                                    </p>
+                                    <WeddingFoldedColumnBlock
+                                      className="mt-1"
+                                      entries={[
+                                        {
+                                          columnLabel: 'Active Venue',
+                                          visibleWhenClass: '@[720px]:hidden',
+                                          content: (
+                                            <>
+                                              {activeVenue || 'Venue TBD'}
+                                              {c.usingBackupVenue && c.backupVenueName ? (
+                                                <span className="text-amber-700 dark:text-amber-300 font-medium">
+                                                  {' '}(Backup Active)
+                                                </span>
+                                              ) : null}
+                                            </>
+                                          ),
+                                        },
+                                        {
+                                          columnLabel: 'Guests',
+                                          visibleWhenClass: '@[880px]:hidden',
+                                          className: 'tabular-nums text-slate-500 dark:text-zinc-400',
+                                          content: `${confirmedCount} / ${invitedCount} confirmed`,
+                                        },
+                                      ]}
+                                    />
+                                  </WeddingExpandableCell>
                                 </td>
-                                <td className="hidden @[720px]:table-cell py-3 px-3 align-middle text-center">
+                                <td className={`hidden @[720px]:table-cell py-3 px-3 ${tdAlign} text-center`}>
                                   <p className="font-medium text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
                                     {activeVenue || '—'}
                                   </p>
@@ -2331,13 +2373,13 @@ export function WeddingCeremoniesView({
                                     </p>
                                   )}
                                 </td>
-                                <td className="hidden @[880px]:table-cell py-3 px-3 align-middle text-center tabular-nums">
+                                <td className={`hidden @[880px]:table-cell py-3 px-3 ${tdAlign} text-center tabular-nums`}>
                                   <span className="font-semibold text-slate-900 dark:text-white">
                                     {confirmedCount} / {invitedCount}
                                   </span>{' '}
                                   <span className="text-slate-500 dark:text-zinc-400">confirmed</span>
                                 </td>
-                                <td className="py-3 px-3 align-middle text-center">
+                                <td className={`py-3 px-3 ${tdAlign} text-center`}>
                                   <div className="inline-flex flex-col items-center gap-0.5">
                                     <span className={getWeddingStatusClass(getCeremonyStatusTone(c.state))}>
                                       {getCeremonyStatusLabel(c.state)}
@@ -2349,8 +2391,14 @@ export function WeddingCeremoniesView({
                                     )}
                                   </div>
                                 </td>
-                                <td className="py-3 px-3 align-middle text-center">
-                                  <div className="inline-flex items-center justify-center">
+                                <td className={`py-3 px-2 ${tdAlign} text-center`}>
+                                  <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                                    <WeddingRowExpandButton
+                                      expanded={isExpanded}
+                                      canExpand={canExpand}
+                                      onToggle={() => rowExpand.toggleRowExpand(cid)}
+                                      rowLabel={c.title}
+                                    />
                                     <SalonViewActionButton
                                       isSelected={isSelected}
                                       label={`View ${c.title}`}

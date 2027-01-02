@@ -19,18 +19,38 @@ export const WEDDING_STANDARD_GRID_BREAKPOINTS = [
 ] as const;
 
 /**
+ * Checks whether any right-side companion drawer (Pipo AI, WhatsApp Split View,
+ * or Guest Issues) is currently mounted/open so newly mounted filter rails stay shut.
+ */
+function isAnyWeddingSideCompanionOpen(): boolean {
+  if (typeof document === 'undefined') return false;
+  const bento = document.getElementById('tharo-bento-viewport');
+  if (bento?.getAttribute('data-pipo-open') === 'true') return true;
+  const pipo = document.querySelector('[data-testid="pipo-ai-drawer"]');
+  if (pipo?.getAttribute('data-open') === 'true') return true;
+  if (document.getElementById('wedding-whatsapp-side-drawer')) return true;
+  if (document.querySelector('[data-testid="wedding-guest-issues-drawer"]')) return true;
+  return false;
+}
+
+/**
  * Isolated filter-rail controller for Wedding OS views:
- * - Docked desktop filter rail starts open (`true`) by default across Wedding OS views,
- *   while overlay/mobile drawers (`isOverlayOpen`) start closed (`false`) so narrow viewports stay unobstructed.
- * - Syncs with Pipo AI, right split drawers, and workspace width via `useAdaptiveWorkspaceLayout`.
+ * - Honors `defaultOpen` on fresh loads / navigation when no big companion drawer
+ *   (Pipo AI, WhatsApp Split View, or Guest Issues) is open (`All Weddings`, `Templates`,
+ *   and `Connectors` pass `false`).
+ * - Whenever Pipo AI, WhatsApp Split View, or Guest Issues opens, closes the filter
+ *   drawer permanently and NEVER auto-reopens it when that drawer closes.
+ * - Normal Add/Edit/View inspector drawers do NOT close the docked filter drawer.
  */
 export function useWeddingFilterController(
   storageKey: string,
-  _defaultOpen: boolean = true,
+  defaultOpen: boolean = true,
   isRightInspectorOpen: boolean = false,
   workspaceId: WorkspaceId = 'wedding-os-workspace'
 ) {
-  const [isDockedOpen, setIsDockedOpen] = useState<boolean>(true);
+  const [isDockedOpen, setIsDockedOpen] = useState<boolean>(() =>
+    defaultOpen ? !isAnyWeddingSideCompanionOpen() : false
+  );
   const [isOverlayOpen, setIsOverlayOpen] = useState<boolean>(false);
 
   useEffect(() => {
@@ -49,6 +69,7 @@ export function useWeddingFilterController(
   const mode: SalonWorkspaceMode = layout.leftFilterMode;
   const canvasWidth = layout.workspaceWidth;
   const prevModeRef = useRef<SalonWorkspaceMode>(mode);
+  const prevPipoOpenRef = useRef<boolean>(layout.isPipoOpen);
 
   useEffect(() => {
     if (prevModeRef.current !== mode && mode === 'docked') {
@@ -60,16 +81,36 @@ export function useWeddingFilterController(
     return undefined;
   }, [mode]);
 
+  // Shut Filter Drawer permanently whenever Pipo AI / companion opens (NEVER auto-reopen on close)
+  useEffect(() => {
+    const openedNow = !prevPipoOpenRef.current && layout.isPipoOpen;
+    prevPipoOpenRef.current = layout.isPipoOpen;
+    if (openedNow) {
+      setIsDockedOpen(false);
+      setIsOverlayOpen(false);
+    }
+  }, [layout.isPipoOpen]);
+
+  // Shut Filter Drawer permanently on Pipo AI, WhatsApp Split View, or Guest Issues open events
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const handleCompanionChange = (e: Event) => {
+      const companion = (e as CustomEvent<{ companion?: string }>).detail?.companion;
+      if (companion && companion !== 'none') {
+        setIsDockedOpen(false);
+        setIsOverlayOpen(false);
+      }
+    };
     const handleFloatingInspectorOpened = (e: Event) => {
       const detail = (e as CustomEvent<{ workspaceId?: string }>).detail;
       if (detail?.workspaceId === workspaceId && !layout.canOverlaysCoexist) {
         setIsOverlayOpen(false);
       }
     };
+    window.addEventListener('tharo:wedding-companion-change', handleCompanionChange);
     window.addEventListener(FLOATING_INSPECTOR_OPENED_EVENT, handleFloatingInspectorOpened);
     return () => {
+      window.removeEventListener('tharo:wedding-companion-change', handleCompanionChange);
       window.removeEventListener(FLOATING_INSPECTOR_OPENED_EVENT, handleFloatingInspectorOpened);
     };
   }, [layout.canOverlaysCoexist, workspaceId]);

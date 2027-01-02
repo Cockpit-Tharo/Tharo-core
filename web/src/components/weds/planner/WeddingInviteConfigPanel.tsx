@@ -1683,7 +1683,9 @@ export function WeddingInviteConfigPanel({
 
   const canvasClass = (id: string) =>
     `${OUTER_CANVAS_CLASS} transition-shadow ${
-      pulsedId === id ? 'ring-2 ring-teal-500/45' : ''
+      pulsedId === id
+        ? '!border-zinc-950/55 dark:!border-white/56 bg-white dark:bg-[#202227] shadow-[inset_0_0_0_0.25px_rgba(9,9,11,0.2),0_8px_20px_-10px_rgba(9,9,11,0.16)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22),0_10px_24px_-12px_rgba(0,0,0,0.65)]'
+        : ''
     }`;
 
   const wrapCanvasShell = (
@@ -1726,7 +1728,7 @@ export function WeddingInviteConfigPanel({
         style={{ overflowAnchor: 'none' }}
         className={`${canvasClass(meta.id)} transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${
           isDragging ? 'opacity-50' : ''
-        } ${isDragTarget ? 'ring-2 ring-teal-500/55 border-teal-500/60' : ''}`}
+        } ${isDragTarget ? 'border-zinc-950/55 dark:border-white/56 ring-1 ring-zinc-950/20 dark:ring-white/25' : ''}`}
       >
         <div className={isCollapsed ? '' : 'space-y-2'}>{body}</div>
       </section>
@@ -2002,7 +2004,7 @@ export function WeddingInviteConfigPanel({
                           className={`flex items-center gap-1.5 py-2 rounded-lg transition-all motion-reduce:transition-none ${
                             isDietDrag ? 'opacity-50' : ''
                           } ${
-                            isDietTarget ? 'ring-2 ring-teal-500/45 bg-teal-50/40 dark:bg-teal-500/10 px-1' : ''
+                            isDietTarget ? 'ring-1 ring-zinc-950/30 dark:ring-white/30 bg-slate-100/70 dark:bg-[#202227] px-1 rounded-lg' : ''
                           }`}
                         >
                           {!isReadOnly && (
@@ -2365,7 +2367,7 @@ export function WeddingInviteConfigPanel({
                           className={`flex items-center gap-1.5 py-2 rounded-lg transition-all motion-reduce:transition-none ${
                             isDrinkDrag ? 'opacity-50' : ''
                           } ${
-                            isDrinkTarget ? 'ring-2 ring-teal-500/45 bg-teal-50/40 dark:bg-teal-500/10 px-1' : ''
+                            isDrinkTarget ? 'ring-1 ring-zinc-950/30 dark:ring-white/30 bg-slate-100/70 dark:bg-[#202227] px-1 rounded-lg' : ''
                           }`}
                         >
                           {!isReadOnly && (
@@ -3042,7 +3044,7 @@ export function WeddingInviteConfigPanel({
                           dragOverGroupIdx === gIdx &&
                           draggingGroupIdx !== null &&
                           draggingGroupIdx !== gIdx
-                            ? 'ring-2 ring-teal-500/55 border-teal-500/60'
+                            ? 'border-zinc-950/55 dark:border-white/56 ring-1 ring-zinc-950/20 dark:ring-white/25'
                             : ''
                         }`}
                       >

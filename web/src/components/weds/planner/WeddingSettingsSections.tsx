@@ -42,6 +42,13 @@ import {
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingMetaPipeRow,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
+import {
   WEDDING_SLATE_INPUT_CLASS,
   WeddingTahoeToggle,
   pluralize,
@@ -1070,6 +1077,8 @@ export function WeddingOperationsDefaultsSettingsSection() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function WeddingBillingCreditsSettingsSection() {
+  const ledgerExpand = useWeddingRowExpandState();
+  const spendExpand = useWeddingRowExpandState();
   const [loading, setLoading] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [isDevMode, setIsDevMode] = useState(false);
@@ -1290,9 +1299,11 @@ export function WeddingBillingCreditsSettingsSection() {
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{p.name}</p>
-                      <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                        {p.credits} · {p.meta}
-                      </p>
+                      <WeddingMetaPipeRow
+                        as="p"
+                        className="text-[10.5px] text-slate-500 dark:text-zinc-400"
+                        segments={[p.credits, p.meta]}
+                      />
                     </div>
                     <button
                       type="button"
@@ -1301,7 +1312,7 @@ export function WeddingBillingCreditsSettingsSection() {
                         setPlanConfirm({
                           anchorEl: e.currentTarget,
                           title: `Activate ${p.name}?`,
-                          description: `Updates agency entitlements (${p.credits} · ${p.meta}).`,
+                          description: `Updates agency entitlements (${p.credits} | ${p.meta}).`,
                           confirmLabel: 'Confirm Plan',
                           payload: { action: 'select_plan', planType: p.key },
                           successLabel: `Activated ${p.name} (${p.credits}).`,
@@ -1480,44 +1491,85 @@ export function WeddingBillingCreditsSettingsSection() {
           )}
         </div>
 
-        <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/10">
-          <table className="w-full text-xs border-collapse">
+        <div className="@container hidden sm:block overflow-x-hidden rounded-xl border border-slate-200/80 dark:border-white/10">
+          <table className="w-full table-fixed text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 dark:bg-[#17181b] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/10">
-                <th className="px-3 py-2 text-left font-semibold text-[11px]">Date</th>
+                <th className="hidden @[620px]:table-cell w-[156px] px-3 py-2 text-left font-semibold text-[11px]">Date</th>
                 <th className="px-3 py-2 text-left font-semibold text-[11px]">Event / Note</th>
-                <th className="px-3 py-2 text-right font-semibold text-[11px]">Delta</th>
-                <th className="px-3 py-2 text-right font-semibold text-[11px]">Balance After</th>
+                <th className="w-[82px] px-3 py-2 text-right font-semibold text-[11px]">Delta</th>
+                <th className="hidden @[520px]:table-cell w-[108px] px-3 py-2 text-right font-semibold text-[11px]">Balance After</th>
+                <th className="w-[44px] px-2 py-2 text-center font-semibold text-[11px]" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06] tabular-nums">
               {creditLedger.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-3 py-5 text-center text-xs text-slate-500 dark:text-zinc-400">
+                  <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500 dark:text-zinc-400">
                     No credit transactions recorded yet
                   </td>
                 </tr>
               ) : (
-                creditLedger.slice(0, 20).map((entry: any) => (
-                  <tr key={entry.entryId || `${entry.createdAt}-${entry.type}`}>
-                    <td className="px-3 py-2 text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                      {entry.createdAt ? new Date(entry.createdAt).toLocaleString('en-IN') : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-slate-800 dark:text-zinc-200">{entry.note}</td>
-                    <td
-                      className={`px-3 py-2 text-right font-semibold ${
-                        Number(entry.deltaCredits) >= 0
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-rose-700 dark:text-rose-400'
-                      }`}
-                    >
-                      {Number(entry.deltaCredits) > 0 ? `+${entry.deltaCredits}` : entry.deltaCredits}
-                    </td>
-                    <td className="px-3 py-2 text-right font-semibold text-slate-900 dark:text-white">
-                      {entry.balanceAfter}
-                    </td>
-                  </tr>
-                ))
+                creditLedger.slice(0, 20).map((entry: any) => {
+                  const rowKey = String(entry.entryId || `${entry.createdAt}-${entry.type}`);
+                  const isExpanded = ledgerExpand.isRowExpanded(rowKey);
+                  const canExpand = ledgerExpand.canRowExpand(rowKey);
+                  const tdAlign = isExpanded ? 'align-top' : 'align-middle';
+                  const dateLabel = entry.createdAt ? new Date(entry.createdAt).toLocaleString('en-IN') : '—';
+                  return (
+                    <tr key={rowKey}>
+                      <td className={`hidden @[620px]:table-cell px-3 py-2 ${tdAlign} text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap`}>
+                        {dateLabel}
+                      </td>
+                      <td className={`px-3 py-2 ${tdAlign} text-slate-800 dark:text-zinc-200 min-w-0`}>
+                        <WeddingExpandableCell
+                          rowKey={rowKey}
+                          expanded={isExpanded}
+                          onCanExpandChange={ledgerExpand.reportCanExpand}
+                        >
+                          <div className="whitespace-normal break-words">{entry.note}</div>
+                          <WeddingFoldedColumnBlock
+                            className="mt-0.5"
+                            entries={[
+                              {
+                                columnLabel: 'Date',
+                                visibleWhenClass: '@[620px]:hidden',
+                                className: 'text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums',
+                                content: dateLabel,
+                              },
+                              {
+                                columnLabel: 'Balance After',
+                                visibleWhenClass: '@[520px]:hidden',
+                                className: 'text-[10.5px] text-slate-600 dark:text-zinc-300 tabular-nums',
+                                content: String(entry.balanceAfter),
+                              },
+                            ]}
+                          />
+                        </WeddingExpandableCell>
+                      </td>
+                      <td
+                        className={`px-3 py-2 ${tdAlign} text-right font-semibold ${
+                          Number(entry.deltaCredits) >= 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-rose-700 dark:text-rose-400'
+                        }`}
+                      >
+                        {Number(entry.deltaCredits) > 0 ? `+${entry.deltaCredits}` : entry.deltaCredits}
+                      </td>
+                      <td className={`hidden @[520px]:table-cell px-3 py-2 ${tdAlign} text-right font-semibold text-slate-900 dark:text-white`}>
+                        {entry.balanceAfter}
+                      </td>
+                      <td className={`px-2 py-2 ${tdAlign} text-center`}>
+                        <WeddingRowExpandButton
+                          expanded={isExpanded}
+                          canExpand={canExpand}
+                          onToggle={() => ledgerExpand.toggleRowExpand(rowKey)}
+                          rowLabel={entry.note}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1568,45 +1620,91 @@ export function WeddingBillingCreditsSettingsSection() {
           )}
         </div>
 
-        <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/10">
-          <table className="w-full text-xs border-collapse">
+        <div className="@container hidden sm:block overflow-x-hidden rounded-xl border border-slate-200/80 dark:border-white/10">
+          <table className="w-full table-fixed text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 dark:bg-[#17181b] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/10">
                 <th className="px-3 py-2 text-left font-semibold text-[11px]">Wedding</th>
-                <th className="px-3 py-2 text-right font-semibold text-[11px]">Marketing</th>
-                <th className="px-3 py-2 text-right font-semibold text-[11px]">Utility</th>
-                <th className="px-3 py-2 text-right font-semibold text-[11px]">24h Service</th>
-                <th className="px-3 py-2 text-right font-semibold text-[11px]">Failed</th>
-                <th className="px-3 py-2 text-right font-semibold text-[11px]">Est. Spend</th>
+                <th className="hidden @[560px]:table-cell w-[86px] px-2 py-2 text-right font-semibold text-[11px]">Marketing</th>
+                <th className="hidden @[640px]:table-cell w-[72px] px-2 py-2 text-right font-semibold text-[11px]">Utility</th>
+                <th className="hidden @[720px]:table-cell w-[92px] px-2 py-2 text-right font-semibold text-[11px]">24h Service</th>
+                <th className="hidden @[500px]:table-cell w-[66px] px-2 py-2 text-right font-semibold text-[11px]">Failed</th>
+                <th className="w-[92px] px-3 py-2 text-right font-semibold text-[11px]">Est. Spend</th>
+                <th className="w-[44px] px-2 py-2 text-center font-semibold text-[11px]" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06] tabular-nums">
               {perWeddingMetaSpend.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-5 text-center text-xs text-slate-500 dark:text-zinc-400">
+                  <td colSpan={7} className="px-3 py-5 text-center text-xs text-slate-500 dark:text-zinc-400">
                     No WhatsApp dispatch jobs recorded yet
                   </td>
                 </tr>
               ) : (
-                perWeddingMetaSpend.map((w: any) => (
-                  <tr key={w.weddingId}>
-                    <td className="px-3 py-2 font-medium text-slate-900 dark:text-white">
-                      {w.weddingTitle}
-                      {w.isDemo && (
-                        <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
-                          Demo
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-right text-slate-700 dark:text-zinc-300">{w.marketingSent}</td>
-                    <td className="px-3 py-2 text-right text-slate-700 dark:text-zinc-300">{w.utilitySent}</td>
-                    <td className="px-3 py-2 text-right text-slate-700 dark:text-zinc-300">{w.serviceSent}</td>
-                    <td className="px-3 py-2 text-right text-rose-600 dark:text-rose-400">{w.failedCount}</td>
-                    <td className="px-3 py-2 text-right font-semibold text-slate-900 dark:text-white">
-                      ₹{Number(w.estimatedMetaInr || 0).toFixed(2)}
-                    </td>
-                  </tr>
-                ))
+                perWeddingMetaSpend.map((w: any) => {
+                  const rowKey = String(w.weddingId);
+                  const isExpanded = spendExpand.isRowExpanded(rowKey);
+                  const canExpand = spendExpand.canRowExpand(rowKey);
+                  const tdAlign = isExpanded ? 'align-top' : 'align-middle';
+                  return (
+                    <tr key={rowKey}>
+                      <td className={`px-3 py-2 ${tdAlign} font-medium text-slate-900 dark:text-white min-w-0`}>
+                        <WeddingExpandableCell
+                          rowKey={rowKey}
+                          expanded={isExpanded}
+                          onCanExpandChange={spendExpand.reportCanExpand}
+                        >
+                          <div className="whitespace-normal break-words">
+                            {w.weddingTitle}
+                            {w.isDemo && (
+                              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
+                                Demo
+                              </span>
+                            )}
+                          </div>
+                          <WeddingFoldedColumnBlock
+                            className="mt-0.5"
+                            entries={[
+                              {
+                                columnLabel: 'Usage',
+                                visibleWhenClass: '@[720px]:hidden',
+                                className: 'text-[10.5px] font-normal text-slate-500 dark:text-zinc-400 tabular-nums',
+                                content: (
+                                  <WeddingMetaPipeRow
+                                    as="span"
+                                    segments={[
+                                      <span key="mkt" className="@[560px]:hidden">Mkt: {w.marketingSent}</span>,
+                                      <span key="util" className="@[640px]:hidden">Util: {w.utilitySent}</span>,
+                                      <span key="svc">24h: {w.serviceSent}</span>,
+                                      <span key="fail" className="@[500px]:hidden text-rose-600 dark:text-rose-400">
+                                        Fail: {w.failedCount}
+                                      </span>,
+                                    ]}
+                                  />
+                                ),
+                              },
+                            ]}
+                          />
+                        </WeddingExpandableCell>
+                      </td>
+                      <td className={`hidden @[560px]:table-cell px-2 py-2 ${tdAlign} text-right text-slate-700 dark:text-zinc-300`}>{w.marketingSent}</td>
+                      <td className={`hidden @[640px]:table-cell px-2 py-2 ${tdAlign} text-right text-slate-700 dark:text-zinc-300`}>{w.utilitySent}</td>
+                      <td className={`hidden @[720px]:table-cell px-2 py-2 ${tdAlign} text-right text-slate-700 dark:text-zinc-300`}>{w.serviceSent}</td>
+                      <td className={`hidden @[500px]:table-cell px-2 py-2 ${tdAlign} text-right text-rose-600 dark:text-rose-400`}>{w.failedCount}</td>
+                      <td className={`px-3 py-2 ${tdAlign} text-right font-semibold text-slate-900 dark:text-white`}>
+                        ₹{Number(w.estimatedMetaInr || 0).toFixed(2)}
+                      </td>
+                      <td className={`px-2 py-2 ${tdAlign} text-center`}>
+                        <WeddingRowExpandButton
+                          expanded={isExpanded}
+                          canExpand={canExpand}
+                          onToggle={() => spendExpand.toggleRowExpand(rowKey)}
+                          rowLabel={w.weddingTitle}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1621,6 +1719,7 @@ export function WeddingBillingCreditsSettingsSection() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function WeddingWabaComplianceSettingsSection() {
+  const optOutExpand = useWeddingRowExpandState();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
@@ -1861,7 +1960,7 @@ export function WeddingWabaComplianceSettingsSection() {
             <span>Number Pool, 7-Day Queue Health &amp; Endpoints</span>
           </h4>
           <span className={`${getWeddingStatusClass('neutral')} !text-[11px]`}>
-            {waba.mode === 'agency_waba' ? 'Agency Custom WABA' : 'Platform Shared Line'} · {pool.length} Pool {pluralize(pool.length, 'Line')}
+            {waba.mode === 'agency_waba' ? 'Agency Custom WABA' : 'Platform Shared Line'} | {pool.length} Pool {pluralize(pool.length, 'Line')}
           </span>
         </div>
 
@@ -1911,7 +2010,7 @@ export function WeddingWabaComplianceSettingsSection() {
                         wh.isActive && wh.failureCount === 0 ? 'emerald' : 'amber'
                       )} !text-[11px]`}
                     >
-                      {wh.isActive ? `Healthy · ${wh.failureCount} fails` : 'Paused'}
+                      {wh.isActive ? `Healthy | ${wh.failureCount} fails` : 'Paused'}
                     </span>
                   </div>
                 </div>
@@ -2048,34 +2147,78 @@ export function WeddingWabaComplianceSettingsSection() {
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
-          <table className="w-full text-xs border-collapse">
+        <div className="@container overflow-x-hidden rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
+          <table className="w-full table-fixed text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 dark:bg-[#17181b] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/10">
                 <th className="px-3 py-2 text-left font-semibold text-[11px]">Household</th>
-                <th className="px-3 py-2 text-left font-semibold text-[11px]">Wedding</th>
-                <th className="px-3 py-2 text-left font-semibold text-[11px]">Phone</th>
-                <th className="px-3 py-2 text-right font-semibold text-[11px]">Opted Out</th>
+                <th className="hidden @[600px]:table-cell w-[26%] px-3 py-2 text-left font-semibold text-[11px]">Wedding</th>
+                <th className="hidden @[500px]:table-cell w-[144px] px-3 py-2 text-left font-semibold text-[11px]">Phone</th>
+                <th className="w-[104px] px-3 py-2 text-right font-semibold text-[11px]">Opted Out</th>
+                <th className="w-[44px] px-2 py-2 text-center font-semibold text-[11px]" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06] tabular-nums">
               {filteredOptOuts.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-3 py-5 text-center text-xs text-slate-500 dark:text-zinc-400">
+                  <td colSpan={5} className="px-3 py-5 text-center text-xs text-slate-500 dark:text-zinc-400">
                     No opted-out households recorded across your weddings
                   </td>
                 </tr>
               ) : (
-                filteredOptOuts.map((o) => (
-                  <tr key={o.householdId}>
-                    <td className="px-3 py-2 font-medium text-slate-900 dark:text-white">{o.householdName}</td>
-                    <td className="px-3 py-2 text-slate-600 dark:text-zinc-300">{o.weddingTitle}</td>
-                    <td className="px-3 py-2 font-mono text-slate-600 dark:text-zinc-300">{o.phoneE164 || '—'}</td>
-                    <td className="px-3 py-2 text-right text-slate-500 dark:text-zinc-400">
-                      {o.updatedAt ? new Date(o.updatedAt).toLocaleDateString('en-IN') : '—'}
-                    </td>
-                  </tr>
-                ))
+                filteredOptOuts.map((o) => {
+                  const rowKey = String(o.householdId);
+                  const isExpanded = optOutExpand.isRowExpanded(rowKey);
+                  const canExpand = optOutExpand.canRowExpand(rowKey);
+                  const tdAlign = isExpanded ? 'align-top' : 'align-middle';
+                  return (
+                    <tr key={rowKey}>
+                      <td className={`px-3 py-2 ${tdAlign} font-medium text-slate-900 dark:text-white min-w-0`}>
+                        <WeddingExpandableCell
+                          rowKey={rowKey}
+                          expanded={isExpanded}
+                          onCanExpandChange={optOutExpand.reportCanExpand}
+                        >
+                          <div className="whitespace-normal break-words">{o.householdName}</div>
+                          <WeddingFoldedColumnBlock
+                            className="mt-0.5"
+                            entries={[
+                              {
+                                columnLabel: 'Wedding',
+                                visibleWhenClass: '@[600px]:hidden',
+                                className: 'font-normal text-[10.5px] text-slate-600 dark:text-zinc-300',
+                                content: o.weddingTitle,
+                              },
+                              {
+                                columnLabel: 'Phone',
+                                visibleWhenClass: '@[500px]:hidden',
+                                className: 'font-normal font-mono text-[10.5px] text-slate-500 dark:text-zinc-400',
+                                content: o.phoneE164 || '—',
+                              },
+                            ]}
+                          />
+                        </WeddingExpandableCell>
+                      </td>
+                      <td className={`hidden @[600px]:table-cell px-3 py-2 ${tdAlign} text-slate-600 dark:text-zinc-300 whitespace-normal break-words`}>
+                        {o.weddingTitle}
+                      </td>
+                      <td className={`hidden @[500px]:table-cell px-3 py-2 ${tdAlign} font-mono text-slate-600 dark:text-zinc-300 whitespace-normal break-all`}>
+                        {o.phoneE164 || '—'}
+                      </td>
+                      <td className={`px-3 py-2 ${tdAlign} text-right text-slate-500 dark:text-zinc-400`}>
+                        {o.updatedAt ? new Date(o.updatedAt).toLocaleDateString('en-IN') : '—'}
+                      </td>
+                      <td className={`px-2 py-2 ${tdAlign} text-center`}>
+                        <WeddingRowExpandButton
+                          expanded={isExpanded}
+                          canExpand={canExpand}
+                          onToggle={() => optOutExpand.toggleRowExpand(rowKey)}
+                          rowLabel={o.householdName}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

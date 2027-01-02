@@ -66,3 +66,72 @@
 .dark [data-wedding-surface="true"] .salon-tahoe-control-pill:hover {
   background-color: #202227;
 }
+
+/* ==========================================================================
+   Opaque Sticky Table Headers (Light & Dark Mode)
+   Overrides translucent glass headers in globals.css so scrolling rows never
+   bleed through column headers across Wedding OS tables.
+   ========================================================================== */
+
+#wedding-os-workspace .salon-tahoe-table-shell thead,
+#wedding-os-workspace .salon-tahoe-table-shell thead th,
+[data-wedding-os-shell="true"] .salon-tahoe-table-shell thead,
+[data-wedding-os-shell="true"] .salon-tahoe-table-shell thead th,
+#wedding-chats-workspace .salon-tahoe-table-shell thead,
+#wedding-chats-workspace .salon-tahoe-table-shell thead th,
+[data-wedding-surface="true"] .salon-tahoe-table-shell thead,
+[data-wedding-surface="true"] .salon-tahoe-table-shell thead th {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background-color: #f8fafc !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.09);
+}
+
+#wedding-os-workspace .salon-tahoe-table-shell thead tr,
+[data-wedding-os-shell="true"] .salon-tahoe-table-shell thead tr,
+#wedding-chats-workspace .salon-tahoe-table-shell thead tr,
+[data-wedding-surface="true"] .salon-tahoe-table-shell thead tr {
+  background-color: #f8fafc !important;
+}
+
+.dark #wedding-os-workspace .salon-tahoe-table-shell thead,
+.dark #wedding-os-workspace .salon-tahoe-table-shell thead th,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-table-shell thead,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-table-shell thead th,
+.dark #wedding-chats-workspace .salon-tahoe-table-shell thead,
+.dark #wedding-chats-workspace .salon-tahoe-table-shell thead th,
+.dark [data-wedding-surface="true"] .salon-tahoe-table-shell thead,
+.dark [data-wedding-surface="true"] .salon-tahoe-table-shell thead th {
+  background-color: #1a1b22 !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.dark #wedding-os-workspace .salon-tahoe-table-shell thead tr,
+.dark [data-wedding-os-shell="true"] .salon-tahoe-table-shell thead tr,
+.dark #wedding-chats-workspace .salon-tahoe-table-shell thead tr,
+.dark [data-wedding-surface="true"] .salon-tahoe-table-shell thead tr {
+  background-color: #1a1b22 !important;
+}
+
+#wedding-os-workspace .salon-tahoe-table-shell table,
+[data-wedding-os-shell="true"] .salon-tahoe-table-shell table,
+#wedding-chats-workspace .salon-tahoe-table-shell table,
+[data-wedding-surface="true"] .salon-tahoe-table-shell table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+#wedding-os-workspace .salon-tahoe-table-shell table :is(th, td),
+[data-wedding-os-shell="true"] .salon-tahoe-table-shell table :is(th, td),
+#wedding-chats-workspace .salon-tahoe-table-shell table :is(th, td),
+[data-wedding-surface="true"] .salon-tahoe-table-shell table :is(th, td) {
+  box-sizing: border-box;
+  min-width: 0;
+}

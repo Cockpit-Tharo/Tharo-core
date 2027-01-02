@@ -42,6 +42,7 @@ import {
   type WeddingScrollRailSection,
 } from './WeddingSectionScrollRail';
 import { HostPortalMobilePreviewFrame } from './HostPortalMobilePreviewFrame';
+import { WeddingMetaPipeRow } from './WeddingCompactListRow';
 import {
   WeddingLiveSyncPill,
   type SharedPhoneStageSlots,
@@ -780,7 +781,7 @@ export function WeddingHostPortalTab({
 
   const highlightCard = (sectionId: string) =>
     pulsedId === sectionId
-      ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-[#172322]'
+      ? '!border-zinc-950/55 dark:!border-white/56 bg-white dark:bg-[#202227] shadow-[inset_0_0_0_0.25px_rgba(9,9,11,0.2),0_8px_20px_-10px_rgba(9,9,11,0.16)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22),0_10px_24px_-12px_rgba(0,0,0,0.65)]'
       : '';
 
   const [hostSectionOrder, setHostSectionOrder] = useState<HostTopSectionKey[]>(() =>
@@ -1137,7 +1138,7 @@ export function WeddingHostPortalTab({
         }}
         className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-authorized')} ${
           dragOverSectionIdx === secIdx && draggingSectionIdx !== secIdx
-            ? 'ring-2 ring-teal-500/60 dark:ring-teal-400/60'
+            ? 'border-zinc-950/55 dark:border-white/56 ring-1 ring-zinc-950/20 dark:ring-white/25'
             : ''
         }`}
       >
@@ -1371,9 +1372,14 @@ export function WeddingHostPortalTab({
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 break-all">
-                        {[h.phoneE164, h.email].filter(Boolean).join(' · ') || 'No phone or email'}
-                      </div>
+                      <WeddingMetaPipeRow
+                        className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 break-all"
+                        segments={
+                          [h.phoneE164, h.email].filter(Boolean).length > 0
+                            ? [h.phoneE164, h.email]
+                            : ['No phone or email']
+                        }
+                      />
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1516,7 +1522,7 @@ export function WeddingHostPortalTab({
         }}
         className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${
           dragOverSectionIdx === secIdx && draggingSectionIdx !== secIdx
-            ? 'ring-2 ring-teal-500/60 dark:ring-teal-400/60'
+            ? 'border-zinc-950/55 dark:border-white/56 ring-1 ring-zinc-950/20 dark:ring-white/25'
             : ''
         }`}
       >
@@ -1627,7 +1633,7 @@ export function WeddingHostPortalTab({
         }}
         className={`rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 space-y-4 transition-shadow ${highlightCard('host-sec-directory')} ${
           dragOverSectionIdx === secIdx && draggingSectionIdx !== secIdx
-            ? 'ring-2 ring-teal-500/60 dark:ring-teal-400/60'
+            ? 'border-zinc-950/55 dark:border-white/56 ring-1 ring-zinc-950/20 dark:ring-white/25'
             : ''
         }`}
       >
