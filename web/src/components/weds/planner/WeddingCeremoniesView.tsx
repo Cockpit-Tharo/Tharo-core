@@ -122,16 +122,6 @@ function formatPhaseLabel(raw?: string): string {
   );
 }
 
-function normalizeCeremonyStateFilterKey(
-  raw?: string | null
-): 'scheduled' | 'live' | 'delayed' | 'completed' {
-  const st = String(raw || 'scheduled').trim().toLowerCase();
-  if (st === 'ended' || st === 'completed') return 'completed';
-  if (st === 'live' || st === 'ongoing' || st === 'in_progress') return 'live';
-  if (st === 'delayed') return 'delayed';
-  return 'scheduled';
-}
-
 function resolveSafeTimeZone(rawTz?: string): string {
   const candidate = String(rawTz || '').trim() || 'Asia/Kolkata';
   try {
@@ -254,15 +244,11 @@ export function WeddingCeremoniesView({
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [privacyFilter, setPrivacyFilter] = useState<'all' | 'public' | 'private'>('all');
-  const [phaseFilter, setPhaseFilter] = useState<string>('all');
-  const [stateFilter, setStateFilter] = useState<'all' | 'scheduled' | 'live' | 'delayed' | 'completed'>('all');
   const [sortBy, setSortBy] = useState<'chronological' | 'title' | 'attendance'>('chronological');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
-  const [phaseOpen, setPhaseOpen] = useState(true);
-  const [stateOpen, setStateOpen] = useState(true);
+  const [privacyOpen, setPrivacyOpen] = useState(true);
   const [sortOpen, setSortOpen] = useState(true);
   const [highlightedCeremonyId, triggerCeremonyPulse] = useSalonAtlasReturnPulse();
 
@@ -383,8 +369,6 @@ export function WeddingCeremoniesView({
     setSearch('');
     setDebouncedSearch('');
     setPrivacyFilter('all');
-    setPhaseFilter('all');
-    setStateFilter('all');
     setSortBy('chronological');
     setSortDir('asc');
     setCurrentPage(1);
@@ -466,13 +450,6 @@ export function WeddingCeremoniesView({
     const confirmedById = new Map<string, number>();
     const invitedById = new Map<string, number>();
     const titleLowerById = new Map<string, string>();
-    const stateCounts = {
-      all: ceremonies.length,
-      scheduled: 0,
-      live: 0,
-      delayed: 0,
-      completed: 0,
-    };
     for (const c of ceremonies) {
       const cid = String(c._id);
       const tMs = new Date(c.startTime || 0).getTime();
@@ -484,8 +461,6 @@ export function WeddingCeremoniesView({
       confirmedById.set(cid, confirmedCount);
       invitedById.set(cid, Math.max(localInvited, cateringInvited, confirmedCount));
       titleLowerById.set(cid, String(c.title || '').toLowerCase());
-      const stKey = normalizeCeremonyStateFilterKey(c.state);
-      stateCounts[stKey] += 1;
     }
     return {
       invitedFamsMap,
@@ -494,7 +469,6 @@ export function WeddingCeremoniesView({
       confirmedById,
       invitedById,
       titleLowerById,
-      stateCounts,
     };
   }, [ceremonies, households, cateringPerCeremonyById]);
 
@@ -519,19 +493,6 @@ export function WeddingCeremoniesView({
     };
   }, [drawerMode, contingenciesOpen, contingencySuggestions.length]);
 
-  const availablePhases = useMemo(() => {
-    const map = new Map<string, number>();
-    ceremonies.forEach((c) => {
-      const k = String(c.phaseKey || 'custom');
-      map.set(k, (map.get(k) || 0) + 1);
-    });
-    return Array.from(map.entries()).map(([key, count]) => ({
-      key,
-      label: formatPhaseLabel(key),
-      count,
-    }));
-  }, [ceremonies]);
-
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedSearch(search), 180);
     return () => window.clearTimeout(t);
@@ -542,10 +503,6 @@ export function WeddingCeremoniesView({
     const list = ceremonies.filter((c) => {
       if (privacyFilter === 'private' && !c.isPrivate) return false;
       if (privacyFilter === 'public' && c.isPrivate) return false;
-      if (phaseFilter !== 'all' && String(c.phaseKey || 'custom') !== phaseFilter) return false;
-      if (stateFilter !== 'all' && normalizeCeremonyStateFilterKey(c.state) !== stateFilter) {
-        return false;
-      }
       if (!q) return true;
       return (
         String(c.title || '').toLowerCase().includes(q) ||
@@ -568,11 +525,11 @@ export function WeddingCeremoniesView({
       }
       return ((startMsById.get(ida) || 0) - (startMsById.get(idb) || 0)) * mult;
     });
-  }, [ceremonies, debouncedSearch, privacyFilter, phaseFilter, stateFilter, sortBy, sortDir, ceremonyIndexMeta]);
+  }, [ceremonies, debouncedSearch, privacyFilter, sortBy, sortDir, ceremonyIndexMeta]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, privacyFilter, phaseFilter, stateFilter, sortBy, sortDir]);
+  }, [debouncedSearch, privacyFilter, sortBy, sortDir]);
 
   const toggleSort = useCallback(
     (col: 'chronological' | 'title' | 'attendance') => {
@@ -1091,7 +1048,7 @@ export function WeddingCeremoniesView({
           statusLabel: getCeremonyStatusLabel(c.state),
           statusBadgeClass: getWeddingStatusClass(statusTone),
           secondaryBadge: c.isPrivate ? 'Selected Families' : 'All Guests',
-          domainGroup: formatPhaseLabel(c.phaseKey),
+          domainGroup: c.isPrivate ? 'Selected Families' : 'All Guests',
           dateValue: c.startTime,
           isSelected: (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId,
         };
@@ -1099,15 +1056,10 @@ export function WeddingCeremoniesView({
     [filtered, drawerMode, editingId, venueTimezone]
   );
 
-  const activeFiltersCount =
-    (privacyFilter !== 'all' ? 1 : 0) +
-    (phaseFilter !== 'all' ? 1 : 0) +
-    (stateFilter !== 'all' ? 1 : 0);
+  const activeFiltersCount = privacyFilter !== 'all' ? 1 : 0;
 
   const resetAllFilters = () => {
     setPrivacyFilter('all');
-    setPhaseFilter('all');
-    setStateFilter('all');
     setSortBy('chronological');
     setSortDir('asc');
     setSearch('');
@@ -2117,90 +2069,10 @@ export function WeddingCeremoniesView({
             <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
               <SalonAtlasFilterSection
                 layoutId="wedding-ceremonies-atlas"
-                domainLabel="Phase"
+                domainLabel="Access"
                 hasDateValues
                 isVisible={viewMode === 'atlas'}
               />
-
-              <SalonFilterDisclosureSection
-                title="Ceremony Phase"
-                isOpen={phaseOpen}
-                onToggle={() => setPhaseOpen((v) => !v)}
-                summary={
-                  phaseFilter === 'all'
-                    ? 'All'
-                    : availablePhases.find((p) => p.key === phaseFilter)?.label || formatPhaseLabel(phaseFilter)
-                }
-              >
-                <button
-                  type="button"
-                  onClick={() => setPhaseFilter('all')}
-                  className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                    phaseFilter === 'all'
-                      ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                  }`}
-                >
-                  <span>All Phases</span>
-                  <span className="text-[11px] tabular-nums opacity-75">{ceremonies.length}</span>
-                </button>
-                {availablePhases.map((ph) => (
-                  <button
-                    key={ph.key}
-                    type="button"
-                    onClick={() => setPhaseFilter(ph.key)}
-                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      phaseFilter === ph.key
-                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <span className="truncate">{ph.label}</span>
-                    <span className="text-[11px] tabular-nums opacity-75">{ph.count}</span>
-                  </button>
-                ))}
-              </SalonFilterDisclosureSection>
-
-              <SalonFilterDisclosureSection
-                title="Live Status"
-                isOpen={stateOpen}
-                onToggle={() => setStateOpen((v) => !v)}
-                summary={
-                  stateFilter === 'all'
-                    ? 'All'
-                    : stateFilter === 'scheduled'
-                    ? 'Upcoming'
-                    : stateFilter === 'live'
-                    ? 'Live'
-                    : stateFilter === 'delayed'
-                    ? 'Delayed'
-                    : 'Completed'
-                }
-              >
-                {(
-                  [
-                    { value: 'all', label: 'All States', count: ceremonyIndexMeta.stateCounts.all },
-                    { value: 'scheduled', label: 'Upcoming', count: ceremonyIndexMeta.stateCounts.scheduled },
-                    { value: 'live', label: 'Live', count: ceremonyIndexMeta.stateCounts.live },
-                    { value: 'delayed', label: 'Delayed', count: ceremonyIndexMeta.stateCounts.delayed },
-                    { value: 'completed', label: 'Completed', count: ceremonyIndexMeta.stateCounts.completed },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setStateFilter(opt.value)}
-                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                      stateFilter === opt.value
-                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
-                  </button>
-                ))}
-              </SalonFilterDisclosureSection>
 
               <SalonFilterDisclosureSection
                 title="Privacy & Access"
@@ -2351,7 +2223,7 @@ export function WeddingCeremoniesView({
                 hint={
                   ceremonies.length === 0
                     ? 'Add your wedding events, venues, dress codes, and contingency plans.'
-                    : 'Try adjusting your phase, privacy, or search filters.'
+                    : 'Try adjusting your privacy or search filters.'
                 }
                 actionLabel={ceremonies.length === 0 && !isReadOnly ? 'Add Ceremony' : undefined}
                 onAction={ceremonies.length === 0 && !isReadOnly ? () => openCreate() : undefined}
@@ -2361,7 +2233,7 @@ export function WeddingCeremoniesView({
             ) : viewMode === 'atlas' ? (
               <SalonSemanticAtlas
                 layoutId="wedding-ceremonies-atlas"
-                domainLabel="Phase"
+                domainLabel="Access"
                 gridPageSize={pageSize}
                 items={atlasCeremonyItems}
                 onSelectItem={(item, targetPage) => {
@@ -2372,11 +2244,12 @@ export function WeddingCeremoniesView({
                   if (target) openView(target);
                 }}
                 onFocusGroup={(groupKey) => {
-                  const matched = availablePhases.find((p) => p.label === groupKey);
-                  if (matched) {
-                    setPhaseFilter(matched.key);
-                    setCurrentPage(1);
+                  if (groupKey === 'Selected Families') {
+                    setPrivacyFilter('private');
+                  } else if (groupKey === 'All Guests') {
+                    setPrivacyFilter('public');
                   }
+                  setCurrentPage(1);
                   setViewMode('grid');
                 }}
                 onExitAtlas={() => setViewMode('grid')}

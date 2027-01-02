@@ -22,6 +22,7 @@ import {
   BellOff,
   FileText,
   FileSpreadsheet,
+  Layers,
   Tag,
   Trash2,
   Plus,
@@ -160,7 +161,15 @@ interface PlannerHouseholdsTabProps {
   openIssuesCount?: number;
 }
 
-type DrawerPanel = 'inspector' | 'importer' | 'add_household' | 'walk_in' | 'host_requests' | 'ocr_review' | null;
+type DrawerPanel =
+  | 'inspector'
+  | 'importer'
+  | 'add_household'
+  | 'walk_in'
+  | 'host_requests'
+  | 'ocr_review'
+  | 'bulk_assign_group'
+  | null;
 
 export function PlannerHouseholdsTab({
   wedding,
@@ -198,6 +207,9 @@ export function PlannerHouseholdsTab({
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms' | 'rsvp'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [inspectorEditMode, setInspectorEditMode] = useState(false);
+  const [selectedHouseholdIds, setSelectedHouseholdIds] = useState<string[]>([]);
+  const [bulkGroupId, setBulkGroupId] = useState<string>('');
+  const [bulkAssignBusy, setBulkAssignBusy] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [highlightedHouseholdId, triggerHouseholdPulse] = useSalonAtlasReturnPulse();
   const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<{
@@ -216,11 +228,11 @@ export function PlannerHouseholdsTab({
   const identityDirtyRef = useRef(false);
   const lastSelectedIdRef = useRef<string | null>(null);
 
-  // Disclosure sections inside Left Filter Drawer (primary + Sort OPEN, secondary COLLAPSED per rule)
+  // Disclosure sections inside Left Filter Drawer (RSVP Status, Wedding Side & Sort By start OPEN; secondary sections start COLLAPSED)
   const [sideOpen, setSideOpen] = useState(true);
-  const [originOpen, setOriginOpen] = useState(true);
+  const [originOpen, setOriginOpen] = useState(false);
   const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(true);
-  const [functionGroupOpen, setFunctionGroupOpen] = useState(true);
+  const [functionGroupOpen, setFunctionGroupOpen] = useState(false);
   const [logisticsOpen, setLogisticsOpen] = useState(false);
   const [subTagOpen, setSubTagOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
@@ -569,6 +581,8 @@ export function PlannerHouseholdsTab({
 
   useEffect(() => {
     setSelectedId(null);
+    setSelectedHouseholdIds([]);
+    setBulkGroupId('');
     setActiveDrawer(null);
     setInspectorEditMode(false);
     setTicketMemberIds([]);
@@ -1179,7 +1193,14 @@ export function PlannerHouseholdsTab({
     activeDrawer === 'walk_in' ||
     activeDrawer === 'host_requests' ||
     activeDrawer === 'ocr_review' ||
+    activeDrawer === 'bulk_assign_group' ||
     (activeDrawer === 'inspector' && Boolean(selectedHousehold));
+
+  useEffect(() => {
+    if (selectedHouseholdIds.length === 0 && activeDrawer === 'bulk_assign_group') {
+      setActiveDrawer(null);
+    }
+  }, [selectedHouseholdIds.length, activeDrawer]);
 
   const toggleSort = (col: 'newest' | 'name' | 'members' | 'rooms' | 'rsvp') => {
     if (sortBy === col) {
@@ -1943,7 +1964,7 @@ export function PlannerHouseholdsTab({
                 onToggle={() => setSideOpen((v) => !v)}
                 summary={
                   sideFilter === 'all'
-                    ? 'All Sides'
+                    ? 'All'
                     : sideFilter === 'bride'
                     ? 'Bride Side'
                     : sideFilter === 'groom'
@@ -1979,7 +2000,7 @@ export function PlannerHouseholdsTab({
                 title="Guest Geography"
                 isOpen={originOpen}
                 onToggle={() => setOriginOpen((v) => !v)}
-                summary={originFilter === 'all' ? 'All Geographies' : formatGuestOriginLabel(originFilter)}
+                summary={originFilter === 'all' ? 'All' : formatGuestOriginLabel(originFilter)}
               >
                 {[
                   { value: 'all', label: 'All Geographies', count: metrics.originCounts.all },
@@ -2009,7 +2030,7 @@ export function PlannerHouseholdsTab({
                 onToggle={() => setFunctionGroupOpen((v) => !v)}
                 summary={
                   functionGroupFilter === 'all'
-                    ? 'All Groups'
+                    ? 'All'
                     : functionGroupFilter === '__unassigned__'
                     ? 'Custom / Unassigned'
                     : weddingFunctionGroups.find((g) => g.groupId === functionGroupFilter)?.label || 'Filtered'
@@ -2049,7 +2070,7 @@ export function PlannerHouseholdsTab({
                   title="Sub-Tags"
                   isOpen={subTagOpen}
                   onToggle={() => setSubTagOpen((v) => !v)}
-                  summary={subTagFilter === 'all' ? 'All Tags' : subTagFilter}
+                  summary={subTagFilter === 'all' ? 'All' : subTagFilter}
                 >
                   <button
                     type="button"
@@ -2163,6 +2184,69 @@ export function PlannerHouseholdsTab({
                 compact={householdsToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[300px]"
               />
+              {!isReadOnly && selectedHouseholdIds.length > 0 && (
+                <div
+                  className={`inline-flex items-center h-8 rounded-xl border shrink-0 transition-all shadow-[0_1px_2px_rgba(15,23,42,0.06)] ${
+                    activeDrawer === 'bulk_assign_group'
+                      ? 'bg-teal-700 border-teal-700 text-white dark:bg-teal-600 dark:border-teal-500'
+                      : 'bg-teal-50/95 hover:bg-teal-100/90 border-teal-600/35 text-teal-900 dark:bg-teal-500/18 dark:hover:bg-teal-500/24 dark:border-teal-400/35 dark:text-teal-100'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-label={`Assign Function Group to ${selectedHouseholdIds.length} selected families`}
+                    aria-pressed={activeDrawer === 'bulk_assign_group'}
+                    data-tahoe-tooltip={`Assign Function Group to ${selectedHouseholdIds.length} selected ${pluralize(selectedHouseholdIds.length, 'family', 'families')}`}
+                    data-testid="households-bulk-assign-btn"
+                    onClick={() => {
+                      if (activeDrawer === 'bulk_assign_group') {
+                        setActiveDrawer(null);
+                      } else {
+                        if (!bulkGroupId) {
+                          setBulkGroupId(weddingFunctionGroups[0]?.groupId || '');
+                        }
+                        setActiveDrawer('bulk_assign_group');
+                      }
+                    }}
+                    className="tahoe-touch-target relative h-full px-2.5 rounded-l-xl inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer tabular-nums"
+                  >
+                    <Layers className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden min-[440px]:inline whitespace-nowrap">Assign Group</span>
+                    <span
+                      className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center leading-none ${
+                        activeDrawer === 'bulk_assign_group'
+                          ? 'bg-white/22 text-white'
+                          : 'bg-teal-700 dark:bg-teal-500 text-white'
+                      }`}
+                    >
+                      {selectedHouseholdIds.length}
+                    </span>
+                  </button>
+                  <span
+                    className={`w-px h-4 shrink-0 ${
+                      activeDrawer === 'bulk_assign_group'
+                        ? 'bg-white/25'
+                        : 'bg-teal-600/25 dark:bg-teal-300/20'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Clear selected families"
+                    data-tahoe-tooltip="Clear selection"
+                    onClick={() => {
+                      setSelectedHouseholdIds([]);
+                      if (activeDrawer === 'bulk_assign_group') setActiveDrawer(null);
+                    }}
+                    className={`tahoe-touch-target relative h-full w-7 rounded-r-xl inline-flex items-center justify-center cursor-pointer transition-colors ${
+                      activeDrawer === 'bulk_assign_group'
+                        ? 'text-white/85 hover:text-white hover:bg-white/15'
+                        : 'text-teal-700/80 hover:text-teal-950 dark:text-teal-300 dark:hover:text-white hover:bg-teal-500/15'
+                    }`}
+                  >
+                    <X className="w-3 h-3 shrink-0" />
+                  </button>
+                </div>
+              )}
               {pendingHostRequests.length > 0 && activeDrawer !== 'host_requests' && (
                 <WeddingToolbarActionButton
                   icon={<UserPlus className="w-3.5 h-3.5 shrink-0" />}
@@ -2332,12 +2416,42 @@ export function PlannerHouseholdsTab({
             ) : (
               <>
                 {/* Desktop Table View */}
-                {viewMode === 'table' && (
+                {viewMode === 'table' && (() => {
+                  const pageIds = pagedHouseholds.map((hh) => String(hh._id));
+                  const allPageSelected =
+                    pageIds.length > 0 && pageIds.every((id) => selectedHouseholdIds.includes(id));
+                  return (
                   <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                     <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                       <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                         <thead className="sticky top-0 z-10">
                           <tr>
+                            {!isReadOnly && (
+                              <th className="w-10 py-2.5 px-2 text-center align-middle">
+                                <button
+                                  type="button"
+                                  aria-label={allPageSelected ? 'Deselect visible families' : 'Select visible families'}
+                                  onClick={() => {
+                                    if (allPageSelected) {
+                                      setSelectedHouseholdIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+                                    } else {
+                                      setSelectedHouseholdIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+                                    }
+                                  }}
+                                  className="tahoe-touch-target relative inline-flex items-center justify-center w-6 h-6 rounded-md cursor-pointer"
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded-[5px] border flex items-center justify-center transition-colors ${
+                                      allPageSelected
+                                        ? 'bg-teal-600 border-teal-600 text-white'
+                                        : 'bg-white/90 dark:bg-[#17181b] border-slate-300 dark:border-white/25'
+                                    }`}
+                                  >
+                                    {allPageSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
+                                  </span>
+                                </button>
+                              </th>
+                            )}
                             <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
                                 label="Family & Headcount"
@@ -2373,6 +2487,7 @@ export function PlannerHouseholdsTab({
                         <tbody>
                           {pagedHouseholds.map((hh) => {
                             const hhId = String(hh._id);
+                            const isChecked = selectedHouseholdIds.includes(hhId);
                             const isSelected = activeDrawer === 'inspector' && hhId === selectedId;
                             const rsvpSum = getHouseholdRsvpSummary(hh);
                             const rsvpText = [rsvpSum.badgeText, rsvpSum.inlineCountSuffix].filter(Boolean).join(' · ');
@@ -2417,6 +2532,35 @@ export function PlannerHouseholdsTab({
                                   isSelected ? 'salon-row-selected' : ''
                                 }`}
                               >
+                                {!isReadOnly && (
+                                  <td
+                                    className="py-2.5 px-2 align-middle text-center"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      aria-label={`Select ${hh.householdName}`}
+                                      onClick={() =>
+                                        setSelectedHouseholdIds((prev) =>
+                                          prev.includes(hhId)
+                                            ? prev.filter((id) => id !== hhId)
+                                            : [...prev, hhId]
+                                        )
+                                      }
+                                      className="tahoe-touch-target relative inline-flex items-center justify-center w-6 h-6 rounded-md cursor-pointer"
+                                    >
+                                      <span
+                                        className={`w-4 h-4 rounded-[5px] border flex items-center justify-center transition-colors ${
+                                          isChecked
+                                            ? 'bg-teal-600 border-teal-600 text-white'
+                                            : 'bg-white/90 dark:bg-[#17181b] border-slate-300 dark:border-white/25'
+                                        }`}
+                                      >
+                                        {isChecked && <Check className="w-3 h-3 stroke-[2.5]" />}
+                                      </span>
+                                    </button>
+                                  </td>
+                                )}
                                 <td className="py-2.5 px-3 align-middle text-left">
                                   <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                                     {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
@@ -2460,13 +2604,15 @@ export function PlannerHouseholdsTab({
                       </table>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* Mobile Auto-Cards (< 1024px) & Desktop Card Grid */}
                 <SalonZoomCanvas modeKey="wedding-households-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
                   <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
                     {pagedHouseholds.map((hh) => {
                       const hhId = String(hh._id);
+                      const isChecked = selectedHouseholdIds.includes(hhId);
                       const isSelected = activeDrawer === 'inspector' && hhId === selectedId;
                       const rsvpSum = getHouseholdRsvpSummary(hh);
                       const rsvpText = [rsvpSum.badgeText, rsvpSum.inlineCountSuffix].filter(Boolean).join(' · ');
@@ -2512,13 +2658,40 @@ export function PlannerHouseholdsTab({
                         >
                           <div className="space-y-2.5">
                             <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                  {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
-                                </h3>
-                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
-                                  {metaLine}
-                                </p>
+                              <div className="flex items-start gap-2 min-w-0">
+                                {!isReadOnly && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Select ${hh.householdName}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedHouseholdIds((prev) =>
+                                        prev.includes(hhId)
+                                          ? prev.filter((id) => id !== hhId)
+                                          : [...prev, hhId]
+                                      );
+                                    }}
+                                    className="tahoe-touch-target relative mt-0.5 inline-flex items-center justify-center w-5 h-5 rounded-md cursor-pointer shrink-0"
+                                  >
+                                    <span
+                                      className={`w-4 h-4 rounded-[5px] border flex items-center justify-center transition-colors ${
+                                        isChecked
+                                          ? 'bg-teal-600 border-teal-600 text-white'
+                                          : 'bg-white/90 dark:bg-[#17181b] border-slate-300 dark:border-white/25'
+                                      }`}
+                                    >
+                                      {isChecked && <Check className="w-3 h-3 stroke-[2.5]" />}
+                                    </span>
+                                  </button>
+                                )}
+                                <div className="min-w-0">
+                                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                    {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
+                                  </h3>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                                    {metaLine}
+                                  </p>
+                                </div>
                               </div>
                               <span className={`${getWeddingStatusClass(getRsvpStatusTone(rsvpSum.status))} shrink-0`}>
                                 {rsvpText}
@@ -2574,6 +2747,130 @@ export function PlannerHouseholdsTab({
           workspaceId="wedding-os-workspace"
           ariaLabel="Household operations drawer"
         >
+          {activeDrawer === 'bulk_assign_group' && (
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
+                    Assign Function Group ({selectedHouseholdIds.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Syncs ceremony invites, Ceremonies headcounts, and Broadcast targeting while preserving existing RSVPs
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close bulk assign drawer"
+                  onClick={closeDrawer}
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none p-4 space-y-3 text-xs">
+                <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+                    Selected Families ({selectedHouseholdIds.length})
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedHouseholdIds.slice(0, 12).map((hid) => {
+                      const hh = households.find((x) => String(x._id) === hid);
+                      return (
+                        <span key={hid} className={getWeddingStatusClass('teal')}>
+                          {hh?.householdName || 'Family'}
+                        </span>
+                      );
+                    })}
+                    {selectedHouseholdIds.length > 12 && (
+                      <span className={getWeddingStatusClass('neutral')}>
+                        +{selectedHouseholdIds.length - 12} more
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                      Target Function Group
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openFunctionGroupsManager()}
+                      className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    >
+                      Manage groups ↗
+                    </button>
+                  </div>
+                  <SalonSelect
+                    aria-label="Bulk target Function Group"
+                    value={bulkGroupId}
+                    onChange={(e) => setBulkGroupId(e.target.value)}
+                    className="w-full h-9 rounded-xl bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs font-semibold"
+                  >
+                    <option value="">Custom / Unassigned (Clear Group)</option>
+                    {weddingFunctionGroups.map((g) => (
+                      <option key={g.groupId} value={g.groupId}>
+                        {g.label} ({(g.ceremonyIds || []).length} {pluralize((g.ceremonyIds || []).length, 'ceremony', 'ceremonies')})
+                      </option>
+                    ))}
+                  </SalonSelect>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+                    Existing confirmed or declined RSVPs for shared ceremonies are preserved automatically, and family seat caps will never drop below current members.
+                  </p>
+                </div>
+              </div>
+              <div className="px-4 py-3 border-t border-slate-200/75 dark:border-white/[0.08] flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={bulkAssignBusy}
+                  onClick={closeDrawer}
+                  className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkAssignBusy || selectedHouseholdIds.length === 0}
+                  onClick={async () => {
+                    if (!wedding?._id || selectedHouseholdIds.length === 0) return;
+                    setBulkAssignBusy(true);
+                    setStatusMsg(null);
+                    try {
+                      const res = await weddingApiFetch<{
+                        updatedCount?: number;
+                        functionGroupLabel?: string;
+                      }>(
+                        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/bulk-function-group`,
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            householdIds: selectedHouseholdIds,
+                            functionGroupId: bulkGroupId,
+                          }),
+                        }
+                      );
+                      const cnt = Number(res?.updatedCount ?? selectedHouseholdIds.length);
+                      const lbl = res?.functionGroupLabel || 'selected Function Group';
+                      setSelectedHouseholdIds([]);
+                      setActiveDrawer(null);
+                      setStatusMsg(`Assigned ${cnt} ${pluralize(cnt, 'family', 'families')} to "${lbl}" — synced to Ceremonies & Broadcast`);
+                      await onRefresh();
+                    } catch (err: any) {
+                      setStatusMsg(err?.message || 'Unable to assign Function Group');
+                    } finally {
+                      setBulkAssignBusy(false);
+                    }
+                  }}
+                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {bulkAssignBusy && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                  <span>Confirm Assignment</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeDrawer === 'ocr_review' && (
             <WeddingOcrReviewPanel
               weddingId={wedding._id}

@@ -242,8 +242,8 @@ export function WeddingRoomsView({
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
   const [statusOpen, setStatusOpen] = useState(true);
-  const [hotelOpen, setHotelOpen] = useState(true);
-  const [wingOpen, setWingOpen] = useState(true);
+  const [hotelOpen, setHotelOpen] = useState(false);
+  const [wingOpen, setWingOpen] = useState(false);
   const [unitTypeOpen, setUnitTypeOpen] = useState(false);
   const [hamperOpen, setHamperOpen] = useState(false);
   const [specialOpen, setSpecialOpen] = useState(false);
@@ -1900,17 +1900,6 @@ export function WeddingRoomsView({
             setStatusFilter('all');
             setCurrentPage(1);
           }}
-          secondaryAction={
-            metrics.needsQueueCount > 0
-              ? {
-                  label: 'Needs Room',
-                  count: metrics.needsQueueCount,
-                  tone: 'amber',
-                  isActive: drawerMode === 'needs_queue',
-                  onClick: () => setDrawerMode('needs_queue'),
-                }
-              : undefined
-          }
           segments={[
             {
               id: 'allocated',
@@ -1980,24 +1969,6 @@ export function WeddingRoomsView({
       />
 
       {headerWidgetPortal}
-
-      {swapMode && (
-        <div className="rounded-xl bg-teal-50/90 dark:bg-teal-950/35 border border-teal-200/80 dark:border-teal-500/30 px-3.5 py-2 text-xs text-teal-950 dark:text-teal-200 flex items-center justify-between gap-2 shrink-0">
-          <span>
-            <strong>Swap Mode:</strong> Click any 2 rooms to swap their assigned families atomically ({swapSelection.length}/2 selected).
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setSwapMode(false);
-              setSwapSelection([]);
-            }}
-            className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/85 dark:bg-white/10 text-[11px] font-semibold cursor-pointer"
-          >
-            Cancel Swap
-          </button>
-        </div>
-      )}
 
       <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
@@ -2133,7 +2104,7 @@ export function WeddingRoomsView({
                 title="Unit Type"
                 isOpen={unitTypeOpen}
                 onToggle={() => setUnitTypeOpen((v) => !v)}
-                summary={unitTypeFilter === 'all' ? 'All Units' : formatUnitType(unitTypeFilter)}
+                summary={unitTypeFilter === 'all' ? 'All' : formatUnitType(unitTypeFilter)}
               >
                 {[
                   { value: 'all', label: 'All Units' },
@@ -2167,7 +2138,7 @@ export function WeddingRoomsView({
                     elderOnlyFilter ? 'Elder' : '',
                     earlyOnlyFilter ? 'Early Check-In' : '',
                   ].filter(Boolean);
-                  return active.length > 0 ? active.join(', ') : 'Any';
+                  return active.length > 0 ? active.join(', ') : 'All';
                 })()}
               >
                 <div className="space-y-1">
@@ -2204,7 +2175,7 @@ export function WeddingRoomsView({
                 onToggle={() => setHamperOpen((v) => !v)}
                 summary={
                   hamperFilter === 'all'
-                    ? 'All Rooms'
+                    ? 'All'
                     : hamperFilter === 'unfulfilled'
                     ? 'Pending / Packed'
                     : getHamperStatusLabel(hamperFilter)
@@ -2300,21 +2271,76 @@ export function WeddingRoomsView({
                   }
                 }}
               />
-              {!isReadOnly && rooms.length >= 2 && (
-                <WeddingToolbarActionButton
-                  icon={<ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />}
-                  label={swapMode ? `Swapping (${swapSelection.length}/2)` : 'Swap Rooms'}
-                  compactLabel={swapMode ? `${swapSelection.length}/2` : undefined}
-                  compact={roomsToolbar.isCompact}
-                  tone={swapMode ? 'primary' : 'default'}
-                  tooltip={swapMode ? 'Exit Swap Mode' : 'Swap 2 assigned rooms'}
-                  testId="rooms-swap-mode-btn"
-                  onClick={() => {
-                    setSwapMode((v) => !v);
-                    setSwapSelection([]);
-                  }}
-                />
-              )}
+              <div
+                className="inline-flex items-center h-8 p-0.5 rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.09] shrink-0"
+                role="group"
+                aria-label="Room queue and swap tools"
+              >
+                <button
+                  type="button"
+                  data-testid="rooms-needs-queue-btn"
+                  aria-label={
+                    metrics.needsQueueCount > 0
+                      ? `Needs Room Queue (${metrics.needsQueueCount} families waiting)`
+                      : 'Needs Room Queue (All assigned)'
+                  }
+                  data-tahoe-tooltip={
+                    metrics.needsQueueCount > 0
+                      ? `Needs Room Queue · ${metrics.needsQueueCount} waiting`
+                      : 'Needs Room Queue · All assigned'
+                  }
+                  aria-pressed={drawerMode === 'needs_queue'}
+                  onClick={() => setDrawerMode((m) => (m === 'needs_queue' ? null : 'needs_queue'))}
+                  className={`tahoe-touch-target relative h-7 w-7 rounded-[10px] inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    drawerMode === 'needs_queue'
+                      ? 'bg-amber-500/20 text-amber-900 dark:text-amber-200 shadow-2xs'
+                      : metrics.needsQueueCount > 0
+                      ? 'text-amber-700 dark:text-amber-300 hover:bg-amber-500/12'
+                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <BedDouble className="w-3.5 h-3.5 shrink-0" />
+                  {metrics.needsQueueCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-500 text-white text-[9.5px] font-bold leading-none inline-flex items-center justify-center tabular-nums shadow-xs">
+                      {metrics.needsQueueCount > 99 ? '99+' : metrics.needsQueueCount}
+                    </span>
+                  )}
+                </button>
+                {!isReadOnly && rooms.length >= 2 && (
+                  <>
+                    <span className="w-px h-4 bg-slate-300/65 dark:bg-white/12 mx-0.5 shrink-0" />
+                    <button
+                      type="button"
+                      data-testid="rooms-swap-mode-btn"
+                      aria-label={
+                        swapMode
+                          ? `Exit Swap Mode (${swapSelection.length}/2 selected)`
+                          : 'Swap 2 assigned rooms'
+                      }
+                      data-tahoe-tooltip={
+                        swapMode
+                          ? `Swapping Rooms (${swapSelection.length}/2) — Click to exit`
+                          : 'Swap 2 Assigned Rooms'
+                      }
+                      aria-pressed={swapMode}
+                      onClick={() => {
+                        setSwapMode((v) => !v);
+                        setSwapSelection([]);
+                      }}
+                      className={`tahoe-touch-target relative h-7 ${
+                        swapMode ? 'px-2 gap-1' : 'w-7'
+                      } rounded-[10px] inline-flex items-center justify-center text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                        swapMode
+                          ? 'bg-teal-700 text-white dark:bg-teal-600 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                      {swapMode && <span>{swapSelection.length}/2</span>}
+                    </button>
+                  </>
+                )}
+              </div>
               <WeddingToolbarActionButton
                 buttonRef={sheetsMenuBtnRef}
                 icon={

@@ -569,6 +569,22 @@ export function WeddingBroadcastView({
           return false;
         }
       }
+      if (filterCeremonyId) {
+        const membersList = Array.isArray(hh.members) ? hh.members : [];
+        if (ceremonyGateMode === 'gate1_invited') {
+          const hasInvited = membersList.some((m: any) =>
+            (m.invitedCeremonyIds || []).some((id: any) => String(id) === String(filterCeremonyId))
+          );
+          if (!hasInvited) return false;
+        } else {
+          const hasAttending = membersList.some((m: any) =>
+            (m.ceremonyRsvps || []).some(
+              (r: any) => String(r.ceremonyId) === String(filterCeremonyId) && r.status === 'attending'
+            )
+          );
+          if (!hasAttending) return false;
+        }
+      }
       return true;
     });
     return base.reduce((sum: number, hh: any) => {
@@ -583,7 +599,7 @@ export function WeddingBroadcastView({
       }
       return sum + Math.min(8, Math.max(0, phones.size));
     }, 0);
-  }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterCustomTag, filterFunctionGroupId, audienceMode]);
+  }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterCustomTag, filterFunctionGroupId, filterCeremonyId, ceremonyGateMode, audienceMode]);
 
   const costForecast = useMemo(() => {
     const rate = getWeddingMetaCategoryRate(pricingCategory);
@@ -626,6 +642,7 @@ export function WeddingBroadcastView({
       if (filterRsvp) filterCriteria.rsvpStatus = filterRsvp;
       if (filterCustomTag) filterCriteria.customTags = [filterCustomTag];
       if (filterFunctionGroupId) filterCriteria.functionGroupId = filterFunctionGroupId;
+      if (filterCeremonyId) filterCriteria.ceremonyId = filterCeremonyId;
       const res = await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/groups`,
         {
