@@ -15,6 +15,22 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.37-dev (02 January 2027)
+
+### Clean Dedicated-Subdomain URL Slugs & Drop Stale `subtab` in `SalonAppShell` (`syncUrlAndStorage`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 January 2027
+* **Feature / Modification (`web/src/components/layout/SalonAppShell.tsx`)**:
+  - Updated `syncUrlAndStorage` to stop writing `?vertical=<vert>` on dedicated production subdomains (e.g. `salon.tharo.tech/` instead of `salon.tharo.tech/?vertical=salon`), preserving `?vertical=` strictly on `localhost` dev hosts via existing `isLocalDevHostname()`.
+  - Gated `?subtab=` writes with `tab === vert` (matching `WeddingAppShell.tsx`), deleting stale `subtab` params (such as `&subtab=loyalty`) when navigating to upper-bar tabs like `Chats` (`salon.tharo.tech/?tab=chats`).
+* **Verification**:
+  - **Frontend (`web`)**: `npx tsc --noEmit` — PASS (exit `0`).
+  - **Zone Guard (`ACTIVE_OS=wedding UNLOCK_ZONES=salon_shell npm run verify:zone`)**: PASS (exit `0`).
+* **Why Added / Business Necessity**: Fixes confusing, bloated URLs like `salon.tharo.tech/?vertical=salon&tab=chats&subtab=loyalty` on dedicated vertical subdomains.
+* **Decision Rationale & Architecture**: Reuses existing `isLocalDevHostname()` helper and mirrors `WeddingAppShell.tsx`'s clean URL pattern with zero changes to routing or `localStorage` persistence.
+
+---
+
 ## Release: v3.14.36-dev (02 January 2027)
 
 ### Event Planner WhatsApp Chats Row Action Alignment & Keydown Guard (`589e150` / `a064807`)

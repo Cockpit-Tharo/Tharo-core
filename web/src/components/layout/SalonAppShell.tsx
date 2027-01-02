@@ -337,13 +337,17 @@ export const SalonAppShell: React.FC<SalonAppShellProps> = ({
       }
 
       const url = new URL(window.location.href);
-      url.searchParams.set('vertical', vert);
+      if (isLocalDevHostname(window.location.hostname)) {
+        url.searchParams.set('vertical', vert);
+      } else {
+        url.searchParams.delete('vertical');
+      }
       if (tab !== vert) {
         url.searchParams.set('tab', tab);
       } else {
         url.searchParams.delete('tab');
       }
-      if (subTab && subTab !== 'dashboard') {
+      if (tab === vert && subTab && subTab !== 'dashboard') {
         url.searchParams.set('subtab', subTab);
       } else {
         url.searchParams.delete('subtab');
