@@ -1673,10 +1673,10 @@ export function WeddingBillingCreditsSettingsSection() {
                                   <WeddingMetaPipeRow
                                     as="span"
                                     segments={[
-                                      <span className="@[560px]:hidden">Mkt: {w.marketingSent}</span>,
-                                      <span className="@[640px]:hidden">Util: {w.utilitySent}</span>,
-                                      <span>24h: {w.serviceSent}</span>,
-                                      <span className="@[500px]:hidden text-rose-600 dark:text-rose-400">
+                                      <span key="mkt" className="@[560px]:hidden">Mkt: {w.marketingSent}</span>,
+                                      <span key="util" className="@[640px]:hidden">Util: {w.utilitySent}</span>,
+                                      <span key="svc">24h: {w.serviceSent}</span>,
+                                      <span key="fail" className="@[500px]:hidden text-rose-600 dark:text-rose-400">
                                         Fail: {w.failedCount}
                                       </span>,
                                     ]}

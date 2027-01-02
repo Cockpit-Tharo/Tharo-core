@@ -438,7 +438,7 @@ export function WeddingTeamAccessSettingsSection() {
                     className="text-xs font-semibold text-slate-900 dark:text-white"
                     segments={[
                       req.requesterName,
-                      <span className="text-teal-700 dark:text-teal-400">{req.weddingTitle}</span>,
+                      <span key="wt" className="text-teal-700 dark:text-teal-400">{req.weddingTitle}</span>,
                     ]}
                   />
                   <WeddingMetaPipeRow

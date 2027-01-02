@@ -255,6 +255,7 @@ export const WeddingWorkflowLibraryDrawer: React.FC<WeddingWorkflowLibraryDrawer
                           className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums"
                           segments={[
                             <span
+                              key="status"
                               className={
                                 wf.status === 'active'
                                   ? 'text-emerald-700 dark:text-emerald-400 font-semibold'

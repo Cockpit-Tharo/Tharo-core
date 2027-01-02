@@ -2624,7 +2624,7 @@ export function WeddingRoomsView({
                                               as="span"
                                               className="tabular-nums"
                                               segments={[
-                                                <span className="font-medium text-slate-800 dark:text-zinc-200">
+                                                <span key="hh" className="font-medium text-slate-800 dark:text-zinc-200">
                                                   {hh.householdName}
                                                 </span>,
                                                 ...familySubSegments,

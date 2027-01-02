@@ -2197,7 +2197,7 @@ export function WeddingPortfolioView({
                                             as="span"
                                             className="tabular-nums"
                                             segments={[
-                                              <span className="capitalize">{communityLabel}</span>,
+                                              <span key="comm" className="capitalize">{communityLabel}</span>,
                                               modeLabel,
                                               `${Number(stats.ceremoniesCount || 0)} Events`,
                                               `${Number(stats.confirmedGuests || 0)}/${Number(
@@ -2258,7 +2258,7 @@ export function WeddingPortfolioView({
                                 <WeddingMetaPipeRow
                                   className="text-[11px] font-medium text-slate-800 dark:text-zinc-200 text-center"
                                   segments={[
-                                    <span className="capitalize">{communityLabel}</span>,
+                                    <span key="comm" className="capitalize">{communityLabel}</span>,
                                     modeLabel,
                                   ]}
                                 />
