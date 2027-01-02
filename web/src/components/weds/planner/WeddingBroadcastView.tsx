@@ -22,6 +22,13 @@ import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { BroadcastPhonePreviewStage } from './BroadcastPhonePreviewStage';
+import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingMetaPipeRow,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
 import { normalizeCampaignStatusLabel } from '../shared/weddingStatusCanonical';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
@@ -172,6 +179,7 @@ export function WeddingBroadcastView({
   const [audienceFilter, setAudienceFilter] = useState<'all' | 'household' | 'individual_member'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'az' | 'reach'>('recent');
   const [pipelineLayout, setPipelineLayout] = useState<'table' | 'grid' | 'atlas'>('table');
+  const rowExpand = useWeddingRowExpandState();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [selectedPipelineItem, setSelectedPipelineItem] = useState<any | null>(null);
@@ -353,10 +361,10 @@ export function WeddingBroadcastView({
       title: log.name,
       subtitle: log.messagePreview,
       audienceMode: log.audienceMode === 'individual_member' ? 'individual_member' : 'household',
-      audienceLabel: `${log.groupName || 'Wedding Broadcast'} · ${
+      audienceLabel: `${log.groupName || 'Wedding Broadcast'} | ${
         senderCfg.mode === 'platform_shared'
-          ? 'Our Number · Wedding Invite'
-          : `Own Number · ${senderCfg.brandName}`
+          ? 'Our Number (Wedding Invite)'
+          : `Own Number (${senderCfg.brandName})`
       }`,
       count: log.recipientCount,
       status: wedding?.isDemo
@@ -1204,7 +1212,7 @@ export function WeddingBroadcastView({
                                 <th className="w-[124px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                                   Status
                                 </th>
-                                <th className="w-[76px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                                <th className="w-[96px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                                   Action
                                 </th>
                               </tr>
@@ -1212,6 +1220,9 @@ export function WeddingBroadcastView({
                             <tbody>
                               {pagedRows.map((row) => {
                                 const isSelected = selectedPipelineItem?.id === row.id;
+                                const isExpanded = rowExpand.isRowExpanded(row.id);
+                                const canExpand = rowExpand.canRowExpand(row.id);
+                                const tdAlign = isExpanded ? 'align-top' : 'align-middle';
                                 return (
                                   <tr
                                     key={row.id}
@@ -1221,36 +1232,67 @@ export function WeddingBroadcastView({
                                       isSelected ? 'salon-row-selected' : ''
                                     } ${highlightedBroadcastId === row.id ? 'salon-atlas-target-ring' : ''}`}
                                   >
-                                    <td className="py-2.5 px-3 align-middle text-left max-w-[300px] min-w-0">
-                                      <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                        {row.title}
-                                      </p>
-                                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
-                                        {row.subtitle}
-                                      </p>
-                                      <p className="@[740px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug">
-                                        {row.audienceLabel}
-                                        <span className="@[620px]:hidden tabular-nums"> · {row.count}</span>
-                                      </p>
+                                    <td className={`py-2.5 px-3 ${tdAlign} text-left max-w-[300px] min-w-0`}>
+                                      <WeddingExpandableCell
+                                        rowKey={row.id}
+                                        expanded={isExpanded}
+                                        onCanExpandChange={rowExpand.reportCanExpand}
+                                      >
+                                        <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                          {row.title}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words mt-0.5">
+                                          {row.subtitle}
+                                        </p>
+                                        <WeddingFoldedColumnBlock
+                                          className="mt-1"
+                                          entries={[
+                                            {
+                                              columnLabel: 'Audience / Sender',
+                                              visibleWhenClass: '@[740px]:hidden',
+                                              content: (
+                                                <WeddingMetaPipeRow
+                                                  as="span"
+                                                  segments={[row.audienceLabel]}
+                                                />
+                                              ),
+                                            },
+                                            {
+                                              columnLabel: 'Reach',
+                                              visibleWhenClass: '@[620px]:hidden',
+                                              className: 'tabular-nums text-slate-500 dark:text-zinc-400',
+                                              content: `${row.count}`,
+                                            },
+                                          ]}
+                                        />
+                                      </WeddingExpandableCell>
                                     </td>
-                                    <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300">
+                                    <td className={`hidden @[740px]:table-cell py-2.5 px-3 ${tdAlign} text-center text-slate-700 dark:text-zinc-300`}>
                                       {row.audienceLabel}
                                     </td>
-                                    <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums font-semibold text-slate-700 dark:text-zinc-200">
+                                    <td className={`hidden @[620px]:table-cell py-2.5 px-3 ${tdAlign} text-center tabular-nums font-semibold text-slate-700 dark:text-zinc-200`}>
                                       {row.count}
                                     </td>
-                                    <td className="py-2.5 px-3 align-middle text-center">
+                                    <td className={`py-2.5 px-3 ${tdAlign} text-center`}>
                                       <span className={getWeddingStatusClass(getBroadcastStatusTone(row.kind, row.status))}>
                                         {row.status}
                                       </span>
                                     </td>
-                                    <td className="py-2.5 px-3 align-middle text-center">
-                                      <SalonViewActionButton
-                                        onClick={() => setSelectedPipelineItem(row)}
-                                        isSelected={isSelected}
-                                        tooltip="Inspect & Funnel Audit"
-                                        label={`Inspect ${row.title}`}
-                                      />
+                                    <td className={`py-2.5 px-2 ${tdAlign} text-center`}>
+                                      <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                                        <WeddingRowExpandButton
+                                          expanded={isExpanded}
+                                          canExpand={canExpand}
+                                          onToggle={() => rowExpand.toggleRowExpand(row.id)}
+                                          rowLabel={row.title}
+                                        />
+                                        <SalonViewActionButton
+                                          onClick={() => setSelectedPipelineItem(row)}
+                                          isSelected={isSelected}
+                                          tooltip="Inspect & Funnel Audit"
+                                          label={`Inspect ${row.title}`}
+                                        />
+                                      </div>
                                     </td>
                                   </tr>
                                 );

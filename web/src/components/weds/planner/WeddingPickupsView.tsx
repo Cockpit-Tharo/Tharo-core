@@ -34,6 +34,13 @@ import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingMetaPipeRow,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
+import {
   useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
@@ -251,6 +258,7 @@ export function WeddingPickupsView({
   const [activeTab, setActiveTab] = useState<'arrivals' | 'departures'>('arrivals');
   const [studioMode, setStudioMode] = useState<'vehicles' | 'travel'>('vehicles');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('grid');
+  const rowExpand = useWeddingRowExpandState();
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'completed' | BatchStatus>('all');
@@ -403,7 +411,7 @@ export function WeddingPickupsView({
   const isInspectorOpen = inspectorMode !== null;
   const filterController = useWeddingFilterController(
     'wedding-pickups-filters-v24',
-    false,
+    true,
     isInspectorOpen,
     'wedding-os-workspace'
   );
@@ -901,6 +909,7 @@ export function WeddingPickupsView({
     gridCardHeight: 224,
     mobileCardHeight: 170,
     maxGridCols: 4,
+    workspaceId: 'wedding-os-workspace',
     containerRef: listContainerRef,
   });
 
@@ -2317,40 +2326,6 @@ export function WeddingPickupsView({
                       },
                     ]}
                   />
-                  <button
-                    ref={dirMenuBtnRef}
-                    type="button"
-                    data-testid="pickups-direction-pill"
-                    aria-haspopup="menu"
-                    aria-expanded={dirMenuOpen}
-                    aria-controls={dirMenuOpen ? 'pickups-direction-menu' : undefined}
-                    aria-label={dirTooltip}
-                    title={dirTooltip}
-                    data-tahoe-tooltip={dirTooltip}
-                    onClick={() => {
-                      setExportMenuAnchorEl(null);
-                      setDirMenuOpen((prev) => !prev);
-                    }}
-                    className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
-                      dirMenuOpen
-                        ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white salon-tahoe-control-pill'
-                        : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
-                    }`}
-                  >
-                    {activeTab === 'departures' ? (
-                      <PlaneTakeoff className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                    ) : (
-                      <PlaneLanding className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    )}
-                    <span className="hidden @[720px]/pickups-ws:inline whitespace-nowrap">
-                      {activeTab === 'departures' ? 'Departures' : 'Arrivals'}
-                    </span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 opacity-70 shrink-0 transition-transform duration-150 ${
-                        dirMenuOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
                   <SalonToolbarSearch
                     value={search}
                     onChange={setSearch}
@@ -2362,69 +2337,29 @@ export function WeddingPickupsView({
                     }
                     className="flex-1 min-w-0 max-w-[148px] @[820px]/pickups-ws:max-w-[192px] @[960px]/pickups-ws:max-w-[260px]"
                   />
-                  {studioMode === 'travel' && !isReadOnly && (
-                    <>
-                      <WeddingToolbarActionButton
-                        icon={
-                          selectedTravelRowKeys.length > 0 ? (
-                            <X className="w-3.5 h-3.5 shrink-0" />
-                          ) : (
-                            <Check className="w-3.5 h-3.5 shrink-0" />
-                          )
-                        }
-                        label={selectedTravelRowKeys.length > 0 ? 'Clear' : 'Select Pending'}
-                        badgeCount={
-                          selectedTravelRowKeys.length > 0
-                            ? selectedTravelRowKeys.length
-                            : pendingTravelRowKeys.length
-                        }
-                        compact={isContainerSemiCompact}
-                        tone={selectedTravelRowKeys.length > 0 ? 'tealSoft' : 'default'}
-                        onClick={() =>
-                          setSelectedTravelRowKeys(
-                            selectedTravelRowKeys.length > 0 ? [] : pendingTravelRowKeys
-                          )
-                        }
-                      />
-                      {selectedTravelRowKeys.length > 0 && (
-                        <>
-                          <WeddingToolbarActionButton
-                            icon={<Car className="w-3.5 h-3.5 shrink-0" />}
-                            label="Assign Vehicle"
-                            badgeCount={selectedTravelHouseholdIds.length}
-                            compact={isContainerSemiCompact}
-                            tone="primary"
-                            onClick={() => {
-                              const firstActive = getActiveAssignableVehicles(directionBatches)[0];
-                              setBulkTargetBatchId(firstActive?._id ? String(firstActive._id) : '');
-                              setInspectorMode('bulk_assign_travel');
-                            }}
-                          />
-                          <WeddingToolbarActionButton
-                            icon={<Send className="w-3.5 h-3.5 shrink-0" />}
-                            label="Remind"
-                            badgeCount={selectedTravelHouseholdIds.length}
-                            compact={isContainerSemiCompact}
-                            tone="tealSoft"
-                            onClick={() => openWabaReminder(selectedTravelHouseholdIds)}
-                          />
-                        </>
-                      )}
-                    </>
+                  {studioMode === 'travel' && !isReadOnly && selectedTravelRowKeys.length === 0 && pendingTravelRowKeys.length > 0 && (
+                    <WeddingToolbarActionButton
+                      icon={<Check className="w-3.5 h-3.5 shrink-0" />}
+                      label="Select Pending"
+                      badgeCount={pendingTravelRowKeys.length}
+                      compact
+                      tone="default"
+                      onClick={() => setSelectedTravelRowKeys(pendingTravelRowKeys)}
+                    />
                   )}
                   {hasNeedsReview && (
                     <WeddingToolbarActionButton
                       icon={<AlertCircle className="w-3.5 h-3.5 shrink-0" />}
                       label="Needs Review"
                       badgeCount={ocrNeedsReviewCount}
-                      compact={isContainerSemiCompact}
+                      compact
                       tone="amber"
                       onClick={() => setInspectorMode('ocr_review')}
                     />
                   )}
                 </div>
 
-                {/* Trailing Group: Pagination -> Refresh -> Sheets & Exports -> List | Grid -> + Add Vehicle */}
+                {/* Trailing Group: Pagination -> Refresh -> Needs Queue -> [ Direction ▾ | Sheets ▾ ] -> List | Grid -> + Add Vehicle */}
                 <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
                   <SalonListPagination
                     totalItems={studioMode === 'travel' ? sortedTravelRows.length : activeItems.length}
@@ -2498,32 +2433,78 @@ export function WeddingPickupsView({
                       </span>
                     )}
                   </button>
-                  <WeddingToolbarActionButton
-                    buttonRef={exportMenuBtnRef}
-                    icon={
-                      downloadingExportKey !== null || downloadingSample || importingVehicles ? (
+                  <div
+                    role="group"
+                    aria-label="Direction and Sheets & Exports"
+                    className="inline-flex items-stretch h-8 rounded-xl salon-tahoe-control-pill overflow-hidden shrink-0"
+                  >
+                    <button
+                      ref={dirMenuBtnRef}
+                      type="button"
+                      data-testid="pickups-direction-pill"
+                      aria-haspopup="menu"
+                      aria-expanded={dirMenuOpen}
+                      aria-controls={dirMenuOpen ? 'pickups-direction-menu' : undefined}
+                      aria-label={dirTooltip}
+                      data-tahoe-tooltip={dirTooltip}
+                      onClick={() => {
+                        setExportMenuAnchorEl(null);
+                        setDirMenuOpen((prev) => !prev);
+                      }}
+                      className={`tahoe-touch-target relative h-full px-2 rounded-l-xl inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                        dirMenuOpen
+                          ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white'
+                          : 'text-slate-800 dark:text-zinc-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      {activeTab === 'departures' ? (
+                        <PlaneTakeoff className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      ) : (
+                        <PlaneLanding className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                      <ChevronDown
+                        className={`w-3 h-3 opacity-70 shrink-0 transition-transform duration-150 ${
+                          dirMenuOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    <div
+                      aria-hidden="true"
+                      className="w-px self-stretch bg-slate-200/85 dark:bg-white/[0.12] shrink-0"
+                    />
+                    <button
+                      ref={exportMenuBtnRef}
+                      type="button"
+                      data-testid="pickups-export-btn"
+                      aria-haspopup="menu"
+                      aria-expanded={Boolean(exportMenuAnchorEl)}
+                      aria-controls={exportMenuAnchorEl ? 'pickups-export-menu' : undefined}
+                      aria-label={t('cta_sheets_exports')}
+                      data-tahoe-tooltip={t('cta_export_pickups_tooltip')}
+                      onClick={() => {
+                        const trigger = exportMenuBtnRef.current;
+                        if (!trigger) return;
+                        setDirMenuOpen(false);
+                        setExportMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
+                      }}
+                      className={`tahoe-touch-target relative h-full px-2 rounded-r-xl inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                        exportMenuAnchorEl
+                          ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white'
+                          : 'text-slate-800 dark:text-zinc-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      {downloadingExportKey !== null || downloadingSample || importingVehicles ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700 dark:text-teal-300 shrink-0" />
                       ) : (
                         <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
-                      )
-                    }
-                    label={t('cta_sheets_exports')}
-                    tooltip={t('cta_export_pickups_tooltip')}
-                    ariaLabel={t('cta_sheets_exports')}
-                    ariaHasPopup="menu"
-                    ariaExpanded={Boolean(exportMenuAnchorEl)}
-                    ariaControls={exportMenuAnchorEl ? 'pickups-export-menu' : undefined}
-                    testId="pickups-export-btn"
-                    hasDropdown
-                    compact={isContainerSemiCompact}
-                    isActive={Boolean(exportMenuAnchorEl)}
-                    onClick={() => {
-                      const trigger = exportMenuBtnRef.current;
-                      if (!trigger) return;
-                      setDirMenuOpen(false);
-                      setExportMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
-                    }}
-                  />
+                      )}
+                      <ChevronDown
+                        className={`w-3 h-3 opacity-70 shrink-0 transition-transform duration-150 ${
+                          exportMenuAnchorEl ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                  </div>
                   <SalonToolbarOverflowMenu
                     compact={pickupsToolbar.isOverflowCompact}
                     label="Pickups layout"
@@ -2552,6 +2533,42 @@ export function WeddingPickupsView({
               </SalonToolbarBar>
             );
           })()}
+
+          {studioMode === 'travel' && !isReadOnly && selectedTravelRowKeys.length > 0 && (
+            <div
+              data-testid="pickups-selection-action-bar"
+              className="flex flex-wrap items-center justify-start gap-2 shrink-0"
+            >
+              <WeddingToolbarActionButton
+                icon={<X className="w-3.5 h-3.5 shrink-0" />}
+                label="Clear"
+                badgeCount={selectedTravelRowKeys.length}
+                compact={false}
+                tone="tealSoft"
+                onClick={() => setSelectedTravelRowKeys([])}
+              />
+              <WeddingToolbarActionButton
+                icon={<Car className="w-3.5 h-3.5 shrink-0" />}
+                label="Assign Vehicle"
+                badgeCount={selectedTravelHouseholdIds.length}
+                compact={false}
+                tone="primary"
+                onClick={() => {
+                  const firstActive = getActiveAssignableVehicles(directionBatches)[0];
+                  setBulkTargetBatchId(firstActive?._id ? String(firstActive._id) : '');
+                  setInspectorMode('bulk_assign_travel');
+                }}
+              />
+              <WeddingToolbarActionButton
+                icon={<Send className="w-3.5 h-3.5 shrink-0" />}
+                label="Remind"
+                badgeCount={selectedTravelHouseholdIds.length}
+                compact={false}
+                tone="tealSoft"
+                onClick={() => openWabaReminder(selectedTravelHouseholdIds)}
+              />
+            </div>
+          )}
 
           {/* Main Area: Single Visible Scroll Canvas (Vehicles Fleet OR Guest Travel Manifest) */}
           <div
@@ -2703,10 +2720,10 @@ export function WeddingPickupsView({
             ) : (
               <>
                 {viewMode === 'table' && (
-                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                        <thead className="sticky top-0 z-10">
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
+                    <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full table-fixed text-xs border-collapse">
+                        <thead className="sticky top-0 z-20">
                           <tr>
                             <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
@@ -2716,10 +2733,10 @@ export function WeddingPickupsView({
                                 onClick={() => toggleSort('time')}
                               />
                             </th>
-                            <th className="hidden @[720px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[720px]:table-cell w-[20%] py-2.5 px-2.5 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                               Driver
                             </th>
-                            <th className="hidden @[860px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[860px]:table-cell w-[23%] py-2.5 px-2.5 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               <SalonSortableHeader
                                 label="Seat Load & Families"
                                 active={sortBy === 'stops'}
@@ -2727,16 +2744,17 @@ export function WeddingPickupsView({
                                 onClick={() => toggleSort('stops')}
                               />
                             </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="w-[120px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Status
                             </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="w-[116px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Action
                             </th>
                           </tr>
                         </thead>
                         <tbody>
                           {paginated.pagedItems.map((b: any) => {
+                            const bid = String(b._id);
                             const statusKey = (b.status || 'scheduled') as BatchStatus;
                             const meta = STATUS_META[statusKey] || STATUS_META.scheduled;
                             const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
@@ -2751,42 +2769,92 @@ export function WeddingPickupsView({
                               Boolean(b.driverName) &&
                               String(b.driverName).toLowerCase() !== 'unassigned driver' &&
                               String(b.driverName).toLowerCase() !== 'unassigned';
-                            const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
+                            const isSelected = String(selectedBatchId) === bid && isInspectorOpen;
+                            const isExpanded = rowExpand.isRowExpanded(bid);
+                            const canExpand = rowExpand.canRowExpand(bid);
+                            const tdAlign = isExpanded ? 'align-top' : 'align-middle';
                             const batchTravelNotes = getBatchTravelNotes(b);
 
                             return (
                               <tr
-                                key={String(b._id)}
+                                key={bid}
                                 data-salon-selected={isSelected ? 'true' : undefined}
                                 onClick={() => openViewVehicle(b)}
                                 className={`cursor-pointer ${
                                   isSelected ? 'salon-row-selected' : ''
-                                } ${highlightedPickupId === String(b._id) ? 'salon-atlas-target-ring' : ''}`}
+                                } ${highlightedPickupId === bid ? 'salon-atlas-target-ring' : ''}`}
                               >
-                                <td className="py-2.5 px-3 align-middle text-left">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                      {b.vehicleLabel || b.batchLabel}
-                                    </p>
-                                    {batchTravelNotes.length > 0 && (
-                                      <span
-                                        data-tahoe-tooltip={batchTravelNotes
-                                          .map((n) => `${n.householdName}: ${n.note}`)
-                                          .join(' · ')}
-                                        aria-label={`${batchTravelNotes.length} guest travel ${pluralize(batchTravelNotes.length, 'note')}`}
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold tabular-nums"
-                                      >
-                                        <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
-                                        <span>{batchTravelNotes.length > 1 ? `${batchTravelNotes.length} Notes` : 'Note'}</span>
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                    {formatVehicleType(b.vehicleType)} · {formatDateTime(b.windowStart, venueTimezone)} ·{' '}
-                                    {b.pickupGate || getDefaultGateLabel(b.direction)}
-                                  </p>
+                                <td className={`py-2.5 px-3 ${tdAlign} text-left min-w-0`}>
+                                  <WeddingExpandableCell
+                                    rowKey={bid}
+                                    expanded={isExpanded}
+                                    onCanExpandChange={rowExpand.reportCanExpand}
+                                  >
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                        {b.vehicleLabel || b.batchLabel}
+                                      </p>
+                                      {batchTravelNotes.length > 0 && (
+                                        <span
+                                          data-tahoe-tooltip={batchTravelNotes
+                                            .map((n) => `${n.householdName}: ${n.note}`)
+                                            .join(' | ')}
+                                          aria-label={`${batchTravelNotes.length} guest travel ${pluralize(batchTravelNotes.length, 'note')}`}
+                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold tabular-nums"
+                                        >
+                                          <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
+                                          <span>{batchTravelNotes.length > 1 ? `${batchTravelNotes.length} Notes` : 'Note'}</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                    <WeddingMetaPipeRow
+                                      as="p"
+                                      className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5"
+                                      segments={[
+                                        formatVehicleType(b.vehicleType),
+                                        formatDateTime(b.windowStart, venueTimezone),
+                                        b.pickupGate || getDefaultGateLabel(b.direction),
+                                      ]}
+                                    />
+                                    <WeddingFoldedColumnBlock
+                                      className="mt-1"
+                                      entries={[
+                                        {
+                                          columnLabel: 'Driver',
+                                          visibleWhenClass: '@[720px]:hidden',
+                                          className: hasDriver
+                                            ? 'text-slate-600 dark:text-zinc-300'
+                                            : 'text-amber-700 dark:text-amber-300 font-medium',
+                                          content: (
+                                            <WeddingMetaPipeRow
+                                              as="span"
+                                              segments={[
+                                                hasDriver ? b.driverName : 'Needs Driver',
+                                                b.driverPhoneE164 || null,
+                                              ]}
+                                            />
+                                          ),
+                                        },
+                                        {
+                                          columnLabel: 'Seat Load & Families',
+                                          visibleWhenClass: '@[860px]:hidden',
+                                          className: `tabular-nums ${
+                                            seatLoad.isOver
+                                              ? 'text-rose-700 dark:text-rose-300 font-semibold'
+                                              : 'text-slate-500 dark:text-zinc-400'
+                                          }`,
+                                          content: (
+                                            <WeddingMetaPipeRow
+                                              as="span"
+                                              segments={[seatLoad.label, familiesSummary || null]}
+                                            />
+                                          ),
+                                        },
+                                      ]}
+                                    />
+                                  </WeddingExpandableCell>
                                 </td>
-                                <td className="hidden @[720px]:table-cell py-2.5 px-3 align-middle text-left">
+                                <td className={`hidden @[720px]:table-cell py-2.5 px-3 ${tdAlign} text-left`}>
                                   <p
                                     className={`font-medium ${
                                       hasDriver
@@ -2802,7 +2870,7 @@ export function WeddingPickupsView({
                                     </p>
                                   )}
                                 </td>
-                                <td className="hidden @[860px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                                <td className={`hidden @[860px]:table-cell py-2.5 px-3 ${tdAlign} text-center tabular-nums`}>
                                   <p
                                     className={`font-semibold ${
                                       seatLoad.isOver
@@ -2816,13 +2884,13 @@ export function WeddingPickupsView({
                                     {familiesSummary}
                                   </p>
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
+                                <td className={`py-2.5 px-2 ${tdAlign} text-center overflow-hidden`}>
                                   <span className={meta.badgeClass}>
                                     {meta.label}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
-                                  <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                <td className={`py-2.5 px-2 ${tdAlign} text-center`}>
+                                  <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
                                     {b.driverPhoneE164 && (
                                       <a
                                         href={`tel:${b.driverPhoneE164}`}
@@ -2834,6 +2902,12 @@ export function WeddingPickupsView({
                                         <Phone className="w-3.5 h-3.5" />
                                       </a>
                                     )}
+                                    <WeddingRowExpandButton
+                                      expanded={isExpanded}
+                                      canExpand={canExpand}
+                                      onToggle={() => rowExpand.toggleRowExpand(bid)}
+                                      rowLabel={b.vehicleLabel || b.batchLabel}
+                                    />
                                     <SalonViewActionButton
                                       onClick={(e) => {
                                         e.stopPropagation();

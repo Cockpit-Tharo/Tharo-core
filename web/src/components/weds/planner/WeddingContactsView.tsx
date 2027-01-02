@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './WeddingPlannerDarkSurfaces.css';
 import {
   Check,
   FileSpreadsheet,
@@ -26,6 +27,13 @@ import {
 } from '@/weds/lib/functionGroups';
 import { formatOriginLabel } from '../shared/consumerHelpers';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
+import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingMetaPipeRow,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
 import {
   useWeddingFilterController,
   useWeddingToolbarLayout,
@@ -100,6 +108,7 @@ export function WeddingContactsView({
   const [customTagsList, setCustomTagsList] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
+  const rowExpand = useWeddingRowExpandState();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpromoted' | 'promoted'>('all');
   const [sideFilter, setSideFilter] = useState<'all' | 'bride' | 'groom' | 'both'>('all');
@@ -248,7 +257,7 @@ export function WeddingContactsView({
 
   const filterController = useWeddingFilterController(
     'tharo_wedding_contacts_filters_open',
-    false,
+    true,
     drawerMode !== null,
     'wedding-os-workspace'
   );
@@ -272,6 +281,7 @@ export function WeddingContactsView({
     gridCardHeight: 196,
     mobileCardHeight: 162,
     maxGridCols: 3,
+    workspaceId: 'wedding-os-workspace',
     containerRef: listContainerRef,
   });
 
@@ -1339,20 +1349,14 @@ export function WeddingContactsView({
                 compact={contactsToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[320px]"
               />
-              {!isReadOnly && filteredReadyCount > 0 && (
+              {!isReadOnly && selectedIds.length === 0 && filteredReadyCount > 0 && (
                 <WeddingToolbarActionButton
-                  icon={
-                    selectedIds.length > 0 ? (
-                      <X className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <Check className="w-3.5 h-3.5 shrink-0" />
-                    )
-                  }
-                  label={selectedIds.length > 0 ? 'Clear' : 'Select Ready'}
-                  badgeCount={selectedIds.length > 0 ? selectedIds.length : filteredReadyCount}
-                  compact={contactsToolbar.isCompact}
-                  tone={selectedIds.length > 0 ? 'tealSoft' : 'default'}
-                  onClick={selectedIds.length > 0 ? () => setSelectedIds([]) : selectAllReady}
+                  icon={<Check className="w-3.5 h-3.5 shrink-0" />}
+                  label="Select Ready"
+                  badgeCount={filteredReadyCount}
+                  compact
+                  tone="default"
+                  onClick={selectAllReady}
                 />
               )}
             </div>
@@ -1381,6 +1385,20 @@ export function WeddingContactsView({
                   ]);
                 }}
               />
+              {!isReadOnly && (
+                <WeddingToolbarActionButton
+                  icon={<Upload className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />}
+                  label="Import"
+                  tooltip="Import .vcf / CSV / Excel"
+                  testId="contacts-import-btn"
+                  compact
+                  isActive={drawerMode === 'import'}
+                  onClick={() => {
+                    setStagedImport(null);
+                    setDrawerMode('import');
+                  }}
+                />
+              )}
               <SalonToolbarOverflowMenu
                 compact={contactsToolbar.isOverflowCompact}
                 viewToggle={{
@@ -1396,28 +1414,6 @@ export function WeddingContactsView({
                 items={[]}
               />
               {!isReadOnly && (
-                <WeddingToolbarActionButton
-                  icon={<Upload className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />}
-                  label="Import"
-                  tooltip="Import .vcf / CSV / Excel"
-                  testId="contacts-import-btn"
-                  compact={contactsToolbar.isCompact}
-                  isActive={drawerMode === 'import'}
-                  onClick={() => {
-                    setStagedImport(null);
-                    setDrawerMode('import');
-                  }}
-                />
-              )}
-              {!isReadOnly && (selectedIds.length > 0 && activeWedding ? (
-                <SalonToolbarPrimaryButton
-                  label={`Promote (${selectedIds.length})`}
-                  mobileLabel="Promote"
-                  compact={contactsToolbar.isCompact}
-                  icon={<Send className="w-3.5 h-3.5" />}
-                  onClick={() => setDrawerMode('promote')}
-                />
-              ) : (
                 <SalonToolbarPrimaryButton
                   label="Add Contact"
                   mobileLabel="Add"
@@ -1425,9 +1421,35 @@ export function WeddingContactsView({
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => setDrawerMode('add')}
                 />
-              ))}
+              )}
             </div>
           </SalonToolbarBar>
+
+          {!isReadOnly && selectedIds.length > 0 && (
+            <div
+              data-testid="contacts-selection-action-bar"
+              className="flex flex-wrap items-center justify-start gap-2 shrink-0"
+            >
+              <WeddingToolbarActionButton
+                icon={<X className="w-3.5 h-3.5 shrink-0" />}
+                label="Clear"
+                badgeCount={selectedIds.length}
+                compact={false}
+                tone="tealSoft"
+                onClick={() => setSelectedIds([])}
+              />
+              {activeWedding && (
+                <WeddingToolbarActionButton
+                  icon={<Send className="w-3.5 h-3.5 shrink-0" />}
+                  label="Promote to Wedding"
+                  badgeCount={selectedIds.length}
+                  compact={false}
+                  tone="primary"
+                  onClick={() => setDrawerMode('promote')}
+                />
+              )}
+            </div>
+          )}
 
           <div
             ref={listContainerRef}
@@ -1518,12 +1540,12 @@ export function WeddingContactsView({
             ) : (
               <>
                 {viewMode === 'table' && (
-                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                        <thead className="sticky top-0 z-10">
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
+                    <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full table-fixed text-xs border-collapse">
+                        <thead className="sticky top-0 z-20">
                           <tr className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                            <th className="w-10 py-2.5 px-3 text-center">
+                            <th className="w-11 py-2.5 px-2 text-center">
                               {!isReadOnly && pageReadyIds.length > 0 ? (
                                 <button
                                   type="button"
@@ -1551,11 +1573,11 @@ export function WeddingContactsView({
                               )}
                             </th>
                             <th className="py-2.5 px-3 text-left">Contact Name</th>
-                            <th className="py-2.5 px-3 text-center hidden @[480px]:table-cell">Mobile (E.164)</th>
-                            <th className="py-2.5 px-3 text-center hidden @[660px]:table-cell">Side / Origin</th>
-                            <th className="py-2.5 px-3 text-center hidden @[840px]:table-cell">Tag / Source</th>
-                            <th className="py-2.5 px-3 text-center">Wedding Status</th>
-                            <th className="w-24 py-2.5 px-3 text-center">Action</th>
+                            <th className="w-[144px] py-2.5 px-2 text-center hidden @[560px]:table-cell">Mobile (E.164)</th>
+                            <th className="w-[15%] py-2.5 px-2 text-center hidden @[720px]:table-cell">Side / Origin</th>
+                            <th className="w-[15%] py-2.5 px-2 text-center hidden @[880px]:table-cell">Tag / Source</th>
+                            <th className="w-[120px] py-2.5 px-2 text-center">Wedding Status</th>
+                            <th className="w-[116px] py-2.5 px-2 text-center">Action</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1566,6 +1588,37 @@ export function WeddingContactsView({
                             const isViewing =
                               (drawerMode === 'view' || drawerMode === 'edit') &&
                               String(inspectingContact?._id || '') === cid;
+                            const isExpanded = rowExpand.isRowExpanded(cid);
+                            const canExpand = rowExpand.canRowExpand(cid);
+                            const tdAlign = isExpanded ? 'align-top' : 'align-middle';
+                            const tagSourceContent =
+                              c.familyTag ||
+                              c.sourceType === 'household_sync' ||
+                              (Array.isArray(c.customTags) && c.customTags.length > 0) ||
+                              c.sourceFile ? (
+                                <span className="inline-flex flex-wrap items-center gap-1 align-middle">
+                                  {c.familyTag && <span>{c.familyTag}</span>}
+                                  {c.sourceType === 'household_sync' && (
+                                    <span className={`${getWeddingStatusClass('teal')} !px-1.5 !py-0 !text-[9.5px]`}>
+                                      Synced
+                                    </span>
+                                  )}
+                                  {Array.isArray(c.customTags) &&
+                                    c.customTags.map((t: string) => (
+                                      <span
+                                        key={t}
+                                        className={`${getWeddingStatusClass('teal')} !px-1.5 !py-0 !text-[9.5px]`}
+                                      >
+                                        {t}
+                                      </span>
+                                    ))}
+                                  {c.sourceFile && (
+                                    <span className="text-[10.5px] text-slate-400 dark:text-zinc-500 break-all">
+                                      {c.sourceFile}
+                                    </span>
+                                  )}
+                                </span>
+                              ) : null;
                             return (
                               <tr
                                 key={cid}
@@ -1575,7 +1628,7 @@ export function WeddingContactsView({
                                   isViewing ? 'salon-row-selected' : ''
                                 } ${highlightedContactId === cid ? 'salon-atlas-target-ring' : ''}`}
                               >
-                                <td className="py-2.5 px-3 text-center align-middle" onClick={(e) => e.stopPropagation()}>
+                                <td className={`py-2.5 px-3 text-center ${tdAlign}`} onClick={(e) => e.stopPropagation()}>
                                   {!isReadOnly && (
                                     <button
                                       type="button"
@@ -1593,21 +1646,60 @@ export function WeddingContactsView({
                                     </button>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-3 text-left align-middle">
-                                  <div className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                    {c.fullName}
-                                  </div>
-                                  {c.email && (
-                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-all">{c.email}</div>
-                                  )}
+                                <td className={`py-2.5 px-3 text-left ${tdAlign} min-w-0`}>
+                                  <WeddingExpandableCell
+                                    rowKey={cid}
+                                    expanded={isExpanded}
+                                    onCanExpandChange={rowExpand.reportCanExpand}
+                                  >
+                                    <div className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                      {c.fullName}
+                                    </div>
+                                    {c.email && (
+                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-all">{c.email}</div>
+                                    )}
+                                    <WeddingFoldedColumnBlock
+                                      className="mt-1"
+                                      entries={[
+                                        {
+                                          columnLabel: 'Mobile (E.164)',
+                                          visibleWhenClass: '@[560px]:hidden',
+                                          className: 'font-mono tabular-nums break-all',
+                                          content: c.phoneE164 || null,
+                                        },
+                                        {
+                                          columnLabel: 'Side / Origin',
+                                          visibleWhenClass: '@[720px]:hidden',
+                                          className: 'capitalize text-slate-500 dark:text-zinc-400',
+                                          content: (
+                                            <WeddingMetaPipeRow
+                                              as="span"
+                                              segments={[
+                                                c.defaultSide || 'bride',
+                                                formatOriginLabel(c.defaultOrigin),
+                                              ]}
+                                            />
+                                          ),
+                                        },
+                                        {
+                                          columnLabel: 'Tag / Source',
+                                          visibleWhenClass: '@[880px]:hidden',
+                                          content: tagSourceContent,
+                                        },
+                                      ]}
+                                    />
+                                  </WeddingExpandableCell>
                                 </td>
-                                <td className="py-2.5 px-3 text-center align-middle hidden @[480px]:table-cell font-mono tabular-nums text-slate-700 dark:text-zinc-200">
+                                <td className={`py-2.5 px-2 text-center ${tdAlign} hidden @[560px]:table-cell font-mono tabular-nums text-slate-700 dark:text-zinc-200 whitespace-normal break-all`}>
                                   {c.phoneE164}
                                 </td>
-                                <td className="py-2.5 px-3 text-center align-middle hidden @[660px]:table-cell capitalize text-slate-700 dark:text-zinc-300">
-                                  {c.defaultSide || 'bride'} · {formatOriginLabel(c.defaultOrigin)}
+                                <td className={`py-2.5 px-2 text-center ${tdAlign} hidden @[720px]:table-cell capitalize text-slate-700 dark:text-zinc-300 whitespace-normal break-words`}>
+                                  <WeddingMetaPipeRow
+                                    as="span"
+                                    segments={[c.defaultSide || 'bride', formatOriginLabel(c.defaultOrigin)]}
+                                  />
                                 </td>
-                                <td className="py-2.5 px-3 text-center align-middle hidden @[840px]:table-cell">
+                                <td className={`py-2.5 px-2 text-center ${tdAlign} hidden @[880px]:table-cell`}>
                                   <div className="text-slate-700 dark:text-zinc-300">
                                     {c.familyTag || '—'}
                                     {c.sourceType === 'household_sync' && (
@@ -1634,18 +1726,24 @@ export function WeddingContactsView({
                                     </div>
                                   )}
                                   {c.sourceFile && (
-                                    <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 truncate max-w-[160px] mx-auto">
+                                    <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 whitespace-normal break-all mx-auto">
                                       {c.sourceFile}
                                     </div>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-3 text-center align-middle">
+                                <td className={`py-2.5 px-2 text-center ${tdAlign} overflow-hidden`}>
                                   <span className={getWeddingStatusClass(linked ? 'emerald' : 'neutral')}>
                                     {linked ? 'In Wedding' : 'Not Added'}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 text-center align-middle">
-                                  <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                <td className={`py-2.5 px-2 text-center ${tdAlign}`}>
+                                  <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                                    <WeddingRowExpandButton
+                                      expanded={isExpanded}
+                                      canExpand={canExpand}
+                                      onToggle={() => rowExpand.toggleRowExpand(cid)}
+                                      rowLabel={c.fullName}
+                                    />
                                     <SalonViewActionButton
                                       onClick={() => openViewContact(c)}
                                       isSelected={isViewing}

@@ -44,6 +44,13 @@ import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import { WeddingHeaderSummaryWidget } from './WeddingHeaderSummaryWidget';
 import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingMetaPipeRow,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
+import {
   useWeddingFilterController,
   useWeddingToolbarLayout,
   WeddingToolbarActionButton,
@@ -240,6 +247,7 @@ export function WeddingRoomsView({
   const [sortBy, setSortBy] = useState<'room' | 'hotel' | 'status'>('room');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
+  const rowExpand = useWeddingRowExpandState();
   const [currentPage, setCurrentPage] = useState(1);
   const [statusOpen, setStatusOpen] = useState(true);
   const [hotelOpen, setHotelOpen] = useState(false);
@@ -544,7 +552,7 @@ export function WeddingRoomsView({
 
   const filterController = useWeddingFilterController(
     'tharo_wedding_rooms_filters_open',
-    false,
+    true,
     drawerMode !== null,
     'wedding-os-workspace'
   );
@@ -582,6 +590,7 @@ export function WeddingRoomsView({
     gridCardHeight: 196,
     mobileCardHeight: 150,
     maxGridCols: 4,
+    workspaceId: 'wedding-os-workspace',
     containerRef: listContainerRef,
   });
 
@@ -2327,16 +2336,13 @@ export function WeddingRoomsView({
                         setSwapMode((v) => !v);
                         setSwapSelection([]);
                       }}
-                      className={`tahoe-touch-target relative h-7 ${
-                        swapMode ? 'px-2 gap-1' : 'w-7'
-                      } rounded-[10px] inline-flex items-center justify-center text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                      className={`tahoe-touch-target relative h-7 w-7 rounded-[10px] inline-flex items-center justify-center text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
                         swapMode
                           ? 'bg-teal-700 text-white dark:bg-teal-600 shadow-2xs'
                           : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08]'
                       }`}
                     >
                       <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                      {swapMode && <span>{swapSelection.length}/2</span>}
                     </button>
                   </>
                 )}
@@ -2351,12 +2357,13 @@ export function WeddingRoomsView({
                   )
                 }
                 label={t('cta_sheets_exports')}
+                tooltip={t('cta_sheets_exports')}
                 ariaHasPopup="menu"
                 ariaExpanded={Boolean(sheetsMenuAnchorEl)}
                 ariaControls={sheetsMenuAnchorEl ? 'rooms-sheets-exports-menu' : undefined}
                 testId="rooms-sheets-exports-btn"
                 hasDropdown
-                compact={roomsToolbar.isCompact}
+                compact
                 isActive={Boolean(sheetsMenuAnchorEl)}
                 onClick={() => {
                   const trigger = sheetsMenuBtnRef.current;
@@ -2391,6 +2398,31 @@ export function WeddingRoomsView({
               )}
             </div>
           </SalonToolbarBar>
+
+          {!isReadOnly && swapMode && (
+            <div
+              data-testid="rooms-selection-action-bar"
+              className="flex flex-wrap items-center justify-start gap-2 shrink-0"
+            >
+              <WeddingToolbarActionButton
+                icon={<ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />}
+                label={`Swap Rooms (${swapSelection.length}/2)`}
+                compact={false}
+                tone="primary"
+                onClick={() => {}}
+              />
+              <WeddingToolbarActionButton
+                icon={<X className="w-3.5 h-3.5 shrink-0" />}
+                label="Cancel Swap"
+                compact={false}
+                tone="tealSoft"
+                onClick={() => {
+                  setSwapMode(false);
+                  setSwapSelection([]);
+                }}
+              />
+            </div>
+          )}
 
           <div
             ref={listContainerRef}
@@ -2486,10 +2518,10 @@ export function WeddingRoomsView({
             ) : (
               <>
                 {viewMode === 'table' && (
-                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
-                        <thead className="sticky top-0 z-10">
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
+                    <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full table-fixed border-collapse text-xs">
+                        <thead className="sticky top-0 z-20">
                           <tr>
                             <th className="py-2.5 px-3 text-left text-[11px] font-semibold">
                               <SalonSortableHeader
@@ -2499,13 +2531,13 @@ export function WeddingRoomsView({
                                 onClick={() => toggleSort('room')}
                               />
                             </th>
-                            <th className="hidden @[680px]:table-cell py-2.5 px-3 text-center text-[11px] font-semibold">
+                            <th className="hidden @[680px]:table-cell w-[23%] py-2.5 px-2.5 text-center text-[11px] font-semibold">
                               Assigned Family
                             </th>
-                            <th className="hidden @[860px]:table-cell py-2.5 px-3 text-center text-[11px] font-semibold">
+                            <th className="hidden @[860px]:table-cell w-[19%] py-2.5 px-2.5 text-center text-[11px] font-semibold">
                               Capacity / Load
                             </th>
-                            <th className="py-2.5 px-3 text-center text-[11px] font-semibold">
+                            <th className="w-[124px] py-2.5 px-2 text-center text-[11px] font-semibold">
                               <SalonSortableHeader
                                 label="Status"
                                 active={sortBy === 'status'}
@@ -2513,7 +2545,7 @@ export function WeddingRoomsView({
                                 onClick={() => toggleSort('status')}
                               />
                             </th>
-                            <th className="w-20 py-2.5 px-3 text-center text-[11px] font-semibold">Action</th>
+                            <th className="w-[96px] py-2.5 px-2 text-center text-[11px] font-semibold">Action</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2524,6 +2556,9 @@ export function WeddingRoomsView({
                             const badge = getRoomStatusDisplay(r);
                             const isSelected = selectedRoomId === rid && drawerMode !== null;
                             const isSwapPicked = swapSelection.includes(rid);
+                            const isExpanded = rowExpand.isRowExpanded(rid);
+                            const canExpand = rowExpand.canRowExpand(rid);
+                            const tdAlign = isExpanded ? 'align-top' : 'align-middle';
                             const baseCap = Number(r.capacity) || 2;
                             const extraBeds = Number(r.extraBedCount) || 0;
                             const unitCap = baseCap + extraBeds;
@@ -2542,9 +2577,9 @@ export function WeddingRoomsView({
                                 ? `${totalFamilyGuests} guests / ${hhRooms.length} rms (${unitCap} cap)`
                                 : `${totalFamilyGuests}/${unitCap} ${pluralize(unitCap, 'bed')}`
                               : `${unitCap} ${pluralize(unitCap, 'bed')}${extraBeds > 0 ? ` (+${extraBeds})` : ''}`;
-                            const familySub = hh
-                              ? `${totalFamilyGuests} ${pluralize(totalFamilyGuests, 'guest')} · ${formatGuestSide(hh.side)}`
-                              : '';
+                            const familySubSegments = hh
+                              ? [`${totalFamilyGuests} ${pluralize(totalFamilyGuests, 'guest')}`, formatGuestSide(hh.side)]
+                              : [];
                             return (
                               <tr
                                 key={rid}
@@ -2554,53 +2589,87 @@ export function WeddingRoomsView({
                                   isSelected || isSwapPicked ? 'salon-row-selected' : ''
                                 }`}
                               >
-                                <td className="py-2.5 px-3 align-middle text-left">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-semibold text-slate-950 dark:text-white tabular-nums">
-                                      {formatUnitType(r.unitType)} {r.roomNumber}
-                                    </span>
-                                    {roomGuestNote && (
-                                      <span
-                                        data-tahoe-tooltip={roomGuestNote}
-                                        aria-label="Guest room and stay note"
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold"
-                                      >
-                                        <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
-                                        <span>Note</span>
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                                    {getRoomHotelLabel(r)}
-                                  </div>
-                                  <div className="@[680px]:hidden text-[11px] text-slate-600 dark:text-zinc-300 mt-0.5">
-                                    {hh ? hh.householdName : 'Unassigned'}
-                                  </div>
-                                  <div
-                                    className={`@[860px]:hidden text-[11px] tabular-nums mt-0.5 ${
-                                      isOverCap
-                                        ? 'text-rose-700 dark:text-rose-300 font-semibold'
-                                        : isTightSplit
-                                        ? 'text-amber-700 dark:text-amber-300 font-semibold'
-                                        : 'text-slate-500 dark:text-zinc-400'
-                                    }`}
+                                <td className={`py-2.5 px-3 ${tdAlign} text-left min-w-0`}>
+                                  <WeddingExpandableCell
+                                    rowKey={rid}
+                                    expanded={isExpanded}
+                                    onCanExpandChange={rowExpand.reportCanExpand}
                                   >
-                                    {capacityText}
-                                  </div>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="font-semibold text-slate-950 dark:text-white tabular-nums">
+                                        {formatUnitType(r.unitType)} {r.roomNumber}
+                                      </span>
+                                      {roomGuestNote && (
+                                        <span
+                                          data-tahoe-tooltip={roomGuestNote}
+                                          aria-label="Guest room and stay note"
+                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold"
+                                        >
+                                          <MessageSquareText className="w-2.5 h-2.5 shrink-0" />
+                                          <span>Note</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                      {getRoomHotelLabel(r)}
+                                    </div>
+                                    <WeddingFoldedColumnBlock
+                                      className="mt-1"
+                                      entries={[
+                                        {
+                                          columnLabel: 'Assigned Family',
+                                          visibleWhenClass: '@[680px]:hidden',
+                                          content: hh ? (
+                                            <WeddingMetaPipeRow
+                                              as="span"
+                                              className="tabular-nums"
+                                              segments={[
+                                                <span className="font-medium text-slate-800 dark:text-zinc-200">
+                                                  {hh.householdName}
+                                                </span>,
+                                                ...familySubSegments,
+                                              ]}
+                                            />
+                                          ) : (
+                                            <span className="text-slate-400 dark:text-zinc-500">Unassigned</span>
+                                          ),
+                                        },
+                                        {
+                                          columnLabel: 'Capacity / Load',
+                                          visibleWhenClass: '@[860px]:hidden',
+                                          className: `tabular-nums ${
+                                            isOverCap
+                                              ? 'text-rose-700 dark:text-rose-300 font-semibold'
+                                              : isTightSplit
+                                              ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                                              : 'text-slate-500 dark:text-zinc-400'
+                                          }`,
+                                          content: capacityText,
+                                        },
+                                        {
+                                          columnLabel: 'Stay Note',
+                                          visibleWhenClass: 'block',
+                                          content: roomGuestNote || null,
+                                          className: 'text-slate-500 dark:text-zinc-400',
+                                        },
+                                      ]}
+                                    />
+                                  </WeddingExpandableCell>
                                 </td>
-                                <td className="hidden @[680px]:table-cell py-2.5 px-3 align-middle text-center">
+                                <td className={`hidden @[680px]:table-cell py-2.5 px-3 ${tdAlign} text-center`}>
                                   {hh ? (
                                     <div>
                                       <div className="font-semibold text-slate-900 dark:text-white">{hh.householdName}</div>
-                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                        {familySub}
-                                      </div>
+                                      <WeddingMetaPipeRow
+                                        segments={familySubSegments}
+                                        className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums"
+                                      />
                                     </div>
                                   ) : (
                                     <span className="text-slate-400 dark:text-zinc-500">Unassigned</span>
                                   )}
                                 </td>
-                                <td className="hidden @[860px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                                <td className={`hidden @[860px]:table-cell py-2.5 px-3 ${tdAlign} text-center tabular-nums`}>
                                   <span
                                     className={`text-[11.5px] ${
                                       isOverCap
@@ -2613,21 +2682,29 @@ export function WeddingRoomsView({
                                     {capacityText}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
+                                <td className={`py-2.5 px-3 ${tdAlign} text-center`}>
                                   <span className={badge.badgeClass}>
                                     {badge.label}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
-                                  <SalonViewActionButton
-                                    isSelected={isSelected}
-                                    label={`View Room ${r.roomNumber}`}
-                                    tooltip="View Room"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openViewRoom(r);
-                                    }}
-                                  />
+                                <td className={`py-2.5 px-2 ${tdAlign} text-center`}>
+                                  <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                                    <WeddingRowExpandButton
+                                      expanded={isExpanded}
+                                      canExpand={canExpand}
+                                      onToggle={() => rowExpand.toggleRowExpand(rid)}
+                                      rowLabel={`Room ${r.roomNumber}`}
+                                    />
+                                    <SalonViewActionButton
+                                      isSelected={isSelected}
+                                      label={`View Room ${r.roomNumber}`}
+                                      tooltip="View Room"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openViewRoom(r);
+                                      }}
+                                    />
+                                  </div>
                                 </td>
                               </tr>
                             );

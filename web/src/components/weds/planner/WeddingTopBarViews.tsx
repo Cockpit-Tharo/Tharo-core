@@ -4,6 +4,13 @@ import './WeddingPlannerDarkSurfaces.css';
 import suggestionGlassStyles from '../shell/WeddingNextStepPopup.module.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingMetaPipeRow,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
+import {
   Check,
   CheckCircle2,
   Clock,
@@ -181,6 +188,7 @@ export function WeddingTemplatesView({
   const [langFilter, setLangFilter] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<'featured' | 'title'>('featured');
   const [viewMode, setViewMode] = useState<'grid' | 'table' | 'atlas'>('grid');
+  const rowExpand = useWeddingRowExpandState();
   const [page, setPage] = useState(1);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const tplActionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
@@ -264,6 +272,7 @@ export function WeddingTemplatesView({
     gridCardHeight: 248,
     mobileCardHeight: 210,
     maxGridCols: 3,
+    workspaceId: 'wedding-os-workspace',
     containerRef: listContainerRef,
   });
 
@@ -485,7 +494,7 @@ export function WeddingTemplatesView({
       {!embedded && <TahoeDelegatedTooltips />}
 
       {!embedded && (
-        <header className="px-3 sm:px-6 pt-3 pb-2 bg-transparent shrink-0">
+        <header className="px-3 sm:px-5 pt-3 pb-2 bg-transparent shrink-0">
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
             Wedding WhatsApp Templates
           </h1>
@@ -781,20 +790,6 @@ export function WeddingTemplatesView({
                   }
                 }}
               />
-              <SalonToolbarOverflowMenu
-                compact={templatesToolbar.isOverflowCompact}
-                viewToggle={{
-                  layoutId: 'wedding-templates-layout',
-                  ariaLabel: 'Templates layout',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'grid' | 'table' | 'atlas'),
-                  options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ]),
-                }}
-                items={[]}
-              />
               {!effectiveReadOnly && (
                 <WeddingToolbarActionButton
                   icon={
@@ -812,6 +807,20 @@ export function WeddingTemplatesView({
                   onClick={() => void handleSyncMetaTemplates()}
                 />
               )}
+              <SalonToolbarOverflowMenu
+                compact={templatesToolbar.isOverflowCompact}
+                viewToggle={{
+                  layoutId: 'wedding-templates-layout',
+                  ariaLabel: 'Templates layout',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as 'grid' | 'table' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ]),
+                }}
+                items={[]}
+              />
               {!effectiveReadOnly && (
                 <SalonToolbarPrimaryButton
                   label="Create Template"
@@ -883,38 +892,52 @@ export function WeddingTemplatesView({
             ) : (
               <>
                 {viewMode === 'table' && (
-                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                        <thead className="sticky top-0 z-10">
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
+                    <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full table-fixed text-xs border-collapse">
+                        <thead className="sticky top-0 z-20">
                           <tr>
                             <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                               Template
                             </th>
-                            <th className="hidden @[700px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[700px]:table-cell w-[12%] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Category
                             </th>
-                            <th className="hidden @[860px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[860px]:table-cell w-[64px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Lang
                             </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="w-[118px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Status
                             </th>
-                            <th className="hidden @[980px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[980px]:table-cell w-[14%] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Personalization
                             </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="w-[144px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Actions
                             </th>
                           </tr>
                         </thead>
                         <tbody>
                           {pagedTemplates.map((tpl) => {
+                            const tplId = String(tpl.id);
                             const isSelected = selectedTemplate?.id === tpl.id;
+                            const isExpanded = rowExpand.isRowExpanded(tplId);
+                            const canExpand = rowExpand.canRowExpand(tplId);
+                            const tdAlign = isExpanded ? 'align-top' : 'align-middle';
                             const vars = extractTemplateVars(tpl.body);
+                            const categoryLabel =
+                              tpl.category === 'AUTHENTICATION'
+                                ? 'Auth OTP'
+                                : tpl.category === 'UTILITY'
+                                ? 'Utility'
+                                : 'Invite';
+                            const personalizationSegments = [
+                              `${vars.length} ${pluralize(vars.length, 'field')}`,
+                              tpl.attachPortalLink !== false ? 'Link' : null,
+                            ];
                             return (
                               <tr
-                                key={tpl.id}
+                                key={tplId}
                                 data-salon-selected={isSelected ? 'true' : undefined}
                                 onClick={() => {
                                   setIsCreateOpen(false);
@@ -924,8 +947,8 @@ export function WeddingTemplatesView({
                                   isSelected ? 'salon-row-selected' : ''
                                 } ${highlightedTplId === tpl.id ? 'salon-atlas-target-ring' : ''}`}
                               >
-                                <td className="py-2.5 px-3 align-middle text-left">
-                                  <div className="flex items-center gap-2.5 min-w-0">
+                                <td className={`py-2.5 px-3 ${tdAlign} text-left min-w-0`}>
+                                  <div className="flex items-start gap-2.5 min-w-0">
                                     <div
                                       className={`w-7 h-7 rounded-[7px] shrink-0 flex items-center justify-center ${
                                         tpl.category === 'AUTHENTICATION'
@@ -943,27 +966,55 @@ export function WeddingTemplatesView({
                                         <Sparkles className="w-3.5 h-3.5" />
                                       )}
                                     </div>
-                                    <div className="min-w-0">
+                                    <WeddingExpandableCell
+                                      rowKey={tplId}
+                                      expanded={isExpanded}
+                                      onCanExpandChange={rowExpand.reportCanExpand}
+                                      className="flex-1"
+                                    >
                                       <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                                         {tpl.title}
                                       </p>
                                       <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
                                         {tpl.name}
                                       </p>
-                                    </div>
+                                      <WeddingFoldedColumnBlock
+                                        className="mt-1"
+                                        entries={[
+                                          {
+                                            columnLabel: 'Category',
+                                            visibleWhenClass: '@[700px]:hidden',
+                                            content: categoryLabel,
+                                          },
+                                          {
+                                            columnLabel: 'Lang',
+                                            visibleWhenClass: '@[860px]:hidden',
+                                            className: 'uppercase tabular-nums',
+                                            content: String(tpl.language || '').toUpperCase(),
+                                          },
+                                          {
+                                            columnLabel: 'Personalization',
+                                            visibleWhenClass: '@[980px]:hidden',
+                                            className: 'tabular-nums text-slate-500 dark:text-zinc-400',
+                                            content: (
+                                              <WeddingMetaPipeRow
+                                                as="span"
+                                                segments={personalizationSegments}
+                                              />
+                                            ),
+                                          },
+                                        ]}
+                                      />
+                                    </WeddingExpandableCell>
                                   </div>
                                 </td>
-                                <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-300">
-                                  {tpl.category === 'AUTHENTICATION'
-                                    ? 'Auth OTP'
-                                    : tpl.category === 'UTILITY'
-                                    ? 'Utility'
-                                    : 'Invite'}
+                                <td className={`hidden @[700px]:table-cell py-2.5 px-3 ${tdAlign} text-center capitalize text-slate-700 dark:text-zinc-300`}>
+                                  {categoryLabel}
                                 </td>
-                                <td className="hidden @[860px]:table-cell py-2.5 px-3 align-middle text-center uppercase text-[11px] font-semibold tabular-nums text-slate-600 dark:text-zinc-300">
+                                <td className={`hidden @[860px]:table-cell py-2.5 px-3 ${tdAlign} text-center uppercase text-[11px] font-semibold tabular-nums text-slate-600 dark:text-zinc-300`}>
                                   {tpl.language}
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
+                                <td className={`py-2.5 px-3 ${tdAlign} text-center`}>
                                   <span
                                     className={`${getWeddingStatusClass(
                                       tpl.status === 'APPROVED'
@@ -976,11 +1027,17 @@ export function WeddingTemplatesView({
                                     {tpl.status.replace(/_/g, ' ').toLowerCase()}
                                   </span>
                                 </td>
-                                <td className="hidden @[980px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-slate-600 dark:text-zinc-300">
-                                  {vars.length} {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Link' : ''}
+                                <td className={`hidden @[980px]:table-cell py-2.5 px-3 ${tdAlign} text-center tabular-nums text-slate-600 dark:text-zinc-300`}>
+                                  <WeddingMetaPipeRow as="span" segments={personalizationSegments} />
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
-                                  <div className="inline-flex items-center justify-center gap-1">
+                                <td className={`py-2.5 px-2 ${tdAlign} text-center`}>
+                                  <div className="inline-flex items-center justify-center gap-1 flex-wrap">
+                                    <WeddingRowExpandButton
+                                      expanded={isExpanded}
+                                      canExpand={canExpand}
+                                      onToggle={() => rowExpand.toggleRowExpand(tplId)}
+                                      rowLabel={tpl.title}
+                                    />
                                     <SalonViewActionButton
                                       onClick={() => {
                                         setIsCreateOpen(false);
@@ -1529,6 +1586,7 @@ export function WeddingConnectorsView({
   const [category, setCategory] = useState<'all' | 'senders' | 'sync' | 'security'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'table' | 'atlas'>('grid');
+  const rowExpand = useWeddingRowExpandState();
   const [activePanel, setActivePanel] = useState<ConnectorPanelKey>(null);
   const [catSectionOpen, setCatSectionOpen] = useState(true);
   const connectorFilterController = useWeddingFilterController(
@@ -1954,7 +2012,7 @@ export function WeddingConnectorsView({
     >
       <TahoeDelegatedTooltips />
 
-      <header className="px-3 sm:px-6 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 shrink-0">
+      <header className="px-3 sm:px-5 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 shrink-0">
         <div className="min-w-0 py-0.5">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
             Wedding Senders &amp; Connectors
@@ -1963,24 +2021,6 @@ export function WeddingConnectorsView({
             Configure Our Number (&ldquo;Wedding Invite&rdquo;) vs Your Own Number, webhooks, calendar feeds, and privacy vaults
           </p>
         </div>
-        <button
-          type="button"
-          disabled={!wedding}
-          onClick={() => {
-            if (wedding) onNavigateWeddingSubTab('broadcast');
-          }}
-          data-tahoe-tooltip={
-            !wedding ? 'Select a wedding from All Weddings to compose broadcasts' : undefined
-          }
-          className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 self-start md:self-auto shrink-0 ${
-            !wedding
-              ? 'bg-slate-200 dark:bg-white/10 text-slate-400 cursor-not-allowed opacity-60'
-              : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white cursor-pointer'
-          }`}
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>Open Broadcast Studio</span>
-        </button>
       </header>
 
       <div
@@ -2223,48 +2263,81 @@ export function WeddingConnectorsView({
             ) : (
               <>
                 {viewMode === 'table' && (
-                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                        <thead className="sticky top-0 z-10">
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
+                    <div className="overflow-x-hidden flex-initial min-h-0 scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full table-fixed text-xs border-collapse">
+                        <thead className="sticky top-0 z-20">
                           <tr>
                             <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">Connector</th>
-                            <th className="hidden @[700px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">Endpoint / Detail</th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">Status</th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">Action</th>
+                            <th className="hidden @[700px]:table-cell w-[36%] py-2.5 px-2.5 text-left align-middle whitespace-nowrap text-[11px] font-semibold">Endpoint / Detail</th>
+                            <th className="w-[118px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">Status</th>
+                            <th className="w-[96px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">Action</th>
                           </tr>
                         </thead>
                         <tbody>
                           {connectorCards.map((c) => {
+                            const cid = String(c.id);
                             const isSelected = activePanel === c.id;
+                            const isExpanded = rowExpand.isRowExpanded(cid);
+                            const canExpand = rowExpand.canRowExpand(cid);
+                            const tdAlign = isExpanded ? 'align-top' : 'align-middle';
                             return (
                               <tr
-                                key={c.id}
+                                key={cid}
                                 data-salon-selected={isSelected ? 'true' : undefined}
                                 onClick={() => setActivePanel(c.id)}
                                 className={`cursor-pointer ${
                                   isSelected ? 'salon-row-selected' : ''
                                 } ${highlightedConnectorId === c.id ? 'salon-atlas-target-ring' : ''}`}
                               >
-                                <td className="py-2.5 px-3 align-middle text-left">
-                                  <p className="font-semibold text-slate-900 dark:text-white">{c.name}</p>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">{c.specs.join(' · ')}</p>
+                                <td className={`py-2.5 px-3 ${tdAlign} text-left max-w-[300px] min-w-0`}>
+                                  <WeddingExpandableCell
+                                    rowKey={cid}
+                                    expanded={isExpanded}
+                                    onCanExpandChange={rowExpand.reportCanExpand}
+                                  >
+                                    <p className="font-semibold text-slate-900 dark:text-white">{c.name}</p>
+                                    <WeddingMetaPipeRow
+                                      as="p"
+                                      segments={c.specs}
+                                      className="text-[11px] text-slate-500 dark:text-zinc-400"
+                                    />
+                                    <WeddingFoldedColumnBlock
+                                      className="mt-1"
+                                      entries={[
+                                        {
+                                          columnLabel: 'Endpoint / Detail',
+                                          visibleWhenClass: '@[700px]:hidden',
+                                          className: 'font-mono text-[10.5px] text-slate-500 dark:text-zinc-400 break-all',
+                                          content: c.detail,
+                                        },
+                                      ]}
+                                    />
+                                  </WeddingExpandableCell>
                                 </td>
-                                <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-left font-mono text-[11px] text-slate-600 dark:text-zinc-300 break-all">
+                                <td className={`hidden @[700px]:table-cell py-2.5 px-3 ${tdAlign} text-left font-mono text-[11px] text-slate-600 dark:text-zinc-300 break-all`}>
                                   {c.detail}
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
+                                <td className={`py-2.5 px-3 ${tdAlign} text-center`}>
                                   <span className={`text-xs font-semibold ${c.isActiveSender ? 'text-teal-700 dark:text-teal-300' : 'text-slate-500 dark:text-zinc-400'}`}>
                                     {c.statusLabel}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 align-middle text-center">
-                                  <SalonViewActionButton
-                                    onClick={() => setActivePanel(c.id)}
-                                    isSelected={isSelected}
-                                    tooltip={`Configure ${c.name}`}
-                                    label={`Configure ${c.name}`}
-                                  />
+                                <td className={`py-2.5 px-2 ${tdAlign} text-center`}>
+                                  <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                                    <WeddingRowExpandButton
+                                      expanded={isExpanded}
+                                      canExpand={canExpand}
+                                      onToggle={() => rowExpand.toggleRowExpand(cid)}
+                                      rowLabel={c.name}
+                                    />
+                                    <SalonViewActionButton
+                                      onClick={() => setActivePanel(c.id)}
+                                      isSelected={isSelected}
+                                      tooltip={`Configure ${c.name}`}
+                                      label={`Configure ${c.name}`}
+                                    />
+                                  </div>
                                 </td>
                               </tr>
                             );

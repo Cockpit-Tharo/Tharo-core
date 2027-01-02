@@ -22,6 +22,13 @@ import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { useWeddingFilterController, useWeddingToolbarLayout } from './WeddingToolbarPrimitives';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingMetaPipeRow,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
+import {
   matchesPortfolioLifecycleFilter,
   openWeddingPreviewTab,
   resolvePortfolioStageBucket,
@@ -237,6 +244,7 @@ export function WeddingPortfolioView({
   const [accessOpen, setAccessOpen] = useState(true);
   const [sortOpen, setSortOpen] = useState(true);
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('grid');
+  const rowExpand = useWeddingRowExpandState();
   const [currentPage, setCurrentPage] = useState(1);
   const [swipeFocusId, setSwipeFocusId] = useState<string | null>(null);
   const [rightDrawer, setRightDrawer] = useState<'view' | 'create' | 'edit' | null>(null);
@@ -454,6 +462,7 @@ export function WeddingPortfolioView({
     maxGridCols: 4,
     minRows: 1,
     gridBreakpoints: PORTFOLIO_GRID_BREAKPOINTS,
+    workspaceId: 'wedding-os-workspace',
     containerRef: listContainerRef,
   });
 
@@ -2035,37 +2044,41 @@ export function WeddingPortfolioView({
             ) : viewMode === 'table' ? (
               <>
                 {/* Desktop 6-Column Rich Table (Zero Horizontal Scroll + Row Click -> View Drawer) */}
-                <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
                   <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                    <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                      <thead className="sticky top-0 z-10">
+                    <table data-tahoe-grid-table="true" className="w-full table-fixed text-xs border-collapse">
+                      <thead className="sticky top-0 z-20">
                         <tr>
-                          <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                             Couple &amp; Identity
                           </th>
-                          <th className="hidden @[780px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          <th className="hidden @[780px]:table-cell w-[18%] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                             Families (Parents)
                           </th>
-                          <th className="hidden @[580px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          <th className="hidden @[580px]:table-cell w-[18%] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                             Venue &amp; Dates
                           </th>
-                          <th className="hidden @[960px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          <th className="hidden @[960px]:table-cell w-[16%] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                             Tradition &amp; Ops
                           </th>
-                          <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          <th className="w-[138px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                             Lead &amp; Status
                           </th>
-                          <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          <th className="w-[172px] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                             Actions
                           </th>
                         </tr>
                       </thead>
                       <tbody>
                         {pagedWeddings.map((w) => {
-                          const isSelected = String(w._id) === activeWeddingId;
+                          const wid = String(w._id);
+                          const isSelected = wid === activeWeddingId;
                           const isViewing =
-                            rightDrawer === 'view' && String(viewingWedding?._id) === String(w._id);
+                            rightDrawer === 'view' && String(viewingWedding?._id) === wid;
                           const rowHighlighted = isViewing || (isSelected && rightDrawer === null);
+                          const isExpanded = rowExpand.isRowExpanded(wid);
+                          const canExpand = rowExpand.canRowExpand(wid);
+                          const tdAlign = isExpanded ? 'align-top' : 'align-middle';
                           const stageBucket = resolvePortfolioStageBucket(w);
                           const stageMeta = WEDDING_PORTFOLIO_STAGE_META[stageBucket];
                           const parents = getWeddingParentSides(w);
@@ -2075,92 +2088,161 @@ export function WeddingPortfolioView({
                           const canEdit =
                             (isAgencySuperAdmin || w.myAccess === 'edit') &&
                             w.myAccess !== 'view';
+                          const brideParentsSegments =
+                            parents.brideFather || parents.brideMother
+                              ? [
+                                  parents.brideFather ? `F: ${parents.brideFather}` : '',
+                                  parents.brideMother ? `M: ${parents.brideMother}` : '',
+                                ]
+                              : [parents.brideDisplay || '—'];
+                          const groomParentsSegments =
+                            parents.groomFather || parents.groomMother
+                              ? [
+                                  parents.groomFather ? `F: ${parents.groomFather}` : '',
+                                  parents.groomMother ? `M: ${parents.groomMother}` : '',
+                                ]
+                              : [parents.groomDisplay || '—'];
+                          const communityLabel =
+                            w.community === 'other' && w.customCommunityLabel
+                              ? w.customCommunityLabel
+                              : w.community || 'Hindu';
+                          const modeLabel =
+                            w.weddingMode === 'local' ? 'Local Wedding' : 'Destination Wedding';
+                          const venueFullLabel = `${w.venueCity || ''}${
+                            w.venueCountry && w.venueCountry !== 'CUSTOM' ? `, ${w.venueCountry}` : ''
+                          }`;
 
                           return (
                             <tr
-                              key={String(w._id)}
+                              key={wid}
                               data-salon-selected={rowHighlighted ? 'true' : undefined}
                               onClick={() => openViewDrawer(w)}
                               className={`cursor-pointer ${
                                 rowHighlighted ? 'salon-row-selected' : ''
                               }`}
                             >
-                              <td className="py-2.5 px-3 align-middle text-left">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                    {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
-                                  </p>
-                                  {isSelected && (
-                                    <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10px] font-semibold shrink-0">
-                                      Active
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
-                                  {w.hashtag && (
-                                    <span className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300">
-                                      {w.hashtag}
-                                    </span>
-                                  )}
-                                  <span className="text-[10.5px] font-mono text-slate-500 dark:text-zinc-400">
-                                    /{w.subdomainSlug}
-                                  </span>
-                                </div>
-                                {/* Zero-data-loss @container inline summaries when drawers dock */}
-                                <div className="@[580px]:hidden text-[10.5px] text-slate-600 dark:text-zinc-300 mt-1">
-                                  Venue &amp; Dates: {w.venueCity} · {dateSpan}
-                                </div>
-                                <div className="@[780px]:hidden text-[10.5px] text-slate-600 dark:text-zinc-300">
-                                  Parents: {parents.brideDisplay || '—'} / {parents.groomDisplay || '—'}
-                                </div>
-                                <div className="@[960px]:hidden text-[10.5px] text-slate-600 dark:text-zinc-300 tabular-nums">
-                                  Ops: {Number(stats.ceremoniesCount || 0)} Events ·{' '}
-                                  {Number(stats.confirmedGuests || 0)} RSVP ·{' '}
-                                  {Number(stats.roomsAssigned || 0)}/{Number(stats.roomsTotal || 0)} Rooms
-                                </div>
+                              <td className={`py-2.5 px-3 ${tdAlign} text-left min-w-0`}>
+                                <WeddingExpandableCell
+                                  rowKey={wid}
+                                  expanded={isExpanded}
+                                  onCanExpandChange={rowExpand.reportCanExpand}
+                                >
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                      {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
+                                    </p>
+                                    {isSelected && (
+                                      <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10px] font-semibold shrink-0">
+                                        Active
+                                      </span>
+                                    )}
+                                  </div>
+                                  <WeddingMetaPipeRow
+                                    className="mt-0.5 text-[10.5px]"
+                                    segments={[
+                                      w.hashtag ? (
+                                        <span className="font-semibold text-teal-700 dark:text-teal-300">
+                                          {w.hashtag}
+                                        </span>
+                                      ) : null,
+                                      w.subdomainSlug ? (
+                                        <span className="font-mono text-slate-500 dark:text-zinc-400">
+                                          /{w.subdomainSlug}
+                                        </span>
+                                      ) : null,
+                                    ]}
+                                  />
+                                  <WeddingFoldedColumnBlock
+                                    className="mt-1"
+                                    entries={[
+                                      {
+                                        columnLabel: 'Venue & Dates',
+                                        visibleWhenClass: '@[580px]:hidden',
+                                        content: (
+                                          <WeddingMetaPipeRow
+                                            as="span"
+                                            className="tabular-nums"
+                                            segments={[
+                                              venueFullLabel,
+                                              w.venueName || null,
+                                              `${dateSpan} (${daysCount}d)`,
+                                            ]}
+                                          />
+                                        ),
+                                      },
+                                      {
+                                        columnLabel: 'Families (Parents)',
+                                        visibleWhenClass: '@[780px]:hidden',
+                                        content: (
+                                          <WeddingMetaPipeRow
+                                            as="span"
+                                            segments={[
+                                              <>
+                                                <span className="font-medium">Bride:</span>{' '}
+                                                <WeddingMetaPipeRow as="span" segments={brideParentsSegments} />
+                                              </>,
+                                              <>
+                                                <span className="font-medium">Groom:</span>{' '}
+                                                <WeddingMetaPipeRow as="span" segments={groomParentsSegments} />
+                                              </>,
+                                            ]}
+                                          />
+                                        ),
+                                      },
+                                      {
+                                        columnLabel: 'Tradition & Ops',
+                                        visibleWhenClass: '@[960px]:hidden',
+                                        content: (
+                                          <WeddingMetaPipeRow
+                                            as="span"
+                                            className="tabular-nums"
+                                            segments={[
+                                              <span className="capitalize">{communityLabel}</span>,
+                                              modeLabel,
+                                              `${Number(stats.ceremoniesCount || 0)} Events`,
+                                              `${Number(stats.confirmedGuests || 0)}/${Number(
+                                                stats.totalGuests || w.estimatedGuests || 0
+                                              )} RSVP`,
+                                              `${Number(stats.roomsAssigned || 0)}/${Number(
+                                                stats.roomsTotal || w.estimatedRoomBlocks || 0
+                                              )} Rooms`,
+                                            ]}
+                                          />
+                                        ),
+                                      },
+                                    ]}
+                                  />
+                                </WeddingExpandableCell>
                               </td>
 
-                              <td className="hidden @[780px]:table-cell py-2.5 px-3 align-middle text-left">
+                              <td className={`hidden @[780px]:table-cell py-2.5 px-3 ${tdAlign} text-left`}>
                                 <div className="space-y-1 text-[11px] leading-snug">
                                   <div className="whitespace-normal break-words">
                                     <span className="font-semibold text-slate-500 dark:text-zinc-400">
                                       Bride:{' '}
                                     </span>
-                                    <span className="text-slate-800 dark:text-zinc-200">
-                                      {parents.brideFather || parents.brideMother
-                                        ? [
-                                            parents.brideFather ? `F: ${parents.brideFather}` : '',
-                                            parents.brideMother ? `M: ${parents.brideMother}` : '',
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' · ')
-                                        : parents.brideDisplay || '—'}
-                                    </span>
+                                    <WeddingMetaPipeRow
+                                      as="span"
+                                      className="text-slate-800 dark:text-zinc-200"
+                                      segments={brideParentsSegments}
+                                    />
                                   </div>
                                   <div className="whitespace-normal break-words">
                                     <span className="font-semibold text-slate-500 dark:text-zinc-400">
                                       Groom:{' '}
                                     </span>
-                                    <span className="text-slate-800 dark:text-zinc-200">
-                                      {parents.groomFather || parents.groomMother
-                                        ? [
-                                            parents.groomFather ? `F: ${parents.groomFather}` : '',
-                                            parents.groomMother ? `M: ${parents.groomMother}` : '',
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' · ')
-                                        : parents.groomDisplay || '—'}
-                                    </span>
+                                    <WeddingMetaPipeRow
+                                      as="span"
+                                      className="text-slate-800 dark:text-zinc-200"
+                                      segments={groomParentsSegments}
+                                    />
                                   </div>
                                 </div>
                               </td>
 
-                              <td className="hidden @[580px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                              <td className={`hidden @[580px]:table-cell py-2.5 px-3 ${tdAlign} text-center tabular-nums`}>
                                 <div className="font-medium text-slate-800 dark:text-zinc-200">
-                                  {w.venueCity}
-                                  {w.venueCountry && w.venueCountry !== 'CUSTOM'
-                                    ? `, ${w.venueCountry}`
-                                    : ''}
+                                  {venueFullLabel}
                                 </div>
                                 {w.venueName && (
                                   <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
@@ -2172,23 +2254,29 @@ export function WeddingPortfolioView({
                                 </div>
                               </td>
 
-                              <td className="hidden @[960px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
-                                <div className="text-[11px] font-medium text-slate-800 dark:text-zinc-200 capitalize">
-                                  {w.community === 'other' && w.customCommunityLabel
-                                    ? w.customCommunityLabel
-                                    : w.community || 'Hindu'}{' '}
-                                  · {w.weddingMode === 'local' ? 'Local Wedding' : 'Destination Wedding'}
-                                </div>
-                                <div className="text-[10.5px] text-slate-600 dark:text-zinc-300 mt-0.5">
-                                  {Number(stats.ceremoniesCount || 0)} Events ·{' '}
-                                  {Number(stats.confirmedGuests || 0)}/
-                                  {Number(stats.totalGuests || w.estimatedGuests || 0)} RSVP ·{' '}
-                                  {Number(stats.roomsAssigned || 0)}/
-                                  {Number(stats.roomsTotal || w.estimatedRoomBlocks || 0)} Rooms
-                                </div>
+                              <td className={`hidden @[960px]:table-cell py-2.5 px-3 ${tdAlign} text-center tabular-nums`}>
+                                <WeddingMetaPipeRow
+                                  className="text-[11px] font-medium text-slate-800 dark:text-zinc-200"
+                                  segments={[
+                                    <span className="capitalize">{communityLabel}</span>,
+                                    modeLabel,
+                                  ]}
+                                />
+                                <WeddingMetaPipeRow
+                                  className="text-[10.5px] text-slate-600 dark:text-zinc-300 mt-0.5"
+                                  segments={[
+                                    `${Number(stats.ceremoniesCount || 0)} Events`,
+                                    `${Number(stats.confirmedGuests || 0)}/${Number(
+                                      stats.totalGuests || w.estimatedGuests || 0
+                                    )} RSVP`,
+                                    `${Number(stats.roomsAssigned || 0)}/${Number(
+                                      stats.roomsTotal || w.estimatedRoomBlocks || 0
+                                    )} Rooms`,
+                                  ]}
+                                />
                               </td>
 
-                              <td className="py-2.5 px-3 align-middle text-center">
+                              <td className={`py-2.5 px-3 ${tdAlign} text-center`}>
                                 <div className="flex flex-col items-center gap-0.5">
                                   <span className={stageMeta.badgeClass}>
                                     {stageMeta.label}
@@ -2202,13 +2290,13 @@ export function WeddingPortfolioView({
                                 </div>
                               </td>
 
-                              <td className="py-2.5 px-3 align-middle text-center">
-                                <div className="inline-flex items-center justify-center gap-1 flex-nowrap">
+                              <td className={`py-2.5 px-2 ${tdAlign} text-center`}>
+                                <div className="inline-flex items-center justify-center gap-1 flex-wrap">
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      onSelectWedding(String(w._id));
+                                      onSelectWedding(wid);
                                     }}
                                     className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:border-teal-300 hover:bg-teal-50/80 dark:hover:bg-teal-500/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
                                   >
@@ -2258,6 +2346,12 @@ export function WeddingPortfolioView({
                                       <Pencil className="w-3.5 h-3.5" />
                                     </button>
                                   )}
+                                  <WeddingRowExpandButton
+                                    expanded={isExpanded}
+                                    canExpand={canExpand}
+                                    onToggle={() => rowExpand.toggleRowExpand(wid)}
+                                    rowLabel={w.title}
+                                  />
                                   <SalonViewActionButton
                                     isSelected={isViewing}
                                     label={`Inspect ${w.title}`}

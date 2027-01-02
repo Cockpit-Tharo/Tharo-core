@@ -195,7 +195,7 @@ export function WeddingAutomateView({
   const isInspectorOpen = inspectorMode !== null;
   const filterController = useWeddingFilterController(
     'tharo_wedding_automate_filters_v2',
-    false,
+    true,
     isInspectorOpen,
     'wedding-os-workspace'
   );
@@ -295,7 +295,9 @@ export function WeddingAutomateView({
             Wedding Automate
           </h1>
           <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words">
-            Guest RSVP nudges, ceremony briefings &amp; vendor snapshots · Clock:{' '}
+            Guest RSVP nudges, ceremony briefings &amp; vendor snapshots{' '}
+            <span aria-hidden="true" className="text-slate-300 dark:text-zinc-600 mx-1 select-none">|</span>
+            Clock:{' '}
             <span className="font-semibold text-slate-700 dark:text-zinc-200">{venueTimezone}</span>
           </p>
         </div>
@@ -370,7 +372,7 @@ export function WeddingAutomateView({
             tone="mint"
           />
           <SalonKpiCard
-            label="Skipped · Protected"
+            label="Skipped | Protected"
             value={kpis.skippedProtected}
             subtext="Quiet hours, opt-outs & hidden rooms"
             tone="amber"

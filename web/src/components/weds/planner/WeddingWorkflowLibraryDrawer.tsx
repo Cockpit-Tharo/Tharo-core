@@ -15,6 +15,7 @@ import {
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WeddingAutomateView } from './WeddingAutomateView';
+import { WeddingMetaPipeRow } from './WeddingCompactListRow';
 import styles from './WeddingAutomateCanvas.module.css';
 import type {
   WeddingStarterFlowOption,
@@ -110,9 +111,15 @@ export const WeddingWorkflowLibraryDrawer: React.FC<WeddingWorkflowLibraryDrawer
           <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">
             Workflow Library
           </h3>
-          <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
-            {workflows.length} saved · {starterFlows.length} Wedding Starters · Quick Rules
-          </p>
+          <WeddingMetaPipeRow
+            as="p"
+            className="text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums"
+            segments={[
+              `${workflows.length} saved`,
+              `${starterFlows.length} Wedding Starters`,
+              'Quick Rules',
+            ]}
+          />
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {!isReadOnly && (
@@ -244,23 +251,26 @@ export const WeddingWorkflowLibraryDrawer: React.FC<WeddingWorkflowLibraryDrawer
                         <div className="text-[13px] font-semibold text-slate-900 dark:text-white leading-snug break-words">
                           {wf.name}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                          <span
-                            className={
-                              wf.status === 'active'
-                                ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                                : 'text-slate-500 dark:text-zinc-400 font-medium'
-                            }
-                          >
-                            {wf.status === 'active'
-                              ? 'Active'
-                              : wf.status === 'paused'
-                              ? 'Paused'
-                              : 'Draft'}
-                          </span>
-                          {' · '}
-                          {wf.nodes?.length || 0} steps · {runs} {runs === 1 ? 'run' : 'runs'}
-                        </div>
+                        <WeddingMetaPipeRow
+                          className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums"
+                          segments={[
+                            <span
+                              className={
+                                wf.status === 'active'
+                                  ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                  : 'text-slate-500 dark:text-zinc-400 font-medium'
+                              }
+                            >
+                              {wf.status === 'active'
+                                ? 'Active'
+                                : wf.status === 'paused'
+                                ? 'Paused'
+                                : 'Draft'}
+                            </span>,
+                            `${wf.nodes?.length || 0} steps`,
+                            `${runs} ${runs === 1 ? 'run' : 'runs'}`,
+                          ]}
+                        />
                       </div>
                       <button
                         type="button"
@@ -355,9 +365,14 @@ export const WeddingWorkflowLibraryDrawer: React.FC<WeddingWorkflowLibraryDrawer
                     <h4 className="text-[13px] font-semibold text-slate-900 dark:text-white">
                       {tpl.name}
                     </h4>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                      {tpl.nodes.length} nodes · {tpl.edges.length} connections
-                    </p>
+                    <WeddingMetaPipeRow
+                      as="p"
+                      className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums"
+                      segments={[
+                        `${tpl.nodes.length} nodes`,
+                        `${tpl.edges.length} connections`,
+                      ]}
+                    />
                   </div>
                   <Layers className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
                 </div>
