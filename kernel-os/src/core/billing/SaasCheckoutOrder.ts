@@ -30,6 +30,8 @@ export interface ISaasCheckoutOrder extends Document {
   couponId?: mongoose.Types.ObjectId;
   couponCode?: string;
   couponCountedAt?: Date;
+  termsAcceptedAt?: Date;
+  termsVersion?: string;
   currency: string;
   provider: SaasCheckoutProvider;
   status: SaasCheckoutStatus;
@@ -87,6 +89,8 @@ const SaasCheckoutOrderSchema = new Schema<ISaasCheckoutOrder>(
     couponId: { type: Schema.Types.ObjectId, ref: 'SaasCoupon', index: true },
     couponCode: { type: String, uppercase: true, trim: true, index: true },
     couponCountedAt: { type: Date },
+    termsAcceptedAt: { type: Date },
+    termsVersion: { type: String, trim: true },
     currency: { type: String, default: 'INR' },
     provider: { type: String, enum: ['cashfree', 'coupon_comp'], default: 'cashfree' },
     status: { type: String, enum: ['pending', 'paid', 'failed'], default: 'pending', index: true },
