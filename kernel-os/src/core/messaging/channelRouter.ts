@@ -17,7 +17,8 @@ import {
   scheduleCoexHistorySyncJob,
   triggerCoexSmbAppDataSync,
 } from './coexOnboardingHelper';
-import { cacheGet, cacheSet } from '../resilience/redisClient';
+import { cacheGet, cacheSet, cacheDel } from '../resilience/redisClient';
+import ScheduledMessage from '../queue/ScheduledMessage';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { syncCoreTenantChannelsToWeddingAgency } from '../../wedding/services/coreBridgeService';
 import { buildMetaGraphUrl } from '../meta/metaGraphConfig';
@@ -1596,7 +1597,7 @@ router.patch(
   }
 );
 
-// ── 5. DELETE /api/channels/:channelId : Remove Secondary Channel ───────────
+// ── 5. DELETE /api/channels/:channelId : Disconnect WhatsApp Channel ─────────
 router.delete(
   '/:channelId',
   requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
@@ -1606,23 +1607,64 @@ router.delete(
       const tenant = await Tenant.findById(tenantId);
       if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
-      if (tenant.channels.length <= 1) {
-        return res.status(400).json({ error: 'Cannot remove your only connected WhatsApp number.' });
-      }
-
       const idx = tenant.channels.findIndex((c) => c.channelId === req.params.channelId);
       if (idx === -1) return res.status(404).json({ error: 'Channel not found.' });
 
       const removed = tenant.channels[idx];
+      const removedChannelId = removed.channelId;
       const removedPhoneNumberId = removed.phoneNumberId;
+      const removedWabaId = removed.wabaId;
+      const wasOnlyChannel = tenant.channels.length === 1;
+      const wasDefault = Boolean(removed.isDefault);
+
       tenant.channels.splice(idx, 1);
 
-      if (removed.isDefault && tenant.channels.length > 0) {
+      if (wasDefault && tenant.channels.length > 0) {
         tenant.channels[0].isDefault = true;
+      }
+      if (tenant.channels.length <= 1 && tenant.settings) {
+        tenant.settings.multiNumberEnabled = false;
       }
 
       await tenant.save();
-      await syncAgentChannelBinding(tenant._id, removed.channelId, null);
+      await syncAgentChannelBinding(tenant._id, removedChannelId, null);
+
+      if (removedPhoneNumberId) {
+        await Promise.allSettled([
+          ScheduledMessage.updateMany(
+            {
+              tenantId: tenant._id,
+              channelPhoneNumberId: removedPhoneNumberId,
+              jobType: 'coex_history_sync',
+              status: 'pending',
+            },
+            {
+              $set: {
+                status: 'cancelled',
+                lastError: 'Channel disconnected by admin.',
+                executedAt: new Date(),
+              },
+            }
+          ),
+          ScheduledMessage.updateMany(
+            {
+              tenantId: tenant._id,
+              channelPhoneNumberId: removedPhoneNumberId,
+              jobType: { $ne: 'coex_history_sync' },
+              status: 'pending',
+            },
+            {
+              $set: {
+                status: 'paused',
+                pausedReason: 'CHANNEL_DISCONNECTED',
+                pausedAt: new Date(),
+              },
+            }
+          ),
+          cacheDel(`wa:portfolio_limit:${removedPhoneNumberId}`),
+        ]);
+      }
+
       await invalidateTenantCache(tenant, {
         extraPhoneNumberIds: removedPhoneNumberId ? [removedPhoneNumberId] : [],
       });
@@ -1630,8 +1672,30 @@ router.delete(
         await syncCoreTenantChannelsToWeddingAgency(tenant).catch(() => null);
       }
 
+      systemLogService.logMajorEvent({
+        level: 'INFO',
+        category: 'CHANNELS',
+        action: 'CHANNEL_DISCONNECTED',
+        summary: `Disconnected WhatsApp channel "${removed.label || removedChannelId}" (${removed.displayPhoneNumber || removedPhoneNumberId})${wasOnlyChannel ? ' [last channel]' : ''}.`,
+        tenantId: tenant._id,
+        tenantSlug: tenant.slug,
+        req,
+        details: {
+          channelId: removedChannelId,
+          phoneNumberId: removedPhoneNumberId,
+          wabaId: removedWabaId,
+          wasOnlyChannel,
+          wasDefault,
+          remainingCount: tenant.channels.length,
+        },
+      });
+
       return res.status(200).json({
         success: true,
+        removedChannelId,
+        removedPhoneNumberId,
+        wasOnlyChannel,
+        multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
         channels: tenant.channels.map(serializeChannel),
       });
     } catch (err: any) {

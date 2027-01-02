@@ -663,11 +663,26 @@ export function TeamRoutingChannelsCard({
     setBusyId(channelId);
     setChannelNotice(null);
     try {
-      await apiClient(`/api/channels/${encodeURIComponent(channelId)}`, { method: 'DELETE' });
+      const res = await apiClient<{
+        channels?: ChannelItem[];
+        multiNumberEnabled?: boolean;
+        wasOnlyChannel?: boolean;
+      }>(`/api/channels/${encodeURIComponent(channelId)}`, { method: 'DELETE' });
       setConfirmDeleteId(null);
+      if (Array.isArray(res?.channels)) {
+        setChannels(res.channels);
+      }
+      if (typeof res?.multiNumberEnabled === 'boolean' && isWorkspaceAdmin) {
+        onUpdateSettings({ multiNumberEnabled: res.multiNumberEnabled });
+      }
       await loadChannelsAndAgents();
       notifyMetadataUpdated();
-      setChannelNotice({ type: 'success', text: 'Secondary number disconnected' });
+      setChannelNotice({
+        type: 'success',
+        text: res?.wasOnlyChannel
+          ? 'WhatsApp number disconnected. You can connect a new number anytime.'
+          : 'WhatsApp number disconnected.',
+      });
     } catch (err: unknown) {
       setChannelNotice({
         type: 'error',
@@ -724,7 +739,7 @@ export function TeamRoutingChannelsCard({
         metaConfigId,
       });
 
-      const signupResult = await apiClient<{ detectedMode?: string }>(
+      const signupResult = await apiClient<{ detectedMode?: string; multiNumberEnabled?: boolean }>(
         '/api/channels/embedded-signup',
         {
           method: 'POST',
@@ -739,8 +754,8 @@ export function TeamRoutingChannelsCard({
       setNewLabel('');
       setNewAssignedAgentId('');
       setShowAddForm(false);
-      if (isWorkspaceAdmin) {
-        onUpdateSettings({ multiNumberEnabled: true });
+      if (isWorkspaceAdmin && typeof signupResult?.multiNumberEnabled === 'boolean') {
+        onUpdateSettings({ multiNumberEnabled: signupResult.multiNumberEnabled });
       }
       await loadChannelsAndAgents();
       notifyMetadataUpdated();
@@ -2031,23 +2046,44 @@ export function TeamRoutingChannelsCard({
                       </button>
                     )}
 
-                    {isWorkspaceAdmin && !ch.isDefault && channels.length > 1 && (
+                    {isWorkspaceAdmin && (
                       confirmDeleteId === ch.channelId ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleRemoveChannel(ch.channelId)}
-                          className="h-8 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Check className="w-3 h-3" /> Confirm
-                        </button>
+                        <div className="inline-flex items-center gap-1.5 flex-wrap">
+                          {channels.length <= 1 && (
+                            <span className="text-[10.5px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-400/25 px-2 py-0.5 rounded-lg">
+                              Stops WhatsApp messaging until you reconnect
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleRemoveChannel(ch.channelId)}
+                            className="h-8 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Check className="w-3 h-3" /> Confirm
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
                       ) : (
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => setConfirmDeleteId(ch.channelId)}
-                          aria-label={`Remove ${ch.label}`}
-                          data-tahoe-tooltip="Remove secondary number"
+                          aria-label={`Disconnect ${ch.label}`}
+                          data-tahoe-tooltip={
+                            channels.length <= 1
+                              ? 'Disconnect WhatsApp number'
+                              : ch.isDefault
+                              ? 'Disconnect default number (next line becomes default)'
+                              : 'Remove secondary number'
+                          }
                           className="relative h-8 w-8 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-rose-50 dark:hover:bg-rose-500/20 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

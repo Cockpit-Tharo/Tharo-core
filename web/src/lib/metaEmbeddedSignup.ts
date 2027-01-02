@@ -41,6 +41,8 @@ export async function launchMetaEmbeddedSignupV5(params: {
   }
 
   let capturedSessionMeta: MetaEmbeddedSignupSessionMeta = {};
+  let notifySessionMetaReady: (() => void) | null = null;
+  let sessionMetaWaitTimer: number | null = null;
 
   const onMetaSignupMessage = (event: MessageEvent) => {
     let isAllowedFacebookOrigin = false;
@@ -94,6 +96,7 @@ export async function launchMetaEmbeddedSignupV5(params: {
               : undefined,
           event: evtName,
         };
+        notifySessionMetaReady?.();
       } else if (sessionId) {
         capturedSessionMeta = {
           ...capturedSessionMeta,
@@ -155,8 +158,32 @@ export async function launchMetaEmbeddedSignupV5(params: {
       );
     });
 
+    // Guard against FB.login resolving milliseconds before Meta's WA_EMBEDDED_SIGNUP FINISH postMessage
+    if (code && !capturedSessionMeta.wabaId && !capturedSessionMeta.event) {
+      await new Promise<void>((resolveWait) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          notifySessionMetaReady = null;
+          if (sessionMetaWaitTimer !== null) {
+            window.clearTimeout(sessionMetaWaitTimer);
+            sessionMetaWaitTimer = null;
+          }
+          resolveWait();
+        };
+        notifySessionMetaReady = done;
+        sessionMetaWaitTimer = window.setTimeout(done, 450);
+      });
+    }
+
     return { code, sessionMeta: capturedSessionMeta };
   } finally {
+    notifySessionMetaReady = null;
+    if (sessionMetaWaitTimer !== null) {
+      window.clearTimeout(sessionMetaWaitTimer);
+      sessionMetaWaitTimer = null;
+    }
     window.removeEventListener('message', onMetaSignupMessage);
   }
 }
