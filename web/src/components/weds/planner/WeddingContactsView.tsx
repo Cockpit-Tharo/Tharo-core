@@ -1696,6 +1696,7 @@ export function WeddingContactsView({
                                 <td className={`py-2.5 px-2 text-center ${tdAlign} hidden @[720px]:table-cell capitalize text-slate-700 dark:text-zinc-300 whitespace-normal break-words`}>
                                   <WeddingMetaPipeRow
                                     as="span"
+                                    className="text-center"
                                     segments={[c.defaultSide || 'bride', formatOriginLabel(c.defaultOrigin)]}
                                   />
                                 </td>

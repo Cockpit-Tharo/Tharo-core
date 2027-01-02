@@ -2052,7 +2052,7 @@ export function WeddingPortfolioView({
                           <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                             Couple &amp; Identity
                           </th>
-                          <th className="hidden @[780px]:table-cell w-[18%] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          <th className="hidden @[780px]:table-cell w-[18%] py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                             Families (Parents)
                           </th>
                           <th className="hidden @[580px]:table-cell w-[18%] py-2.5 px-2 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
@@ -2256,14 +2256,14 @@ export function WeddingPortfolioView({
 
                               <td className={`hidden @[960px]:table-cell py-2.5 px-3 ${tdAlign} text-center tabular-nums`}>
                                 <WeddingMetaPipeRow
-                                  className="text-[11px] font-medium text-slate-800 dark:text-zinc-200"
+                                  className="text-[11px] font-medium text-slate-800 dark:text-zinc-200 text-center"
                                   segments={[
                                     <span className="capitalize">{communityLabel}</span>,
                                     modeLabel,
                                   ]}
                                 />
                                 <WeddingMetaPipeRow
-                                  className="text-[10.5px] text-slate-600 dark:text-zinc-300 mt-0.5"
+                                  className="text-[10.5px] text-slate-600 dark:text-zinc-300 mt-0.5 text-center"
                                   segments={[
                                     `${Number(stats.ceremoniesCount || 0)} Events`,
                                     `${Number(stats.confirmedGuests || 0)}/${Number(

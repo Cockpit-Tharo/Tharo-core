@@ -2662,7 +2662,7 @@ export function WeddingRoomsView({
                                       <div className="font-semibold text-slate-900 dark:text-white">{hh.householdName}</div>
                                       <WeddingMetaPipeRow
                                         segments={familySubSegments}
-                                        className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums"
+                                        className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums text-center"
                                       />
                                     </div>
                                   ) : (

@@ -26,7 +26,14 @@ export function WeddingMetaPipeRow({
   pipeClassName?: string;
   as?: 'div' | 'p' | 'span';
 }) {
+  const rootRef = useRef<HTMLElement | null>(null);
   const inlineRef = useRef<HTMLSpanElement | null>(null);
+  const [detectedAlign, setDetectedAlign] = useState<'left' | 'center' | 'right'>(() => {
+    if (className.includes('text-center') || className.includes('justify-center')) return 'center';
+    if (className.includes('text-right') || className.includes('justify-end')) return 'right';
+    return 'left';
+  });
+
   const valid = segments.filter((seg) => {
     if (seg === null || seg === undefined || seg === false || seg === '') return false;
     if (typeof seg === 'string' && seg.trim() === '') return false;
@@ -34,8 +41,21 @@ export function WeddingMetaPipeRow({
   });
 
   const isInline = Tag === 'span';
-  const isCentered = className.includes('text-center') || className.includes('justify-center');
-  const needsJsPipeSync = (isInline || isCentered) && valid.length > 1;
+  const explicitCenter = className.includes('text-center') || className.includes('justify-center');
+  const explicitRight = className.includes('text-right') || className.includes('justify-end');
+  const resolvedAlign = explicitCenter ? 'center' : explicitRight ? 'right' : detectedAlign;
+  const isCentered = resolvedAlign === 'center';
+  const isRight = resolvedAlign === 'right';
+  const needsJsPipeSync = (isInline || isCentered || isRight) && valid.length > 1;
+
+  useIsoLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof getComputedStyle === 'undefined') return;
+    const textAlign = getComputedStyle(root).textAlign;
+    const nextAlign: 'left' | 'center' | 'right' =
+      textAlign === 'center' ? 'center' : textAlign === 'right' || textAlign === 'end' ? 'right' : 'left';
+    setDetectedAlign((prev) => (prev === nextAlign ? prev : nextAlign));
+  }, [className]);
 
   useIsoLayoutEffect(() => {
     if (!needsJsPipeSync) return;
@@ -84,14 +104,17 @@ export function WeddingMetaPipeRow({
       obs?.disconnect();
       window.removeEventListener('resize', updatePipes);
     };
-  }, [needsJsPipeSync, segments]);
+  }, [needsJsPipeSync, segments, resolvedAlign]);
 
   if (valid.length === 0) return null;
 
   // Zero-JS pure-CSS negative-gutter clip for left-aligned block rows
-  if (!isInline && !isCentered) {
+  if (!isInline && !isCentered && !isRight) {
     return (
-      <Tag className={`min-w-0 overflow-x-clip leading-snug ${className}`}>
+      <Tag
+        ref={rootRef as unknown as React.RefObject<never>}
+        className={`min-w-0 overflow-x-clip leading-snug ${className}`}
+      >
         <span className="flex flex-wrap items-baseline gap-y-0.5 -ml-[13px] min-w-0">
           {valid.map((seg, idx) => (
             <span
@@ -117,11 +140,11 @@ export function WeddingMetaPipeRow({
   }
 
   return (
-    <Tag className={`min-w-0 leading-snug ${className}`}>
+    <Tag ref={rootRef as unknown as React.RefObject<never>} className={`min-w-0 leading-snug ${className}`}>
       <span
         ref={inlineRef}
         className={`inline-flex flex-wrap items-baseline gap-y-0.5 max-w-full min-w-0 ${
-          isCentered ? 'justify-center' : ''
+          isCentered ? 'justify-center' : isRight ? 'justify-end' : ''
         }`}
       >
         {valid.map((seg, idx) => (
