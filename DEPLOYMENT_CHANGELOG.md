@@ -15,6 +15,22 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.34-dev (02 January 2027)
+
+### Optimize GitHub Actions Triggers for Direct-Push Workflow (`ci.yml` + `zone-guard.yml`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 January 2027
+* **Feature / Modification (`ci.yml` + `zone-guard.yml`)**:
+  - Updated `.github/workflows/ci.yml` to run on `push` to `main` only (plus `pull_request` on `develop`/`main` and manual `workflow_dispatch`), eliminating redundant CI runs on every `develop` push.
+  - Updated `.github/workflows/zone-guard.yml` to run on `pull_request` (`develop`/`main`) and manual `workflow_dispatch` only, removing false CI failures on authorized direct pushes to `shared_platform` while local `.githooks` continue enforcing `verify:zone` on every commit and push.
+  - Left `.github/workflows/nightly-backup.yml` (daily 03:00 AM IST encrypted MongoDB backup to R2 WORM) untouched.
+* **Verification**:
+  - **Zone Guard (`UNLOCK_ZONES=frozen_rules,shared_platform ACTIVE_OS=wedding npm run verify:zone`)**: PASS.
+* **Why Added / Business Necessity**: Saves GitHub Actions minutes and removes false red X notifications for a 3-founder team pushing directly to `develop` after local verification.
+* **Decision Rationale & Architecture**: Local git hooks enforce zone isolation immediately at commit/push time, while PR and `main` checks remain active for future PR-based scaling.
+
+---
+
 ## Release: v3.14.33-dev (02 January 2027)
 
 ### Terms Consent Checkbox on App Onboarding & Server-Side Audit Fields (`kernel-os` + `web`)
