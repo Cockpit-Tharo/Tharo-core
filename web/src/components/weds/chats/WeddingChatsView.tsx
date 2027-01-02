@@ -1219,7 +1219,17 @@ export function WeddingChatsView({
               return (
                 <div
                   key={t.key}
-                  className={`group relative rounded-[14px] flex items-center transition ${
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleSelectThread(t)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectThread(t);
+                    }
+                  }}
+                  className={`group relative rounded-[14px] px-2.5 py-2 flex items-center gap-2.5 cursor-pointer transition outline-none focus:outline-none focus-visible:outline-none ${
                     isDarkMode
                       ? selected
                         ? styles.rowCardSelectedDark
@@ -1229,114 +1239,110 @@ export function WeddingChatsView({
                       : styles.rowCardLight
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => handleSelectThread(t)}
-                    className="flex-1 min-w-0 text-left px-2.5 py-2 flex items-center gap-2.5 cursor-pointer focus:outline-none"
-                  >
-                    <div className="relative shrink-0">
-                      <div
-                        className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold ${
-                          t.isUnlinked
-                            ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                            : 'bg-[#008069]/12 text-[#008069] dark:bg-emerald-500/18 dark:text-emerald-300'
-                        }`}
-                      >
-                        {t.isUnlinked ? '#' : getInitials(t.title)}
-                      </div>
+                  <div className="relative shrink-0">
+                    <div
+                      className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold ${
+                        t.isUnlinked
+                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          : 'bg-[#008069]/12 text-[#008069] dark:bg-emerald-500/18 dark:text-emerald-300'
+                      }`}
+                    >
+                      {t.isUnlinked ? '#' : getInitials(t.title)}
                     </div>
-                    <div className="flex-1 min-w-0 pr-5">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-[12.5px] font-semibold text-slate-900 dark:text-white truncate inline-flex items-center gap-1 min-w-0">
-                          {t.chatPinned && (
-                            <Pin className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0 rotate-45" />
-                          )}
-                          <span className="truncate">{t.title}</span>
-                        </span>
-                        <span className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums shrink-0">
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[12.5px] font-semibold text-slate-900 dark:text-white truncate inline-flex items-center gap-1 min-w-0">
+                        {t.chatPinned && (
+                          <Pin className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0 rotate-45" />
+                        )}
+                        <span className="truncate">{t.title}</span>
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums whitespace-nowrap">
                           {formatChatClock(t.lastActivityAt, venueTimezone)}
                         </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                        <span className="text-[11px] text-slate-500 dark:text-zinc-400 truncate inline-flex items-center gap-1 min-w-0">
-                          {draftPreview ? (
-                            <>
-                              <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-                                Draft:
-                              </span>
-                              <span className="truncate italic">{draftPreview}</span>
-                            </>
-                          ) : (
-                            <>
-                              {t.hasVoiceReply && <Mic className="w-3 h-3 text-teal-600 shrink-0" />}
-                              {!t.hasVoiceReply && t.lastMessageDirection === 'outbound' && (
-                                <>
-                                  {t.lastMessageDeliveryStatus === 'read' ||
-                                  t.lastMessageDeliveryStatus === 'delivered' ? (
-                                    <CheckCheck
-                                      className={`w-3 h-3 shrink-0 ${
-                                        t.lastMessageDeliveryStatus === 'read'
-                                          ? 'text-sky-600 dark:text-sky-300'
-                                          : 'text-slate-400 dark:text-zinc-400'
-                                      }`}
-                                    />
-                                  ) : (
-                                    <Check className="w-3 h-3 text-slate-400 dark:text-zinc-400 shrink-0" />
-                                  )}
-                                  <span className="font-medium shrink-0">You:</span>
-                                </>
-                              )}
-                              <span className="truncate">{t.lastSnippet}</span>
-                            </>
-                          )}
-                        </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {isSnoozedActive && (
-                            <span
-                              title="Snoozed conversation"
-                              className={`${getWeddingStatusClass('violet')} !px-1 !py-0.5`}
-                            >
-                              <AlarmClock className="w-2.5 h-2.5" />
-                            </span>
-                          )}
-                          {t.needsWeddingTag && (
-                            <span className={`${getWeddingStatusClass('teal')} !px-1.5 !py-0.5 !text-[9.5px]`}>
-                              Tag
-                            </span>
-                          )}
-                          {t.isUnlinked ? (
-                            <span className={`${getWeddingStatusClass('neutral')} !px-1.5 !py-0.5 !text-[9.5px]`}>
-                              Unsaved
-                            </span>
-                          ) : t.unreadCount > 0 ? (
-                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                              {t.unreadCount}
-                            </span>
-                          ) : null}
-                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Thread actions for ${t.title}`}
+                          aria-haspopup="menu"
+                          aria-expanded={rowMenu?.thread.key === t.key}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const anchor = e.currentTarget;
+                            setRowMenu((prev) =>
+                              prev?.thread.key === t.key ? null : { thread: t, anchorEl: anchor }
+                            );
+                          }}
+                          className={`h-5 rounded-full inline-flex items-center justify-center bg-white/95 dark:bg-[#2b2c33] text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white border border-slate-300/80 dark:border-white/25 shadow-2xs transition-all duration-150 cursor-pointer shrink-0 ${
+                            rowMenu?.thread.key === t.key
+                              ? 'w-5 opacity-100'
+                              : 'w-5 opacity-85 [@media(hover:hover)]:w-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:border-0 [@media(hover:hover)]:overflow-hidden [@media(hover:hover)]:group-hover:w-5 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:border group-focus-within:w-5 group-focus-within:opacity-100 group-focus-within:border'
+                          }`}
+                        >
+                          <ChevronDown className="w-3.5 h-3.5 stroke-[2.2]" />
+                        </button>
                       </div>
                     </div>
-                  </button>
-
-                  {/* Hover / Touch Quick Row Actions Chevron */}
-                  <button
-                    type="button"
-                    aria-label={`Thread actions for ${t.title}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const anchor = e.currentTarget;
-                      setRowMenu((prev) =>
-                        prev?.thread.key === t.key ? null : { thread: t, anchorEl: anchor }
-                      );
-                    }}
-                    className={`tahoe-touch-target absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-white/95 dark:bg-[#1b1d23]/95 border border-slate-200/75 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
-                      rowMenu?.thread.key === t.key
-                        ? 'opacity-100'
-                        : 'opacity-0 [@media(pointer:coarse)]:opacity-85 group-hover:opacity-100 focus:opacity-100'
-                    }`}
-                  >
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </button>
+                    <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 truncate inline-flex items-center gap-1 min-w-0">
+                        {draftPreview ? (
+                          <>
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                              Draft:
+                            </span>
+                            <span className="truncate italic">{draftPreview}</span>
+                          </>
+                        ) : (
+                          <>
+                            {t.hasVoiceReply && <Mic className="w-3 h-3 text-teal-600 shrink-0" />}
+                            {!t.hasVoiceReply && t.lastMessageDirection === 'outbound' && (
+                              <>
+                                {t.lastMessageDeliveryStatus === 'read' ||
+                                t.lastMessageDeliveryStatus === 'delivered' ? (
+                                  <CheckCheck
+                                    className={`w-3 h-3 shrink-0 ${
+                                      t.lastMessageDeliveryStatus === 'read'
+                                        ? 'text-sky-600 dark:text-sky-300'
+                                        : 'text-slate-400 dark:text-zinc-400'
+                                    }`}
+                                  />
+                                ) : (
+                                  <Check className="w-3 h-3 text-slate-400 dark:text-zinc-400 shrink-0" />
+                                )}
+                                <span className="font-medium shrink-0">You:</span>
+                              </>
+                            )}
+                            <span className="truncate">{t.lastSnippet}</span>
+                          </>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isSnoozedActive && (
+                          <span
+                            title="Snoozed conversation"
+                            className={`${getWeddingStatusClass('violet')} !px-1 !py-0.5`}
+                          >
+                            <AlarmClock className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                        {t.needsWeddingTag && (
+                          <span className={`${getWeddingStatusClass('teal')} !px-1.5 !py-0.5 !text-[9.5px]`}>
+                            Tag
+                          </span>
+                        )}
+                        {t.isUnlinked ? (
+                          <span className={`${getWeddingStatusClass('neutral')} !px-1.5 !py-0.5 !text-[9.5px]`}>
+                            Unsaved
+                          </span>
+                        ) : t.unreadCount > 0 ? (
+                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                            {t.unreadCount}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               );
             })
