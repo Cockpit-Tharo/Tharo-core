@@ -6,9 +6,6 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Eye, EyeOff, MoreHorizontal } from 'lucide-react';
 import { WeddingAnchoredPopover } from '../shell/WeddingAnchoredPopover';
 import {
-  WEDDING_KPI_TONE_ACTIVE_CHIP,
-  WEDDING_KPI_TONE_DOT,
-  WEDDING_KPI_TONE_FILL,
   clampPct,
   type WeddingKpiTone,
 } from './WeddingKpiVisuals';
@@ -49,6 +46,59 @@ export interface WeddingHeaderSummaryWidgetProps {
   secondaryActions?: WeddingHeaderSecondaryAction[];
 }
 
+const HEADER_WIDGET_AURA_SPECS: Record<
+  WeddingHeaderWidgetSectionKey,
+  {
+    lightBg: string;
+    lightBorder: string;
+    lightTrack: string;
+    lightDots: string[];
+    darkBg: string;
+    darkDots: string[];
+  }
+> = {
+  // households: Subtle Centered Focal Glow · Light Whisper Orange / Dark Whisper Emerald
+  households: {
+    lightBg: 'radial-gradient(ellipse 68% 95% at 50% 50%, #FFE8D6 0%, #FFF7F0 52%, #FFFFFF 100%)',
+    lightBorder: '1px solid rgba(194, 65, 12, 0.09)',
+    lightTrack: 'rgba(194, 65, 12, 0.10)',
+    lightDots: ['#C2410C', '#EA580C', '#FB923C'],
+    darkBg:
+      'radial-gradient(ellipse 68% 95% at 50% 50%, rgba(52, 211, 153, 0.11) 0%, rgba(5, 150, 105, 0.05) 52%, #14151A 100%)',
+    darkDots: ['#A7F3D0', '#34D399', '#10B981'],
+  },
+  // rooms: Subtle Centered Focal Glow · Light Whisper Red-Coral / Dark Whisper Cobalt Blue
+  rooms: {
+    lightBg: 'radial-gradient(ellipse 68% 95% at 50% 50%, #FFE6E3 0%, #FFF6F5 52%, #FFFFFF 100%)',
+    lightBorder: '1px solid rgba(185, 28, 28, 0.09)',
+    lightTrack: 'rgba(185, 28, 28, 0.10)',
+    lightDots: ['#B91C1C', '#EF4444', '#FB7185'],
+    darkBg:
+      'radial-gradient(ellipse 68% 95% at 50% 50%, rgba(96, 165, 250, 0.11) 0%, rgba(29, 78, 216, 0.05) 52%, #14151A 100%)',
+    darkDots: ['#BFDBFE', '#60A5FA', '#3B82F6'],
+  },
+  // pickups: Subtle Centered Focal Glow · Light Whisper Yellow-Gold / Dark Whisper Sky Cyan
+  pickups: {
+    lightBg: 'radial-gradient(ellipse 68% 95% at 50% 50%, #FEF6C3 0%, #FEFCE8 52%, #FFFFFF 100%)',
+    lightBorder: '1px solid rgba(161, 98, 7, 0.10)',
+    lightTrack: 'rgba(161, 98, 7, 0.10)',
+    lightDots: ['#A16207', '#CA8A04', '#EAB308'],
+    darkBg:
+      'radial-gradient(ellipse 68% 95% at 50% 50%, rgba(56, 189, 248, 0.11) 0%, rgba(14, 116, 144, 0.05) 52%, #14151A 100%)',
+    darkDots: ['#BAE6FD', '#38BDF8', '#0EA5E9'],
+  },
+  // contacts: Subtle Centered Focal Glow · Light Whisper Amber / Dark Whisper Indigo
+  contacts: {
+    lightBg: 'radial-gradient(ellipse 68% 95% at 50% 50%, #FEF0C7 0%, #FFFCF2 52%, #FFFFFF 100%)',
+    lightBorder: '1px solid rgba(180, 83, 9, 0.10)',
+    lightTrack: 'rgba(180, 83, 9, 0.10)',
+    lightDots: ['#B45309', '#D97706', '#F59E0B'],
+    darkBg:
+      'radial-gradient(ellipse 68% 95% at 50% 50%, rgba(129, 140, 248, 0.12) 0%, rgba(55, 48, 163, 0.05) 52%, #14151A 100%)',
+    darkDots: ['#DDD6FE', '#818CF8', '#6366F1'],
+  },
+};
+
 function getStorageKey(sectionKey: WeddingHeaderWidgetSectionKey): string {
   return `tharo_wedding_header_widget_visible_${sectionKey}`;
 }
@@ -69,6 +119,16 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
   const [hydrated, setHydrated] = useState<boolean>(false);
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const sync = () => setIsDarkMode(document.documentElement.classList.contains('dark'));
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -114,6 +174,15 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
   if (portalTarget === null || !hydrated) return null;
 
   const safeTotal = total > 0 && Number.isFinite(total) ? total : 0;
+  const spec = HEADER_WIDGET_AURA_SPECS[sectionKey] || HEADER_WIDGET_AURA_SPECS.households;
+  const paletteSwatches = isDarkMode ? spec.darkDots : spec.lightDots;
+  const trackColor = isDarkMode ? 'rgba(255, 255, 255, 0.10)' : spec.lightTrack;
+  const chipIdleCls = isDarkMode
+    ? 'bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-slate-100'
+    : 'bg-white/75 hover:bg-white/95 border border-slate-900/[0.08] text-slate-800';
+  const chipActiveCls = isDarkMode
+    ? 'bg-white text-[#0F172A] border border-white'
+    : 'bg-[#0F172A] text-white border border-[#0F172A]';
 
   const widgetContent = (
     <MotionConfig reducedMotion="user">
@@ -126,7 +195,14 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
             exit={{ opacity: 0, scale: 0.96, y: -3 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             data-testid={`header-summary-widget-${sectionKey}`}
-            className="group/hdrwidget relative overflow-visible rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/[0.11] shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:shadow-none px-3.5 py-2 min-w-[272px] sm:min-w-[310px] max-w-full"
+            style={{
+              backgroundColor: isDarkMode ? '#14151A' : '#FFFFFF',
+              backgroundImage: isDarkMode ? spec.darkBg : spec.lightBg,
+              border: isDarkMode ? '1px solid rgba(255, 255, 255, 0.08)' : spec.lightBorder,
+              backdropFilter: 'none',
+              WebkitBackdropFilter: 'none',
+            }}
+            className="group/hdrwidget relative overflow-visible rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] dark:shadow-none px-3.5 py-2 min-w-[272px] sm:min-w-[310px] max-w-full"
           >
             {/* Stationary Apple-style Corner Three-Dots Menu Trigger */}
             <button
@@ -137,10 +213,14 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               data-testid={`header-widget-menu-btn-${sectionKey}`}
-              className={`tahoe-touch-target absolute -top-2 -right-2 z-20 w-6 h-6 rounded-full border flex items-center justify-center transition-opacity duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
-                menuOpen
-                  ? 'opacity-100 bg-slate-900 border-slate-900 text-white dark:bg-white dark:border-white dark:text-slate-900 shadow-xs'
-                  : 'opacity-75 group-hover/hdrwidget:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100 bg-white dark:bg-[#1c1c22] border-slate-200/90 dark:border-white/[0.14] text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white shadow-xs'
+              className={`tahoe-touch-target absolute -top-2 -right-2 z-20 w-6 h-6 rounded-full border flex items-center justify-center transition-opacity duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 ${
+                isDarkMode
+                  ? menuOpen
+                    ? 'opacity-100 bg-white border-white text-[#0F172A] shadow-xs focus-visible:ring-white/60'
+                    : 'opacity-80 group-hover/hdrwidget:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100 bg-[#1c1c22] border-white/[0.10] text-white/80 hover:text-white shadow-xs focus-visible:ring-white/60'
+                  : menuOpen
+                    ? 'opacity-100 bg-[#0F172A] border-[#0F172A] text-white shadow-xs focus-visible:ring-slate-900/40'
+                    : 'opacity-80 group-hover/hdrwidget:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100 bg-white border-slate-900/[0.10] text-slate-600 hover:text-[#0F172A] shadow-xs focus-visible:ring-slate-900/40'
               }`}
             >
               <MoreHorizontal className="w-3.5 h-3.5" />
@@ -181,30 +261,58 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
                     onClick={onResetFilter}
                     aria-pressed={isAllActive}
                     title={`Show all ${title.toLowerCase()} (${total})`}
-                    className="inline-flex items-baseline gap-1.5 min-w-0 text-left rounded-lg px-1 -mx-1 py-0.5 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/50"
+                    className={`inline-flex items-baseline gap-1.5 min-w-0 text-left rounded-lg px-1 -mx-1 py-0.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 ${
+                      isDarkMode
+                        ? 'hover:bg-white/[0.08] focus-visible:ring-white/40'
+                        : 'hover:bg-slate-900/[0.04] focus-visible:ring-slate-900/25'
+                    }`}
                   >
-                    <span className="text-[16px] font-bold tabular-nums leading-none tracking-[-0.02em] text-slate-950 dark:text-white">
+                    <span
+                      className={`text-[16px] font-semibold tabular-nums leading-none tracking-[-0.02em] ${
+                        isDarkMode ? 'text-[#F8FAFC]' : 'text-[#0F172A]'
+                      }`}
+                    >
                       {total}
                     </span>
-                    <span className="text-[12px] font-semibold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                    <span
+                      className={`text-[12px] font-semibold whitespace-nowrap ${
+                        isDarkMode ? 'text-[#F8FAFC]' : 'text-[#0F172A]'
+                      }`}
+                    >
                       {title}
                     </span>
                     {subtitle && (
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                      <span
+                        className={`text-[11px] font-medium tabular-nums whitespace-nowrap ${
+                          isDarkMode ? 'text-[#94A3B8]' : 'text-[#475569]'
+                        }`}
+                      >
                         · {subtitle}
                       </span>
                     )}
                   </button>
                 ) : (
                   <div className="inline-flex items-baseline gap-1.5 min-w-0 py-0.5">
-                    <span className="text-[16px] font-bold tabular-nums leading-none tracking-[-0.02em] text-slate-950 dark:text-white">
+                    <span
+                      className={`text-[16px] font-semibold tabular-nums leading-none tracking-[-0.02em] ${
+                        isDarkMode ? 'text-[#F8FAFC]' : 'text-[#0F172A]'
+                      }`}
+                    >
                       {total}
                     </span>
-                    <span className="text-[12px] font-semibold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                    <span
+                      className={`text-[12px] font-semibold whitespace-nowrap ${
+                        isDarkMode ? 'text-[#F8FAFC]' : 'text-[#0F172A]'
+                      }`}
+                    >
                       {title}
                     </span>
                     {subtitle && (
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                      <span
+                        className={`text-[11px] font-medium tabular-nums whitespace-nowrap ${
+                          isDarkMode ? 'text-[#94A3B8]' : 'text-[#475569]'
+                        }`}
+                      >
                         · {subtitle}
                       </span>
                     )}
@@ -227,13 +335,9 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
                           type="button"
                           onClick={act.onClick}
                           aria-pressed={act.isActive}
-                          className={`h-6 px-2 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 tabular-nums whitespace-nowrap transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/50 ${
-                            act.isActive
-                              ? 'bg-teal-600 text-white'
-                              : act.tone === 'amber'
-                              ? 'bg-amber-500/14 text-amber-900 dark:text-amber-200 hover:bg-amber-500/22'
-                              : 'bg-teal-600/12 text-teal-800 dark:text-teal-200 hover:bg-teal-600/20'
-                          }`}
+                          className={`h-6 px-2 rounded-[7px] text-[11px] font-semibold inline-flex items-center gap-1 tabular-nums whitespace-nowrap transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 ${
+                            act.isActive ? chipActiveCls : chipIdleCls
+                          } ${isDarkMode ? 'focus-visible:ring-white/40' : 'focus-visible:ring-slate-900/25'}`}
                         >
                           <span>{act.label}</span>
                           {typeof act.count === 'number' && (
@@ -248,14 +352,15 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
 
               {/* Row 2: Proportional Clickable Segmented Bar */}
               <div
-                className="flex h-[5px] w-full rounded-full overflow-hidden bg-slate-200/85 dark:bg-white/[0.08] gap-[1.5px]"
+                className="flex h-[5px] w-full rounded-[4px] overflow-hidden gap-[2px]"
+                style={{ backgroundColor: trackColor }}
                 role="group"
                 aria-label={`${title} breakdown bar`}
               >
                 {safeTotal === 0 ? (
-                  <div className="h-full w-full bg-slate-200/60 dark:bg-white/[0.06]" />
+                  <div className="h-full w-full" style={{ backgroundColor: trackColor }} />
                 ) : (
-                  segments.map((seg) => {
+                  segments.map((seg, idx) => {
                     if (seg.count <= 0) return null;
                     const widthPct = Math.max(3, Math.min(100, (seg.count / safeTotal) * 100));
                     const labelPct = clampPct(seg.count, safeTotal);
@@ -268,10 +373,13 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
                         aria-pressed={Boolean(seg.isActive)}
                         title={`${seg.label}: ${seg.count} (${labelPct}%)`}
                         data-tahoe-tooltip={`${seg.label}: ${seg.count} (${labelPct}%)`}
-                        style={{ width: `${widthPct}%` }}
-                        className={`h-full transition-[opacity,filter] duration-200 ease-out motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/50 dark:focus-visible:ring-white/60 hover:brightness-110 ${
-                          WEDDING_KPI_TONE_FILL[seg.tone]
-                        } ${seg.isActive ? 'opacity-100' : 'opacity-85 hover:opacity-100'}`}
+                        style={{
+                          width: `${widthPct}%`,
+                          backgroundColor: paletteSwatches[idx % paletteSwatches.length],
+                        }}
+                        className={`h-full transition-[opacity,filter] duration-200 ease-out motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/40 dark:focus-visible:ring-white/60 hover:brightness-105 ${
+                          seg.isActive ? 'opacity-100' : 'opacity-90 hover:opacity-100'
+                        }`}
                       />
                     );
                   })
@@ -280,8 +388,9 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
 
               {/* Row 3: Full-Word Clickable Filter Pills */}
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                {segments.map((seg) => {
+                {segments.map((seg, idx) => {
                   const pct = clampPct(seg.count, safeTotal);
+                  const dotHex = paletteSwatches[idx % paletteSwatches.length];
                   return (
                     <button
                       key={`${seg.id}-pill`}
@@ -290,18 +399,35 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
                       aria-label={`Filter by ${seg.label}: ${seg.count}`}
                       aria-pressed={Boolean(seg.isActive)}
                       title={`${seg.label}: ${seg.count} (${pct}%)`}
-                      className={`tahoe-touch-target min-h-[26px] sm:min-h-[22px] px-2 rounded-lg inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/50 ${
-                        seg.isActive
-                          ? WEDDING_KPI_TONE_ACTIVE_CHIP[seg.tone]
-                          : 'text-slate-700 dark:text-zinc-300 bg-slate-900/[0.035] dark:bg-white/[0.045] hover:bg-slate-900/[0.075] dark:hover:bg-white/[0.09]'
-                      }`}
+                      className={`tahoe-touch-target min-h-[26px] sm:min-h-[22px] px-2 rounded-[7px] inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 ${
+                        seg.isActive ? chipActiveCls : chipIdleCls
+                      } ${isDarkMode ? 'focus-visible:ring-white/40' : 'focus-visible:ring-slate-900/25'}`}
                     >
                       <span
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${WEDDING_KPI_TONE_DOT[seg.tone]}`}
+                        className="w-1.5 h-1.5 rounded-[2px] shrink-0"
+                        style={{
+                          backgroundColor: seg.isActive
+                            ? isDarkMode
+                              ? '#0F172A'
+                              : '#FFFFFF'
+                            : dotHex,
+                        }}
                         aria-hidden="true"
                       />
                       <span>{seg.label}</span>
-                      <span className="font-bold text-slate-950 dark:text-white">{seg.count}</span>
+                      <span
+                        className={`font-bold ${
+                          seg.isActive
+                            ? isDarkMode
+                              ? 'text-[#0F172A]'
+                              : 'text-white'
+                            : isDarkMode
+                              ? 'text-[#F8FAFC]'
+                              : 'text-[#0F172A]'
+                        }`}
+                      >
+                        {seg.count}
+                      </span>
                     </button>
                   );
                 })}
@@ -318,9 +444,16 @@ export const WeddingHeaderSummaryWidget: React.FC<WeddingHeaderSummaryWidgetProp
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => setVisibility(true)}
             data-testid={`header-widget-show-btn-${sectionKey}`}
-            className="tahoe-touch-target h-8 px-3 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#1f2026] text-[12px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+            style={{
+              backgroundColor: isDarkMode ? '#14151A' : '#FFFFFF',
+              backgroundImage: isDarkMode ? spec.darkBg : spec.lightBg,
+              border: isDarkMode ? '1px solid rgba(255, 255, 255, 0.08)' : spec.lightBorder,
+            }}
+            className={`tahoe-touch-target h-8 px-3 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 ${
+              isDarkMode ? 'text-[#F8FAFC] focus-visible:ring-white/40' : 'text-[#0F172A] focus-visible:ring-slate-900/25'
+            }`}
           >
-            <Eye className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+            <Eye className="w-3.5 h-3.5 shrink-0" />
             <span>Show Widget</span>
           </motion.button>
         )}

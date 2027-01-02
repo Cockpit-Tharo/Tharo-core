@@ -1942,7 +1942,7 @@ export function WeddingCeremoniesView({
     catererMenuAnchorEl && catererChevronRef.current && catererMenuAnchorEl === catererChevronRef.current
   );
 
-  const catererStatusBadgeClass = `inline-flex items-center justify-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold border whitespace-nowrap shrink-0 leading-tight ${
+  const catererStatusBadgeClass = `inline-flex items-center justify-center rounded-[7px] px-2 py-0.5 text-[10.5px] font-semibold border whitespace-nowrap shrink-0 leading-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] ${
     WEDDING_STATUS_TONE_CLASSES[fullCatererUrl ? 'emerald' : 'neutral']
   }`;
 
@@ -2149,19 +2149,6 @@ export function WeddingCeremoniesView({
                 compact={ceremoniesToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[320px]"
               />
-              {privacyFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold shrink-0 max-w-[140px]">
-                  <span className="truncate">{privacyFilter === 'public' ? 'All Guests' : 'Selected Families'}</span>
-                  <button
-                    type="button"
-                    onClick={() => setPrivacyFilter('all')}
-                    aria-label="Clear privacy filter"
-                    className="tahoe-touch-target relative w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              )}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonListPagination

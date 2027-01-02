@@ -706,5 +706,7 @@
   "label_hospitality_desk_widget": "Hospitality Desk",
   "sub_hospitality_desk_portal": "Live check-in & hospitality portal",
   "cta_open_desk": "Open Desk",
-  "cta_enable_desk_link": "Enable Desk Link"
+  "cta_enable_desk_link": "Enable Desk Link",
+  "cta_arrivals_switch": "Arrivals — switch direction",
+  "cta_departures_switch": "Departures — switch direction"
 }

@@ -706,5 +706,7 @@
   "label_hospitality_desk_widget": "हॉस्पिटैलिटी डेस्क",
   "sub_hospitality_desk_portal": "लाइव चेक-इन व हॉस्पिटैलिटी पोर्टल",
   "cta_open_desk": "डेस्क खोलें",
-  "cta_enable_desk_link": "डेस्क लिंक चालू करें"
+  "cta_enable_desk_link": "डेस्क लिंक चालू करें",
+  "cta_arrivals_switch": "आगमन — दिशा बदलें",
+  "cta_departures_switch": "प्रस्थान — दिशा बदलें"
 }

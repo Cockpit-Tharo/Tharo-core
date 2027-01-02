@@ -2339,7 +2339,7 @@ export async function streamHotelReadyIdZip(input: {
     const anyKey = hhRooms.some((r) => Boolean(r.keyHandedOver));
 
     const accFlags: string[] = [];
-    if (hhRooms.some((r) => r.elderFriendly) || hh?.seniorAssisted) accFlags.push('Elder-Friendly');
+    if (hhRooms.some((r) => r.elderFriendly) || hh?.elderlyFlag || hh?.seniorAssisted) accFlags.push('Elder-Friendly');
     if (hhRooms.some((r) => r.isAccessible)) accFlags.push('Accessible');
 
     const rowCells: string[] = [];

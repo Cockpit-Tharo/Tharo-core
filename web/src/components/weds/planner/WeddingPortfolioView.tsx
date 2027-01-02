@@ -59,10 +59,6 @@ import {
   useSalonScrollSelectedIntoView,
 } from '@/components/salon/shared/SalonSemanticAtlas';
 import {
-  SALON_BENTO_STATUS_SURFACES,
-  SALON_STATUS_BADGE_BASE,
-} from '@/components/salon/shared/SalonStatusTheme';
-import {
   SalonDrawerActionsMenu,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
@@ -401,12 +397,6 @@ export function WeddingPortfolioView({
       filtered.map((w, index) => {
         const bucket = resolvePortfolioStageBucket(w);
         const stageMeta = WEDDING_PORTFOLIO_STAGE_META[bucket];
-        const statusSurface =
-          bucket === 'live'
-            ? SALON_BENTO_STATUS_SURFACES.teal
-            : bucket === 'upcoming'
-            ? SALON_BENTO_STATUS_SURFACES.cerulean
-            : SALON_BENTO_STATUS_SURFACES.sage;
         const hashLabel = w.hashtag ? `${w.hashtag} · ` : '';
         return {
           id: String(w._id),
@@ -416,7 +406,7 @@ export function WeddingPortfolioView({
           subtitle: `${hashLabel}${w.venueCity || 'Destination'} · /${w.subdomainSlug}`,
           metric: formatWeddingDateSpan(w.startDate, w.endDate),
           statusLabel: stageMeta.label,
-          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          statusBadgeClass: stageMeta.badgeClass,
           secondaryBadge: w.myAccess === 'view' ? 'View Only' : 'Full Edit',
           domainGroup: stageMeta.label,
           dateValue: w.startDate,
@@ -2200,9 +2190,7 @@ export function WeddingPortfolioView({
 
                               <td className="py-2.5 px-3 align-middle text-center">
                                 <div className="flex flex-col items-center gap-0.5">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${stageMeta.badgeClass}`}
-                                  >
+                                  <span className={stageMeta.badgeClass}>
                                     {stageMeta.label}
                                   </span>
                                   <span className="text-[10.5px] font-medium text-slate-600 dark:text-zinc-300">
@@ -2314,9 +2302,7 @@ export function WeddingPortfolioView({
                               {w.venueCity}
                             </p>
                           </div>
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${stageMeta.badgeClass}`}
-                          >
+                          <span className={`${stageMeta.badgeClass} shrink-0`}>
                             {stageMeta.label}
                           </span>
                         </div>

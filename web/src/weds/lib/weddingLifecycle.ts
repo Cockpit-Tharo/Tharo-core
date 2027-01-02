@@ -70,37 +70,38 @@ export function matchesPortfolioLifecycleFilter(
   return resolvePortfolioStageBucket(wedding, nowMs) === filter;
 }
 
+import { getWeddingStatusClass } from '@/components/weds/planner/WeddingStatusTheme';
+
 export const WEDDING_LIFECYCLE_META: Record<WeddingLifecycleStage, WeddingLifecycleMeta> = {
   live: {
     stage: 'live',
     label: 'Live',
     description: 'Event days active right now',
-    badgeClass:
-      'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30',
+    badgeClass: getWeddingStatusClass('emerald'),
   },
   active: {
     stage: 'active',
     label: 'Upcoming',
     description: 'Pre-event preparation',
-    badgeClass: 'bg-teal-500/12 text-teal-800 dark:text-teal-200 border border-teal-500/25',
+    badgeClass: getWeddingStatusClass('teal'),
   },
   upcoming: {
     stage: 'upcoming',
     label: 'Upcoming',
     description: 'Scheduled ahead',
-    badgeClass: 'bg-teal-500/12 text-teal-800 dark:text-teal-200 border border-teal-500/25',
+    badgeClass: getWeddingStatusClass('teal'),
   },
   draft: {
     stage: 'draft',
     label: 'Upcoming',
     description: 'Setup in progress',
-    badgeClass: 'bg-teal-500/12 text-teal-800 dark:text-teal-200 border border-teal-500/25',
+    badgeClass: getWeddingStatusClass('teal'),
   },
   completed: {
     stage: 'completed',
     label: 'Completed',
     description: 'Post-wedding archive & retention',
-    badgeClass: 'bg-slate-100 text-slate-700 dark:bg-[#1f2128] dark:text-zinc-200 border border-slate-200/90 dark:border-white/12',
+    badgeClass: getWeddingStatusClass('neutral'),
   },
 };
 

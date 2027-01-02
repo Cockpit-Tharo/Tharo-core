@@ -64,10 +64,7 @@ import {
   useSalonGridZoomGesture,
   useSalonScrollSelectedIntoView,
 } from '@/components/salon/shared/SalonSemanticAtlas';
-import {
-  SALON_BENTO_STATUS_SURFACES,
-  SALON_STATUS_BADGE_BASE,
-} from '@/components/salon/shared/SalonStatusTheme';
+import { getWeddingStatusClass, type WeddingStatusTone } from './WeddingStatusTheme';
 import {
   SalonDrawerActionsMenu,
   SalonInspectorKvRow,
@@ -433,24 +430,28 @@ export function WeddingBroadcastView({
     inspectorOpen && pipelineLayout !== 'atlas'
   );
 
+  const getBroadcastStatusTone = (kind: string, status: string): WeddingStatusTone => {
+    const s = String(status || '').toLowerCase();
+    if (s.includes('fail') || s.includes('cancel') || s.includes('error')) return 'rose';
+    if (s.includes('demo') || s.includes('partial') || s.includes('queue') || s.includes('pending')) return 'amber';
+    if (kind === 'sent') return 'emerald';
+    return 'teal';
+  };
+
   const atlasBroadcastItems = useMemo(
     () =>
-      pipelineRows.map((row, index) => {
-        const statusSurface =
-          row.kind === 'sent' ? SALON_BENTO_STATUS_SURFACES.teal : SALON_BENTO_STATUS_SURFACES.cerulean;
-        return {
-          id: row.id,
-          index,
-          title: row.title,
-          subtitle: row.audienceLabel,
-          metric: `${row.count} ${pluralize(row.count, 'recipient')}`,
-          statusLabel: row.status,
-          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
-          domainGroup: row.kind === 'sent' ? 'Dispatched Campaigns' : 'Saved Segments',
-          dateValue: row.createdAt,
-          isSelected: selectedPipelineItem?.id === row.id,
-        };
-      }),
+      pipelineRows.map((row, index) => ({
+        id: row.id,
+        index,
+        title: row.title,
+        subtitle: row.audienceLabel,
+        metric: `${row.count} ${pluralize(row.count, 'recipient')}`,
+        statusLabel: row.status,
+        statusBadgeClass: getWeddingStatusClass(getBroadcastStatusTone(row.kind, row.status)),
+        domainGroup: row.kind === 'sent' ? 'Dispatched Campaigns' : 'Saved Segments',
+        dateValue: row.createdAt,
+        isSelected: selectedPipelineItem?.id === row.id,
+      })),
     [pipelineRows, selectedPipelineItem]
   );
 
@@ -1099,7 +1100,7 @@ export function WeddingBroadcastView({
                                       {row.count}
                                     </td>
                                     <td className="py-2.5 px-3 align-middle text-center">
-                                      <span className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                                      <span className={getWeddingStatusClass(getBroadcastStatusTone(row.kind, row.status))}>
                                         {row.status}
                                       </span>
                                     </td>
@@ -1147,7 +1148,7 @@ export function WeddingBroadcastView({
                                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                                     {row.title}
                                   </h3>
-                                  <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 shrink-0">
+                                  <span className={`${getWeddingStatusClass(getBroadcastStatusTone(row.kind, row.status))} shrink-0`}>
                                     {row.status}
                                   </span>
                                 </div>
@@ -1335,11 +1336,13 @@ export function WeddingBroadcastView({
                                   </p>
                                 </div>
                                 <span
-                                  className={`text-[10px] font-semibold uppercase shrink-0 ${
+                                  className={`${getWeddingStatusClass(
                                     job.status === 'failed' || job.status === 'cancelled'
-                                      ? 'text-amber-700 dark:text-amber-300'
-                                      : 'text-teal-700 dark:text-teal-300'
-                                  }`}
+                                      ? 'rose'
+                                      : job.status === 'queued' || job.status === 'pending'
+                                      ? 'amber'
+                                      : 'emerald'
+                                  )} !text-[10px] uppercase shrink-0`}
                                 >
                                   {job.deliveryStatus || job.status}
                                 </span>

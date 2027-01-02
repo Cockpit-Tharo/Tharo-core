@@ -13,6 +13,8 @@ import {
   ArrowUp,
   ArrowDown,
   LayoutGrid,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import type { UserWidgetConfig, WidgetDefinition, WidgetSize } from '@/components/widgets/WidgetRegistry';
 import {
@@ -89,10 +91,10 @@ const CARD_SPRING = {
 };
 
 const NATIVE_PREVIEW_DIMS: Record<WidgetSize, { width: number; height: number }> = {
-  sm: { width: 220, height: 186 },
-  md: { width: 440, height: 186 },
-  lg: { width: 440, height: 386 },
-  xl: { width: 680, height: 386 },
+  sm: { width: 380, height: 268 },
+  md: { width: 760, height: 268 },
+  lg: { width: 1080, height: 268 },
+  xl: { width: 1080, height: 268 },
 };
 
 const ScaledWeddingWidgetPreviewStage: React.FC<{
@@ -148,7 +150,7 @@ const ScaledWeddingWidgetPreviewStage: React.FC<{
             transformOrigin: 'top left',
             containerType: 'inline-size',
           }}
-          className={`rounded-[20px] p-3.5 ${surfaceClass} overflow-hidden`}
+          className={`rounded-[24px] p-4 ${surfaceClass} overflow-hidden`}
         >
           <WeddingBentoCardContent
             definition={definition}
@@ -196,6 +198,7 @@ export const WeddingEditWidgetsModal: React.FC<WeddingEditWidgetsModalProps> = (
   const [previewSizeOverride, setPreviewSizeOverride] = useState<{ id: string; size: WidgetSize } | null>(null);
   const [stackTargetPickerFor, setStackTargetPickerFor] = useState<string | null>(null);
   const [isConfirmingReset, setIsConfirmingReset] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isPhoneViewport, setIsPhoneViewport] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
 
@@ -369,7 +372,7 @@ export const WeddingEditWidgetsModal: React.FC<WeddingEditWidgetsModalProps> = (
               onDragEnd={(_, info) => {
                 if (isMobileViewport && (info.offset.y > 90 || info.velocity.y > 500)) onClose();
               }}
-              className={`pointer-events-auto w-full sm:max-w-[640px] sm:mx-auto h-[min(75dvh,calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-5.5rem))] sm:h-[min(78dvh,640px)] max-h-full min-h-0 rounded-t-[24px] rounded-b-none sm:rounded-[24px] pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] sm:pb-0 lg:fixed lg:inset-auto lg:top-[56px] lg:left-[64px] lg:w-[min(640px,calc(100vw-80px))] lg:h-[min(548px,calc(100dvh-72px))] lg:max-h-none lg:rounded-[24px] lg:pb-0 flex flex-col lg:flex-row overflow-hidden text-slate-900 dark:text-zinc-100 ${sheetClass}`}
+              className={`pointer-events-auto w-full sm:max-w-[780px] sm:mx-auto h-[min(78dvh,calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-5.5rem))] sm:h-[min(82dvh,660px)] max-h-full min-h-0 rounded-t-[24px] rounded-b-none sm:rounded-[24px] pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] sm:pb-0 lg:fixed lg:inset-auto lg:top-[56px] lg:left-[64px] lg:w-[min(780px,calc(100vw-80px))] lg:h-[min(600px,calc(100dvh-72px))] lg:max-h-none lg:rounded-[24px] lg:pb-0 flex flex-col lg:flex-row overflow-hidden text-slate-900 dark:text-zinc-100 ${sheetClass}`}
             >
               <div
                 onPointerDown={(e) => dragControls.start(e)}
@@ -380,7 +383,8 @@ export const WeddingEditWidgetsModal: React.FC<WeddingEditWidgetsModalProps> = (
               </div>
 
               <div className="flex flex-1 min-h-0 overflow-hidden">
-                <aside className={`hidden md:flex flex-col w-[176px] shrink-0 p-2.5 ${sidebarClass}`}>
+                {!isSidebarCollapsed && (
+                  <aside className={`hidden md:flex flex-col w-[176px] shrink-0 p-2.5 ${sidebarClass}`}>
                   <div className="salon-tahoe-search-well relative mb-2.5 flex items-center rounded-xl px-2.5 h-8">
                     <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
                     <input
@@ -445,14 +449,29 @@ export const WeddingEditWidgetsModal: React.FC<WeddingEditWidgetsModalProps> = (
                     </div>
                   </div>
                 </aside>
+                )}
 
                 <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
                   <div className="hidden md:flex items-center justify-between gap-2 px-4 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/8 shrink-0">
-                    <div
-                      className={`inline-flex items-center p-0.5 rounded-full ${
-                        isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight
-                      }`}
-                    >
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsSidebarCollapsed((prev) => !prev)}
+                        aria-label={isSidebarCollapsed ? 'Expand widget categories' : 'Collapse widget categories'}
+                        title={isSidebarCollapsed ? 'Expand widget categories' : 'Collapse widget categories'}
+                        className="tahoe-touch-target relative w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                      >
+                        {isSidebarCollapsed ? (
+                          <PanelLeftOpen className="w-4 h-4" />
+                        ) : (
+                          <PanelLeftClose className="w-4 h-4" />
+                        )}
+                      </button>
+                      <div
+                        className={`inline-flex items-center p-0.5 rounded-full ${
+                          isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight
+                        }`}
+                      >
                       <button
                         type="button"
                         onClick={() => setModalTab('gallery')}
@@ -477,6 +496,7 @@ export const WeddingEditWidgetsModal: React.FC<WeddingEditWidgetsModalProps> = (
                         <Layers className="w-3.5 h-3.5" />
                         <span>Active &amp; Stacks ({activeWidgets.length})</span>
                       </button>
+                    </div>
                     </div>
 
                     <button
@@ -942,7 +962,8 @@ export const WeddingEditWidgetsModal: React.FC<WeddingEditWidgetsModalProps> = (
                                       telemetry[inspectedWidget.id],
                                       isDarkMode
                                     )}
-                                    stageHeightPx={spotlightStageSize === 'xl' || spotlightStageSize === 'lg' ? 268 : 184}
+                                    stageHeightPx={268}
+                                    tightHeight
                                     isDarkMode={isDarkMode}
                                   />
 
@@ -1056,7 +1077,7 @@ export const WeddingEditWidgetsModal: React.FC<WeddingEditWidgetsModalProps> = (
                                             telemetry[def.id],
                                             isDarkMode
                                           )}
-                                          stageHeightPx={160}
+                                          stageHeightPx={210}
                                           tightHeight
                                           isDarkMode={isDarkMode}
                                         />

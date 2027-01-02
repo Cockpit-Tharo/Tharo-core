@@ -1703,7 +1703,7 @@ export function WeddingRoomsView({
   const isDeskPopoverOpen = Boolean(
     deskMenuAnchorEl && deskChevronRef.current && deskMenuAnchorEl === deskChevronRef.current
   );
-  const deskStatusBadgeClass = `inline-flex items-center justify-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold border whitespace-nowrap shrink-0 leading-tight ${
+  const deskStatusBadgeClass = `inline-flex items-center justify-center rounded-[7px] px-2 py-0.5 text-[10.5px] font-semibold border whitespace-nowrap shrink-0 leading-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] ${
     WEDDING_STATUS_TONE_CLASSES[activeDeskUrl ? 'emerald' : 'neutral']
   }`;
   const deskWhatsAppHref = activeDeskUrl
@@ -2242,23 +2242,6 @@ export function WeddingRoomsView({
                 compact={roomsToolbar.isCompact}
                 className="flex-1 min-w-0 max-w-[300px]"
               />
-              {statusFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize shrink-0">
-                  <span className={roomsToolbar.isCompact ? 'hidden sm:inline max-w-[96px] truncate' : ''}>
-                    {statusFilter === 'allocated'
-                      ? CANONICAL_ROOM_VISIBILITY_LABELS.published
-                      : statusFilter.replace(/_/g, ' ')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setStatusFilter('all')}
-                    aria-label="Clear status filter"
-                    className="w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
@@ -3620,12 +3603,12 @@ export function WeddingRoomsView({
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-slate-900 dark:text-white">{hh.householdName}</span>
                             {hh.earlyArrivalRequested && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
+                              <span className={`${getWeddingStatusClass('amber')} !px-1.5 !text-[10px]`}>
                                 Early Check-In
                               </span>
                             )}
                             {needsCare && (
-                              <span className="px-1.5 py-0.5 rounded bg-teal-500/12 text-teal-800 dark:text-teal-300 text-[10px] font-semibold">
+                              <span className={`${getWeddingStatusClass('teal')} !px-1.5 !text-[10px]`}>
                                 Elder / Care
                               </span>
                             )}

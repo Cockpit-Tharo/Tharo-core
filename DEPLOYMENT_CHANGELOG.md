@@ -15,6 +15,38 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.34-dev (02 January 2027)
+
+### Optimize GitHub Actions Triggers for Direct-Push Workflow (`ci.yml` + `zone-guard.yml`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 January 2027
+* **Feature / Modification (`ci.yml` + `zone-guard.yml`)**:
+  - Updated `.github/workflows/ci.yml` to run on `push` to `main` only (plus `pull_request` on `develop`/`main` and manual `workflow_dispatch`), eliminating redundant CI runs on every `develop` push.
+  - Updated `.github/workflows/zone-guard.yml` to run on `pull_request` (`develop`/`main`) and manual `workflow_dispatch` only, removing false CI failures on authorized direct pushes to `shared_platform` while local `.githooks` continue enforcing `verify:zone` on every commit and push.
+  - Left `.github/workflows/nightly-backup.yml` (daily 03:00 AM IST encrypted MongoDB backup to R2 WORM) untouched.
+* **Verification**:
+  - **Zone Guard (`UNLOCK_ZONES=frozen_rules,shared_platform ACTIVE_OS=wedding npm run verify:zone`)**: PASS.
+* **Why Added / Business Necessity**: Saves GitHub Actions minutes and removes false red X notifications for a 3-founder team pushing directly to `develop` after local verification.
+* **Decision Rationale & Architecture**: Local git hooks enforce zone isolation immediately at commit/push time, while PR and `main` checks remain active for future PR-based scaling.
+
+---
+
+## Release: v3.14.33-dev (02 January 2027)
+
+### Terms Consent Checkbox on App Onboarding & Server-Side Audit Fields (`kernel-os` + `web`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 02 January 2027
+* **Feature / Modification (`kernel-os` + `web`)**:
+  - **Checkout Consent Audit Fields (`kernel-os/src/core/billing/SaasCheckoutOrder.ts`, `saasCheckoutRouter.ts`):** Added optional `termsAcceptedAt` and `termsVersion` fields on `SaasCheckoutOrder`. Updated `POST /api/saas/checkout` to accept optional `termsAccepted` and `termsVersion`, reject explicit `termsAccepted === false` with `400 TERMS_NOT_ACCEPTED`, and stamp `termsAcceptedAt` + `termsVersion` on both Cashfree and `coupon_comp` orders when accepted.
+  - **App Onboarding Consent Checkbox (`web/src/app/onboarding/page.tsx`):** Added an unchecked-by-default Terms of Service, Privacy Policy, and Refunds & Cancellation Policy consent checkbox above the checkout button (linking to `https://tharo.tech/terms`, `/privacy`, and `/refunds`), disabling submit until checked and sending `termsAccepted: true` with `termsVersion: '2027-01-02'`.
+* **Verification**:
+  - **Type-Checks (`kernel-os` `npm run type-check`, `web` `npx tsc --noEmit`)**: PASS (`0` errors).
+  - **Zone Guard (`UNLOCK_ZONES=shared_platform ACTIVE_OS=wedding npm run verify:zone`)**: PASS (`49` files checked, `activeOs=wedding`).
+* **Why Added / Business Necessity**: Captures timestamped client consent before payment for Cashfree chargeback/dispute defense and compliance across both `tharo.tech/onboarding` and the fallback `salon.tharo.tech/onboarding` checkout path.
+* **Decision Rationale & Architecture**: Kept `termsAccepted` optional at the API schema layer for backwards compatibility with existing automated billing scripts while strictly enforcing the unchecked checkbox in both checkout UIs and rejecting explicit `false`.
+
+---
+
 ## Release: v3.14.32-dev (31 December 2026)
 
 ### HQ-Managed SaaS Promo Coupons, Plan Upgrade Discounts & Meta Embedded Signup v5 Pre-Flight Modal (`kernel-os` + `web`)
