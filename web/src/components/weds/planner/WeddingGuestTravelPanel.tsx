@@ -41,6 +41,13 @@ import {
   getWeddingStatusClass,
   type WeddingStatusTone,
 } from './WeddingStatusTheme';
+import {
+  useWeddingRowExpandState,
+  WeddingExpandableCell,
+  WeddingFoldedColumnBlock,
+  WeddingMetaPipeRow,
+  WeddingRowExpandButton,
+} from './WeddingCompactListRow';
 
 export type GuestTravelBucket = 'confirmed' | 'pending' | 'declined';
 export type GuestTravelBucketFilter = 'all' | GuestTravelBucket;
@@ -353,6 +360,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
   const dirLabel = direction === 'departure' ? 'Departure' : 'Arrival';
   const assignableVehicles = getActiveAssignableVehicles(availableVehicles);
   const pageKeys = pagedRows.map((r) => r.rowKey);
+  const rowExpand = useWeddingRowExpandState();
   const allPageSelected =
     pageKeys.length > 0 && pageKeys.every((k) => selectedRowKeys.includes(k));
 
@@ -413,12 +421,12 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
   return (
     <>
       {viewMode === 'table' && (
-        <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-          <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-            <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
-              <thead className="sticky top-0 z-10">
+        <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
+          <div className="overflow-x-hidden flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <table data-tahoe-grid-table="true" className="w-full table-fixed border-collapse text-xs">
+              <thead className="sticky top-0 z-20">
                 <tr>
-                  <th className="w-10 py-2.5 px-2 text-center">
+                  <th className="w-11 py-2.5 px-2 text-center">
                     {!isReadOnly && (
                       <button
                         type="button"
@@ -438,7 +446,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                       </button>
                     )}
                   </th>
-                  <th className="py-2.5 px-3 text-center text-[11px] font-semibold">
+                  <th className="py-2.5 px-3 text-left text-[11px] font-semibold">
                     <SalonSortableHeader
                       label="Guest Family"
                       active={sortBy === 'name_asc'}
@@ -446,7 +454,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                       onClick={() => onSortBy('name_asc')}
                     />
                   </th>
-                  <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center text-[11px] font-semibold">
+                  <th className="hidden @[620px]:table-cell w-[18%] py-2.5 px-2 text-center text-[11px] font-semibold">
                     <SalonSortableHeader
                       label="Travel & RSVP"
                       active={sortBy === 'status'}
@@ -454,7 +462,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                       onClick={() => onSortBy('status')}
                     />
                   </th>
-                  <th className="hidden @[780px]:table-cell py-2.5 px-3 text-center text-[11px] font-semibold">
+                  <th className="hidden @[780px]:table-cell w-[17%] py-2.5 px-2 text-center text-[11px] font-semibold">
                     <SalonSortableHeader
                       label={`${dirLabel} Time`}
                       active={sortBy === 'time_asc' || sortBy === 'time_desc'}
@@ -462,10 +470,10 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                       onClick={() => onSortBy(sortBy === 'time_asc' ? 'time_desc' : 'time_asc')}
                     />
                   </th>
-                  <th className="hidden @[900px]:table-cell py-2.5 px-3 text-center text-[11px] font-semibold">
+                  <th className="hidden @[900px]:table-cell w-[21%] py-2.5 px-2 text-center text-[11px] font-semibold">
                     Assigned Vehicle
                   </th>
-                  <th className="py-2.5 px-3 text-center text-[11px] font-semibold">Actions</th>
+                  <th className="w-[122px] py-2.5 px-2 text-center text-[11px] font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -473,7 +481,75 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                   const readiness = getPickupReadinessMeta(row);
                   const isChecked = selectedRowKeys.includes(row.rowKey);
                   const isSelected = selectedInspectKey === row.rowKey && isInspectorOpen;
+                  const isExpanded = rowExpand.isRowExpanded(row.rowKey);
+                  const canExpand = rowExpand.canRowExpand(row.rowKey);
+                  const tdAlign = isExpanded ? 'align-top' : 'align-middle';
                   const canRemind = !isReadOnly && row.rsvpStatus !== 'declined' && !row.whatsappOptOut;
+                  const renderVehicleControl = (compactInline = false) => {
+                    if (row.assignedBatchId) {
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onViewVehicle(String(row.assignedBatchId));
+                          }}
+                          className={`inline-flex ${
+                            compactInline ? 'flex-row gap-1.5 py-1 px-2' : 'flex-col gap-0.5 px-2.5 py-1'
+                          } items-center rounded-xl bg-teal-50/90 dark:bg-teal-950/35 border border-teal-500/20 hover:border-teal-500/45 transition cursor-pointer max-w-full`}
+                        >
+                          <span className="text-[11px] font-semibold text-teal-800 dark:text-teal-200 whitespace-normal break-words leading-tight">
+                            {row.assignedVehicleLabel || 'Assigned Vehicle'}
+                          </span>
+                          {row.assignedDriverName && (
+                            <span className="text-[10px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-tight">
+                              {compactInline ? `| ${row.assignedDriverName}` : row.assignedDriverName}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    }
+                    if (!isReadOnly && row.pickupBucket !== 'declined' && assignableVehicles.length > 0) {
+                      return (
+                        <div className={compactInline ? 'w-full max-w-[200px]' : 'w-full max-w-[164px] mx-auto'}>
+                          <SalonSelect
+                            aria-label={`Assign vehicle for ${row.householdName}`}
+                            disabled={busy}
+                            value=""
+                            onChange={(e) => {
+                              if (!e.target.value) return;
+                              onQuickAssignVehicle(row.householdId, e.target.value, row.memberId);
+                            }}
+                            className={`w-full ${
+                              compactInline ? 'h-7' : 'h-8'
+                            } rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs`}
+                          >
+                            <option value="">Assign vehicle...</option>
+                            {assignableVehicles.map((v: any) => (
+                              <option key={String(v._id)} value={String(v._id)}>
+                                {formatVehicleOptionLabel(v, hhMemberCountById)}
+                              </option>
+                            ))}
+                          </SalonSelect>
+                        </div>
+                      );
+                    }
+                    return (
+                      <span className="text-[11px] text-slate-400 dark:text-zinc-500">
+                        {compactInline ? 'No vehicle assigned' : '—'}
+                      </span>
+                    );
+                  };
+                  const timingDetailSegments = [
+                    row.carrierCode || (row.mode ? row.mode.toUpperCase() : 'Travel'),
+                    row.terminalOrStation
+                      ? row.terminalOrStation
+                      : row.originCity
+                      ? `From ${row.originCity}`
+                      : row.destinationCity
+                      ? `To ${row.destinationCity}`
+                      : null,
+                  ];
 
                   return (
                     <tr
@@ -483,7 +559,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                       className={`cursor-pointer ${isSelected ? 'salon-row-selected' : ''}`}
                     >
                       <td
-                        className="py-2.5 px-2 align-middle text-center"
+                        className={`py-2.5 px-2 ${tdAlign} text-center`}
                         onClick={(e) => e.stopPropagation()}
                       >
                         {!isReadOnly && (
@@ -506,42 +582,93 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                         )}
                       </td>
 
-                      <td className="py-2.5 px-3 align-middle text-left">
-                        <p className="font-semibold text-slate-900 dark:text-white leading-snug">
-                          {row.salutation ? `${row.salutation} ` : ''}
-                          {row.householdName}
-                        </p>
-                        {row.isSplitMemberLeg && row.memberName && (
-                          <p className="text-[11px] font-medium text-teal-700 dark:text-teal-300">
-                            Traveller: {row.memberName}
+                      <td className={`py-2.5 px-3 ${tdAlign} text-left min-w-0`}>
+                        <WeddingExpandableCell
+                          rowKey={row.rowKey}
+                          expanded={isExpanded}
+                          onCanExpandChange={rowExpand.reportCanExpand}
+                        >
+                          <p className="font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
+                            {row.salutation ? `${row.salutation} ` : ''}
+                            {row.householdName}
                           </p>
-                        )}
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          {formatGuestSide(row.side)} · {row.partyCount} {pluralize(row.partyCount, 'guest')}
-                          {row.guestOrigin ? ` · ${formatGuestTravelOriginLabel(row.guestOrigin)}` : ''}
-                        </p>
+                          {row.isSplitMemberLeg && row.memberName && (
+                            <p className="text-[11px] font-medium text-teal-700 dark:text-teal-300 whitespace-normal break-words">
+                              Traveller: {row.memberName}
+                            </p>
+                          )}
+                          <WeddingMetaPipeRow
+                            as="p"
+                            className="text-[11px] text-slate-500 dark:text-zinc-400"
+                            segments={[
+                              formatGuestSide(row.side),
+                              `${row.partyCount} ${pluralize(row.partyCount, 'guest')}`,
+                              row.guestOrigin ? formatGuestTravelOriginLabel(row.guestOrigin) : null,
+                            ]}
+                          />
+                          <WeddingFoldedColumnBlock
+                            className="mt-1"
+                            entries={[
+                              {
+                                columnLabel: 'Travel & RSVP',
+                                visibleWhenClass: '@[620px]:hidden',
+                                content: (
+                                  <WeddingMetaPipeRow
+                                    as="span"
+                                    segments={[
+                                      readiness.label,
+                                      readiness.subLabel,
+                                      row.ticketAttachmentsCount > 0
+                                        ? `${row.ticketAttachmentsCount} ${pluralize(row.ticketAttachmentsCount, 'ticket')}`
+                                        : row.ocrPendingCount > 0
+                                        ? 'OCR pending'
+                                        : null,
+                                    ]}
+                                  />
+                                ),
+                              },
+                              {
+                                columnLabel: `${dirLabel} Time`,
+                                visibleWhenClass: '@[780px]:hidden',
+                                className: 'tabular-nums text-slate-500 dark:text-zinc-400',
+                                content: row.hasTravelTiming ? (
+                                  <WeddingMetaPipeRow
+                                    as="span"
+                                    segments={[
+                                      formatTravelDateTime(row.scheduledTime, venueTimezone),
+                                      ...timingDetailSegments,
+                                    ]}
+                                  />
+                                ) : (
+                                  <span>
+                                    Not shared yet
+                                    {row.oppositeDirectionSummary?.hasTiming
+                                      ? ` | ${direction === 'arrival' ? 'Departure' : 'Arrival'}: ${
+                                          row.oppositeDirectionSummary.carrierCode || 'Shared'
+                                        }`
+                                      : ''}
+                                  </span>
+                                ),
+                              },
+                            ]}
+                          />
+                        </WeddingExpandableCell>
 
-                        {/* @container zero-data-loss compact lines */}
-                        <p className="@[620px]:hidden text-[11px] text-slate-600 dark:text-zinc-300 mt-0.5">
-                          Status: {readiness.label} · {readiness.subLabel}
-                        </p>
-                        <p className="@[780px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                          {dirLabel}:{' '}
-                          {row.hasTravelTiming
-                            ? `${formatTravelDateTime(row.scheduledTime, venueTimezone)} (${row.carrierCode || row.mode || 'Confirmed'})`
-                            : 'Timing not shared yet'}
-                        </p>
-                        <p className="@[900px]:hidden text-[11px] text-slate-500 dark:text-zinc-400">
-                          Vehicle: {row.assignedVehicleLabel || 'Not assigned'}
-                        </p>
+                        {/* Interactive Assigned Vehicle control stays outside line-clamp so select box never clips */}
+                        <div className="@[900px]:hidden mt-1.5 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-200 shrink-0">
+                            Assigned Vehicle:
+                          </span>
+                          {renderVehicleControl(true)}
+                        </div>
                       </td>
 
-                      <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center">
-                        <div className="inline-flex flex-col items-center gap-0.5">
+                      <td className={`hidden @[620px]:table-cell py-2.5 px-2 ${tdAlign} text-center`}>
+                        <div className="inline-flex flex-col items-center gap-0.5 max-w-full">
                           <span className={getWeddingStatusClass(readiness.tone)}>
                             {readiness.label}
                           </span>
-                          <span className={`text-[10.5px] font-medium whitespace-nowrap ${readiness.subToneClass}`}>
+                          <span className={`text-[10.5px] font-medium whitespace-normal break-words leading-tight ${readiness.subToneClass}`}>
                             {readiness.subLabel}
                           </span>
                           {(row.ticketAttachmentsCount > 0 || row.ocrPendingCount > 0) && (
@@ -557,28 +684,19 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                         </div>
                       </td>
 
-                      <td className="hidden @[780px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                      <td className={`hidden @[780px]:table-cell py-2.5 px-2 ${tdAlign} text-center tabular-nums`}>
                         {row.hasTravelTiming ? (
                           <div className="space-y-0.5">
-                            <p className="font-semibold text-slate-800 dark:text-zinc-100">
+                            <p className="font-semibold text-slate-800 dark:text-zinc-100 whitespace-normal break-words leading-snug">
                               {formatTravelDateTime(row.scheduledTime, venueTimezone)}
                             </p>
-                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 inline-flex items-center justify-center gap-1">
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 inline-flex flex-wrap items-center justify-center gap-1 whitespace-normal break-words leading-snug">
                               {row.mode === 'train' ? (
                                 <Train className="w-3 h-3 shrink-0" />
                               ) : (
                                 <Plane className="w-3 h-3 shrink-0" />
                               )}
-                              <span>
-                                {row.carrierCode || (row.mode ? row.mode.toUpperCase() : 'Travel')}
-                                {row.terminalOrStation
-                                  ? ` · ${row.terminalOrStation}`
-                                  : row.originCity
-                                  ? ` · From ${row.originCity}`
-                                  : row.destinationCity
-                                  ? ` · To ${row.destinationCity}`
-                                  : ''}
-                              </span>
+                              <WeddingMetaPipeRow as="span" segments={timingDetailSegments} />
                             </p>
                           </div>
                         ) : (
@@ -587,7 +705,7 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                               Not shared yet
                             </span>
                             {row.oppositeDirectionSummary?.hasTiming && (
-                              <p className="text-[10px] text-slate-400 dark:text-zinc-500">
+                              <p className="text-[10px] text-slate-400 dark:text-zinc-500 whitespace-normal break-words">
                                 {direction === 'arrival' ? 'Departure' : 'Arrival'}:{' '}
                                 {row.oppositeDirectionSummary.carrierCode || 'Shared'}
                               </p>
@@ -597,56 +715,17 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                       </td>
 
                       <td
-                        className="hidden @[900px]:table-cell py-2.5 px-3 align-middle text-center"
+                        className={`hidden @[900px]:table-cell py-2.5 px-2 ${tdAlign} text-center`}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {row.assignedBatchId ? (
-                          <button
-                            type="button"
-                            onClick={() => onViewVehicle(String(row.assignedBatchId))}
-                            className="inline-flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl bg-teal-50/90 dark:bg-teal-950/35 border border-teal-500/20 hover:border-teal-500/45 transition cursor-pointer"
-                          >
-                            <span className="text-[11px] font-semibold text-teal-800 dark:text-teal-200 whitespace-nowrap">
-                              {row.assignedVehicleLabel || 'Assigned Vehicle'}
-                            </span>
-                            {row.assignedDriverName && (
-                              <span className="text-[10px] text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                                {row.assignedDriverName}
-                              </span>
-                            )}
-                          </button>
-                        ) : !isReadOnly &&
-                          row.pickupBucket !== 'declined' &&
-                          assignableVehicles.length > 0 ? (
-                          <div className="w-[164px] mx-auto">
-                            <SalonSelect
-                              aria-label={`Assign vehicle for ${row.householdName}`}
-                              disabled={busy}
-                              value=""
-                              onChange={(e) => {
-                                if (!e.target.value) return;
-                                onQuickAssignVehicle(row.householdId, e.target.value, row.memberId);
-                              }}
-                              className="w-full h-8 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-                            >
-                              <option value="">Assign vehicle...</option>
-                              {assignableVehicles.map((v: any) => (
-                                <option key={String(v._id)} value={String(v._id)}>
-                                  {formatVehicleOptionLabel(v, hhMemberCountById)}
-                                </option>
-                              ))}
-                            </SalonSelect>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 dark:text-zinc-500">—</span>
-                        )}
+                        {renderVehicleControl(false)}
                       </td>
 
                       <td
-                        className="py-2.5 px-3 align-middle text-center"
+                        className={`py-2.5 px-2 ${tdAlign} text-center`}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                        <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
                           {canRemind && (
                             <button
                               type="button"
@@ -658,6 +737,12 @@ export const WeddingGuestTravelPanel: React.FC<WeddingGuestTravelPanelProps> = (
                               <MessageCircle className="w-3.5 h-3.5" />
                             </button>
                           )}
+                          <WeddingRowExpandButton
+                            expanded={isExpanded}
+                            canExpand={canExpand}
+                            onToggle={() => rowExpand.toggleRowExpand(row.rowKey)}
+                            rowLabel={row.householdName}
+                          />
                           <SalonViewActionButton
                             onClick={(e) => {
                               e.stopPropagation();

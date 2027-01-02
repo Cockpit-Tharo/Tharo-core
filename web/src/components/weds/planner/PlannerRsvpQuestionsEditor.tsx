@@ -674,7 +674,7 @@ export function PlannerRsvpQuestionsEditor({
                 className={`py-2 space-y-2 rounded-lg transition-all motion-reduce:transition-none ${
                   isDragging ? 'opacity-50' : ''
                 } ${
-                  isDragTarget ? 'ring-2 ring-teal-500/45 bg-teal-50/40 dark:bg-teal-500/10 px-1.5' : ''
+                  isDragTarget ? 'ring-1 ring-zinc-950/30 dark:ring-white/30 bg-slate-100/70 dark:bg-[#202227] px-1.5 rounded-lg' : ''
                 }`}
               >
                 <div className="flex flex-wrap @[320px]/qcard:flex-nowrap items-start gap-2 min-w-0">

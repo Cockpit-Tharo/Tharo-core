@@ -16,6 +16,7 @@ import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedC
 import styles from './WeddingAutomateCanvas.module.css';
 import type { WeddingWorkflowRunRecord } from './weddingWorkflowTypes';
 import { getWeddingStatusClass } from './WeddingStatusTheme';
+import { WeddingMetaPipeRow } from './WeddingCompactListRow';
 
 interface WeddingWorkflowEventsDrawerProps {
   weddingId: string;
@@ -189,10 +190,14 @@ export const WeddingWorkflowEventsDrawer: React.FC<WeddingWorkflowEventsDrawerPr
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                      {new Date(run.startedAt).toLocaleString('en-IN')} · {run.sentCount} sent ·{' '}
-                      {run.skippedCount} skipped
-                    </div>
+                    <WeddingMetaPipeRow
+                      className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums"
+                      segments={[
+                        new Date(run.startedAt).toLocaleString('en-IN'),
+                        `${run.sentCount} sent`,
+                        `${run.skippedCount} skipped`,
+                      ]}
+                    />
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span

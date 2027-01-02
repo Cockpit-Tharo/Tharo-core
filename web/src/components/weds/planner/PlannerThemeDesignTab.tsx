@@ -999,7 +999,7 @@ export function PlannerThemeDesignTab({
 
   const highlightSection = (sectionId: string) =>
     activeEditorSection === sectionId || jumpedSectionId === sectionId
-      ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-[#172322]'
+      ? '!border-zinc-950/55 dark:!border-white/56 bg-white dark:bg-[#202227] shadow-[inset_0_0_0_0.25px_rgba(9,9,11,0.2),0_8px_20px_-10px_rgba(9,9,11,0.16)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22),0_10px_24px_-12px_rgba(0,0,0,0.65)]'
       : '';
 
   const handlePublish = async (overridePayload?: {
@@ -1334,7 +1334,7 @@ export function PlannerThemeDesignTab({
       },
       style: { overflowAnchor: 'none' },
       className: `${isDragging ? 'opacity-50' : ''} ${
-        isDragTarget ? 'ring-2 ring-teal-500/55 border-teal-500/60' : ''
+        isDragTarget ? 'border-zinc-950/55 dark:border-white/56 ring-1 ring-zinc-950/20 dark:ring-white/25' : ''
       }`.trim(),
     };
   };
@@ -1714,21 +1714,21 @@ export function PlannerThemeDesignTab({
                       type="button"
                       onClick={() => setInviteHeroMode(opt.key)}
                       className={`tahoe-touch-target relative text-left rounded-2xl p-3 border transition cursor-pointer flex flex-col gap-1.5 ${active
-                        ? 'border-teal-600 dark:border-teal-400 bg-teal-50/60 dark:bg-[#132220] ring-1 ring-teal-500/25'
+                        ? 'bg-white dark:bg-[#202227] border-zinc-950/55 dark:border-white/56 shadow-[inset_0_0_0_0.25px_rgba(9,9,11,0.2),0_8px_20px_-10px_rgba(9,9,11,0.16)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22),0_10px_24px_-12px_rgba(0,0,0,0.65)]'
                         : 'border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] hover:border-slate-300 dark:hover:border-white/20'
                         }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span
                           className={`w-8 h-8 rounded-xl flex items-center justify-center ${active
-                            ? 'bg-teal-700 text-white'
+                            ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950'
                             : 'bg-slate-100 dark:bg-[#23252c] text-slate-600 dark:text-zinc-300'
                             }`}
                         >
                           <Icon className="w-4 h-4" />
                         </span>
                         {active && (
-                          <span className="w-5 h-5 rounded-full bg-teal-700 text-white flex items-center justify-center">
+                          <span className="w-5 h-5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center">
                             <Check className="w-3 h-3" />
                           </span>
                         )}
@@ -1886,7 +1886,7 @@ export function PlannerThemeDesignTab({
                         if (!sacredCrest.trim()) setSacredCrest(item.defaultSacredCrest);
                       }}
                       className={`text-left rounded-xl p-3 border transition cursor-pointer flex flex-col justify-between gap-2 ${selected
-                        ? 'border-teal-600 dark:border-teal-400 ring-1 ring-teal-500/25 bg-teal-50/40 dark:bg-[#132220]'
+                        ? 'bg-white dark:bg-[#202227] border-zinc-950/55 dark:border-white/56 shadow-[inset_0_0_0_0.25px_rgba(9,9,11,0.2),0_8px_20px_-10px_rgba(9,9,11,0.16)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22),0_10px_24px_-12px_rgba(0,0,0,0.65)]'
                         : 'border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] hover:border-slate-300 dark:hover:border-white/20'
                         }`}
                     >
@@ -1907,7 +1907,7 @@ export function PlannerThemeDesignTab({
                             />
                           </div>
                           {selected && (
-                            <span className="w-5 h-5 rounded-full bg-teal-700 text-white flex items-center justify-center">
+                            <span className="w-5 h-5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center">
                               <Check className="w-3 h-3" />
                             </span>
                           )}
@@ -1937,7 +1937,7 @@ export function PlannerThemeDesignTab({
                         if (item.defaultCrest) setSacredCrest(item.defaultCrest);
                       }}
                       className={`text-left rounded-xl p-3 border transition cursor-pointer flex flex-col justify-between gap-2 ${selected
-                        ? 'border-teal-600 dark:border-teal-400 ring-1 ring-teal-500/25 bg-teal-50/40 dark:bg-[#132220]'
+                        ? 'bg-white dark:bg-[#202227] border-zinc-950/55 dark:border-white/56 shadow-[inset_0_0_0_0.25px_rgba(9,9,11,0.2),0_8px_20px_-10px_rgba(9,9,11,0.16)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22),0_10px_24px_-12px_rgba(0,0,0,0.65)]'
                         : 'border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] hover:border-slate-300 dark:hover:border-white/20'
                         }`}
                     >
@@ -1949,7 +1949,7 @@ export function PlannerThemeDesignTab({
                             <span className="w-4 h-4 rounded-full border border-black/15" style={{ backgroundColor: skin.accent || '#b45309' }} />
                           </div>
                           {selected && (
-                            <span className="w-5 h-5 rounded-full bg-teal-700 text-white flex items-center justify-center">
+                            <span className="w-5 h-5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center">
                               <Check className="w-3 h-3" />
                             </span>
                           )}
@@ -2570,7 +2570,7 @@ export function PlannerThemeDesignTab({
                             setFeedback(`Applied "${scheme.label}" color scheme — click Publish Theme Live to push to guests`);
                           }}
                           className={`text-left rounded-xl p-2.5 border transition cursor-pointer space-y-1.5 ${isActiveScheme
-                            ? 'border-teal-600 dark:border-teal-400 ring-1 ring-teal-500/25 bg-teal-50/50 dark:bg-teal-500/10'
+                            ? 'bg-white dark:bg-[#202227] border-zinc-950/55 dark:border-white/56 shadow-[inset_0_0_0_0.25px_rgba(9,9,11,0.2),0_8px_20px_-10px_rgba(9,9,11,0.16)] dark:shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.22),0_10px_24px_-12px_rgba(0,0,0,0.65)]'
                             : 'border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-[#17181b] hover:border-slate-300 dark:hover:border-white/20'
                             }`}
                         >
@@ -2870,7 +2870,7 @@ export function PlannerThemeDesignTab({
                             emitManualPreviewScroll('rh-editor-ceremonies', cer._id);
                           }}
                           className={`tahoe-touch-target relative px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${active
-                            ? 'bg-teal-700 text-white'
+                            ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950'
                             : 'bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-300'
                             }`}
                         >

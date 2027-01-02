@@ -21,6 +21,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 import { getWeddingStatusClass } from './WeddingStatusTheme';
+import { WeddingMetaPipeRow } from './WeddingCompactListRow';
 
 type PerWeddingRole =
   | 'lead_planner'
@@ -433,13 +434,20 @@ export function WeddingTeamAccessSettingsSection() {
                 className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-[#17181b] p-3 flex flex-wrap items-center justify-between gap-3"
               >
                 <div className="min-w-0 space-y-0.5">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                    {req.requesterName} · <span className="text-teal-700 dark:text-teal-400">{req.weddingTitle}</span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    {req.requesterContact}
-                    {req.note ? ` · "${req.note}"` : ''}
-                  </div>
+                  <WeddingMetaPipeRow
+                    className="text-xs font-semibold text-slate-900 dark:text-white"
+                    segments={[
+                      req.requesterName,
+                      <span key="wt" className="text-teal-700 dark:text-teal-400">{req.weddingTitle}</span>,
+                    ]}
+                  />
+                  <WeddingMetaPipeRow
+                    className="text-[11px] text-slate-500 dark:text-zinc-400"
+                    segments={[
+                      req.requesterContact,
+                      req.note ? `"${req.note}"` : null,
+                    ]}
+                  />
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
@@ -775,18 +783,22 @@ export function WeddingTeamAccessSettingsSection() {
                   Assigned to {(admin.weddingPermissions || []).length}{' '}
                   {(admin.weddingPermissions || []).length === 1 ? 'wedding' : 'weddings'}
                 </span>
-                <span className="text-slate-500 dark:text-zinc-400">
-                  {(admin.weddingPermissions || [])
-                    .map((p) => {
-                      const w = weddings.find((wd) => String(wd._id) === String(p.weddingId));
-                      const roleLabel =
-                        ROLE_OPTIONS.find((r) => r.value === p.weddingRole)?.label ||
-                        (p.access === 'edit' ? 'Edit' : 'View');
-                      return w ? `${w.title} (${roleLabel})` : null;
-                    })
-                    .filter(Boolean)
-                    .join(' · ') || 'No weddings assigned yet'}
-                </span>
+                <WeddingMetaPipeRow
+                  as="span"
+                  className="text-slate-500 dark:text-zinc-400"
+                  segments={(() => {
+                    const assigned = (admin.weddingPermissions || [])
+                      .map((p) => {
+                        const w = weddings.find((wd) => String(wd._id) === String(p.weddingId));
+                        const roleLabel =
+                          ROLE_OPTIONS.find((r) => r.value === p.weddingRole)?.label ||
+                          (p.access === 'edit' ? 'Edit' : 'View');
+                        return w ? `${w.title} (${roleLabel})` : null;
+                      })
+                      .filter(Boolean);
+                    return assigned.length > 0 ? assigned : ['No weddings assigned yet'];
+                  })()}
+                />
               </div>
 
               {isSuperAdmin && editingUserId === admin.userId && (
