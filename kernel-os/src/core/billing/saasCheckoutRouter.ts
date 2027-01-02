@@ -682,6 +682,8 @@ const CheckoutSchema = z.object({
     .enum(['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise'])
     .default('pro'),
   couponCode: z.string().trim().max(40).optional(),
+  termsAccepted: z.boolean().optional(),
+  termsVersion: z.string().trim().max(32).optional(),
   returnUrl: z.string().trim().max(500).optional(),
 });
 
@@ -697,6 +699,17 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
   }
 
   try {
+    if (parse.data.termsAccepted === false) {
+      return res.status(400).json({
+        error: 'Please accept the Terms of Service, Privacy Policy, and Refunds Policy to continue.',
+        code: 'TERMS_NOT_ACCEPTED',
+      });
+    }
+    const termsAudit =
+      parse.data.termsAccepted === true
+        ? { termsAcceptedAt: new Date(), termsVersion: parse.data.termsVersion || '2027-01-02' }
+        : {};
+
     const user = await User.findById(req.user!.userId).select('name email primaryMobile isActive').lean();
     if (!user || user.isActive === false) {
       return res.status(401).json({ error: 'User account not active.' });
@@ -767,6 +780,7 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
             couponId: new mongoose.Types.ObjectId(appliedCoupon!.couponId),
             couponCode: appliedCoupon!.code,
             couponCountedAt: new Date(),
+            ...termsAudit,
             currency: 'INR',
             provider: 'coupon_comp',
             status: 'pending',
@@ -843,6 +857,7 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
             couponCode: appliedCoupon.code,
           }
         : {}),
+      ...termsAudit,
       currency: 'INR',
       provider: 'cashfree',
       status: 'pending',

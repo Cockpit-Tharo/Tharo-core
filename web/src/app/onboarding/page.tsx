@@ -156,6 +156,7 @@ function OnboardingContent() {
   } | null>(null);
   const [couponValidating, setCouponValidating] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const [catalogs, setCatalogs] = useState<VerticalCatalog[]>([DEFAULT_SALON_CATALOG]);
   const [cashfreeConfigured, setCashfreeConfigured] = useState<boolean>(true);
@@ -388,6 +389,11 @@ function OnboardingContent() {
       return;
     }
 
+    if (!isSalesOnly && !acceptedTerms) {
+      setErrorMsg('Please accept the Terms of Service, Privacy Policy, and Refunds Policy to continue.');
+      return;
+    }
+
     setErrorMsg(null);
     setIsSubmitting(true);
     try {
@@ -407,6 +413,8 @@ function OnboardingContent() {
           vertical,
           planTier,
           ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
+          termsAccepted: true,
+          termsVersion: '2027-01-02',
           returnUrl:
             typeof window !== 'undefined' ? `${window.location.origin}/onboarding` : undefined,
         }),
@@ -842,10 +850,51 @@ function OnboardingContent() {
                 </ul>
               )}
 
+              {!isSalesOnly && (
+                <label className="flex items-start gap-2 text-[11.5px] leading-snug text-[#5a5a58] dark:text-[#9ca3af] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    onChange={(e) => setAcceptedTerms(e.target.checked)}
+                    className="mt-0.5 accent-[#0d3b2e] dark:accent-emerald-400 shrink-0 cursor-pointer"
+                  />
+                  <span>
+                    I agree to the{' '}
+                    <a
+                      href="https://tharo.tech/terms"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[#0d3b2e] dark:text-emerald-400 underline underline-offset-2"
+                    >
+                      Terms of Service
+                    </a>
+                    ,{' '}
+                    <a
+                      href="https://tharo.tech/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[#0d3b2e] dark:text-emerald-400 underline underline-offset-2"
+                    >
+                      Privacy Policy
+                    </a>
+                    , and{' '}
+                    <a
+                      href="https://tharo.tech/refunds"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[#0d3b2e] dark:text-emerald-400 underline underline-offset-2"
+                    >
+                      Refunds &amp; Cancellation Policy
+                    </a>
+                    .
+                  </span>
+                </label>
+              )}
+
               {!isSalesOnly && !cashfreeConfigured ? (
                 <button
                   type="button"
-                  disabled={isSubmitting || workspaceName.trim().length < 2}
+                  disabled={isSubmitting || workspaceName.trim().length < 2 || !acceptedTerms}
                   onClick={() => void handleRequestSalesOrFallback('billing_fallback')}
                   className="w-full h-11 rounded-xl bg-[#0d3b2e] hover:bg-[#082920] dark:bg-white dark:hover:bg-[#e5e7eb] text-[#f7f6ec] dark:text-[#111827] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-45 transition cursor-pointer"
                 >
@@ -860,7 +909,11 @@ function OnboardingContent() {
                 <button
                   type="submit"
                   form="app-onboarding-form"
-                  disabled={isSubmitting || workspaceName.trim().length < 2}
+                  disabled={
+                    isSubmitting ||
+                    workspaceName.trim().length < 2 ||
+                    (!isSalesOnly && !acceptedTerms)
+                  }
                   className="w-full h-11 rounded-xl bg-[#0d3b2e] hover:bg-[#082920] dark:bg-white dark:hover:bg-[#e5e7eb] text-[#f7f6ec] dark:text-[#111827] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-45 transition cursor-pointer"
                 >
                   {isSubmitting ? (
