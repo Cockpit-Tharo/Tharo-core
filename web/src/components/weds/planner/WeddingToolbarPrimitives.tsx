@@ -20,17 +20,17 @@ export const WEDDING_STANDARD_GRID_BREAKPOINTS = [
 
 /**
  * Isolated filter-rail controller for Wedding OS views:
- * - Every filter drawer starts closed (`false`) by default across full-screen desktop,
- *   narrow overlay, and mobile viewports (never auto-opening from stale `localStorage`).
+ * - Docked desktop filter rail starts open (`true`) by default across Wedding OS views,
+ *   while overlay/mobile drawers (`isOverlayOpen`) start closed (`false`) so narrow viewports stay unobstructed.
  * - Syncs with Pipo AI, right split drawers, and workspace width via `useAdaptiveWorkspaceLayout`.
  */
 export function useWeddingFilterController(
   storageKey: string,
-  _defaultOpen: boolean = false,
+  _defaultOpen: boolean = true,
   isRightInspectorOpen: boolean = false,
   workspaceId: WorkspaceId = 'wedding-os-workspace'
 ) {
-  const [isDockedOpen, setIsDockedOpen] = useState<boolean>(false);
+  const [isDockedOpen, setIsDockedOpen] = useState<boolean>(true);
   const [isOverlayOpen, setIsOverlayOpen] = useState<boolean>(false);
 
   useEffect(() => {
