@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Car,
   Check,
+  ChevronDown,
   Clock,
   Download,
   FileSpreadsheet,
@@ -16,6 +18,8 @@ import {
   PanelLeftClose,
   Pencil,
   Phone,
+  PlaneLanding,
+  PlaneTakeoff,
   Plus,
   RefreshCw,
   Send,
@@ -344,9 +348,25 @@ export function WeddingPickupsView({
   const exportMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const pickupsWorkspaceRef = useRef<HTMLDivElement | null>(null);
+  const dirMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dirMenuRef = useRef<HTMLDivElement | null>(null);
+  const [dirMenuOpen, setDirMenuOpen] = useState(false);
+  const [dirMenuPos, setDirMenuPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    openUp: boolean;
+    isDark: boolean;
+  } | null>(null);
+  const [directionTravelCounts, setDirectionTravelCounts] = useState<{
+    arrival: number | null;
+    departure: number | null;
+  }>({ arrival: null, departure: null });
 
   useEffect(() => {
     setExportMenuAnchorEl(null);
+    setDirMenuOpen(false);
     setSelectedBatchId(null);
     setSelectedTravelRowKey(null);
     setSelectedTravelRowKeys([]);
@@ -390,15 +410,32 @@ export function WeddingPickupsView({
   const fetchTravelManifest = useCallback(async () => {
     if (!wedding?._id) return;
     setManifestLoading(true);
+    const otherDirection: 'arrival' | 'departure' =
+      activeDirection === 'arrival' ? 'departure' : 'arrival';
     try {
-      const res = await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/travel-manifest?direction=${activeDirection}`
-      );
-      if (res && Array.isArray(res.rows)) {
-        setManifestRows(res.rows);
-        if (res.counts) {
-          setManifestCounts(res.counts);
+      const [activeRes, otherRes] = await Promise.allSettled([
+        weddingApiFetch(
+          `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/travel-manifest?direction=${activeDirection}`
+        ),
+        weddingApiFetch(
+          `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/travel-manifest?direction=${otherDirection}`
+        ),
+      ]);
+      if (activeRes.status === 'fulfilled' && activeRes.value && Array.isArray(activeRes.value.rows)) {
+        setManifestRows(activeRes.value.rows);
+        if (activeRes.value.counts) {
+          setManifestCounts(activeRes.value.counts);
+          setDirectionTravelCounts((prev) => ({
+            ...prev,
+            [activeDirection]: Number(activeRes.value.counts.total ?? 0),
+          }));
         }
+      }
+      if (otherRes.status === 'fulfilled' && otherRes.value?.counts) {
+        setDirectionTravelCounts((prev) => ({
+          ...prev,
+          [otherDirection]: Number(otherRes.value.counts.total ?? 0),
+        }));
       }
     } catch {
       // Non-fatal; retains prior manifest rows if transient failure
@@ -590,7 +627,104 @@ export function WeddingPickupsView({
     });
   }, [filteredBatches, directionBatches, debouncedSearch, statusFilter, vehicleTypeFilter, driverFilter, sortBy, sortDir]);
 
-  const pickupsToolbar = useWeddingToolbarLayout(filterController, 980);
+  const pickupsToolbar = useWeddingToolbarLayout(filterController, 960);
+  const pickupsContainerWidth = pickupsToolbar.toolbarWidth;
+  const isContainerSemiCompact =
+    pickupsContainerWidth > 0 ? pickupsContainerWidth < 960 : pickupsToolbar.isCompact;
+  const isContainerCompact =
+    pickupsContainerWidth > 0 ? pickupsContainerWidth < 720 : pickupsToolbar.isOverflowCompact;
+
+  useLayoutEffect(() => {
+    if (!dirMenuOpen || typeof window === 'undefined') {
+      setDirMenuPos(null);
+      return;
+    }
+
+    const computePos = () => {
+      const triggerEl = dirMenuBtnRef.current;
+      if (!triggerEl || !triggerEl.isConnected) {
+        setDirMenuOpen(false);
+        return;
+      }
+      const triggerRect = triggerEl.getBoundingClientRect();
+      const wsRect = pickupsWorkspaceRef.current?.getBoundingClientRect();
+      const menuWidth = 180;
+      const estHeight = 96;
+      const wsRight = wsRect ? wsRect.right : window.innerWidth;
+      const wsLeft = wsRect ? wsRect.left : 0;
+
+      let left = triggerRect.left;
+      if (triggerRect.left + menuWidth > wsRight - 12) {
+        left = triggerRect.right - menuWidth;
+      }
+      const minLeft = Math.max(12, wsLeft + 12);
+      const maxLeft = Math.max(minLeft, Math.min(window.innerWidth, wsRight) - menuWidth - 12);
+      left = Math.max(minLeft, Math.min(left, maxLeft));
+
+      const openUp =
+        triggerRect.bottom + 8 + estHeight > window.innerHeight - 12 &&
+        triggerRect.top - 8 - estHeight >= 12;
+      const top = openUp ? triggerRect.top - 8 : triggerRect.bottom + 8;
+
+      const isDark = Boolean(
+        triggerEl.closest('.dark') || document.documentElement.classList.contains('dark')
+      );
+      setDirMenuPos({ top, left, width: menuWidth, openUp, isDark });
+    };
+
+    computePos();
+
+    const wsEl = pickupsWorkspaceRef.current;
+    let initialWsWidth = wsEl ? Math.round(wsEl.getBoundingClientRect().width) : 0;
+    let ro: ResizeObserver | null = null;
+    if (wsEl && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver((entries) => {
+        const nextW = Math.round(entries[0]?.contentRect.width ?? wsEl.getBoundingClientRect().width);
+        if (Math.abs(nextW - initialWsWidth) > 2) {
+          setDirMenuOpen(false);
+        } else {
+          initialWsWidth = nextW;
+        }
+      });
+      ro.observe(wsEl);
+    }
+
+    const handleWindowResize = () => setDirMenuOpen(false);
+    const handleScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && dirMenuRef.current?.contains(target)) return;
+      setDirMenuOpen(false);
+    };
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (dirMenuRef.current?.contains(target) || dirMenuBtnRef.current?.contains(target))
+      ) {
+        return;
+      }
+      setDirMenuOpen(false);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setDirMenuOpen(false);
+        dirMenuBtnRef.current?.focus();
+      }
+    };
+
+    window.addEventListener('resize', handleWindowResize);
+    window.addEventListener('scroll', handleScroll, true);
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', handleWindowResize);
+      window.removeEventListener('scroll', handleScroll, true);
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [dirMenuOpen]);
 
   useSalonGridZoomGesture({
     containerRef: listContainerRef,
@@ -2041,14 +2175,19 @@ export function WeddingPickupsView({
           {filterDrawerContent}
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
+        <div
+          ref={pickupsWorkspaceRef}
+          className="@container/pickups-ws flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3"
+        >
           {(() => {
             const hasNeedsReview = ocrNeedsReviewCount > 0 && inspectorMode !== 'ocr_review';
+            const dirTooltip =
+              activeTab === 'departures' ? t('cta_departures_switch') : t('cta_arrivals_switch');
 
             return (
               <SalonToolbarBar
                 workspaceId="wedding-os-workspace"
-                compact={pickupsToolbar.isCompact}
+                compact={isContainerSemiCompact}
                 nowrap={pickupsToolbar.useSingleRow}
                 onWidthChange={pickupsToolbar.setToolbarWidth}
               >
@@ -2056,7 +2195,7 @@ export function WeddingPickupsView({
                   {!filterController.isInlineDocked && (
                     <SalonFiltersToggleButton
                       activeCount={activeFilterCount}
-                      compact={pickupsToolbar.isCompact}
+                      compact={isContainerSemiCompact}
                       isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
                       onClick={filterController.toggleFilters}
                     />
@@ -2076,49 +2215,62 @@ export function WeddingPickupsView({
                     options={[
                       {
                         value: 'vehicles',
-                        label: pickupsToolbar.isCompact
+                        label: isContainerSemiCompact
                           ? 'Vehicles'
                           : `Vehicles (${directionBatches.length})`,
                       },
                       {
                         value: 'travel',
-                        label: pickupsToolbar.isCompact
+                        label: isContainerSemiCompact
                           ? 'Travel'
                           : `Guest Travel (${manifestCounts.total || households.length})`,
                       },
                     ]}
                   />
-                  <SalonSegmentedControl
-                    layoutId="wedding-pickups-2tabs-v25"
-                    ariaLabel="Arrivals or departures direction"
-                    equalWidth={false}
-                    className="shrink-0 [@media(pointer:coarse)]:!h-[40px]"
-                    buttonClassName="px-2.5 sm:px-3"
-                    value={activeTab}
-                    onChange={(v) => setActiveTab(v as 'arrivals' | 'departures')}
-                    options={[
-                      {
-                        value: 'arrivals',
-                        label: 'Arrivals',
-                        onDoubleClick: () => setActiveTab('departures'),
-                      },
-                      {
-                        value: 'departures',
-                        label: 'Departures',
-                        onDoubleClick: () => setActiveTab('arrivals'),
-                      },
-                    ]}
-                  />
+                  <button
+                    ref={dirMenuBtnRef}
+                    type="button"
+                    data-testid="pickups-direction-pill"
+                    aria-haspopup="menu"
+                    aria-expanded={dirMenuOpen}
+                    aria-controls={dirMenuOpen ? 'pickups-direction-menu' : undefined}
+                    aria-label={dirTooltip}
+                    title={dirTooltip}
+                    data-tahoe-tooltip={dirTooltip}
+                    onClick={() => {
+                      setExportMenuAnchorEl(null);
+                      setDirMenuOpen((prev) => !prev);
+                    }}
+                    className={`tahoe-touch-target relative h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                      dirMenuOpen
+                        ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white salon-tahoe-control-pill'
+                        : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
+                    }`}
+                  >
+                    {activeTab === 'departures' ? (
+                      <PlaneTakeoff className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    ) : (
+                      <PlaneLanding className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    <span className="hidden @[720px]/pickups-ws:inline whitespace-nowrap">
+                      {activeTab === 'departures' ? 'Departures' : 'Arrivals'}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 opacity-70 shrink-0 transition-transform duration-150 ${
+                        dirMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
                   <SalonToolbarSearch
                     value={search}
                     onChange={setSearch}
-                    compact={pickupsToolbar.isCompact}
+                    compact={isContainerCompact}
                     placeholder={
                       studioMode === 'travel'
                         ? 'Search family, flight, train, phone'
                         : 'Search vehicle, plate, driver, family'
                     }
-                    className="flex-1 min-w-0 max-w-[260px]"
+                    className="flex-1 min-w-0 max-w-[148px] @[820px]/pickups-ws:max-w-[192px] @[960px]/pickups-ws:max-w-[260px]"
                   />
                   {studioMode === 'travel' && !isReadOnly && (
                     <>
@@ -2136,7 +2288,7 @@ export function WeddingPickupsView({
                             ? selectedTravelRowKeys.length
                             : pendingTravelRowKeys.length
                         }
-                        compact={pickupsToolbar.isCompact}
+                        compact={isContainerSemiCompact}
                         tone={selectedTravelRowKeys.length > 0 ? 'tealSoft' : 'default'}
                         onClick={() =>
                           setSelectedTravelRowKeys(
@@ -2150,7 +2302,7 @@ export function WeddingPickupsView({
                             icon={<Car className="w-3.5 h-3.5 shrink-0" />}
                             label="Assign Vehicle"
                             badgeCount={selectedTravelHouseholdIds.length}
-                            compact={pickupsToolbar.isCompact}
+                            compact={isContainerSemiCompact}
                             tone="primary"
                             onClick={() => {
                               const firstActive = getActiveAssignableVehicles(directionBatches)[0];
@@ -2162,7 +2314,7 @@ export function WeddingPickupsView({
                             icon={<Send className="w-3.5 h-3.5 shrink-0" />}
                             label="Remind"
                             badgeCount={selectedTravelHouseholdIds.length}
-                            compact={pickupsToolbar.isCompact}
+                            compact={isContainerSemiCompact}
                             tone="tealSoft"
                             onClick={() => openWabaReminder(selectedTravelHouseholdIds)}
                           />
@@ -2175,7 +2327,7 @@ export function WeddingPickupsView({
                       icon={<AlertCircle className="w-3.5 h-3.5 shrink-0" />}
                       label="Needs Review"
                       badgeCount={ocrNeedsReviewCount}
-                      compact={pickupsToolbar.isCompact}
+                      compact={isContainerSemiCompact}
                       tone="amber"
                       onClick={() => setInspectorMode('ocr_review')}
                     />
@@ -2234,11 +2386,12 @@ export function WeddingPickupsView({
                     ariaControls={exportMenuAnchorEl ? 'pickups-export-menu' : undefined}
                     testId="pickups-export-btn"
                     hasDropdown
-                    compact={pickupsToolbar.isCompact}
+                    compact={isContainerSemiCompact}
                     isActive={Boolean(exportMenuAnchorEl)}
                     onClick={() => {
                       const trigger = exportMenuBtnRef.current;
                       if (!trigger) return;
+                      setDirMenuOpen(false);
                       setExportMenuAnchorEl((prev) => (prev === trigger ? null : trigger));
                     }}
                   />
@@ -2261,7 +2414,7 @@ export function WeddingPickupsView({
                     <SalonToolbarPrimaryButton
                       label="Add Vehicle"
                       mobileLabel="Add"
-                      compact={pickupsToolbar.isCompact}
+                      compact={isContainerSemiCompact}
                       icon={<Plus className="w-3.5 h-3.5" />}
                       onClick={() => openCreateVehicle()}
                     />
@@ -2535,7 +2688,7 @@ export function WeddingPickupsView({
                                   </p>
                                 </td>
                                 <td className="py-2.5 px-3 align-middle text-center">
-                                  <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap ${meta.badgeClass}`}>
+                                  <span className={meta.badgeClass}>
                                     {meta.label}
                                   </span>
                                 </td>
@@ -2626,7 +2779,7 @@ export function WeddingPickupsView({
                                   {b.pickupGate || getDefaultGateLabel(b.direction)}
                                 </p>
                               </div>
-                              <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold shrink-0 ${meta.badgeClass}`}>
+                              <span className={`${meta.badgeClass} shrink-0`}>
                                 {meta.label}
                               </span>
                             </div>
@@ -3217,6 +3370,96 @@ export function WeddingPickupsView({
         </WeddingSplitInspector>
       </div>
 
+      {dirMenuOpen &&
+        dirMenuPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={dirMenuRef}
+            id="pickups-direction-menu"
+            role="menu"
+            aria-label="Switch pickup direction"
+            style={{
+              position: 'fixed',
+              top: dirMenuPos.top,
+              left: dirMenuPos.left,
+              width: dirMenuPos.width,
+              transform: dirMenuPos.openUp ? 'translateY(-100%)' : undefined,
+              zIndex: 270,
+            }}
+            className={`rounded-2xl p-1.5 shadow-[0_14px_38px_rgba(15,23,42,0.16),0_2px_8px_rgba(15,23,42,0.06)] border ${
+              dirMenuPos.isDark
+                ? 'dark bg-[#17181b] border-white/[0.12] text-zinc-100'
+                : 'bg-white border-slate-200/90 text-slate-900'
+            }`}
+          >
+            {(
+              [
+                {
+                  key: 'arrivals' as const,
+                  label: 'Arrivals',
+                  count:
+                    studioMode === 'travel'
+                      ? activeDirection === 'arrival'
+                        ? manifestCounts.total || directionTravelCounts.arrival || 0
+                        : directionTravelCounts.arrival ?? 0
+                      : arrivalBatches.length,
+                  Icon: PlaneLanding,
+                  iconClass: 'text-emerald-600 dark:text-emerald-400',
+                },
+                {
+                  key: 'departures' as const,
+                  label: 'Departures',
+                  count:
+                    studioMode === 'travel'
+                      ? activeDirection === 'departure'
+                        ? manifestCounts.total || directionTravelCounts.departure || 0
+                        : directionTravelCounts.departure ?? 0
+                      : departureBatches.length,
+                  Icon: PlaneTakeoff,
+                  iconClass: 'text-amber-600 dark:text-amber-400',
+                },
+              ] as const
+            ).map((opt) => {
+              const isSelected = activeTab === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isSelected}
+                  data-testid={`pickups-dir-option-${opt.key}`}
+                  onClick={() => {
+                    setActiveTab(opt.key);
+                    setCurrentPage(1);
+                    setDirMenuOpen(false);
+                  }}
+                  className={`tahoe-touch-target relative w-full min-h-[44px] md:min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold cursor-pointer transition-colors ${
+                    isSelected
+                      ? 'bg-slate-900/[0.06] dark:bg-white/[0.10] text-slate-950 dark:text-white'
+                      : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <opt.Icon className={`w-3.5 h-3.5 shrink-0 ${opt.iconClass}`} />
+                    <span className="truncate">{opt.label}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 shrink-0 tabular-nums">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                      {opt.count}
+                    </span>
+                    {isSelected ? (
+                      <Check className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
+                    ) : (
+                      <span className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
       <WeddingAnchoredPopover
         open={Boolean(exportMenuAnchorEl)}
         anchorEl={exportMenuAnchorEl}
