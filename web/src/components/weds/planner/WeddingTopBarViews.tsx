@@ -187,7 +187,7 @@ export function WeddingTemplatesView({
   const [highlightedTplId, triggerTplPulse] = useSalonAtlasReturnPulse();
 
   const [catOpen, setCatOpen] = useState(true);
-  const [langOpen, setLangOpen] = useState(true);
+  const [langOpen, setLangOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(true);
   const [sortOpen, setSortOpen] = useState(true);
 
@@ -336,8 +336,7 @@ export function WeddingTemplatesView({
   const activeFiltersCount =
     (category !== 'ALL' ? 1 : 0) +
     (statusFilter !== 'ALL' ? 1 : 0) +
-    (langFilter !== 'ALL' ? 1 : 0) +
-    (sortBy !== 'featured' ? 1 : 0);
+    (langFilter !== 'ALL' ? 1 : 0);
 
   const openEditTemplate = (tpl: WeddingTemplateItem) => {
     setSelectedTemplate(null);
@@ -583,7 +582,7 @@ export function WeddingTemplatesView({
                 onToggle={() => setCatOpen((v) => !v)}
                 summary={
                   category === 'ALL'
-                    ? 'All Categories'
+                    ? 'All'
                     : category === 'UTILITY'
                     ? 'Utility'
                     : category === 'MARKETING'
@@ -632,7 +631,7 @@ export function WeddingTemplatesView({
                 title="Language"
                 isOpen={langOpen}
                 onToggle={() => setLangOpen((v) => !v)}
-                summary={langFilter === 'ALL' ? 'All Languages' : langFilter.toUpperCase()}
+                summary={langFilter === 'ALL' ? 'All' : langFilter.toUpperCase()}
               >
                 <SalonSelect
                   value={langFilter}

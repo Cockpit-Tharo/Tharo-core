@@ -179,9 +179,9 @@ export function WeddingBroadcastView({
   const templates = bundle.templates || [];
   const senderCfg = bundle.wabaConfig;
 
-  // Filter Drawer disclosure
+  // Filter Drawer disclosure (Pipeline Scope & Sort By start OPEN; Audience Granularity starts COLLAPSED)
   const [typeSectionOpen, setTypeSectionOpen] = useState(true);
-  const [audienceSectionOpen, setAudienceSectionOpen] = useState(true);
+  const [audienceSectionOpen, setAudienceSectionOpen] = useState(false);
   const [sortSectionOpen, setSortSectionOpen] = useState(true);
 
   // Studio Composer State
@@ -456,7 +456,7 @@ export function WeddingBroadcastView({
   );
 
   const activeBroadcastFilterCount =
-    (pipelineTab !== 'all' ? 1 : 0) + (audienceFilter !== 'all' ? 1 : 0) + (sortBy !== 'recent' ? 1 : 0);
+    (pipelineTab !== 'all' ? 1 : 0) + (audienceFilter !== 'all' ? 1 : 0);
 
   const resetAllBroadcastFilters = () => {
     setPipelineTab('all');
@@ -828,7 +828,7 @@ export function WeddingBroadcastView({
                     title="Pipeline Scope"
                     isOpen={typeSectionOpen}
                     onToggle={() => setTypeSectionOpen((v) => !v)}
-                    summary={pipelineTab === 'all' ? 'All Items' : pipelineTab === 'groups' ? 'Groups' : 'Dispatched'}
+                    summary={pipelineTab === 'all' ? 'All' : pipelineTab === 'groups' ? 'Groups' : 'Dispatched'}
                   >
                     {[
                       { value: 'all', label: 'All Broadcasts & Groups' },

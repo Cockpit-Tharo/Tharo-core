@@ -108,12 +108,12 @@ export function WeddingContactsView({
   const [tagFilter, setTagFilter] = useState('all');
   const [subTagFilter, setSubTagFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'az' | 'newest'>('az');
-  const [statusOpen, setStatusOpen] = useState(true);
+  const [statusOpen, setStatusOpen] = useState(false);
   const [sideOpen, setSideOpen] = useState(true);
   const [originOpen, setOriginOpen] = useState(true);
-  const [sourceOpen, setSourceOpen] = useState(true);
-  const [tagOpen, setTagOpen] = useState(true);
-  const [subTagOpen, setSubTagOpen] = useState(true);
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [tagOpen, setTagOpen] = useState(false);
+  const [subTagOpen, setSubTagOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
   const [highlightedContactId, triggerContactPulse] = useSalonAtlasReturnPulse();
 
@@ -1035,8 +1035,7 @@ export function WeddingContactsView({
     (originFilter !== 'all' ? 1 : 0) +
     (sourceFilter !== 'all' ? 1 : 0) +
     (tagFilter !== 'all' ? 1 : 0) +
-    (subTagFilter !== 'all' ? 1 : 0) +
-    (sortBy !== 'az' ? 1 : 0);
+    (subTagFilter !== 'all' ? 1 : 0);
 
   const pageReadyIds = pagedItems.filter((c) => !isAlreadyInActiveWedding(c)).map((c) => String(c._id));
   const allPageReadySelected =
@@ -1239,6 +1238,7 @@ export function WeddingContactsView({
                 title="Source File"
                 isOpen={sourceOpen}
                 onToggle={() => setSourceOpen((v) => !v)}
+                summary={sourceFilter === 'all' ? 'All' : sourceFilter}
               >
                 <SalonSelect
                   aria-label="Filter by Source File"
@@ -1259,6 +1259,7 @@ export function WeddingContactsView({
                 title="Family Tag"
                 isOpen={tagOpen}
                 onToggle={() => setTagOpen((v) => !v)}
+                summary={tagFilter === 'all' ? 'All' : tagFilter}
               >
                 <SalonSelect
                   aria-label="Filter by Family Tag"
@@ -1280,6 +1281,7 @@ export function WeddingContactsView({
                   title="Sub-Tags"
                   isOpen={subTagOpen}
                   onToggle={() => setSubTagOpen((v) => !v)}
+                  summary={subTagFilter === 'all' ? 'All' : subTagFilter}
                 >
                   <SalonSelect
                     aria-label="Filter by Sub-Tag"
@@ -1298,9 +1300,10 @@ export function WeddingContactsView({
               )}
 
               <SalonFilterDisclosureSection
-                title="Sort"
+                title="Sort By"
                 isOpen={sortOpen}
                 onToggle={() => setSortOpen((v) => !v)}
+                summary={sortBy === 'az' ? 'Name A–Z' : 'Recently Imported'}
               >
                 <SalonSelect
                   aria-label="Sort contacts"
