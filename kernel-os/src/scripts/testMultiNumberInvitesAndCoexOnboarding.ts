@@ -138,6 +138,12 @@ async function run() {
       displayPhone: '+91 98200 30002',
       isCoex: true,
     },
+    code_dryrun_move: {
+      wabaId: 'waba_dryrun_shared',
+      phoneNumberId: 'pid_dryrun_shared',
+      displayPhone: '+91 98200 40001',
+      isCoex: false,
+    },
   };
 
   const tokenToCode = new Map<string, string>();
@@ -725,7 +731,161 @@ async function run() {
     assert.equal(resolvedWaba.phoneNumberId, 'pid_wed_host');
     assert.equal(resolvedWaba.coExEnabled, true);
 
-    console.log('✅ All Multi-Number Invites, Self-Serve CoEx & Wedding v5 Onboarding tests passed!');
+    // ── Scenario E: Single-Channel Disconnect -> Job Cleanup -> Re-bind Without 409 ──
+    const dryRunTenant = await Tenant.create({
+      name: 'Dry Run Salon',
+      slug: 'dry-run-salon-test',
+      vertical: 'salon',
+      planTier: 'pro',
+      billingStatus: 'active',
+      subscriptionStatus: 'active',
+      active: true,
+      entitlements: {
+        maxWhatsAppNumbers: 2,
+        maxAgentSeats: 5,
+        maxBranches: 1,
+        hasMultiBranchRouting: false,
+        hasCustomDomainAdapter: true,
+        hasVoiceTranscription: true,
+      },
+      settings: { multiNumberEnabled: true },
+      channels: [],
+    });
+    const reviewerTenant = await Tenant.create({
+      name: 'Reviewer Main Salon',
+      slug: 'reviewer-main-salon-test',
+      vertical: 'salon',
+      planTier: 'pro',
+      billingStatus: 'active',
+      subscriptionStatus: 'active',
+      active: true,
+      entitlements: {
+        maxWhatsAppNumbers: 2,
+        maxAgentSeats: 5,
+        maxBranches: 1,
+        hasMultiBranchRouting: false,
+        hasCustomDomainAdapter: true,
+        hasVoiceTranscription: true,
+      },
+      settings: { multiNumberEnabled: false },
+      channels: [],
+    });
+    const dryRunAdmin = await User.create({
+      name: 'Dry Run Owner',
+      email: 'dryrun@test-salon.in',
+      passwordHash: await hashPassword('Pass1234!'),
+      role: 'TENANT_ADMIN',
+      tenantId: dryRunTenant._id,
+      isActive: true,
+    });
+    const reviewerAdmin = await User.create({
+      name: 'Reviewer Owner',
+      email: 'reviewer@test-salon.in',
+      passwordHash: await hashPassword('Pass1234!'),
+      role: 'TENANT_ADMIN',
+      tenantId: reviewerTenant._id,
+      isActive: true,
+    });
+    await UserSession.create([
+      { userId: dryRunAdmin._id, tenantId: dryRunTenant._id, sid: 'sess_dryrun_admin', expiresAt: new Date(Date.now() + 86400000) },
+      { userId: reviewerAdmin._id, tenantId: reviewerTenant._id, sid: 'sess_reviewer_admin', expiresAt: new Date(Date.now() + 86400000) },
+    ]);
+    const dryRunToken = signAccessToken({
+      userId: dryRunAdmin._id.toString(),
+      tenantId: dryRunTenant._id.toString(),
+      role: 'TENANT_ADMIN',
+      email: dryRunAdmin.email,
+      sid: 'sess_dryrun_admin',
+    });
+    const reviewerToken = signAccessToken({
+      userId: reviewerAdmin._id.toString(),
+      tenantId: reviewerTenant._id.toString(),
+      role: 'TENANT_ADMIN',
+      email: reviewerAdmin.email,
+      sid: 'sess_reviewer_admin',
+    });
+
+    const dryRunConnect = await httpReq(
+      baseUrl,
+      'POST',
+      '/api/channels/embedded-signup',
+      { Authorization: `Bearer ${dryRunToken}`, 'x-tenant-id': dryRunTenant._id.toString() },
+      { code: 'code_dryrun_move', label: 'Dry Run Line' }
+    );
+    assert.equal(dryRunConnect.status, 201);
+    assert.equal(dryRunConnect.data.channels.length, 1);
+    const dryRunChannelId = dryRunConnect.data.channel.channelId;
+
+    // While still attached to Dry Run, connecting to Reviewer MUST fail 409
+    const blockedRebind = await httpReq(
+      baseUrl,
+      'POST',
+      '/api/channels/embedded-signup',
+      { Authorization: `Bearer ${reviewerToken}`, 'x-tenant-id': reviewerTenant._id.toString() },
+      { code: 'code_dryrun_move', label: 'Main Salon Line' }
+    );
+    assert.equal(blockedRebind.status, 409);
+
+    // Seed pending coex_history_sync + pinned one_to_one jobs
+    const syncJob = await ScheduledMessage.create({
+      tenantId: dryRunTenant._id,
+      channelPhoneNumberId: 'pid_dryrun_shared',
+      recipientPhone: 'pid_dryrun_shared',
+      jobType: 'coex_history_sync',
+      priority: 2,
+      scheduledAt: new Date(Date.now() + 60000),
+      status: 'pending',
+      attempts: 0,
+      maxAttempts: 10,
+      payload: { channelId: dryRunChannelId },
+    });
+    const queuedMsgJob = await ScheduledMessage.create({
+      tenantId: dryRunTenant._id,
+      channelPhoneNumberId: 'pid_dryrun_shared',
+      recipientPhone: '+919820099999',
+      jobType: 'one_to_one',
+      priority: 2,
+      scheduledAt: new Date(Date.now() + 60000),
+      status: 'pending',
+      attempts: 0,
+      maxAttempts: 3,
+      payload: { customText: 'Test queued message' },
+    });
+
+    // Disconnect single/only channel from Dry Run
+    const disconnectRes = await httpReq(
+      baseUrl,
+      'DELETE',
+      `/api/channels/${encodeURIComponent(dryRunChannelId)}`,
+      { Authorization: `Bearer ${dryRunToken}`, 'x-tenant-id': dryRunTenant._id.toString() }
+    );
+    assert.equal(disconnectRes.status, 200, `Last-channel disconnect failed: ${JSON.stringify(disconnectRes.data)}`);
+    assert.equal(disconnectRes.data.wasOnlyChannel, true);
+    assert.equal(disconnectRes.data.multiNumberEnabled, false);
+    assert.equal(disconnectRes.data.channels.length, 0);
+
+    const [syncAfter, msgAfter] = await Promise.all([
+      ScheduledMessage.findOne({ _id: syncJob._id, tenantId: dryRunTenant._id }).lean(),
+      ScheduledMessage.findOne({ _id: queuedMsgJob._id, tenantId: dryRunTenant._id }).lean(),
+    ]);
+    assert.equal(syncAfter?.status, 'cancelled');
+    assert.equal(msgAfter?.status, 'paused');
+    assert.equal(msgAfter?.pausedReason, 'CHANNEL_DISCONNECTED');
+
+    // Now re-binding same phoneNumberId to Reviewer Workspace #2 MUST succeed with 201 (no 409)
+    const reviewerConnect = await httpReq(
+      baseUrl,
+      'POST',
+      '/api/channels/embedded-signup',
+      { Authorization: `Bearer ${reviewerToken}`, 'x-tenant-id': reviewerTenant._id.toString() },
+      { code: 'code_dryrun_move', label: 'Main Salon Line' }
+    );
+    assert.equal(reviewerConnect.status, 201, `Re-bind failed: ${JSON.stringify(reviewerConnect.data)}`);
+    assert.equal(reviewerConnect.data.channels.length, 1);
+    assert.equal(reviewerConnect.data.channel.isDefault, true);
+    assert.equal(reviewerConnect.data.multiNumberEnabled, false);
+
+    console.log('✅ All Multi-Number Invites, Self-Serve CoEx, Disconnect/Re-bind & Wedding v5 Onboarding tests passed!');
   } finally {
     (axios as any).get = origAxiosGet;
     (axios as any).post = origAxiosPost;
