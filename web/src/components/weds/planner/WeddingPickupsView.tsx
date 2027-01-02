@@ -97,7 +97,7 @@ import {
   WEDDING_SLATE_INPUT_CLASS,
   WEDDING_SLATE_TEXTAREA_CLASS,
 } from './WeddingFormControls';
-import { getWeddingStatusClass } from './WeddingStatusTheme';
+import { formatGuestSide, getWeddingStatusClass } from './WeddingStatusTheme';
 
 export interface WeddingPickupsViewProps {
   wedding: any;
@@ -124,7 +124,8 @@ type PickupInspectorMode =
   | 'ocr_review'
   | 'view_travel'
   | 'bulk_assign_travel'
-  | 'waba_dispatch';
+  | 'waba_dispatch'
+  | 'needs_pickup_queue';
 
 const VEHICLE_TYPE_LABELS: Record<VehicleType, string> = {
   sedan: 'Sedan',
@@ -255,7 +256,7 @@ export function WeddingPickupsView({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [statusSectionOpen, setStatusSectionOpen] = useState(true);
   const [vehicleSectionOpen, setVehicleSectionOpen] = useState(false);
-  const [driverSectionOpen, setDriverSectionOpen] = useState(true);
+  const [driverSectionOpen, setDriverSectionOpen] = useState(false);
   const [sortSectionOpen, setSortSectionOpen] = useState(true);
 
   // Mode 2 (Guest Travel) state
@@ -276,10 +277,12 @@ export function WeddingPickupsView({
   const [travelOriginFilter, setTravelOriginFilter] = useState<'all' | 'local' | 'outstation' | 'nri'>('all');
   const [travelSortBy, setTravelSortBy] = useState<GuestTravelSortKey>('time_asc');
   const [travelBucketSectionOpen, setTravelBucketSectionOpen] = useState(true);
-  const [travelSideOriginSectionOpen, setTravelSideOriginSectionOpen] = useState(true);
+  const [travelSideOriginSectionOpen, setTravelSideOriginSectionOpen] = useState(false);
   const [travelSortSectionOpen, setTravelSortSectionOpen] = useState(true);
   const [selectedTravelRowKeys, setSelectedTravelRowKeys] = useState<string[]>([]);
   const [selectedTravelRowKey, setSelectedTravelRowKey] = useState<string | null>(null);
+  const [needsQueueTab, setNeedsQueueTab] = useState<'ready' | 'timing'>('ready');
+  const [needsQueueVehicleByRowKey, setNeedsQueueVehicleByRowKey] = useState<Record<string, string>>({});
   const [bulkTargetBatchId, setBulkTargetBatchId] = useState<string>('');
   const [wabaConfig, setWabaConfig] = useState<{
     mode: 'travel_reminder' | 'driver_card';
@@ -411,17 +414,168 @@ export function WeddingPickupsView({
     void fetchTravelManifest();
   }, [fetchTravelManifest, travelSyncSignature]);
 
-  const readyToAssignCount = useMemo(
-    () =>
-      manifestCounts.readyToAssign ||
-      manifestRows.filter((r) => r.bucketReason === 'ready_to_assign').length,
-    [manifestCounts.readyToAssign, manifestRows]
+  const fallbackManifestRows = useMemo<GuestTravelManifestRow[]>(() => {
+    if (manifestRows.length > 0 || households.length === 0) return [];
+    const dirBatches = batches.filter((b) => (b.direction || 'arrival') === activeDirection);
+    const batchById = new Map<string, any>(dirBatches.map((b) => [String(b._id), b]));
+    const batchByHhId = new Map<string, any>();
+    for (const b of dirBatches) {
+      for (const s of b.memberStops || []) {
+        if (s?.householdId) batchByHhId.set(String(s.householdId), b);
+      }
+    }
+    const oppositeDir: 'arrival' | 'departure' = activeDirection === 'departure' ? 'arrival' : 'departure';
+    const out: GuestTravelManifestRow[] = [];
+
+    for (const hh of households) {
+      const rawRsvp = String(hh?.rsvpStatus || 'pending').toLowerCase();
+      const rsvpStatus: 'confirmed' | 'pending' | 'declined' =
+        rawRsvp === 'confirmed' || rawRsvp === 'attending' || rawRsvp === 'partial'
+          ? 'confirmed'
+          : rawRsvp === 'declined' || rawRsvp === 'cancelled' || rawRsvp === 'canceled'
+          ? 'declined'
+          : 'pending';
+      const rawNeed = String(hh?.needsPickup || 'unknown').toLowerCase();
+      const needsPickup: 'unknown' | 'yes' | 'self_arranged' | 'not_needed' =
+        rawNeed === 'yes' || rawNeed === 'self_arranged' || rawNeed === 'not_needed'
+          ? (rawNeed as any)
+          : 'unknown';
+      const members = Array.isArray(hh?.members) ? hh.members : [];
+      const partyCount = Math.max(1, members.length);
+      let firstDirLeg: any = null;
+      let oppSummary: { hasTiming: boolean; carrierCode?: string; scheduledTime?: string } | undefined;
+      for (const m of members) {
+        for (const leg of m?.travelLegs || []) {
+          const lDir = leg?.direction === 'departure' ? 'departure' : 'arrival';
+          const targetTime = lDir === 'departure' ? leg?.departureTime || leg?.arrivalTime : leg?.arrivalTime || leg?.departureTime;
+          if (lDir === activeDirection && !firstDirLeg && (targetTime || leg?.batchId || leg?.carrierCode)) {
+            firstDirLeg = { leg, targetTime };
+          } else if (lDir === oppositeDir && !oppSummary && (targetTime || leg?.carrierCode)) {
+            oppSummary = {
+              hasTiming: Boolean(targetTime),
+              carrierCode: leg?.carrierCode || undefined,
+              scheduledTime: targetTime ? String(targetTime) : undefined,
+            };
+          }
+        }
+      }
+      const assignedBatch =
+        (firstDirLeg?.leg?.batchId ? batchById.get(String(firstDirLeg.leg.batchId)) : null) ||
+        batchByHhId.get(String(hh._id)) ||
+        null;
+      const hasTiming = Boolean(firstDirLeg?.targetTime);
+      let pickupBucket: GuestTravelManifestRow['pickupBucket'];
+      let bucketReason: GuestTravelManifestRow['bucketReason'];
+      if (rsvpStatus === 'declined') {
+        pickupBucket = 'declined';
+        bucketReason = 'rsvp_declined';
+      } else if (needsPickup === 'self_arranged') {
+        pickupBucket = 'declined';
+        bucketReason = 'self_arranged';
+      } else if (needsPickup === 'not_needed') {
+        pickupBucket = 'declined';
+        bucketReason = 'not_needed';
+      } else if (assignedBatch) {
+        pickupBucket = 'confirmed';
+        bucketReason = 'assigned';
+      } else if (rsvpStatus === 'confirmed' && hasTiming) {
+        pickupBucket = 'confirmed';
+        bucketReason = 'ready_to_assign';
+      } else if (needsPickup === 'yes') {
+        pickupBucket = 'pending';
+        bucketReason = 'flight_details_pending';
+      } else if (rsvpStatus === 'pending') {
+        pickupBucket = 'pending';
+        bucketReason = 'rsvp_pending';
+      } else {
+        pickupBucket = 'pending';
+        bucketReason = 'pickup_intent_pending';
+      }
+
+      out.push({
+        rowKey: String(hh._id),
+        householdId: String(hh._id),
+        householdName: hh.householdName || 'Family',
+        salutation: hh.salutation || '',
+        primaryPhoneE164: hh.primaryPhoneE164 || '',
+        side: hh.side || 'both',
+        guestOrigin: hh.guestOrigin || 'outstation',
+        rsvpStatus,
+        needsPickup,
+        pickupBucket,
+        bucketReason,
+        direction: activeDirection,
+        partyCount,
+        isSplitMemberLeg: false,
+        hasTravelTiming: hasTiming,
+        mode: firstDirLeg?.leg?.mode || 'flight',
+        carrierCode: firstDirLeg?.leg?.carrierCode || undefined,
+        scheduledTime: firstDirLeg?.targetTime ? String(firstDirLeg.targetTime) : undefined,
+        originCity: firstDirLeg?.leg?.originCity || undefined,
+        destinationCity: firstDirLeg?.leg?.destinationCity || undefined,
+        terminalOrStation: firstDirLeg?.leg?.terminalOrStation || undefined,
+        pnrOrBookingRef: firstDirLeg?.leg?.pnrOrBookingRef || undefined,
+        pickupStatus: firstDirLeg?.leg?.pickupStatus || 'pending',
+        assignedBatchId: assignedBatch ? String(assignedBatch._id) : null,
+        assignedVehicleLabel: assignedBatch ? assignedBatch.vehicleLabel || assignedBatch.batchLabel : null,
+        assignedDriverName: assignedBatch ? assignedBatch.driverName : null,
+        assignedDriverPhoneE164: assignedBatch ? assignedBatch.driverPhoneE164 : null,
+        assignedBatchStatus: assignedBatch ? assignedBatch.status : null,
+        ticketAttachmentsCount: Array.isArray(hh.ticketAttachments) ? hh.ticketAttachments.length : 0,
+        ocrPendingCount: 0,
+        whatsappOptOut: Boolean(hh.whatsappOptOut),
+        oppositeDirectionSummary: oppSummary,
+        members: members.map((m: any) => ({ _id: String(m._id), fullName: m.fullName })),
+        allLegs: [],
+      });
+    }
+    return out;
+  }, [manifestRows.length, households, batches, activeDirection]);
+
+  const effectiveManifestRows = manifestRows.length > 0 ? manifestRows : fallbackManifestRows;
+
+  const effectiveManifestCounts = useMemo<GuestTravelCounts>(() => {
+    if (manifestRows.length > 0) return manifestCounts;
+    return {
+      total: effectiveManifestRows.length,
+      confirmed: effectiveManifestRows.filter((r) => r.pickupBucket === 'confirmed').length,
+      pending: effectiveManifestRows.filter((r) => r.pickupBucket === 'pending').length,
+      declined: effectiveManifestRows.filter((r) => r.pickupBucket === 'declined').length,
+      readyToAssign: effectiveManifestRows.filter((r) => r.bucketReason === 'ready_to_assign').length,
+      assigned: effectiveManifestRows.filter((r) => r.bucketReason === 'assigned').length,
+      detailsMissing: effectiveManifestRows.filter((r) => r.pickupBucket === 'pending' && r.rsvpStatus !== 'declined').length,
+    };
+  }, [manifestRows.length, manifestCounts, effectiveManifestRows]);
+
+  const readyPickupQueue = useMemo(
+    () => effectiveManifestRows.filter((r) => r.bucketReason === 'ready_to_assign'),
+    [effectiveManifestRows]
   );
 
-  const pendingFlightsCount = useMemo(() => {
-    const rowCount = manifestRows.filter((r) => r.bucketReason === 'flight_details_pending').length;
-    return rowCount > 0 ? rowCount : manifestCounts.detailsMissing;
-  }, [manifestRows, manifestCounts.detailsMissing]);
+  const timingPendingQueue = useMemo(
+    () =>
+      effectiveManifestRows.filter(
+        (r) =>
+          r.bucketReason === 'flight_details_pending' ||
+          (r.bucketReason === 'pickup_intent_pending' &&
+            String(r.guestOrigin || 'outstation').toLowerCase() !== 'local')
+      ),
+    [effectiveManifestRows]
+  );
+
+  const needsPickupTotal = readyPickupQueue.length + timingPendingQueue.length;
+
+  const timingPendingRemindableIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          timingPendingQueue
+            .filter((r) => !r.whatsappOptOut && r.rsvpStatus !== 'declined')
+            .map((r) => r.householdId)
+        )
+      ),
+    [timingPendingQueue]
+  );
 
   const travelFilterCounts = useMemo(() => {
     const reasons = {
@@ -432,7 +586,7 @@ export function WeddingPickupsView({
     };
     const sides = { Bride: 0, Groom: 0, Both: 0 };
     const origins = { local: 0, outstation: 0, nri: 0 };
-    for (const r of manifestRows) {
+    for (const r of effectiveManifestRows) {
       if (r.bucketReason in reasons) {
         reasons[r.bucketReason as keyof typeof reasons] += 1;
       }
@@ -443,7 +597,7 @@ export function WeddingPickupsView({
       else origins.outstation += 1;
     }
     return { reasons, sides, origins };
-  }, [manifestRows]);
+  }, [effectiveManifestRows]);
 
   const hhMap = useMemo(() => {
     const m = new Map<string, any>();
@@ -590,7 +744,7 @@ export function WeddingPickupsView({
     });
   }, [filteredBatches, directionBatches, debouncedSearch, statusFilter, vehicleTypeFilter, driverFilter, sortBy, sortDir]);
 
-  const pickupsToolbar = useWeddingToolbarLayout(filterController, 980);
+  const pickupsToolbar = useWeddingToolbarLayout(filterController, 1120);
 
   useSalonGridZoomGesture({
     containerRef: listContainerRef,
@@ -645,7 +799,7 @@ export function WeddingPickupsView({
   // Mode 2 filtered & chronologically sorted Guest Travel rows
   const filteredTravelRows = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
-    return manifestRows.filter((row) => {
+    return effectiveManifestRows.filter((row) => {
       if (travelBucketFilter !== 'all' && row.pickupBucket !== travelBucketFilter) return false;
       if (travelReasonFilter !== 'all' && row.bucketReason !== travelReasonFilter) return false;
       if (travelSideFilter !== 'all' && normalizeSideBucket(row.side) !== travelSideFilter) return false;
@@ -669,7 +823,7 @@ export function WeddingPickupsView({
       );
     });
   }, [
-    manifestRows,
+    effectiveManifestRows,
     travelBucketFilter,
     travelReasonFilter,
     travelSideFilter,
@@ -700,39 +854,22 @@ export function WeddingPickupsView({
   }, [filteredTravelRows, travelSortBy]);
 
   const selectedTravelRow = useMemo(
-    () => manifestRows.find((r) => r.rowKey === selectedTravelRowKey) || null,
-    [manifestRows, selectedTravelRowKey]
+    () => effectiveManifestRows.find((r) => r.rowKey === selectedTravelRowKey) || null,
+    [effectiveManifestRows, selectedTravelRowKey]
   );
 
   const selectedTravelHouseholdIds = useMemo(() => {
     const keySet = new Set(selectedTravelRowKeys);
     const ids = new Set<string>();
-    for (const r of manifestRows) {
+    for (const r of effectiveManifestRows) {
       if (keySet.has(r.rowKey)) ids.add(r.householdId);
     }
     return Array.from(ids);
-  }, [manifestRows, selectedTravelRowKeys]);
+  }, [effectiveManifestRows, selectedTravelRowKeys]);
 
   const pendingTravelRowKeys = useMemo(
     () => sortedTravelRows.filter((r) => r.pickupBucket === 'pending').map((r) => r.rowKey),
     [sortedTravelRows]
-  );
-
-  const missingTimingHouseholdIds = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          manifestRows
-            .filter(
-              (r) =>
-                (r.bucketReason === 'flight_details_pending' ||
-                  r.bucketReason === 'pickup_intent_pending') &&
-                !r.whatsappOptOut
-            )
-            .map((r) => r.householdId)
-        )
-      ),
-    [manifestRows]
   );
 
   const activeItems = sortedBatches;
@@ -1569,10 +1706,10 @@ export function WeddingPickupsView({
               <div className="space-y-1">
                 {(
                   [
-                    { value: 'all', label: 'All Families', count: manifestCounts.total },
-                    { value: 'confirmed', label: 'Confirmed Pickup', count: manifestCounts.confirmed },
-                    { value: 'pending', label: 'Pending', count: manifestCounts.pending },
-                    { value: 'declined', label: 'Declined / No Pickup', count: manifestCounts.declined },
+                    { value: 'all', label: 'All Families', count: effectiveManifestCounts.total },
+                    { value: 'confirmed', label: 'Confirmed Pickup', count: effectiveManifestCounts.confirmed },
+                    { value: 'pending', label: 'Pending', count: effectiveManifestCounts.pending },
+                    { value: 'declined', label: 'Declined / No Pickup', count: effectiveManifestCounts.declined },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -1644,7 +1781,7 @@ export function WeddingPickupsView({
               <div className="space-y-1">
                 {(
                   [
-                    { value: 'all', label: 'All Sides', count: manifestRows.length },
+                    { value: 'all', label: 'All Sides', count: effectiveManifestRows.length },
                     { value: 'Bride', label: 'Bride Side', count: travelFilterCounts.sides.Bride },
                     { value: 'Groom', label: 'Groom Side', count: travelFilterCounts.sides.Groom },
                     { value: 'Both', label: 'Both Sides', count: travelFilterCounts.sides.Both },
@@ -1668,7 +1805,7 @@ export function WeddingPickupsView({
                 <div className="pt-1.5 mt-1.5 border-t border-slate-200/70 dark:border-white/[0.08] space-y-1">
                   {(
                     [
-                      { value: 'all', label: 'All Geographies', count: manifestRows.length },
+                      { value: 'all', label: 'All Geographies', count: effectiveManifestRows.length },
                       { value: 'local', label: 'Native', count: travelFilterCounts.origins.local },
                       { value: 'outstation', label: 'Domestic', count: travelFilterCounts.origins.outstation },
                       { value: 'nri', label: 'NRI', count: travelFilterCounts.origins.nri },
@@ -1761,7 +1898,7 @@ export function WeddingPickupsView({
               onToggle={() => setDriverSectionOpen((v) => !v)}
               summary={
                 driverFilter === 'all'
-                  ? 'Any'
+                  ? 'All'
                   : driverFilter === 'assigned'
                   ? 'Driver Assigned'
                   : 'Needs Driver'
@@ -1875,30 +2012,19 @@ export function WeddingPickupsView({
           sectionKey="pickups"
           portalTarget={headerWidgetSlot}
           title={activeTab === 'departures' ? 'Departure Travel List' : 'Arrival Travel List'}
-          total={manifestCounts.total}
-          subtitle={`${manifestCounts.readyToAssign} ready · ${manifestCounts.detailsMissing} timing pending`}
+          total={effectiveManifestCounts.total}
+          subtitle={`${readyPickupQueue.length} ready · ${timingPendingQueue.length} timing pending`}
           isAllActive={travelBucketFilter === 'all' && travelReasonFilter === 'all'}
           onResetFilter={() => {
             setTravelBucketFilter('all');
             setTravelReasonFilter('all');
             setCurrentPage(1);
           }}
-          secondaryAction={
-            !isReadOnly && missingTimingHouseholdIds.length > 0
-              ? {
-                  label: 'Remind Missing',
-                  count: missingTimingHouseholdIds.length,
-                  tone: 'amber',
-                  isActive: inspectorMode === 'waba_dispatch' && wabaConfig?.mode === 'travel_reminder',
-                  onClick: () => openWabaReminder(missingTimingHouseholdIds),
-                }
-              : undefined
-          }
           segments={[
             {
               id: 'confirmed',
               label: 'Confirmed',
-              count: manifestCounts.confirmed,
+              count: effectiveManifestCounts.confirmed,
               tone: 'emerald',
               isActive: travelBucketFilter === 'confirmed',
               onSelect: () => {
@@ -1910,7 +2036,7 @@ export function WeddingPickupsView({
             {
               id: 'pending',
               label: 'Pending',
-              count: manifestCounts.pending,
+              count: effectiveManifestCounts.pending,
               tone: 'amber',
               isActive: travelBucketFilter === 'pending',
               onSelect: () => {
@@ -1922,7 +2048,7 @@ export function WeddingPickupsView({
             {
               id: 'declined',
               label: 'Declined',
-              count: manifestCounts.declined,
+              count: effectiveManifestCounts.declined,
               tone: 'rose',
               isActive: travelBucketFilter === 'declined',
               onSelect: () => {
@@ -1945,42 +2071,6 @@ export function WeddingPickupsView({
             setStatusFilter('all');
             setCurrentPage(1);
           }}
-          secondaryActions={[
-            ...(readyToAssignCount > 0
-              ? [
-                  {
-                    id: 'ready-to-assign',
-                    label: 'Ready to Assign',
-                    count: readyToAssignCount,
-                    tone: 'teal' as const,
-                    isActive: false,
-                    onClick: () => {
-                      setStudioMode('travel');
-                      setTravelBucketFilter('confirmed');
-                      setTravelReasonFilter('ready_to_assign');
-                      setCurrentPage(1);
-                    },
-                  },
-                ]
-              : []),
-            ...(pendingFlightsCount > 0
-              ? [
-                  {
-                    id: 'pending-flights',
-                    label: 'Pending Flights',
-                    count: pendingFlightsCount,
-                    tone: 'amber' as const,
-                    isActive: false,
-                    onClick: () => {
-                      setStudioMode('travel');
-                      setTravelBucketFilter('pending');
-                      setTravelReasonFilter('flight_details_pending');
-                      setCurrentPage(1);
-                    },
-                  },
-                ]
-              : []),
-          ]}
           segments={[
             {
               id: 'scheduled',
@@ -2084,7 +2174,7 @@ export function WeddingPickupsView({
                         value: 'travel',
                         label: pickupsToolbar.isCompact
                           ? 'Travel'
-                          : `Guest Travel (${manifestCounts.total || households.length})`,
+                          : `Guest Travel (${effectiveManifestCounts.total || households.length})`,
                       },
                     ]}
                   />
@@ -2217,6 +2307,45 @@ export function WeddingPickupsView({
                       }
                     }}
                   />
+                  <button
+                    type="button"
+                    data-testid="pickups-needs-queue-btn"
+                    aria-label={
+                      needsPickupTotal > 0
+                        ? `Needs Pickup Queue (${readyPickupQueue.length} ready, ${timingPendingQueue.length} timing pending)`
+                        : 'Needs Pickup Queue (All assigned)'
+                    }
+                    data-tahoe-tooltip={
+                      needsPickupTotal > 0
+                        ? `Needs Pickup Queue · ${readyPickupQueue.length} ready · ${timingPendingQueue.length} timing pending`
+                        : 'Needs Pickup Queue · All assigned'
+                    }
+                    aria-pressed={inspectorMode === 'needs_pickup_queue'}
+                    onClick={() => {
+                      if (inspectorMode === 'needs_pickup_queue') {
+                        setInspectorMode(null);
+                      } else {
+                        setNeedsQueueTab(
+                          readyPickupQueue.length === 0 && timingPendingQueue.length > 0 ? 'timing' : 'ready'
+                        );
+                        setInspectorMode('needs_pickup_queue');
+                      }
+                    }}
+                    className={`tahoe-touch-target relative h-8 w-8 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                      inspectorMode === 'needs_pickup_queue'
+                        ? 'bg-amber-500/20 border-amber-500/40 text-amber-900 dark:text-amber-200 shadow-2xs'
+                        : needsPickupTotal > 0
+                        ? 'bg-slate-900/[0.04] dark:bg-white/[0.06] border-slate-200/80 dark:border-white/[0.09] text-amber-700 dark:text-amber-300 hover:bg-amber-500/12'
+                        : 'bg-slate-900/[0.04] dark:bg-white/[0.06] border-slate-200/80 dark:border-white/[0.09] text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <Car className="w-3.5 h-3.5 shrink-0" />
+                    {needsPickupTotal > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-500 text-white text-[9.5px] font-bold leading-none inline-flex items-center justify-center tabular-nums shadow-xs">
+                        {needsPickupTotal > 99 ? '99+' : needsPickupTotal}
+                      </span>
+                    )}
+                  </button>
                   <WeddingToolbarActionButton
                     buttonRef={exportMenuBtnRef}
                     icon={
@@ -2343,7 +2472,7 @@ export function WeddingPickupsView({
                 onAtlasFocusGroup={() => setViewMode('grid')}
                 onExitAtlas={() => setViewMode('grid')}
                 onResetFilters={resetAllPickupFilters}
-                totalUnfilteredCount={manifestRows.length}
+                totalUnfilteredCount={effectiveManifestRows.length}
               />
             ) : directionBatches.length === 0 ? (
               <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-xl mx-auto my-6 text-center space-y-4">
@@ -2706,6 +2835,8 @@ export function WeddingPickupsView({
               ? `bulk-assign-${selectedTravelHouseholdIds.join(',')}`
               : inspectorMode === 'waba_dispatch'
               ? `waba-${wabaConfig?.mode}-${wabaConfig?.batch?._id || 'rem'}-${wabaConfig?.householdIds.join(',')}`
+              : inspectorMode === 'needs_pickup_queue'
+              ? `needs-pickup-${activeDirection}`
               : inspectorMode === 'ocr_review'
               ? 'ocr-review'
               : 'create-batch'
@@ -2727,12 +2858,237 @@ export function WeddingPickupsView({
               ? 'Bulk assign families to vehicle'
               : inspectorMode === 'waba_dispatch'
               ? 'Official Wedding WhatsApp dispatch'
+              : inspectorMode === 'needs_pickup_queue'
+              ? 'Needs pickup queue'
               : inspectorMode === 'ocr_review'
               ? 'Document scan review queue'
               : 'Add vehicle and driver'
           }
         >
-          {inspectorMode === 'waba_dispatch' && wabaConfig ? (
+          {inspectorMode === 'needs_pickup_queue' ? (() => {
+            const assignableBatches = getActiveAssignableVehicles(directionBatches);
+            const dirTitle = activeDirection === 'departure' ? 'Departure Drop-Off' : 'Arrival Pickup';
+            return (
+              <div className="flex flex-col flex-1 min-h-0">
+                <div className="px-4 pt-4 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
+                      Needs Pickup Queue ({needsPickupTotal})
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                      {dirTitle} · Ready for vehicle &amp; missing travel timings
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close needs pickup queue"
+                    onClick={() => setInspectorMode(null)}
+                    className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                  </button>
+                </div>
+
+                <div className="px-4 py-2.5 border-b border-slate-200/75 dark:border-white/[0.08] shrink-0">
+                  <SalonSegmentedControl
+                    layoutId="pickups-needs-queue-tab"
+                    ariaLabel="Pickup queue view"
+                    value={needsQueueTab}
+                    onChange={(v) => setNeedsQueueTab(v as 'ready' | 'timing')}
+                    options={[
+                      { value: 'ready', label: `Ready (${readyPickupQueue.length})` },
+                      { value: 'timing', label: `Timing Pending (${timingPendingQueue.length})` },
+                    ]}
+                  />
+                </div>
+
+                <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-3 space-y-3 text-xs">
+                  {needsQueueTab === 'ready' ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                            Ready for Vehicle ({readyPickupQueue.length})
+                          </span>
+                          <span className="text-[10.5px] text-teal-700 dark:text-teal-300 font-medium">
+                            Timing Confirmed
+                          </span>
+                        </div>
+                        {readyPickupQueue.length === 0 ? (
+                          <div className="rounded-xl bg-white/80 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-3 text-[11px] text-slate-500 dark:text-zinc-400 text-center">
+                            No unassigned families with confirmed {activeDirection} timing right now.
+                          </div>
+                        ) : (
+                          readyPickupQueue.map((row) => {
+                            const defaultBatchId = assignableBatches[0]?._id
+                              ? String(assignableBatches[0]._id)
+                              : '';
+                            const pickedBatchId = needsQueueVehicleByRowKey[row.rowKey] ?? defaultBatchId;
+                            return (
+                              <div
+                                key={row.rowKey}
+                                className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                      {row.salutation ? `${row.salutation} ` : ''}
+                                      {row.householdName}
+                                    </span>
+                                    <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums shrink-0">
+                                      {row.partyCount} {pluralize(row.partyCount, 'guest')}
+                                    </span>
+                                  </div>
+                                  {row.isSplitMemberLeg && row.memberName && (
+                                    <p className="text-[11px] font-medium text-teal-700 dark:text-teal-300">
+                                      Traveller: {row.memberName}
+                                    </p>
+                                  )}
+                                  <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                                    {formatDateTime(row.scheduledTime, venueTimezone)}
+                                    {row.carrierCode ? ` · ${row.carrierCode}` : ''}
+                                    {row.terminalOrStation ? ` · ${row.terminalOrStation}` : ''}
+                                  </p>
+                                  <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                                    {formatGuestSide(row.side)} · {formatGuestTravelOriginLabel(row.guestOrigin)}
+                                  </p>
+                                </div>
+                                {!isReadOnly && (
+                                  assignableBatches.length > 0 ? (
+                                    <div className="flex items-center gap-1.5">
+                                      <SalonSelect
+                                        aria-label={`Select vehicle for ${row.householdName}`}
+                                        value={pickedBatchId}
+                                        onChange={(e) =>
+                                          setNeedsQueueVehicleByRowKey((prev) => ({
+                                            ...prev,
+                                            [row.rowKey]: e.target.value,
+                                          }))
+                                        }
+                                        className="flex-1 min-w-0 h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
+                                      >
+                                        {assignableBatches.map((v) => (
+                                          <option key={String(v._id)} value={String(v._id)}>
+                                            {formatVehicleOptionLabel(v, hhMemberCountById)}
+                                          </option>
+                                        ))}
+                                      </SalonSelect>
+                                      <button
+                                        type="button"
+                                        disabled={!pickedBatchId || busy}
+                                        onClick={() =>
+                                          pickedBatchId &&
+                                          handleQuickAssignVehicle(row.householdId, pickedBatchId, row.memberId)
+                                        }
+                                        className="tahoe-touch-target relative h-8 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                                      >
+                                        Assign
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => openCreateVehicle([row.householdId])}
+                                      className="w-full h-8 px-2.5 rounded-lg bg-teal-600/12 text-teal-800 dark:text-teal-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                      <span>Create Vehicle</span>
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                  ) : (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                            Timing Pending ({timingPendingQueue.length})
+                          </span>
+                          {!isReadOnly && timingPendingRemindableIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => openWabaReminder(timingPendingRemindableIds)}
+                              className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>Remind All ({timingPendingRemindableIds.length})</span>
+                            </button>
+                          )}
+                        </div>
+                        {timingPendingQueue.length === 0 ? (
+                          <div className="rounded-xl bg-white/80 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-3 text-[11px] text-slate-500 dark:text-zinc-400 text-center">
+                            All requesting families have shared their {activeDirection} timings.
+                          </div>
+                        ) : (
+                          timingPendingQueue.map((row) => (
+                            <div
+                              key={row.rowKey}
+                              className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                    {row.salutation ? `${row.salutation} ` : ''}
+                                    {row.householdName}
+                                  </span>
+                                  <span
+                                    className={getWeddingStatusClass(
+                                      row.bucketReason === 'flight_details_pending' ? 'amber' : 'neutral'
+                                    )}
+                                  >
+                                    {row.bucketReason === 'flight_details_pending'
+                                      ? 'Timing Missing'
+                                      : 'Pickup Reply Pending'}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                  {row.partyCount} {pluralize(row.partyCount, 'guest')} · {formatGuestSide(row.side)} ·{' '}
+                                  {formatGuestTravelOriginLabel(row.guestOrigin)}
+                                </p>
+                                {row.oppositeDirectionSummary?.hasTiming && (
+                                  <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                    {activeDirection === 'arrival' ? 'Departure' : 'Arrival'} shared:{' '}
+                                    {row.oppositeDirectionSummary.carrierCode
+                                      ? `${row.oppositeDirectionSummary.carrierCode} · `
+                                      : ''}
+                                    {formatDateTime(row.oppositeDirectionSummary.scheduledTime, venueTimezone)}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {!isReadOnly && !row.whatsappOptOut && row.rsvpStatus !== 'declined' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openWabaReminder([row.householdId])}
+                                    className="flex-1 h-8 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" />
+                                    <span>WhatsApp Reminder</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedTravelRowKey(row.rowKey);
+                                    setInspectorMode('view_travel');
+                                  }}
+                                  className="h-8 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Edit Timing</span>
+                                </button>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                  )}
+                </div>
+              </div>
+            );
+          })() : inspectorMode === 'waba_dispatch' && wabaConfig ? (
             <WeddingWabaDispatchDrawer
               weddingId={wedding._id}
               mode={wabaConfig.mode}

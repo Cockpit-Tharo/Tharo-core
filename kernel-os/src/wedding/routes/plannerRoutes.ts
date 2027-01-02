@@ -5967,6 +5967,114 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
 });
 
 /**
+ * Bulk Function Group Assignment (`POST /weddings/:weddingId/households/bulk-function-group`):
+ * Assigns (or clears) a Function Group across selected households in one atomic pass,
+ * preserving existing per-member ceremony RSVPs, clamping seat caps safely, syncing automated
+ * reminders, and emitting a single SSE refresh event for Ceremonies & Broadcast.
+ */
+router.post('/weddings/:weddingId/households/bulk-function-group', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const rawIds: unknown[] = Array.isArray(req.body?.householdIds) ? req.body.householdIds : [];
+    const validIds = Array.from(
+      new Set(
+        rawIds
+          .map((id) => String(id || '').trim())
+          .filter((id) => Types.ObjectId.isValid(id))
+      )
+    ).slice(0, 500);
+    if (validIds.length === 0) {
+      return res.status(400).json({ error: 'Select at least one valid household to update.' });
+    }
+
+    const nextGroupId = String(req.body?.functionGroupId ?? '').trim();
+    const matchedGroup = nextGroupId ? findWeddingFunctionGroupById(wedding, nextGroupId) : undefined;
+    if (nextGroupId && !matchedGroup) {
+      return res.status(400).json({ error: 'Selected Function Group does not belong to this wedding.' });
+    }
+
+    const [householdsToUpdate, skipRsvpCeremonies] = await Promise.all([
+      getHouseholdModel().find({
+        weddingId: wedding._id,
+        _id: { $in: validIds.map((id) => new Types.ObjectId(id)) },
+      }),
+      getCeremonyModel()
+        .find({ weddingId: wedding._id, 'rsvpOverrides.skipRsvp': true })
+        .select('_id')
+        .lean(),
+    ]);
+
+    const skipRsvpSet = new Set(skipRsvpCeremonies.map((c: any) => String(c._id)));
+    const groupCerObjectIds = matchedGroup
+      ? matchedGroup.ceremonyIds.map((cid) => new Types.ObjectId(cid))
+      : [];
+    const groupCidSet = new Set(groupCerObjectIds.map(String));
+
+    const updatedIds: string[] = [];
+    for (const hh of householdsToUpdate) {
+      if (!matchedGroup) {
+        hh.functionGroupId = undefined;
+        hh.inviteTierId = undefined;
+      } else {
+        hh.functionGroupId = matchedGroup.groupId;
+        hh.inviteTierId = undefined;
+        hh.inviteScope = matchedGroup.defaultInviteScope;
+        const memberCount = Array.isArray(hh.members) ? hh.members.length : 0;
+        const clampedCap = Math.max(1, Math.min(30, Math.max(Number(matchedGroup.defaultSeatCap || 6), memberCount)));
+        hh.invitedSeatCap = clampedCap;
+        hh.maxMembersCap = clampedCap;
+
+        for (const m of hh.members || []) {
+          m.invitedCeremonyIds = [...groupCerObjectIds];
+          const prevStatusMap = new Map(
+            (m.ceremonyRsvps || []).map((r: any) => [String(r.ceremonyId), r.status])
+          );
+          m.ceremonyRsvps = groupCerObjectIds
+            .filter((cid) => groupCidSet.has(String(cid)))
+            .map((cid) => ({
+              ceremonyId: cid,
+              status: (prevStatusMap.get(String(cid)) || 'pending') as any,
+            }));
+        }
+        hh.markModified('members');
+        await recomputeHouseholdRsvpStatusFromMembers(hh, skipRsvpSet);
+      }
+      await hh.save();
+      updatedIds.push(String(hh._id));
+    }
+
+    if (matchedGroup && updatedIds.length > 0) {
+      await syncWeddingAutomatedReminders({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+      }).catch(() => null);
+    }
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'household.updated',
+      audience: 'all',
+      data: {
+        action: 'bulk_function_group_assigned',
+        functionGroupId: matchedGroup?.groupId || null,
+        updatedCount: updatedIds.length,
+        householdIds: updatedIds,
+      },
+    }).catch(() => null);
+
+    return res.json({
+      updatedCount: updatedIds.length,
+      functionGroupId: matchedGroup?.groupId || null,
+      functionGroupLabel: matchedGroup?.label || 'Custom / Unassigned',
+      householdIds: updatedIds,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
  * Household Update (`PATCH /weddings/:weddingId/households/:householdId`):
  * Assign Invite Tier, change Invite Scope / Seat Cap, update member dietary tags or ceremony invites.
  */
@@ -6075,7 +6183,8 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
         hh.functionGroupId = group.groupId;
         hh.inviteTierId = undefined;
         hh.inviteScope = inviteScope || group.defaultInviteScope;
-        const cap = resolvedSeatCapInput ?? group.defaultSeatCap;
+        const rawCap = resolvedSeatCapInput ?? group.defaultSeatCap;
+        const cap = Math.max(1, Math.min(30, Math.max(Number(rawCap || 6), (hh.members || []).length)));
         hh.invitedSeatCap = cap;
         hh.maxMembersCap = cap;
         const groupCerObjectIds = group.ceremonyIds.map((cid) => new Types.ObjectId(cid));
@@ -6225,19 +6334,37 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       }
     }
 
+    const skipRsvpCeremonies =
+      incomingGroupRaw !== undefined || Array.isArray(invitedCeremonyIds)
+        ? await getCeremonyModel()
+            .find({ weddingId: wedding._id, 'rsvpOverrides.skipRsvp': true })
+            .select('_id')
+            .lean()
+        : [];
+    const skipRsvpSet =
+      skipRsvpCeremonies.length > 0
+        ? new Set(skipRsvpCeremonies.map((c: any) => String(c._id)))
+        : undefined;
+
     const hasAnyMemberCeremonies = (hh.members || []).some(
       (m: any) =>
         (Array.isArray(m?.ceremonyRsvps) && m.ceremonyRsvps.length > 0) ||
         (Array.isArray(m?.invitedCeremonyIds) && m.invitedCeremonyIds.length > 0)
     );
     if (hasAnyMemberCeremonies) {
-      await recomputeHouseholdRsvpStatusFromMembers(hh);
+      await recomputeHouseholdRsvpStatusFromMembers(hh, skipRsvpSet);
     } else if (explicitCanonicalRsvp !== null) {
       hh.rsvpStatus = explicitCanonicalRsvp;
     } else {
-      await recomputeHouseholdRsvpStatusFromMembers(hh);
+      await recomputeHouseholdRsvpStatusFromMembers(hh, skipRsvpSet);
     }
     await hh.save();
+    if (incomingGroupRaw !== undefined || Array.isArray(invitedCeremonyIds)) {
+      await syncWeddingAutomatedReminders({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+      }).catch(() => null);
+    }
     await syncHouseholdRecipientsToContacts(
       {
         _id: wedding._id,
@@ -7173,16 +7300,17 @@ router.delete('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Re
 
 router.get('/weddings/:weddingId/pickups/queues', async (req: Request, res: Response) => {
   try {
-    await loadPlannerScopedWedding(req);
+    const wedding = await loadPlannerScopedWedding(req);
+    const agencyId = String(wedding.agencyId);
     const direction = req.query.direction === 'departure' ? 'departure' : 'arrival';
     const [queues, batches] = await Promise.all([
       getPickupQueuesForWedding({
-        agencyId: req.weddingUser!.agencyId,
-        weddingId: String(req.params.weddingId),
+        agencyId,
+        weddingId: String(wedding._id),
         direction,
       }),
       getTravelBatchModel()
-        .find({ agencyId: req.weddingUser!.agencyId, weddingId: String(req.params.weddingId), direction })
+        .find({ agencyId, weddingId: wedding._id, direction })
         .sort({ windowStart: 1 })
         .lean(),
     ]);
@@ -7303,18 +7431,19 @@ router.patch('/weddings/:weddingId/pickups/:batchId/status', async (req: Request
 
 router.get('/weddings/:weddingId/pickups/travel-manifest', async (req: Request, res: Response) => {
   try {
-    await loadPlannerScopedWedding(req);
+    const wedding = await loadPlannerScopedWedding(req);
+    const agencyId = String(wedding.agencyId);
     const direction = req.query.direction === 'departure' ? 'departure' : 'arrival';
     const [manifest, batches] = await Promise.all([
       getUnifiedGuestTravelManifest({
-        agencyId: req.weddingUser!.agencyId,
-        weddingId: String(req.params.weddingId),
+        agencyId,
+        weddingId: String(wedding._id),
         direction,
       }),
       getTravelBatchModel()
         .find({
-          agencyId: req.weddingUser!.agencyId,
-          weddingId: String(req.params.weddingId),
+          agencyId,
+          weddingId: wedding._id,
           direction,
         })
         .sort({ windowStart: 1 })
