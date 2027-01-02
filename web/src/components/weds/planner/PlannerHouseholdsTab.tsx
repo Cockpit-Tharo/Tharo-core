@@ -22,7 +22,9 @@ import {
   BellOff,
   FileText,
   FileSpreadsheet,
+  Flag,
   Layers,
+  MessageSquareText,
   Tag,
   Trash2,
   Plus,
@@ -57,7 +59,6 @@ import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   paginateSalonItems,
-  SALON_MOBILE_CARD_GRID_CLASS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonEmptyState,
@@ -96,6 +97,9 @@ import { WeddingPagedForm, type WeddingPagedFormBlock } from './WeddingPagedForm
 import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 import {
   formatGuestSide,
+  getIssuePriorityTone,
+  getIssueStatusLabel,
+  getIssueStatusTone,
   getRsvpStatusLabel,
   getRsvpStatusTone,
   getWeddingStatusClass,
@@ -145,6 +149,16 @@ function formatTravelModeLabel(mode?: string): string {
   return 'Flight';
 }
 
+export interface HouseholdOpenIssuesPayload {
+  householdId?: string | null;
+  familyName?: string | null;
+  roomId?: string | null;
+  openCreateForm?: boolean;
+  initialNote?: string | null;
+  side?: 'bride' | 'groom' | 'both' | null;
+  category?: string | null;
+}
+
 interface PlannerHouseholdsTabProps {
   wedding: any;
   host: string;
@@ -153,12 +167,220 @@ interface PlannerHouseholdsTabProps {
   batches?: any[];
   ceremonies?: any[];
   guestRequests?: any[];
+  guestIssues?: any[];
   showKpiWidgets?: boolean;
   headerWidgetSlot?: HTMLDivElement | null;
   isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
-  onOpenIssues?: (householdId?: string) => void;
+  onOpenIssues?: (target?: string | HouseholdOpenIssuesPayload) => void;
   openIssuesCount?: number;
+}
+
+interface HouseholdStatusSignal {
+  state: 'needs' | 'allotted' | 'none' | 'pending';
+  symbol: string;
+  label: string;
+  tone: 'amber' | 'emerald' | 'muted';
+}
+
+interface HouseholdNeedsNotesModel {
+  isDeclined: boolean;
+  isPendingUnknown: boolean;
+  stayStatus: HouseholdStatusSignal | null;
+  layer1StayNote: string;
+  layer2StayNote: string;
+  stayFlags: string[];
+  travelStatus: HouseholdStatusSignal | null;
+  travelNote: string;
+  generalSummary: string;
+  generalNote: string;
+  importantNote: string;
+  mealsNote: string;
+  drinksNote: string;
+  careFlags: string[];
+  declineNote: string;
+  songRequest: string;
+  sangeetPerformanceText: string;
+  customAnswers: Array<{ label: string; value: string }>;
+  openIssues: any[];
+  hasNotesOrCare: boolean;
+  attentionRank: number;
+  prefillIssueNote: string;
+  suggestedIssueCategory: string;
+}
+
+function buildHouseholdNeedsNotesModel(
+  hh: any,
+  assignedRooms: any[],
+  assignedVehicles: any[],
+  openIssues: any[],
+  weddingQuestions?: any[]
+): HouseholdNeedsNotesModel {
+  const rsvp = normalizeRsvpStatus(hh?.rsvpStatus);
+  const isDeclined = rsvp === 'declined';
+  const rawNeedsRoom = String(hh?.needsRoom || 'unknown');
+  const rawNeedsPickup = String(hh?.needsPickup || 'unknown');
+  const isPendingUnknown =
+    rsvp === 'pending' &&
+    rawNeedsRoom === 'unknown' &&
+    rawNeedsPickup === 'unknown' &&
+    assignedRooms.length === 0 &&
+    assignedVehicles.length === 0;
+
+  const sNotes = hh?.sectionNotes || {};
+  const roomsNote = String(sNotes.rooms || '').trim();
+  const travelNote = String(sNotes.travel || '').trim();
+  const generalNote = String(sNotes.general || '').trim();
+  const importantNote = String(hh?.importantNotes || '').trim();
+  const mealsNote = String(sNotes.meals || '').trim();
+  const drinksNote = String(sNotes.drinks || '').trim();
+  const declineNote = String(hh?.declineBlessingNote || '').trim();
+  const songRequest = String(hh?.songRequest || '').trim();
+  const sangeetPerformanceText = hh?.sangeetPerformanceOptIn
+    ? String(hh?.sangeetPerformanceNote || 'Opted in').trim()
+    : '';
+
+  const stayFlags = [
+    hh?.earlyArrivalRequested ? 'Early Check-In' : '',
+    hh?.lateCheckoutRequested ? 'Late Check-Out' : '',
+  ].filter(Boolean);
+
+  const careFlags = [
+    hh?.wheelchairNeeded ? 'Wheelchair' : '',
+    hh?.cribNeeded ? 'Baby Crib' : '',
+    hh?.elderlyFlag ? 'Elderly Care' : '',
+  ].filter(Boolean);
+
+  const customAnswers: Array<{ label: string; value: string }> = [];
+  if (hh?.customQuestionAnswers && typeof hh.customQuestionAnswers === 'object') {
+    for (const [k, v] of Object.entries(hh.customQuestionAnswers)) {
+      if (v === undefined || v === null || String(v).trim() === '') continue;
+      const qLabel =
+        (Array.isArray(weddingQuestions)
+          ? weddingQuestions.find((q: any) => q?.key === k)?.label
+          : undefined) || k.replace(/_/g, ' ');
+      const displayVal = Array.isArray(v)
+        ? v.join(', ')
+        : typeof v === 'boolean'
+        ? v
+          ? 'Yes'
+          : 'No'
+        : String(v);
+      customAnswers.push({ label: qLabel, value: displayVal });
+    }
+  }
+
+  let stayStatus: HouseholdStatusSignal | null = null;
+  let travelStatus: HouseholdStatusSignal | null = null;
+
+  if (!isDeclined && !isPendingUnknown) {
+    if (assignedRooms.length > 0) {
+      stayStatus = { state: 'allotted', symbol: '✓', label: 'Room Allotted', tone: 'emerald' };
+    } else if (rawNeedsRoom === 'yes') {
+      stayStatus = { state: 'needs', symbol: '•', label: 'Needs Room', tone: 'amber' };
+    } else if (rawNeedsRoom === 'own_stay') {
+      stayStatus = { state: 'none', symbol: '', label: 'Own Stay', tone: 'muted' };
+    } else if (rawNeedsRoom === 'not_needed') {
+      stayStatus = { state: 'none', symbol: '', label: 'No Stay', tone: 'muted' };
+    } else {
+      stayStatus = { state: 'pending', symbol: '', label: 'Not Set', tone: 'muted' };
+    }
+
+    if (assignedVehicles.length > 0) {
+      travelStatus = { state: 'allotted', symbol: '✓', label: 'Pickup Allotted', tone: 'emerald' };
+    } else if (rawNeedsPickup === 'yes') {
+      travelStatus = { state: 'needs', symbol: '•', label: 'Needs Pickup', tone: 'amber' };
+    } else if (rawNeedsPickup === 'self_arranged') {
+      travelStatus = { state: 'none', symbol: '', label: 'Own Transport', tone: 'muted' };
+    } else if (rawNeedsPickup === 'not_needed') {
+      travelStatus = { state: 'none', symbol: '', label: 'No Pickup', tone: 'muted' };
+    } else {
+      travelStatus = { state: 'pending', symbol: '', label: 'Not Set', tone: 'muted' };
+    }
+  }
+
+  // Fallback to stay flags ONLY when no room note exists (Layer 1)
+  const layer1StayNote = roomsNote || stayFlags.join(' · ');
+
+  const generalParts: string[] = [];
+  if (generalNote) generalParts.push(generalNote);
+  if (importantNote && importantNote !== mealsNote && importantNote !== generalNote) {
+    generalParts.push(importantNote);
+  }
+  if (mealsNote) generalParts.push(`Meals: ${mealsNote}`);
+  if (drinksNote) generalParts.push(`Drinks: ${drinksNote}`);
+  if (careFlags.length > 0) generalParts.push(careFlags.join(', '));
+  if (songRequest) generalParts.push(`Song: ${songRequest}`);
+  if (sangeetPerformanceText) generalParts.push(`Dance: ${sangeetPerformanceText}`);
+  const generalSummary = generalParts.join(' · ');
+
+  const hasNotesOrCare = Boolean(
+    roomsNote ||
+      stayFlags.length > 0 ||
+      travelNote ||
+      generalSummary ||
+      declineNote ||
+      customAnswers.length > 0
+  );
+
+  // Deterministic Needs Attention First ranking:
+  // 0: Open Issues -> 1: Unhandled Needs Room / Needs Pickup -> 2: Notes/Care -> 3: Allotted -> 4: Rest
+  let attentionRank = 4;
+  if (openIssues.length > 0) {
+    attentionRank = 0;
+  } else if (!isDeclined && (stayStatus?.state === 'needs' || travelStatus?.state === 'needs')) {
+    attentionRank = 1;
+  } else if (hasNotesOrCare) {
+    attentionRank = 2;
+  } else if (!isDeclined && (stayStatus?.state === 'allotted' || travelStatus?.state === 'allotted')) {
+    attentionRank = 3;
+  }
+
+  const prefillLines: string[] = [];
+  if (roomsNote || stayFlags.length > 0) {
+    prefillLines.push(`Stay: ${[roomsNote, stayFlags.join(', ')].filter(Boolean).join(' · ')}`);
+  }
+  if (travelNote) prefillLines.push(`Travel: ${travelNote}`);
+  if (generalSummary) prefillLines.push(`General & Care: ${generalSummary}`);
+  if (declineNote) prefillLines.push(`Decline Note: ${declineNote}`);
+  const prefillIssueNote = prefillLines.join('\n');
+
+  const suggestedIssueCategory =
+    careFlags.length > 0
+      ? 'elder_medical'
+      : assignedRooms.length > 0 || roomsNote || stayStatus?.state === 'needs'
+      ? 'room_housekeeping'
+      : travelNote || travelStatus?.state === 'needs'
+      ? 'airport_delay'
+      : mealsNote || drinksNote
+      ? 'dietary_meal'
+      : 'other';
+
+  return {
+    isDeclined,
+    isPendingUnknown,
+    stayStatus,
+    layer1StayNote,
+    layer2StayNote: roomsNote,
+    stayFlags,
+    travelStatus,
+    travelNote,
+    generalSummary,
+    generalNote,
+    importantNote,
+    mealsNote,
+    drinksNote,
+    careFlags,
+    declineNote,
+    songRequest,
+    sangeetPerformanceText,
+    customAnswers,
+    openIssues,
+    hasNotesOrCare,
+    attentionRank,
+    prefillIssueNote,
+    suggestedIssueCategory,
+  };
 }
 
 type DrawerPanel =
@@ -179,6 +401,7 @@ export function PlannerHouseholdsTab({
   batches = [],
   ceremonies = [],
   guestRequests = [],
+  guestIssues = [],
   headerWidgetSlot,
   isReadOnly = false,
   isRefreshing = false,
@@ -202,9 +425,17 @@ export function PlannerHouseholdsTab({
   const [functionGroupFilter, setFunctionGroupFilter] = useState<string>('all');
   const [subTagFilter, setSubTagFilter] = useState<string>('all');
   const [logisticsFilter, setLogisticsFilter] = useState<
-    'all' | 'needs_room' | 'room_assigned' | 'needs_pickup' | 'pickup_assigned'
+    | 'all'
+    | 'needs_room'
+    | 'room_assigned'
+    | 'own_or_no_stay'
+    | 'needs_pickup'
+    | 'pickup_assigned'
+    | 'own_or_no_pickup'
+    | 'has_notes'
+    | 'has_open_issues'
   >('all');
-  const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms' | 'rsvp'>('name');
+  const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'attention' | 'rsvp'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [inspectorEditMode, setInspectorEditMode] = useState(false);
   const [selectedHouseholdIds, setSelectedHouseholdIds] = useState<string[]>([]);
@@ -453,6 +684,42 @@ export function PlannerHouseholdsTab({
     return map;
   }, [batches]);
 
+  const openIssuesByHouseholdId = useMemo(() => {
+    const map = new Map<string, any[]>();
+    for (const iss of guestIssues || []) {
+      if (iss?.status !== 'open' && iss?.status !== 'in_progress') continue;
+      const hhId = iss?.householdId ? String(iss.householdId) : '';
+      if (!hhId) continue;
+      const list = map.get(hhId) || [];
+      list.push(iss);
+      map.set(hhId, list);
+    }
+    return map;
+  }, [guestIssues]);
+
+  const weddingQuestions = useMemo(
+    () => (Array.isArray(wedding?.rsvpConfig?.questions) ? wedding.rsvpConfig.questions : []),
+    [wedding?.rsvpConfig?.questions]
+  );
+
+  const needsNotesByHouseholdId = useMemo(() => {
+    const map = new Map<string, HouseholdNeedsNotesModel>();
+    for (const h of households) {
+      const hhId = String(h._id);
+      map.set(
+        hhId,
+        buildHouseholdNeedsNotesModel(
+          h,
+          roomsByHouseholdId.get(hhId) || [],
+          batchesByHouseholdId.get(hhId) || [],
+          openIssuesByHouseholdId.get(hhId) || [],
+          weddingQuestions
+        )
+      );
+    }
+    return map;
+  }, [households, roomsByHouseholdId, batchesByHouseholdId, openIssuesByHouseholdId, weddingQuestions]);
+
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
     const list = households.filter((h) => {
@@ -480,18 +747,37 @@ export function PlannerHouseholdsTab({
       }
       if (logisticsFilter !== 'all') {
         const hhId = String(h._id);
+        const model = needsNotesByHouseholdId.get(hhId);
         const assignedRooms = roomsByHouseholdId.get(hhId) || [];
         const assignedVehicles = batchesByHouseholdId.get(hhId) || [];
-        if (logisticsFilter === 'needs_room' && !(h.needsRoom === 'yes' && assignedRooms.length === 0)) {
+        if (logisticsFilter === 'needs_room' && !(model && !model.isDeclined && model.stayStatus?.state === 'needs')) {
           return false;
         }
         if (logisticsFilter === 'room_assigned' && assignedRooms.length === 0) {
           return false;
         }
-        if (logisticsFilter === 'needs_pickup' && !(h.needsPickup === 'yes' && assignedVehicles.length === 0)) {
+        if (
+          logisticsFilter === 'own_or_no_stay' &&
+          !(assignedRooms.length === 0 && (h.needsRoom === 'own_stay' || h.needsRoom === 'not_needed'))
+        ) {
+          return false;
+        }
+        if (logisticsFilter === 'needs_pickup' && !(model && !model.isDeclined && model.travelStatus?.state === 'needs')) {
           return false;
         }
         if (logisticsFilter === 'pickup_assigned' && assignedVehicles.length === 0) {
+          return false;
+        }
+        if (
+          logisticsFilter === 'own_or_no_pickup' &&
+          !(assignedVehicles.length === 0 && (h.needsPickup === 'self_arranged' || h.needsPickup === 'not_needed'))
+        ) {
+          return false;
+        }
+        if (logisticsFilter === 'has_notes' && !model?.hasNotesOrCare) {
+          return false;
+        }
+        if (logisticsFilter === 'has_open_issues' && !(model && model.openIssues.length > 0)) {
           return false;
         }
       }
@@ -517,14 +803,19 @@ export function PlannerHouseholdsTab({
         if (ra !== rb) return (ra - rb) * mult;
       }
       if (sortBy === 'members') return ((a.members?.length || 0) - (b.members?.length || 0)) * mult;
-      if (sortBy === 'rooms') {
-        const ra = (roomsByHouseholdId.get(String(a._id)) || a.roomIds || []).length;
-        const rb = (roomsByHouseholdId.get(String(b._id)) || b.roomIds || []).length;
-        return (ra - rb) * mult;
+      if (sortBy === 'attention') {
+        const ma = needsNotesByHouseholdId.get(String(a._id));
+        const mb = needsNotesByHouseholdId.get(String(b._id));
+        const ra = ma?.attentionRank ?? 4;
+        const rb = mb?.attentionRank ?? 4;
+        if (ra !== rb) return (ra - rb) * mult;
+        const ia = ma?.openIssues.length ?? 0;
+        const ib = mb?.openIssues.length ?? 0;
+        if (ia !== ib) return (ib - ia) * mult;
       }
       return String(a.householdName || '').localeCompare(String(b.householdName || '')) * mult;
     });
-  }, [households, debouncedSearch, rsvpFilter, sideFilter, originFilter, functionGroupFilter, subTagFilter, logisticsFilter, sortBy, sortDir, roomsByHouseholdId, batchesByHouseholdId]);
+  }, [households, debouncedSearch, rsvpFilter, sideFilter, originFilter, functionGroupFilter, subTagFilter, logisticsFilter, sortBy, sortDir, roomsByHouseholdId, batchesByHouseholdId, needsNotesByHouseholdId]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -1202,13 +1493,110 @@ export function PlannerHouseholdsTab({
     }
   }, [selectedHouseholdIds.length, activeDrawer]);
 
-  const toggleSort = (col: 'newest' | 'name' | 'members' | 'rooms' | 'rsvp') => {
+  const toggleSort = (col: 'newest' | 'name' | 'members' | 'attention' | 'rsvp') => {
     if (sortBy === col) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortBy(col);
-      setSortDir(col === 'name' || col === 'rsvp' ? 'asc' : 'desc');
+      setSortDir(col === 'name' || col === 'rsvp' || col === 'attention' ? 'asc' : 'desc');
     }
+  };
+
+  const renderNeedsAndNotesBlock = (hh: any, model?: HouseholdNeedsNotesModel) => {
+    if (!model) {
+      return <span className="text-[11px] text-slate-400 dark:text-zinc-500">—</span>;
+    }
+    const hhId = String(hh._id);
+    const toneClass = (tone: HouseholdStatusSignal['tone']) =>
+      tone === 'amber'
+        ? 'text-amber-700 dark:text-amber-400 font-semibold'
+        : tone === 'emerald'
+        ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+        : 'text-slate-500 dark:text-zinc-400 font-medium';
+
+    const showStayAndTravel = !model.isDeclined && !model.isPendingUnknown;
+    const showDeclineLine = model.isDeclined && Boolean(model.declineNote);
+    const showGeneralLine = Boolean(model.generalSummary);
+    const showIssueLine = model.openIssues.length > 0;
+
+    if (!showStayAndTravel && !showDeclineLine && !showGeneralLine && !showIssueLine) {
+      return <span className="text-[11px] text-slate-400 dark:text-zinc-500">—</span>;
+    }
+
+    const stayFullText = model.stayStatus
+      ? `Stay: ${[model.stayStatus.symbol, model.stayStatus.label].filter(Boolean).join(' ')}${
+          model.layer1StayNote ? ` — ${model.layer1StayNote}` : ''
+        }`
+      : '';
+    const travelFullText = model.travelStatus
+      ? `Travel: ${[model.travelStatus.symbol, model.travelStatus.label].filter(Boolean).join(' ')}${
+          model.travelNote ? ` — ${model.travelNote}` : ''
+        }`
+      : '';
+    const generalFullText = showGeneralLine ? `General: ${model.generalSummary}` : '';
+    const declineFullText = showDeclineLine ? `Decline Note: ${model.declineNote}` : '';
+
+    return (
+      <div className="min-w-0 space-y-0.5 text-left text-[11px] leading-[1.35]">
+        {showStayAndTravel && model.stayStatus && (
+          <div className="min-w-0 truncate" title={stayFullText}>
+            <span className="text-slate-500 dark:text-zinc-400 font-medium">Stay: </span>
+            <span className={toneClass(model.stayStatus.tone)}>
+              {model.stayStatus.symbol ? `${model.stayStatus.symbol} ` : ''}
+              {model.stayStatus.label}
+            </span>
+            {model.layer1StayNote && (
+              <span className="text-slate-600 dark:text-zinc-300"> — {model.layer1StayNote}</span>
+            )}
+          </div>
+        )}
+        {showStayAndTravel && model.travelStatus && (
+          <div className="min-w-0 truncate" title={travelFullText}>
+            <span className="text-slate-500 dark:text-zinc-400 font-medium">Travel: </span>
+            <span className={toneClass(model.travelStatus.tone)}>
+              {model.travelStatus.symbol ? `${model.travelStatus.symbol} ` : ''}
+              {model.travelStatus.label}
+            </span>
+            {model.travelNote && (
+              <span className="text-slate-600 dark:text-zinc-300"> — {model.travelNote}</span>
+            )}
+          </div>
+        )}
+        {showDeclineLine && (
+          <div className="min-w-0 truncate text-slate-600 dark:text-zinc-300" title={declineFullText}>
+            <span className="text-slate-500 dark:text-zinc-400 font-medium">Decline Note: </span>
+            <span>{model.declineNote}</span>
+          </div>
+        )}
+        {showGeneralLine && (
+          <div className="min-w-0 truncate text-slate-600 dark:text-zinc-300" title={generalFullText}>
+            <span className="text-slate-500 dark:text-zinc-400 font-medium">General: </span>
+            <span>{model.generalSummary}</span>
+          </div>
+        )}
+        {showIssueLine && (
+          <div className="pt-0.5 min-w-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenIssues?.({
+                  householdId: hhId,
+                  familyName: hh.householdName || 'Family',
+                });
+              }}
+              title={`View ${model.openIssues.length} open ${pluralize(model.openIssues.length, 'issue')} for ${hh.householdName}`}
+              className="inline-flex items-center gap-1 max-w-full truncate text-[11px] font-semibold text-rose-700 dark:text-rose-400 hover:underline cursor-pointer tabular-nums"
+            >
+              <Flag className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                {model.openIssues.length} Open {pluralize(model.openIssues.length, 'Issue')} ↗
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
   };
 
   const handleCreateWalkIn = async (e: React.FormEvent) => {
@@ -1300,9 +1688,9 @@ export function PlannerHouseholdsTab({
     rightInspectorSize: 'wide',
     deterministicTransition: true,
     hasKpiRow: false,
-    tableRowHeight: 58,
-    gridCardHeight: 204,
-    mobileCardHeight: 162,
+    tableRowHeight: 74,
+    gridCardHeight: 220,
+    mobileCardHeight: 196,
     maxGridCols: 4,
     containerRef: listContainerRef,
   });
@@ -2101,7 +2489,7 @@ export function PlannerHouseholdsTab({
               )}
 
               <SalonFilterDisclosureSection
-                title="Stay & Logistics"
+                title="Needs &amp; Notes"
                 isOpen={logisticsOpen}
                 onToggle={() => setLogisticsOpen((v) => !v)}
                 summary={
@@ -2110,19 +2498,31 @@ export function PlannerHouseholdsTab({
                     : logisticsFilter === 'needs_room'
                     ? 'Needs Room'
                     : logisticsFilter === 'room_assigned'
-                    ? 'Room Assigned'
+                    ? 'Room Allotted'
+                    : logisticsFilter === 'own_or_no_stay'
+                    ? 'Own / No Stay'
                     : logisticsFilter === 'needs_pickup'
                     ? 'Needs Pickup'
-                    : 'Vehicle Assigned'
+                    : logisticsFilter === 'pickup_assigned'
+                    ? 'Pickup Allotted'
+                    : logisticsFilter === 'own_or_no_pickup'
+                    ? 'Own / No Pickup'
+                    : logisticsFilter === 'has_notes'
+                    ? 'Has Notes / Care'
+                    : 'Has Open Issues'
                 }
               >
                 {(
                   [
                     { value: 'all', label: 'All Families' },
-                    { value: 'needs_room', label: 'Needs Room (Unassigned)' },
-                    { value: 'room_assigned', label: 'Room Assigned' },
-                    { value: 'needs_pickup', label: 'Needs Pickup (Unassigned)' },
-                    { value: 'pickup_assigned', label: 'Vehicle Assigned' },
+                    { value: 'needs_room', label: 'Needs Room' },
+                    { value: 'room_assigned', label: 'Room Allotted' },
+                    { value: 'own_or_no_stay', label: 'Own Stay / No Stay' },
+                    { value: 'needs_pickup', label: 'Needs Pickup' },
+                    { value: 'pickup_assigned', label: 'Pickup Allotted' },
+                    { value: 'own_or_no_pickup', label: 'Own Transport / No Pickup' },
+                    { value: 'has_notes', label: 'Has Notes / Care' },
+                    { value: 'has_open_issues', label: 'Has Open Issues' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -2148,13 +2548,13 @@ export function PlannerHouseholdsTab({
                 activeDirection={sortDir}
                 defaultValue="name"
                 options={[
+                  { value: 'attention', label: 'Needs Attention First', direction: sortBy === 'attention' ? sortDir : 'asc' },
                   { value: 'newest', label: 'Newest Added', direction: sortBy === 'newest' ? sortDir : 'desc' },
                   { value: 'name', label: 'Family Name (A–Z)', direction: sortBy === 'name' ? sortDir : 'asc' },
                   { value: 'rsvp', label: 'RSVP Status', direction: sortBy === 'rsvp' ? sortDir : 'asc' },
                   { value: 'members', label: 'Most Members', direction: sortBy === 'members' ? sortDir : 'desc' },
-                  { value: 'rooms', label: 'Most Rooms Assigned', direction: sortBy === 'rooms' ? sortDir : 'desc' },
                 ]}
-                onSelect={(val) => toggleSort(val as 'newest' | 'name' | 'members' | 'rooms' | 'rsvp')}
+                onSelect={(val) => toggleSort(val as 'newest' | 'name' | 'members' | 'attention' | 'rsvp')}
               />
             </div>
           </div>
@@ -2415,15 +2815,15 @@ export function PlannerHouseholdsTab({
               />
             ) : (
               <>
-                {/* Desktop Table View */}
+                {/* Table View (Functional on ALL viewports — compact horizontal scroll on < lg) */}
                 {viewMode === 'table' && (() => {
                   const pageIds = pagedHouseholds.map((hh) => String(hh._id));
                   const allPageSelected =
                     pageIds.length > 0 && pageIds.every((id) => selectedHouseholdIds.includes(id));
                   return (
-                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                  <div className="@container flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden min-w-0 w-full">
                     <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                      <table data-tahoe-grid-table="true" className="w-full min-w-[660px] lg:min-w-0 text-xs border-collapse">
                         <thead className="sticky top-0 z-10">
                           <tr>
                             {!isReadOnly && (
@@ -2460,15 +2860,15 @@ export function PlannerHouseholdsTab({
                                 onClick={() => toggleSort('name')}
                               />
                             </th>
-                            <th className="hidden @[680px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="hidden @[640px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Function Group
                             </th>
-                            <th className="hidden @[860px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold max-w-[280px]">
                               <SalonSortableHeader
-                                label="Stay & Logistics"
-                                active={sortBy === 'rooms'}
-                                direction={sortBy === 'rooms' ? sortDir : null}
-                                onClick={() => toggleSort('rooms')}
+                                label="Needs & Notes"
+                                active={sortBy === 'attention'}
+                                direction={sortBy === 'attention' ? sortDir : null}
+                                onClick={() => toggleSort('attention')}
                               />
                             </th>
                             <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
@@ -2479,7 +2879,7 @@ export function PlannerHouseholdsTab({
                                 onClick={() => toggleSort('rsvp')}
                               />
                             </th>
-                            <th className="w-20 py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                            <th className="w-16 py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                               Action
                             </th>
                           </tr>
@@ -2494,25 +2894,7 @@ export function PlannerHouseholdsTab({
                             const hhGroupId = readHouseholdFunctionGroupIdClient(hh);
                             const groupLabel =
                               weddingFunctionGroups.find((g) => g.groupId === hhGroupId)?.label || 'Custom';
-                            const assignedRooms = roomsByHouseholdId.get(hhId) || [];
-                            const assignedVehicles = batchesByHouseholdId.get(hhId) || [];
-                            const stayText =
-                              assignedRooms.length > 0
-                                ? `Room ${assignedRooms.map((r: any) => r.roomNumber).join(', ')}`
-                                : hh.needsRoom === 'yes'
-                                ? 'Needs Room'
-                                : hh.needsRoom === 'own_stay'
-                                ? 'Own Stay'
-                                : hh.needsRoom === 'not_needed'
-                                ? 'No Room'
-                                : 'Stay Pending';
-                            const pickupText =
-                              assignedVehicles.length > 0
-                                ? assignedVehicles.map((b: any) => b.vehicleLabel || b.batchLabel).join(', ')
-                                : hh.needsPickup === 'yes'
-                                ? 'Needs Pickup'
-                                : '';
-                            const logisticsSummary = [stayText, pickupText].filter(Boolean).join(' · ');
+                            const needsModel = needsNotesByHouseholdId.get(hhId);
                             const membersCount = (hh.members || []).length;
                             const metaLine = [
                               `${membersCount} ${pluralize(membersCount, 'member')}`,
@@ -2561,25 +2943,22 @@ export function PlannerHouseholdsTab({
                                     </button>
                                   </td>
                                 )}
-                                <td className="py-2.5 px-3 align-middle text-left">
+                                <td className="py-2.5 px-3 align-middle text-left max-w-[240px]">
                                   <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                                     {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
                                   </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate" title={metaLine}>
                                     {metaLine}
                                   </p>
-                                  <div className="@[680px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                  <div className="@[640px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                                     {groupLabel}
                                   </div>
-                                  <div className="@[860px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
-                                    {logisticsSummary}
-                                  </div>
                                 </td>
-                                <td className="hidden @[680px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300">
-                                  {groupLabel}
+                                <td className="hidden @[640px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300 max-w-[180px]">
+                                  <span className="block truncate" title={groupLabel}>{groupLabel}</span>
                                 </td>
-                                <td className="hidden @[860px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-200 tabular-nums">
-                                  {logisticsSummary}
+                                <td className="py-2.5 px-3 align-middle text-left max-w-[280px] min-w-[180px]">
+                                  {renderNeedsAndNotesBlock(hh, needsModel)}
                                 </td>
                                 <td className="py-2.5 px-3 align-middle text-center">
                                   <span className={getWeddingStatusClass(getRsvpStatusTone(rsvpSum.status))}>
@@ -2607,9 +2986,10 @@ export function PlannerHouseholdsTab({
                   );
                 })()}
 
-                {/* Mobile Auto-Cards (< 1024px) & Desktop Card Grid */}
-                <SalonZoomCanvas modeKey="wedding-households-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
-                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
+                {/* Card Grid View (Functional on ALL viewports — responsive 1/2/3/4 columns) */}
+                {viewMode === 'grid' && (
+                <SalonZoomCanvas modeKey="wedding-households-grid">
+                  <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                     {pagedHouseholds.map((hh) => {
                       const hhId = String(hh._id);
                       const isChecked = selectedHouseholdIds.includes(hhId);
@@ -2619,24 +2999,7 @@ export function PlannerHouseholdsTab({
                       const hhGroupId = readHouseholdFunctionGroupIdClient(hh);
                       const groupLabel =
                         weddingFunctionGroups.find((g) => g.groupId === hhGroupId)?.label || 'Custom';
-                      const assignedRooms = roomsByHouseholdId.get(hhId) || [];
-                      const assignedVehicles = batchesByHouseholdId.get(hhId) || [];
-                      const stayText =
-                        assignedRooms.length > 0
-                          ? `Room ${assignedRooms.map((r: any) => r.roomNumber).join(', ')}`
-                          : hh.needsRoom === 'yes'
-                          ? 'Needs Room'
-                          : hh.needsRoom === 'own_stay'
-                          ? 'Own Stay'
-                          : hh.needsRoom === 'not_needed'
-                          ? 'No Room'
-                          : 'Stay Pending';
-                      const pickupText =
-                        assignedVehicles.length > 0
-                          ? assignedVehicles.map((b: any) => b.vehicleLabel || b.batchLabel).join(', ')
-                          : hh.needsPickup === 'yes'
-                          ? 'Needs Pickup'
-                          : '';
+                      const needsModel = needsNotesByHouseholdId.get(hhId);
                       const membersCount = (hh.members || []).length;
                       const metaLine = [
                         `${membersCount} ${pluralize(membersCount, 'member')}`,
@@ -2652,11 +3015,11 @@ export function PlannerHouseholdsTab({
                           data-salon-selected={isSelected ? 'true' : undefined}
                           onClick={() => openInspector(hhId)}
                           onDoubleClick={() => openInspector(hhId)}
-                          className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
+                          className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer min-w-0 ${
                             isSelected ? 'salon-card-selected' : ''
                           } ${highlightedHouseholdId === hhId ? 'salon-atlas-target-ring' : ''}`}
                         >
-                          <div className="space-y-2.5">
+                          <div className="space-y-2.5 min-w-0">
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-start gap-2 min-w-0">
                                 {!isReadOnly && (
@@ -2688,7 +3051,7 @@ export function PlannerHouseholdsTab({
                                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                                     {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
                                   </h3>
-                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate" title={metaLine}>
                                     {metaLine}
                                   </p>
                                 </div>
@@ -2698,25 +3061,17 @@ export function PlannerHouseholdsTab({
                               </span>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2 text-[11px]">
-                              <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5 min-w-0">
-                                <span className="text-slate-400 dark:text-zinc-500 block">Function Group</span>
-                                <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate block">
-                                  {groupLabel}
-                                </span>
-                              </div>
-                              <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5 min-w-0">
-                                <span className="text-slate-400 dark:text-zinc-500 block">Stay &amp; Logistics</span>
-                                <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums truncate block">
-                                  {stayText}
-                                </span>
-                              </div>
+                            <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-2 min-w-0 space-y-1">
+                              <span className="text-[10.5px] font-medium text-slate-400 dark:text-zinc-500 block">
+                                Needs &amp; Notes
+                              </span>
+                              {renderNeedsAndNotesBlock(hh, needsModel)}
                             </div>
                           </div>
 
-                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
-                            <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
-                              {pickupText || 'Click eye for invite & members'}
+                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs min-w-0">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 truncate" title={groupLabel}>
+                              {groupLabel}
                             </span>
                             <SalonViewActionButton
                               onClick={(e) => {
@@ -2733,6 +3088,7 @@ export function PlannerHouseholdsTab({
                     })}
                   </div>
                 </SalonZoomCanvas>
+                )}
               </>
             )}
           </div>
@@ -3395,7 +3751,20 @@ export function PlannerHouseholdsTab({
                                     id: 'log-issue',
                                     label: 'View / Log Guest Issue',
                                     icon: <AlertCircle className="w-3.5 h-3.5" />,
-                                    onSelect: () => onOpenIssues(String(selectedHousehold._id)),
+                                    onSelect: () => {
+                                      const hhId = String(selectedHousehold._id);
+                                      const assignedRooms = roomsByHouseholdId.get(hhId) || [];
+                                      const model = needsNotesByHouseholdId.get(hhId);
+                                      onOpenIssues({
+                                        householdId: hhId,
+                                        familyName: selectedHousehold.householdName || 'Family',
+                                        roomId: assignedRooms[0]?._id ? String(assignedRooms[0]._id) : null,
+                                        openCreateForm: (model?.openIssues.length ?? 0) === 0,
+                                        initialNote: model?.prefillIssueNote || null,
+                                        side: selectedHousehold.side || 'both',
+                                        category: model?.suggestedIssueCategory || 'other',
+                                      });
+                                    },
                                   },
                                 ]
                               : []),
@@ -3639,6 +4008,166 @@ export function PlannerHouseholdsTab({
                   )}
                 </SalonInspectorOverviewCard>
 
+                {/* Read-Mode Guest Notes & Care Card + 1-Click + Log as Issue Escalation */}
+                {(() => {
+                  const hhId = String(selectedHousehold._id);
+                  const model = needsNotesByHouseholdId.get(hhId);
+                  const assignedRooms = roomsByHouseholdId.get(hhId) || [];
+                  const stayLines = [
+                    model?.layer2StayNote || '',
+                    model && model.stayFlags.length > 0 ? model.stayFlags.join(' · ') : '',
+                  ].filter(Boolean);
+                  const generalDetailItems: Array<{ label: string; value: string }> = [];
+                  if (model?.generalNote) generalDetailItems.push({ label: 'General Note', value: model.generalNote });
+                  if (model?.importantNote && model.importantNote !== model.mealsNote && model.importantNote !== model.generalNote) {
+                    generalDetailItems.push({ label: 'Important Note', value: model.importantNote });
+                  }
+                  if (model?.mealsNote) generalDetailItems.push({ label: 'Meals & Allergies', value: model.mealsNote });
+                  if (model?.drinksNote) generalDetailItems.push({ label: 'Drinks & Bar', value: model.drinksNote });
+                  if (model && model.careFlags.length > 0) {
+                    generalDetailItems.push({ label: 'Care Flags', value: model.careFlags.join(' · ') });
+                  }
+                  if (model?.songRequest) generalDetailItems.push({ label: 'Sangeet Song', value: model.songRequest });
+                  if (model?.sangeetPerformanceText) {
+                    generalDetailItems.push({ label: 'Dance Performance', value: model.sangeetPerformanceText });
+                  }
+                  if (model?.declineNote) generalDetailItems.push({ label: 'Decline Note', value: model.declineNote });
+                  for (const ans of model?.customAnswers || []) {
+                    generalDetailItems.push(ans);
+                  }
+                  const hasAny = Boolean(stayLines.length > 0 || model?.travelNote || generalDetailItems.length > 0);
+                  const openIssues = model?.openIssues || [];
+
+                  return (
+                    <>
+                      <div className="rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-900 dark:text-white">
+                            <MessageSquareText className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                            <span>Guest Notes &amp; Care</span>
+                          </span>
+                          {!isReadOnly && onOpenIssues && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenIssues({
+                                  householdId: hhId,
+                                  familyName: selectedHousehold.householdName || 'Family',
+                                  roomId: assignedRooms[0]?._id ? String(assignedRooms[0]._id) : null,
+                                  openCreateForm: true,
+                                  initialNote: model?.prefillIssueNote || null,
+                                  side: selectedHousehold.side || 'both',
+                                  category: model?.suggestedIssueCategory || 'other',
+                                })
+                              }
+                              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-800 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                            >
+                              <Plus className="w-3 h-3 shrink-0" />
+                              <span>Log as Issue</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {!hasAny ? (
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                            No guest notes or special care requests logged.
+                          </p>
+                        ) : (
+                          <div className="space-y-2 text-[11.5px]">
+                            {stayLines.length > 0 && (
+                              <div className="space-y-0.5">
+                                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400 dark:text-zinc-500 block">
+                                  Stay
+                                </span>
+                                <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words leading-relaxed">
+                                  {stayLines.join('\n')}
+                                </p>
+                              </div>
+                            )}
+                            {model?.travelNote && (
+                              <div className="space-y-0.5 pt-1.5 first:pt-0 border-t first:border-t-0 border-slate-200/60 dark:border-white/[0.07]">
+                                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400 dark:text-zinc-500 block">
+                                  Travel
+                                </span>
+                                <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words leading-relaxed">
+                                  {model.travelNote}
+                                </p>
+                              </div>
+                            )}
+                            {generalDetailItems.length > 0 && (
+                              <div className="space-y-1 pt-1.5 first:pt-0 border-t first:border-t-0 border-slate-200/60 dark:border-white/[0.07]">
+                                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400 dark:text-zinc-500 block">
+                                  General &amp; Care
+                                </span>
+                                {generalDetailItems.map((item, idx) => (
+                                  <p
+                                    key={`${item.label}-${idx}`}
+                                    className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words leading-relaxed"
+                                  >
+                                    <span className="font-semibold text-slate-800 dark:text-zinc-100">
+                                      {item.label}:
+                                    </span>{' '}
+                                    {item.value}
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {openIssues.length > 0 && (
+                        <div className="rounded-xl bg-white dark:bg-[#17181b] border border-rose-200/80 dark:border-rose-500/25 p-3 space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-900 dark:text-white tabular-nums">
+                              <Flag className="w-3.5 h-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+                              <span>
+                                Open {pluralize(openIssues.length, 'Issue')} ({openIssues.length})
+                              </span>
+                            </span>
+                            {onOpenIssues && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenIssues({
+                                    householdId: hhId,
+                                    familyName: selectedHousehold.householdName || 'Family',
+                                  })
+                                }
+                                className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer shrink-0"
+                              >
+                                View in Issues ↗
+                              </button>
+                            )}
+                          </div>
+                          <div className="space-y-1.5">
+                            {openIssues.map((iss: any) => (
+                              <div
+                                key={String(iss._id)}
+                                className="rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/[0.08] px-2.5 py-2 space-y-1"
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className={getWeddingStatusClass(getIssueStatusTone(iss.status))}>
+                                    {getIssueStatusLabel(iss.status)}
+                                  </span>
+                                  {iss.priority === 'urgent' && (
+                                    <span className={getWeddingStatusClass(getIssuePriorityTone('urgent'))}>
+                                      Urgent
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11.5px] font-medium text-slate-900 dark:text-white break-words">
+                                  {iss.title}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+
                 {inspectorEditMode && !isReadOnly && (
                   <>
                     {/* Household Identity (Name, Salutation, Primary Phone & Side) */}
@@ -3794,113 +4323,6 @@ export function PlannerHouseholdsTab({
                       }
                       label="Mute Automated WhatsApp Reminders (Do Not Disturb)"
                     />
-                    {(() => {
-                      const sNotes = selectedHousehold.sectionNotes || {};
-                      const mealsNote = String(sNotes.meals || selectedHousehold.importantNotes || '').trim();
-                      const drinksNote = String(sNotes.drinks || '').trim();
-                      const roomsNote = String(sNotes.rooms || '').trim();
-                      const travelNote = String(sNotes.travel || '').trim();
-                      const generalNote = String(sNotes.general || '').trim();
-                      const hasAnyNote = Boolean(
-                        mealsNote ||
-                          drinksNote ||
-                          roomsNote ||
-                          travelNote ||
-                          generalNote ||
-                          selectedHousehold.songRequest ||
-                          selectedHousehold.sangeetPerformanceOptIn ||
-                          selectedHousehold.declineBlessingNote ||
-                          selectedHousehold.wheelchairNeeded ||
-                          selectedHousehold.cribNeeded ||
-                          (selectedHousehold.customQuestionAnswers &&
-                            Object.keys(selectedHousehold.customQuestionAnswers).length > 0)
-                      );
-                      if (!hasAnyNote) return null;
-                      return (
-                      <div className="rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 p-2.5 space-y-1 text-[11px]">
-                        {mealsNote && (
-                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
-                            <span className="font-semibold">Meals &amp; Allergies:</span>{' '}
-                            {mealsNote}
-                          </p>
-                        )}
-                        {drinksNote && (
-                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
-                            <span className="font-semibold">Drinks &amp; Bar:</span>{' '}
-                            {drinksNote}
-                          </p>
-                        )}
-                        {roomsNote && (
-                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
-                            <span className="font-semibold">Room &amp; Stay:</span>{' '}
-                            {roomsNote}
-                          </p>
-                        )}
-                        {travelNote && (
-                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
-                            <span className="font-semibold">Travel &amp; Pickup:</span>{' '}
-                            {travelNote}
-                          </p>
-                        )}
-                        {generalNote && (
-                          <p className="text-slate-700 dark:text-zinc-200 whitespace-pre-wrap break-words">
-                            <span className="font-semibold">General RSVP Note:</span>{' '}
-                            {generalNote}
-                          </p>
-                        )}
-                        {(selectedHousehold.wheelchairNeeded || selectedHousehold.cribNeeded) && (
-                          <p className="text-slate-700 dark:text-zinc-200">
-                            <span className="font-semibold">Care Needs:</span>{' '}
-                            {[
-                              selectedHousehold.wheelchairNeeded ? 'Wheelchair / Elder Care' : '',
-                              selectedHousehold.cribNeeded ? 'Baby Crib / High Chair' : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                        )}
-                        {selectedHousehold.songRequest && (
-                          <p className="text-slate-700 dark:text-zinc-200">
-                            <span className="font-semibold">Sangeet Song Request:</span>{' '}
-                            {selectedHousehold.songRequest}
-                          </p>
-                        )}
-                        {selectedHousehold.sangeetPerformanceOptIn && (
-                          <p className="text-slate-700 dark:text-zinc-200">
-                            <span className="font-semibold">Dance Performance:</span>{' '}
-                            {selectedHousehold.sangeetPerformanceNote || 'Opted in'}
-                          </p>
-                        )}
-                        {selectedHousehold.declineBlessingNote && (
-                          <p className="text-slate-700 dark:text-zinc-200">
-                            <span className="font-semibold">Blessing / Hospitality Note:</span>{' '}
-                            {selectedHousehold.declineBlessingNote}
-                          </p>
-                        )}
-                        {selectedHousehold.customQuestionAnswers &&
-                          Object.entries(selectedHousehold.customQuestionAnswers)
-                            .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
-                            .map(([k, v]) => {
-                              const qLabel =
-                                (Array.isArray(wedding?.rsvpConfig?.questions)
-                                  ? wedding.rsvpConfig.questions.find((q: any) => q.key === k)?.label
-                                  : undefined) || k.replace(/_/g, ' ');
-                              const displayVal = Array.isArray(v)
-                                ? v.join(', ')
-                                : typeof v === 'boolean'
-                                ? v
-                                  ? 'Yes'
-                                  : 'No'
-                                : String(v);
-                              return (
-                                <p key={k} className="text-slate-700 dark:text-zinc-200">
-                                  <span className="font-semibold">{qLabel}:</span> {displayVal}
-                                </p>
-                              );
-                            })}
-                      </div>
-                      );
-                    })()}
                   </div>
 
                   {/* Guest Geography Tier & Early/Late Stay Flags */}

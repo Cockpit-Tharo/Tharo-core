@@ -17,6 +17,7 @@ import {
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   WEDDING_SLATE_INPUT_CLASS,
@@ -68,8 +69,11 @@ export interface WeddingGuestIssuesPanelProps {
   households?: Array<{ _id: string; householdName?: string }>;
   rooms?: Array<{ _id: string; roomNumber?: string; hotelName?: string }>;
   initialHouseholdId?: string | null;
+  householdFilterId?: string | null;
+  familyFilterName?: string | null;
   initialRoomId?: string | null;
   initialPickupBatchId?: string | null;
+  initialNote?: string | null;
   highlightedIssueId?: string | null;
   onHighlightConsumed?: () => void;
   openCreateForm?: boolean;
@@ -82,6 +86,15 @@ export interface WeddingGuestIssuesPanelProps {
   isDarkMode?: boolean;
 }
 
+const ISSUE_CATEGORY_DROPDOWN_LABELS: Record<GuestIssueCategoryValue, string> = {
+  room_housekeeping: 'Room & Stay',
+  airport_delay: 'Pickup & Travel',
+  dietary_meal: 'Dietary & Meal',
+  elder_medical: 'Elder & Medical',
+  rsvp_pass: 'RSVP & Pass',
+  other: 'General / Other',
+};
+
 export function WeddingGuestIssuesPanel({
   isOpen,
   onClose,
@@ -89,8 +102,11 @@ export function WeddingGuestIssuesPanel({
   households = [],
   rooms = [],
   initialHouseholdId = null,
+  householdFilterId = null,
+  familyFilterName = null,
   initialRoomId = null,
   initialPickupBatchId = null,
+  initialNote = null,
   highlightedIssueId = null,
   onHighlightConsumed,
   openCreateForm = false,
@@ -101,17 +117,31 @@ export function WeddingGuestIssuesPanel({
   dockedRightPanel = 'none',
   isDarkMode = false,
 }: WeddingGuestIssuesPanelProps) {
-  const { subscribeToWeddingSse } = useActiveWeddingBundle({ skipCoreData: true });
+  const {
+    subscribeToWeddingSse,
+    households: bundleHouseholds = [],
+    rooms: bundleRooms = [],
+  } = useActiveWeddingBundle({ skipCoreData: true });
+  const effectiveHouseholds = households.length > 0 ? households : bundleHouseholds;
+  const effectiveRooms = rooms.length > 0 ? rooms : bundleRooms;
   const [issues, setIssues] = useState<WeddingGuestIssueItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Filters
-  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'in_progress' | 'resolved'>('all');
-  const [priorityFilter, setPriorityFilter] = useState<'all' | 'urgent' | 'normal'>('all');
+  // Filters: compact All | Open | Urgent tabs + Category dropdown + family deep-link
+  const [viewTab, setViewTab] = useState<'all' | 'open' | 'urgent'>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | GuestIssueCategoryValue>('all');
+  const [eventFamilyName, setEventFamilyName] = useState<string | null>(null);
+  const [eventPrefill, setEventPrefill] = useState<{
+    householdId?: string | null;
+    roomId?: string | null;
+    initialNote?: string | null;
+    side?: 'bride' | 'groom' | 'both' | null;
+    category?: GuestIssueCategoryValue | null;
+  } | null>(null);
+  const [contextDismissed, setContextDismissed] = useState(false);
 
   // Form state
   const [showForm, setShowForm] = useState(false);
@@ -184,10 +214,56 @@ export function WeddingGuestIssuesPanel({
     void loadIssues();
   }, [isOpen, weddingId, loadIssues]);
 
+  // Capture rich deep-link & pre-fill payload from `tharo:wedding-open-issues`
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOpenIssuesEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        householdId?: string | null;
+        familyName?: string | null;
+        roomId?: string | null;
+        initialNote?: string | null;
+        side?: 'bride' | 'groom' | 'both' | null;
+        category?: GuestIssueCategoryValue | null;
+        openCreateForm?: boolean;
+      }>)?.detail;
+      setContextDismissed(false);
+      setEventFamilyName(detail?.familyName ? String(detail.familyName) : null);
+      if (detail?.openCreateForm) {
+        const validCat =
+          detail.category && GUEST_ISSUE_CATEGORIES.some((c) => c.value === detail.category)
+            ? detail.category
+            : null;
+        setEventPrefill({
+          householdId: detail.householdId || null,
+          roomId: detail.roomId || null,
+          initialNote: detail.initialNote || null,
+          side:
+            detail.side === 'bride' || detail.side === 'groom' || detail.side === 'both'
+              ? detail.side
+              : null,
+          category: validCat,
+        });
+      } else {
+        setEventPrefill(null);
+      }
+    };
+    window.addEventListener('tharo:wedding-open-issues', onOpenIssuesEvent);
+    return () => window.removeEventListener('tharo:wedding-open-issues', onOpenIssuesEvent);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setContextDismissed(false);
+      setEventPrefill(null);
+      return;
+    }
+    setContextDismissed(false);
+  }, [isOpen, initialHouseholdId, householdFilterId, initialRoomId, initialPickupBatchId]);
+
   useEffect(() => {
     if (!isOpen || !highlightedIssueId) return;
-    setStatusFilter('all');
-    setPriorityFilter('all');
+    setViewTab('all');
     setCategoryFilter('all');
     setPulsingIssueId(String(highlightedIssueId));
     const timer = window.setTimeout(() => {
@@ -206,19 +282,50 @@ export function WeddingGuestIssuesPanel({
     };
   }, [isOpen, highlightedIssueId, issues, loading, onHighlightConsumed]);
 
+  const activeHouseholdFilterId = contextDismissed ? null : householdFilterId ?? initialHouseholdId ?? null;
+  const activeRoomFilterId = contextDismissed ? null : initialRoomId ?? null;
+  const activePickupFilterId = contextDismissed ? null : initialPickupBatchId ?? null;
+
   useEffect(() => {
     if (!isOpen) return;
-    setFormHouseholdId(initialHouseholdId || '');
-    setFormRoomId(initialRoomId || '');
-    setFormPickupBatchId(initialPickupBatchId || '');
-  }, [isOpen, initialHouseholdId, initialRoomId, initialPickupBatchId]);
+    setFormHouseholdId(activeHouseholdFilterId || '');
+    setFormRoomId(activeRoomFilterId || '');
+    setFormPickupBatchId(activePickupFilterId || '');
+  }, [isOpen, activeHouseholdFilterId, activeRoomFilterId, activePickupFilterId]);
 
   useEffect(() => {
     if (!isOpen || !openCreateForm || isReadOnly) return;
     setEditingId(null);
+    setFormTitle('');
+    setFormPriority('normal');
+    setFormAssignedTo('');
+    const prefillHh = eventPrefill?.householdId || activeHouseholdFilterId || '';
+    const prefillRoom = eventPrefill?.roomId || activeRoomFilterId || '';
+    const prefillNote = eventPrefill?.initialNote || initialNote || '';
+    const prefillSide = eventPrefill?.side || 'both';
+    const prefillCat: GuestIssueCategoryValue =
+      eventPrefill?.category ||
+      (prefillRoom ? 'room_housekeeping' : 'other');
+    setFormHouseholdId(prefillHh);
+    setFormRoomId(prefillRoom);
+    setFormPickupBatchId(activePickupFilterId || '');
+    setFormNotes(prefillNote);
+    setFormSide(prefillSide);
+    setFormCategory(prefillCat);
     setShowForm(true);
+    setEventPrefill(null);
     onCreateFormConsumed?.();
-  }, [isOpen, openCreateForm, isReadOnly, onCreateFormConsumed]);
+  }, [
+    isOpen,
+    openCreateForm,
+    isReadOnly,
+    eventPrefill,
+    activeHouseholdFilterId,
+    activeRoomFilterId,
+    activePickupFilterId,
+    initialNote,
+    onCreateFormConsumed,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -256,29 +363,64 @@ export function WeddingGuestIssuesPanel({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [isOpen, onClose, deleteTarget]);
 
-  const filteredIssues = useMemo(() => {
+  const contextScopedIssues = useMemo(() => {
     return issues.filter((item) => {
-      if (initialHouseholdId && String(item.householdId || '') !== String(initialHouseholdId)) return false;
-      if (initialRoomId && String(item.roomId || '') !== String(initialRoomId)) return false;
-      if (initialPickupBatchId && String(item.pickupBatchId || '') !== String(initialPickupBatchId)) return false;
-      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-      if (priorityFilter !== 'all' && item.priority !== priorityFilter) return false;
+      if (activeHouseholdFilterId && String(item.householdId || '') !== String(activeHouseholdFilterId)) return false;
+      if (activeRoomFilterId && String(item.roomId || '') !== String(activeRoomFilterId)) return false;
+      if (activePickupFilterId && String(item.pickupBatchId || '') !== String(activePickupFilterId)) return false;
+      return true;
+    });
+  }, [issues, activeHouseholdFilterId, activeRoomFilterId, activePickupFilterId]);
+
+  const categoryOpenCounts = useMemo(() => {
+    const counts: Record<GuestIssueCategoryValue, number> = {
+      room_housekeeping: 0,
+      airport_delay: 0,
+      dietary_meal: 0,
+      elder_medical: 0,
+      rsvp_pass: 0,
+      other: 0,
+    };
+    for (const item of contextScopedIssues) {
+      if (item.status === 'resolved') continue;
+      const cat = GUEST_ISSUE_CATEGORIES.some((c) => c.value === item.category)
+        ? item.category
+        : 'other';
+      counts[cat] += 1;
+    }
+    return counts;
+  }, [contextScopedIssues]);
+
+  const scopedOpenCount = useMemo(
+    () => contextScopedIssues.filter((i) => i.status !== 'resolved').length,
+    [contextScopedIssues]
+  );
+
+  const scopedUrgentCount = useMemo(
+    () => contextScopedIssues.filter((i) => i.status !== 'resolved' && i.priority === 'urgent').length,
+    [contextScopedIssues]
+  );
+
+  const filteredIssues = useMemo(() => {
+    return contextScopedIssues.filter((item) => {
+      if (viewTab === 'open' && item.status === 'resolved') return false;
+      if (viewTab === 'urgent' && !(item.priority === 'urgent' && item.status !== 'resolved')) return false;
       if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
       return true;
     });
-  }, [issues, statusFilter, priorityFilter, categoryFilter, initialHouseholdId, initialRoomId, initialPickupBatchId]);
+  }, [contextScopedIssues, viewTab, categoryFilter]);
 
   const householdNameMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const h of households) {
+    for (const h of effectiveHouseholds) {
       if (h?._id) map.set(String(h._id), String(h.householdName || 'Family'));
     }
     return map;
-  }, [households]);
+  }, [effectiveHouseholds]);
 
   const roomLabelMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const r of rooms) {
+    for (const r of effectiveRooms) {
       if (r?._id) {
         map.set(
           String(r._id),
@@ -287,7 +429,14 @@ export function WeddingGuestIssuesPanel({
       }
     }
     return map;
-  }, [rooms]);
+  }, [effectiveRooms]);
+
+  const handleClearFamilyOrContextFilter = useCallback(() => {
+    setContextDismissed(true);
+    setEventFamilyName(null);
+    setEventPrefill(null);
+    onClearContext?.();
+  }, [onClearContext]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -436,10 +585,13 @@ export function WeddingGuestIssuesPanel({
   };
 
   const openCount = issues.filter((i) => i.status !== 'resolved').length;
-  const scopedLabel = initialHouseholdId
-    ? householdNameMap.get(String(initialHouseholdId)) || 'Selected Family'
-    : initialRoomId
-    ? roomLabelMap.get(String(initialRoomId)) || 'Selected Room'
+  const scopedLabel = activeHouseholdFilterId
+    ? familyFilterName ||
+      eventFamilyName ||
+      householdNameMap.get(String(activeHouseholdFilterId)) ||
+      'Selected Family'
+    : activeRoomFilterId
+    ? roomLabelMap.get(String(activeRoomFilterId)) || 'Selected Room'
     : null;
 
   const drawerMotion = getWeddingCompanionDrawerMotion(isDesktop);
@@ -458,23 +610,10 @@ export function WeddingGuestIssuesPanel({
                 </span>
               )}
             </h2>
-            <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5 flex items-center gap-1.5">
-              <span className="truncate">
-                {!weddingId
-                  ? 'Select a wedding to track live requests'
-                  : scopedLabel
-                  ? `Filtered to ${scopedLabel}`
-                  : 'Track room, travel, dietary, and medical requests live'}
-              </span>
-              {scopedLabel && onClearContext && (
-                <button
-                  type="button"
-                  onClick={onClearContext}
-                  className="text-teal-700 dark:text-teal-300 font-semibold hover:underline shrink-0 cursor-pointer"
-                >
-                  Show All
-                </button>
-              )}
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+              {!weddingId
+                ? 'Select a wedding to track live requests'
+                : 'Track room, travel, dietary, and medical requests live'}
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -515,40 +654,51 @@ export function WeddingGuestIssuesPanel({
         ) : (
         <>
 
-        {/* Filter Bar + Log CTA */}
+        {/* Filter Bar: All | Open | Urgent + Category Dropdown + Dismissible Family Filter Chip + Log CTA */}
         <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 space-y-2.5 shrink-0 bg-white/60 dark:bg-[#131316]/60">
-          <div className="grid grid-cols-3 gap-2">
-            <SalonSelect
-              aria-label="Filter issues by status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="h-9 rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-[11px] text-slate-900 dark:text-white"
-            >
-              <option value="all">All Status</option>
-              <option value="open">Open</option>
-              <option value="in_progress">In Progress</option>
-              <option value="resolved">Resolved</option>
-            </SalonSelect>
-            <SalonSelect
-              aria-label="Filter issues by priority"
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value as any)}
-              className="h-9 rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-[11px] text-slate-900 dark:text-white"
-            >
-              <option value="all">All Priority</option>
-              <option value="urgent">Urgent</option>
-              <option value="normal">Normal</option>
-            </SalonSelect>
+          {scopedLabel && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-teal-500/10 dark:bg-teal-500/15 border border-teal-600/25 dark:border-teal-400/25 px-2.5 py-1.5 text-[11.5px] text-teal-900 dark:text-teal-200">
+              <span className="truncate font-medium">
+                Filtered: <strong className="font-semibold">{scopedLabel}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={handleClearFamilyOrContextFilter}
+                aria-label="Clear family filter"
+                data-tahoe-tooltip="Show all wedding issues"
+                className="tahoe-touch-target relative w-5 h-5 rounded-md hover:bg-teal-600/15 dark:hover:bg-teal-400/20 inline-flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <SalonSegmentedControl
+              layoutId="wedding-issues-view-tab"
+              ariaLabel="Filter issues by status"
+              compact
+              equalWidth={false}
+              className="shrink-0"
+              buttonClassName="px-2.5"
+              value={viewTab}
+              onChange={(v) => setViewTab(v as 'all' | 'open' | 'urgent')}
+              options={[
+                { value: 'all', label: `All (${contextScopedIssues.length})` },
+                { value: 'open', label: `Open (${scopedOpenCount})` },
+                { value: 'urgent', label: `Urgent (${scopedUrgentCount})` },
+              ]}
+            />
             <SalonSelect
               aria-label="Filter issues by category"
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as any)}
-              className="h-9 rounded-xl bg-slate-50 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-[11px] text-slate-900 dark:text-white"
+              onChange={(e) => setCategoryFilter(e.target.value as 'all' | GuestIssueCategoryValue)}
+              className="flex-1 min-w-[132px] h-8 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-[11px] font-medium text-slate-900 dark:text-white"
             >
-              <option value="all">All Categories</option>
+              <option value="all">All Categories ({scopedOpenCount})</option>
               {GUEST_ISSUE_CATEGORIES.map((c) => (
                 <option key={c.value} value={c.value}>
-                  {c.label}
+                  {ISSUE_CATEGORY_DROPDOWN_LABELS[c.value]} ({categoryOpenCounts[c.value]})
                 </option>
               ))}
             </SalonSelect>
@@ -659,9 +809,9 @@ export function WeddingGuestIssuesPanel({
                   />
                 </label>
               </div>
-              {!editingId && (households.length > 0 || rooms.length > 0) && (
+              {!editingId && (effectiveHouseholds.length > 0 || effectiveRooms.length > 0) && (
                 <div className="grid grid-cols-2 gap-2">
-                  {households.length > 0 && (
+                  {effectiveHouseholds.length > 0 && (
                     <label className="flex flex-col gap-1">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                         Family (Optional)
@@ -672,7 +822,7 @@ export function WeddingGuestIssuesPanel({
                         className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
                       >
                         <option value="">None</option>
-                        {households.map((h) => (
+                        {effectiveHouseholds.map((h) => (
                           <option key={String(h._id)} value={String(h._id)}>
                             {h.householdName || 'Family'}
                           </option>
@@ -680,7 +830,7 @@ export function WeddingGuestIssuesPanel({
                       </SalonSelect>
                     </label>
                   )}
-                  {rooms.length > 0 && (
+                  {effectiveRooms.length > 0 && (
                     <label className="flex flex-col gap-1">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                         Room (Optional)
@@ -691,7 +841,7 @@ export function WeddingGuestIssuesPanel({
                         className="h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
                       >
                         <option value="">None</option>
-                        {rooms.map((r) => (
+                        {effectiveRooms.map((r) => (
                           <option key={String(r._id)} value={String(r._id)}>
                             {[r.hotelName, r.roomNumber].filter(Boolean).join(' · ')}
                           </option>

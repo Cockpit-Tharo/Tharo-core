@@ -263,9 +263,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const openIssuesPanel = useCallback(
     (opts?: {
       householdId?: string | null;
+      familyName?: string | null;
       roomId?: string | null;
       pickupBatchId?: string | null;
       issueId?: string | null;
+      openCreateForm?: boolean;
+      initialNote?: string | null;
+      side?: 'bride' | 'groom' | 'both' | null;
+      category?: string | null;
     }) => {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
@@ -273,9 +278,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             detail: {
               weddingId: activeWeddingId || null,
               householdId: opts?.householdId || null,
+              familyName: opts?.familyName || null,
               roomId: opts?.roomId || null,
               pickupBatchId: opts?.pickupBatchId || null,
               issueId: opts?.issueId || null,
+              openCreateForm: Boolean(opts?.openCreateForm),
+              initialNote: opts?.initialNote || null,
+              side: opts?.side || null,
+              category: opts?.category || null,
             },
           })
         );
@@ -2383,7 +2393,12 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   isReadOnly={currentWeddingAccess === 'view'}
                   isRefreshing={refreshing}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
-                  onOpenIssues={(householdId) => openIssuesPanel({ householdId: householdId || null })}
+                  guestIssues={guestIssues}
+                  onOpenIssues={(opts) =>
+                    openIssuesPanel(
+                      typeof opts === 'string' ? { householdId: opts } : opts
+                    )
+                  }
                   openIssuesCount={openIssuesList.length}
                 />
               </WeddingReadOnlyGuard>
