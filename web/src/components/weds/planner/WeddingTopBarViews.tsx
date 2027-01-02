@@ -90,10 +90,7 @@ import {
   useSalonGridZoomGesture,
   useSalonScrollSelectedIntoView,
 } from '@/components/salon/shared/SalonSemanticAtlas';
-import {
-  SALON_BENTO_STATUS_SURFACES,
-  SALON_STATUS_BADGE_BASE,
-} from '@/components/salon/shared/SalonStatusTheme';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
@@ -294,12 +291,12 @@ export function WeddingTemplatesView({
   const atlasTemplateItems = useMemo(
     () =>
       filtered.map((tpl, index) => {
-        const statusSurface =
+        const tone =
           tpl.status === 'APPROVED'
-            ? SALON_BENTO_STATUS_SURFACES.teal
+            ? 'emerald'
             : tpl.status === 'PENDING_META'
-            ? SALON_BENTO_STATUS_SURFACES.pastelYellow
-            : SALON_BENTO_STATUS_SURFACES.slate;
+            ? 'amber'
+            : 'neutral';
         const catLabel =
           tpl.category === 'AUTHENTICATION'
             ? 'Auth OTP'
@@ -313,7 +310,7 @@ export function WeddingTemplatesView({
           subtitle: tpl.name,
           metric: `${tpl.language.toUpperCase()} · ${extractTemplateVars(tpl.body).length} ${pluralize(extractTemplateVars(tpl.body).length, 'field')}`,
           statusLabel: tpl.status.replace(/_/g, ' ').toLowerCase(),
-          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          statusBadgeClass: getWeddingStatusClass(tone),
           domainGroup: catLabel,
           isSelected: selectedTemplate?.id === tpl.id,
         };
@@ -967,7 +964,15 @@ export function WeddingTemplatesView({
                                   {tpl.language}
                                 </td>
                                 <td className="py-2.5 px-3 align-middle text-center">
-                                  <span className="text-xs font-semibold text-teal-700 dark:text-teal-300 capitalize">
+                                  <span
+                                    className={`${getWeddingStatusClass(
+                                      tpl.status === 'APPROVED'
+                                        ? 'emerald'
+                                        : tpl.status === 'PENDING_META'
+                                        ? 'amber'
+                                        : 'neutral'
+                                    )} capitalize`}
+                                  >
                                     {tpl.status.replace(/_/g, ' ').toLowerCase()}
                                   </span>
                                 </td>
@@ -1142,7 +1147,15 @@ export function WeddingTemplatesView({
                               <span className="whitespace-normal break-words">
                                 {vars.length} {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
                               </span>
-                              <span className="font-semibold text-slate-700 dark:text-zinc-300 capitalize shrink-0">
+                              <span
+                                className={`${getWeddingStatusClass(
+                                  tpl.status === 'APPROVED'
+                                    ? 'emerald'
+                                    : tpl.status === 'PENDING_META'
+                                    ? 'amber'
+                                    : 'neutral'
+                                )} capitalize shrink-0`}
+                              >
                                 {tpl.status.replace(/_/g, ' ').toLowerCase()}
                               </span>
                             </div>
@@ -2184,11 +2197,7 @@ export function WeddingConnectorsView({
                   subtitle: c.tagline,
                   metric: c.detail,
                   statusLabel: c.statusLabel,
-                  statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${
-                    c.isActiveSender
-                      ? SALON_BENTO_STATUS_SURFACES.teal
-                      : SALON_BENTO_STATUS_SURFACES.slate
-                  }`,
+                  statusBadgeClass: getWeddingStatusClass(c.isActiveSender ? 'emerald' : 'neutral'),
                   domainGroup:
                     c.category === 'senders'
                       ? 'WhatsApp Senders'
@@ -2289,11 +2298,9 @@ export function WeddingConnectorsView({
                                   {c.name}
                                 </h2>
                                 <span
-                                  className={`text-[11px] font-semibold inline-block mt-0.5 ${
-                                    c.isActiveSender
-                                      ? 'text-teal-700 dark:text-teal-300'
-                                      : 'text-slate-500 dark:text-zinc-400'
-                                  }`}
+                                  className={`${getWeddingStatusClass(
+                                    c.isActiveSender ? 'emerald' : 'neutral'
+                                  )} mt-1`}
                                 >
                                   {c.statusLabel}
                                 </span>

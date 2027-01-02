@@ -65,6 +65,7 @@ import { WeddingFamilyDrawer } from './WeddingFamilyDrawer';
 import { WeddingComposerQuickBar } from './WeddingComposerQuickBar';
 import { WeddingForwardMessageModal } from './WeddingForwardMessageModal';
 import { WeddingSnippetsModal } from './WeddingSnippetsModal';
+import { getWeddingStatusClass } from '../planner/WeddingStatusTheme';
 
 export interface WeddingChatsViewProps {
   isDarkMode: boolean;
@@ -1293,18 +1294,18 @@ export function WeddingChatsView({
                           {isSnoozedActive && (
                             <span
                               title="Snoozed conversation"
-                              className="px-1 py-0.5 rounded-md bg-violet-500/15 text-violet-700 dark:text-violet-300 inline-flex items-center"
+                              className={`${getWeddingStatusClass('violet')} !px-1 !py-0.5`}
                             >
                               <AlarmClock className="w-2.5 h-2.5" />
                             </span>
                           )}
                           {t.needsWeddingTag && (
-                            <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-800 dark:text-teal-300 text-[9.5px] font-semibold">
+                            <span className={`${getWeddingStatusClass('teal')} !px-1.5 !py-0.5 !text-[9.5px]`}>
                               Tag
                             </span>
                           )}
                           {t.isUnlinked ? (
-                            <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300 text-[9.5px] font-semibold">
+                            <span className={`${getWeddingStatusClass('neutral')} !px-1.5 !py-0.5 !text-[9.5px]`}>
                               Unsaved
                             </span>
                           ) : t.unreadCount > 0 ? (
@@ -1563,7 +1564,7 @@ export function WeddingChatsView({
                           {activeThread.title}
                         </h2>
                         {!compactDrawerMode && activeThread.needsWeddingTag && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-semibold shrink-0">
+                          <span className={`${getWeddingStatusClass('amber')} !px-1.5 !text-[10px] shrink-0`}>
                             Needs Wedding Tag
                           </span>
                         )}
@@ -2561,7 +2562,7 @@ export function WeddingChatsView({
                                   }`}
                                 >
                                   {m.isDemoSimulated && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[9px] font-semibold">
+                                    <span className={`${getWeddingStatusClass('amber')} !px-1.5 !py-0.5 !text-[9px]`}>
                                       Demo
                                     </span>
                                   )}

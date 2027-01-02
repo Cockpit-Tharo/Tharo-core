@@ -1,271 +1,187 @@
 'use client';
 
-import React, { memo, useState } from 'react';
+import React, { memo, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Calendar,
   Car,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Hotel,
+  Clock,
+  Link2,
   MessageCircle,
+  MessageSquareText,
+  Mic,
+  RefreshCw,
+  Search,
   ShieldCheck,
-  Sparkles,
   Ticket,
   Users,
-  Utensils
+  X,
 } from 'lucide-react';
 import { WidgetDefinition, WidgetSize } from './WidgetRegistry';
 import type { WidgetInteractionHandlers } from './WidgetCardContent';
 import weddingBentoStyles from './WeddingBento.module.css';
 import {
-  DonutSliceDatum,
-  HeroMultiSegmentRing,
-  SalonChartTone,
-  SegmentedSpeedometerGauge,
-  SpotlightChartPoint,
-  SpotlightInteractiveBars
-} from './SalonBentoCharts';
-import {
   WeddingGuestIssuesBentoWidget,
   type BentoIssueItem,
 } from '@/components/weds/planner/WeddingGuestIssuesBentoWidget';
 
-/**
- * Safe proportional bar strictly clamped to 0..100% total (0/0 -> 0%, never >100% overflow).
- */
-const WeddingProportionalTrack: React.FC<{
-  segments: Array<{ label: string; valueLabel: string; count: number; tone: SalonChartTone }>;
-  showLegendRows?: boolean;
-  compact?: boolean;
-}> = ({ segments, showLegendRows = true, compact = false }) => {
-  const total = segments.reduce((sum, s) => sum + Math.max(0, Number(s.count || 0)), 0);
-  if (total <= 0) {
-    return <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />;
-  }
-  let used = 0;
-  const normalized = segments
-    .filter((s) => Number(s.count || 0) > 0)
-    .map((s, idx, arr) => {
-      const rawPct = (Math.max(0, Number(s.count || 0)) / total) * 100;
-      const clamped =
-        idx === arr.length - 1
-          ? Math.max(0, Math.min(100 - used, Math.round(rawPct)))
-          : Math.max(0, Math.min(100 - used, Math.round(rawPct)));
-      used += clamped;
-      return { ...s, pct: clamped };
-    });
+/* ==========================================================================
+   Strict Cool Palette — BOTH Light Mode & Dark Mode
+   Blue · Cool Green / Emerald-Teal · Purple / Indigo-Violet
+   ZERO warm colors, ZERO backdrop-blur lag, ZERO circular pills,
+   ZERO legacy Bento plain-card styling.
+   ========================================================================== */
 
-  return (
-    <div className="space-y-1.5 w-full min-w-0">
-      <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-slate-200/75 dark:bg-white/10">
-        {normalized.map((seg) => (
-          <div
-            key={seg.label}
-            style={{
-              width: `${Math.max(0, Math.min(100, seg.pct))}%`,
-              backgroundColor: WEDDING_TONE_GRADIENTS[seg.tone].solid,
-            }}
-            className="h-full transition-[width] duration-300 first:rounded-l-full last:rounded-r-full"
-            title={`${seg.label}: ${seg.valueLabel} (${seg.pct}%)`}
-          />
-        ))}
-      </div>
-      {showLegendRows && (
-        <div className={`grid ${compact ? 'grid-cols-2 gap-1' : 'grid-cols-2 sm:grid-cols-4 gap-1.5'}`}>
-          {normalized.map((seg) => (
-            <div
-              key={seg.label}
-              className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/70 dark:border-white/[0.08] min-w-0"
-            >
-              <span className="flex items-center gap-1 min-w-0">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: WEDDING_TONE_GRADIENTS[seg.tone].solid }}
-                />
-                <span className="text-[10.5px] font-medium text-slate-700 dark:text-zinc-200 truncate">
-                  {seg.label}
-                </span>
-              </span>
-              <span className="text-[10.5px] font-bold tabular-nums text-slate-950 dark:text-white shrink-0">
-                {seg.count}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
+export const AURA_COOL = {
+  emerald: { deep: '#059669', base: '#10B981', light: '#34D399' },
+  blue: { deep: '#2563EB', base: '#3B82F6', light: '#60A5FA' },
+  purple: { deep: '#6366F1', base: '#7C3AED', light: '#A78BFA' },
+  cyan: { deep: '#0D9488', base: '#14B8A6', light: '#38BDF8' },
+} as const;
 
-const WEDDING_TONE_GRADIENTS: Record<
-  SalonChartTone,
-  { solid: string; start: string; end: string }
-> = {
-  charcoal: { solid: '#334155', start: '#64748b', end: '#1e293b' },
-  mint: { solid: '#10b981', start: '#6ee7b7', end: '#059669' },
-  lavender: { solid: '#8b5cf6', start: '#c4b5fd', end: '#6d28d9' },
-  emerald: { solid: '#059669', start: '#34d399', end: '#047857' },
-  neutral: { solid: '#94a3b8', start: '#cbd5e1', end: '#64748b' },
-  pink: { solid: '#ec4899', start: '#f472b6', end: '#db2777' },
-  indigo: { solid: '#6366f1', start: '#818cf8', end: '#4f46e5' },
-  terracotta: { solid: '#ea580c', start: '#fb923c', end: '#c2410c' },
-  teal: { solid: '#0d9488', start: '#2dd4bf', end: '#0f766e' },
-  blue: { solid: '#2563eb', start: '#60a5fa', end: '#1d4ed8' },
-  purple: { solid: '#7c3aed', start: '#a78bfa', end: '#6d28d9' },
-  amber: { solid: '#d97706', start: '#fbbf24', end: '#b45309' },
-  coral: { solid: '#e11d48', start: '#fb7185', end: '#be123c' },
-  sky: { solid: '#0284c7', start: '#38bdf8', end: '#0369a1' },
-  slate: { solid: '#64748b', start: '#94a3b8', end: '#475569' },
-};
+type CoolAccent = 'emerald' | 'blue' | 'purple' | 'cyan';
 
-const WeddingConcentricRings: React.FC<{
-  rings: Array<{ label: string; count: number; pct: number; tone: SalonChartTone }>;
-  sizePx: number;
-  compact?: boolean;
-  isDarkMode?: boolean;
-}> = ({ rings, sizePx, compact = false, isDarkMode = false }) => {
-  const strokeW = compact ? 6 : 8;
-  const gap = compact ? 3 : 4;
-  const center = sizePx / 2;
-  const outerR = center - strokeW / 2 - 2;
-  const trackStroke = isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
-
-  return (
-    <div className="flex items-center gap-3 w-full min-w-0">
-      <svg
-        width={sizePx}
-        height={sizePx}
-        viewBox={`0 0 ${sizePx} ${sizePx}`}
-        className="shrink-0 overflow-visible"
-        aria-hidden="true"
-      >
-        {rings.map((ring, idx) => {
-          const r = Math.max(8, outerR - idx * (strokeW + gap));
-          const circ = 2 * Math.PI * r;
-          const clampedPct = Math.max(0, Math.min(100, ring.pct));
-          const dashLen = (clampedPct / 100) * circ;
-          const color = WEDDING_TONE_GRADIENTS[ring.tone].solid;
-          return (
-            <g key={ring.label}>
-              <circle
-                cx={center}
-                cy={center}
-                r={r}
-                fill="none"
-                stroke={trackStroke}
-                strokeWidth={strokeW}
-              />
-              {clampedPct > 0 && (
-                <circle
-                  cx={center}
-                  cy={center}
-                  r={r}
-                  fill="none"
-                  stroke={color}
-                  strokeWidth={strokeW}
-                  strokeLinecap="round"
-                  strokeDasharray={`${dashLen} ${circ}`}
-                  transform={`rotate(-90 ${center} ${center})`}
-                />
-              )}
-            </g>
-          );
-        })}
-      </svg>
-      <div className="flex-1 min-w-0 space-y-1.5">
-        {rings.map((ring) => (
-          <div key={ring.label} className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 min-w-0">
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: WEDDING_TONE_GRADIENTS[ring.tone].solid }}
-              />
-              <span className="text-slate-700 dark:text-zinc-200 font-medium truncate">
-                {ring.label}
-              </span>
-            </span>
-            <span className="font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
-              {ring.count} ({ring.pct}%)
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-interface WeddingBarDatum {
-  label: string;
-  value: number;
-  valueLabel: string;
-  tone?: SalonChartTone;
-  badge?: string;
+interface AuraDualGradientSpec {
+  darkBg: string;
+  darkBase: string;
+  lightBg: string;
 }
 
-const WeddingCompactBarChart: React.FC<{
-  bars: WeddingBarDatum[];
-  defaultTone: SalonChartTone;
-  insightText?: string;
-  compact?: boolean;
-  isDarkMode?: boolean;
-}> = ({ bars, defaultTone, insightText, compact = false, isDarkMode = false }) => {
-  const maxVal = Math.max(1, ...bars.map((b) => b.value));
-  const barAreaH = compact ? 54 : 84;
-
-  return (
-    <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 w-full">
-      <div className="grid gap-1.5 items-end w-full pt-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, bars.length)}, minmax(0, 1fr))` }}>
-        {bars.map((bar) => {
-          const tone = bar.tone || defaultTone;
-          const tonePalette = WEDDING_TONE_GRADIENTS[tone];
-          const heightPx = bar.value <= 0 ? 4 : Math.max(10, Math.round((bar.value / maxVal) * barAreaH));
-          return (
-            <div key={bar.label} className="flex flex-col items-center gap-1 min-w-0">
-              <span className="text-[10.5px] font-bold tabular-nums text-slate-700 dark:text-zinc-200 leading-none truncate max-w-full">
-                {bar.badge || bar.valueLabel}
-              </span>
-              <div
-                className="w-full flex items-end justify-center rounded-lg px-0.5"
-                style={{
-                  height: `${barAreaH}px`,
-                  backgroundColor: isDarkMode ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.035)',
-                }}
-              >
-                <div
-                  className="w-full max-w-[26px] rounded-t-md rounded-b-sm transition-all duration-300"
-                  style={{
-                    height: `${heightPx}px`,
-                    background:
-                      bar.value <= 0
-                        ? isDarkMode
-                          ? 'rgba(255,255,255,0.16)'
-                          : 'rgba(148,163,184,0.35)'
-                        : `linear-gradient(180deg, ${tonePalette.start} 0%, ${tonePalette.end} 100%)`,
-                  }}
-                />
-              </div>
-              <span
-                className="text-[10.5px] font-medium text-slate-600 dark:text-zinc-300 leading-tight text-center truncate w-full"
-                title={bar.label}
-              >
-                {bar.label}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      {insightText && (
-        <p className="text-[10px] text-slate-500 dark:text-zinc-400 truncate leading-tight">
-          {insightText}
-        </p>
-      )}
-    </div>
-  );
+/* Exact 1:1 Light ↔ Dark AURA gradient parity map (shared #06070A base, mask, and angle):
+   - Dark Mode: Cool theme (Emerald, Cobalt, Royal Purple, Sky Cyan, Teal, Indigo, Violet, Ocean Blue, Deep Indigo, Cool Green)
+   - Light Mode: Monochrome warm theme (Orange, Red-Coral, Warm Taupe, Yellow-Gold, Terracotta, Amber, Crimson, Burnt Orange, Deep Amber, Gold) */
+const AURA_CARD_GRADIENTS: Record<string, AuraDualGradientSpec> = {
+  // 1. RSVP Overview — Top-Right Black -> Bottom-Left (225deg)
+  wedding_confirmed_guests: {
+    darkBase: '#06070A',
+    darkBg:
+      'radial-gradient(ellipse 72% 68% at 86% 14%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(225deg, #06070A 0%, #059669 52%, #34D399 100%)',
+    lightBg:
+      'radial-gradient(ellipse 72% 68% at 86% 14%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(225deg, #06070A 0%, #C2410C 52%, #FF964F 100%)',
+  },
+  // 2. Rooms & Hampers — Left-Edge Black -> Right-Edge (90deg)
+  wedding_room_readiness: {
+    darkBase: '#06070A',
+    darkBg:
+      'linear-gradient(90deg, #06070A 0%, #06070A 28%, #1D4ED8 68%, #60A5FA 100%)',
+    lightBg:
+      'linear-gradient(90deg, #06070A 0%, #06070A 28%, #991B1B 68%, #FF746C 100%)',
+  },
+  // 3. Happening Now / Next Ceremony — Right-Edge Black -> Left-Edge (270deg)
+  wedding_ceremony_pulse: {
+    darkBase: '#06070A',
+    darkBg:
+      'linear-gradient(270deg, #06070A 0%, #06070A 28%, #5B21B6 66%, #8B5CF6 100%)',
+    lightBg:
+      'linear-gradient(270deg, #06070A 0%, #06070A 28%, #5C4738 66%, #836953 100%)',
+  },
+  // 4. Arrivals & Pickups — Top-Edge Black -> Bottom-Edge (180deg)
+  wedding_pickup_batches: {
+    darkBase: '#06070A',
+    darkBg:
+      'linear-gradient(180deg, #06070A 0%, #06070A 30%, #0E7490 72%, #38BDF8 100%)',
+    lightBg:
+      'linear-gradient(180deg, #06070A 0%, #06070A 30%, #A16207 72%, #FFEE8C 100%)',
+  },
+  // 5. Catering & Plates — Off-Center Radial Black -> Outer Rim (135deg)
+  wedding_catering_dietary: {
+    darkBase: '#06070A',
+    darkBg:
+      'radial-gradient(ellipse 76% 70% at 32% 36%, #06070A 0%, rgba(6,7,10,0.94) 42%, rgba(6,7,10,0.45) 75%, rgba(6,7,10,0) 100%), linear-gradient(135deg, #0F766E 0%, #2DD4BF 100%)',
+    lightBg:
+      'radial-gradient(ellipse 76% 70% at 32% 36%, #06070A 0%, rgba(6,7,10,0.94) 42%, rgba(6,7,10,0.45) 75%, rgba(6,7,10,0) 100%), linear-gradient(135deg, #9A3412 0%, #E2725B 100%)',
+  },
+  // 6. WhatsApp Inbox — Bottom-Edge Black -> Top-Edge (0deg)
+  wedding_reply_triage: {
+    darkBase: '#06070A',
+    darkBg:
+      'linear-gradient(0deg, #06070A 0%, #06070A 32%, #3730A3 74%, #818CF8 100%)',
+    lightBg:
+      'linear-gradient(0deg, #06070A 0%, #06070A 32%, #B45309 74%, #FBBF24 100%)',
+  },
+  // 8. ID Proofs & Tickets — Top-Left Black -> Bottom-Right (135deg)
+  wedding_id_and_tickets_tracker: {
+    darkBase: '#06070A',
+    darkBg:
+      'radial-gradient(ellipse 72% 68% at 14% 14%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(135deg, #06070A 0%, #0369A1 54%, #38BDF8 100%)',
+    lightBg:
+      'radial-gradient(ellipse 72% 68% at 14% 14%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(135deg, #06070A 0%, #9A3412 54%, #FB923C 100%)',
+  },
+  // 9. Host Approvals — Center Radial Black -> Top/Bottom Halo (180deg)
+  wedding_host_approvals: {
+    darkBase: '#06070A',
+    darkBg:
+      'radial-gradient(ellipse 74% 68% at 50% 48%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(180deg, #06070A 0%, #4338CA 55%, #6366F1 100%)',
+    lightBg:
+      'radial-gradient(ellipse 74% 68% at 50% 48%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(180deg, #06070A 0%, #78350F 55%, #F59E0B 100%)',
+  },
+  // 10. WhatsApp Health — Bottom-Right Black -> Top-Left (315deg)
+  wedding_whatsapp_delivery_health: {
+    darkBase: '#06070A',
+    darkBg:
+      'radial-gradient(ellipse 72% 68% at 86% 86%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(315deg, #06070A 0%, #047857 54%, #10B981 100%)',
+    lightBg:
+      'radial-gradient(ellipse 72% 68% at 86% 86%, #06070A 0%, rgba(6,7,10,0.92) 38%, rgba(6,7,10,0.35) 72%, rgba(6,7,10,0) 100%), linear-gradient(315deg, #06070A 0%, #B45309 54%, #FBBF24 100%)',
+  },
 };
 
-function shortCeremonyLabel(title: string, phaseKey?: string): string {
+export function allocateMecePercentages(counts: number[]): number[] {
+  const safe = counts.map((c) => (Number.isFinite(c) && c > 0 ? Math.floor(c) : 0));
+  const total = safe.reduce((acc, v) => acc + v, 0);
+  if (total <= 0) return safe.map(() => 0);
+
+  const exact = safe.map((v) => (v / total) * 100);
+  const floors = exact.map((e) => Math.floor(e));
+  let remainder = 100 - floors.reduce((acc, v) => acc + v, 0);
+  const order = exact
+    .map((e, idx) => ({ idx, frac: e - floors[idx], val: safe[idx] }))
+    .sort((a, b) => (b.frac !== a.frac ? b.frac - a.frac : b.val - a.val));
+
+  for (let i = 0; i < order.length && remainder > 0; i++) {
+    if (order[i].val > 0) {
+      floors[order[i].idx] += 1;
+      remainder -= 1;
+    }
+  }
+  return floors;
+}
+
+function safePct(part: number, whole: number): number {
+  if (!Number.isFinite(part) || !Number.isFinite(whole) || whole <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((part / whole) * 100)));
+}
+
+function plural(n: number, one: string, many?: string): string {
+  return n === 1 ? one : many || `${one}s`;
+}
+
+function classifyDietaryAccent(label: string, idx: number): CoolAccent {
+  const lower = String(label || '').toLowerCase();
+  if (lower.includes('jain') || lower.includes('chauvihar') || lower.includes('swaminarayan')) {
+    return 'emerald';
+  }
+  if (lower.includes('veg') && !lower.includes('non')) {
+    return 'blue';
+  }
+  if (
+    lower.includes('non') ||
+    lower.includes('special') ||
+    lower.includes('kid') ||
+    lower.includes('gluten') ||
+    lower.includes('vegan') ||
+    lower.includes('other')
+  ) {
+    return 'purple';
+  }
+  const cycle: CoolAccent[] = ['blue', 'emerald', 'purple'];
+  return cycle[idx % cycle.length];
+}
+
+function shortCeremonyTitle(title: string, phaseKey?: string): string {
   const phaseMap: Record<string, string> = {
     haldi: 'Haldi',
     mehendi: 'Mehendi',
@@ -273,16 +189,347 @@ function shortCeremonyLabel(title: string, phaseKey?: string): string {
     pheras: 'Pheras',
     reception: 'Reception',
     nikah: 'Nikah',
-    anand_karaj: 'Anand',
+    anand_karaj: 'Anand Karaj',
     roka: 'Roka',
   };
   if (phaseKey && phaseMap[phaseKey]) return phaseMap[phaseKey];
-  const cleaned = String(title || 'Event').replace(/[,&]+/g, ' ').trim();
-  const keywords = ['Pithi', 'Haldi', 'Mehendi', 'Sangeet', 'Baraat', 'Pheras', 'Reception', 'Nikah', 'Cocktail', 'Brunch'];
-  const hit = keywords.find((kw) => cleaned.toLowerCase().includes(kw.toLowerCase()));
-  if (hit) return hit;
-  return cleaned.split(/\s+/)[0].slice(0, 9);
+  return String(title || 'Ceremony').trim();
 }
+
+function formatInTimezone(iso: string | undefined, venueTimezone: string, mode: 'time' | 'date'): string {
+  if (!iso) return mode === 'time' ? 'Time TBD' : '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return mode === 'time' ? 'Time TBD' : '';
+  try {
+    if (mode === 'time') {
+      return dt.toLocaleTimeString('en-IN', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: venueTimezone || 'Asia/Kolkata',
+      });
+    }
+    return dt.toLocaleDateString('en-IN', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      timeZone: venueTimezone || 'Asia/Kolkata',
+    });
+  } catch {
+    return mode === 'time' ? 'Time TBD' : '';
+  }
+}
+
+/* Builds strictly unique compact X-axis labels for pickup batches (never duplicates two "9:30 am" ticks!) */
+function buildUniqueBatchAxisLabels(
+  slots: Array<{ vehicleLabel?: string; label?: string; timeLabel?: string; direction?: string }>
+): string[] {
+  const raw = slots.map((s, idx) => {
+    const src = String(s.vehicleLabel || s.label || `Run ${idx + 1}`).trim();
+    const numMatch = src.match(/#\s*(\d+)/) || src.match(/(\d+)\s*$/);
+    const num = numMatch ? `#${numMatch[1]}` : `${idx + 1}`;
+    const lower = src.toLowerCase();
+    if (lower.includes('tempo') || lower.includes('traveller')) return `TT ${num}`;
+    if (lower.includes('innova') || lower.includes('crysta')) return `Inn ${num}`;
+    if (lower.includes('bus') || lower.includes('coach')) return `Bus ${num}`;
+    if (lower.includes('sedan') || lower.includes('dzire') || lower.includes('etios')) return `Car ${num}`;
+    if (lower.includes('suv') || lower.includes('ertiga') || lower.includes('fortuner')) return `SUV ${num}`;
+    if (s.direction === 'departure') return `Drop ${num}`;
+    return src.split(/\s+/)[0].slice(0, 5) + (numMatch ? ` ${num}` : '');
+  });
+  const seen = new Map<string, number>();
+  return raw.map((lbl) => {
+    const prev = seen.get(lbl) || 0;
+    seen.set(lbl, prev + 1);
+    return prev === 0 ? lbl : `${lbl}·${prev + 1}`;
+  });
+}
+
+/* Unified crisp ink & surface helpers:
+   - Dark Mode: 100% locked cool obsidian tokens (byte-for-byte unchanged)
+   - Light Mode: monochromatic warm family per widget (zero green/blue/purple!) */
+const LIGHT_MONO_TOKENS: Record<
+  string,
+  {
+    pill: string;
+    link: string;
+  }
+> = {
+  wedding_confirmed_guests: {
+    pill: 'bg-[#FED7AA]/22 text-white',
+    link: 'text-white/[0.94] hover:text-white',
+  },
+  wedding_room_readiness: {
+    pill: 'bg-[#FFE4E6]/22 text-white',
+    link: 'text-white/[0.94] hover:text-white',
+  },
+  wedding_pickup_batches: {
+    pill: 'bg-[#FEF9C3]/22 text-white',
+    link: 'text-white/[0.94] hover:text-white',
+  },
+  wedding_ceremony_pulse: {
+    pill: 'bg-[#F5E6D3]/22 text-white',
+    link: 'text-white/[0.94] hover:text-white',
+  },
+  wedding_reply_triage: {
+    pill: 'bg-[#FDE68A]/22 text-white',
+    link: 'text-white/[0.94] hover:text-white',
+  },
+  wedding_catering_dietary: {
+    pill: 'bg-[#FFEDD5]/22 text-white',
+    link: 'text-white/[0.94] hover:text-white',
+  },
+  wedding_id_and_tickets_tracker: {
+    pill: 'bg-[#FED7AA]/22 text-white',
+    link: 'text-white/[0.94] hover:text-white',
+  },
+  wedding_whatsapp_delivery_health: {
+    pill: 'bg-[#FEF9C3]/22 text-white',
+    link: 'text-white/[0.94] hover:text-white',
+  },
+  wedding_host_approvals: {
+    pill: 'bg-[#FDE68A]/22 text-white',
+    link: 'text-white/[0.94] hover:text-white',
+  },
+};
+
+function makeCoolUi(isDarkMode: boolean, cardKey = 'wedding_ceremony_pulse') {
+  if (isDarkMode) {
+    return {
+      heading: 'text-[#FFFFFF]',
+      body: 'text-white/[0.92]',
+      muted: 'text-white/[0.74]',
+      tile: 'bg-white/[0.08] hover:bg-white/[0.13]',
+      track: 'bg-white/[0.14]',
+      divider: 'bg-white/[0.12]',
+      pill: 'bg-white/[0.16] text-white',
+      pillEmerald: 'bg-[#A7F3D0]/22 text-white',
+      pillBlue: 'bg-[#BAE6FD]/22 text-white',
+      pillPurple: 'bg-[#EDE9FE]/22 text-white',
+      tabBar: 'bg-white/[0.09]',
+      tabActive: 'bg-[#FFFFFF] text-[#0F0F12]',
+      tabIdle: 'text-white/[0.76] hover:text-white',
+      cta: 'bg-[#FFFFFF] text-[#0F0F12] hover:bg-white/[0.92]',
+      readout: 'bg-white/[0.09] text-white/[0.90]',
+      link: 'text-white/[0.94] hover:text-white',
+      dropdown: 'bg-[#121216] text-white shadow-2xl',
+    };
+  }
+  const m = LIGHT_MONO_TOKENS[cardKey] || LIGHT_MONO_TOKENS.wedding_ceremony_pulse;
+  return {
+    heading: 'text-[#FFFFFF]',
+    body: 'text-white/[0.92]',
+    muted: 'text-white/[0.74]',
+    tile: 'bg-white/[0.08] hover:bg-white/[0.13]',
+    track: 'bg-white/[0.14]',
+    divider: 'bg-white/[0.12]',
+    pill: m.pill,
+    pillEmerald: m.pill,
+    pillBlue: m.pill,
+    pillPurple: m.pill,
+    tabBar: 'bg-white/[0.09]',
+    tabActive: 'bg-[#FFFFFF] text-[#0F0F12]',
+    tabIdle: 'text-white/[0.76] hover:text-white',
+    cta: 'bg-[#FFFFFF] text-[#0F0F12] hover:bg-white/[0.92]',
+    readout: 'bg-white/[0.09] text-white/[0.90]',
+    link: m.link,
+    dropdown: 'bg-[#121010] text-white shadow-2xl',
+  };
+}
+
+/* ── Dedicated clipped background layer (`z-0`, `pointer-events-none`, zero edge lining!) ── */
+const AuraCardBackdrop: React.FC<{
+  cardKey: string;
+  isDarkMode: boolean;
+  isPreview?: boolean;
+}> = ({ cardKey, isDarkMode, isPreview = false }) => {
+  const spec = AURA_CARD_GRADIENTS[cardKey] || AURA_CARD_GRADIENTS.wedding_confirmed_guests;
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute ${isPreview ? '-inset-3.5' : '-inset-4'} z-0 rounded-[24px] overflow-hidden border-0 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.52)]`}
+      style={{
+        backgroundColor: '#06070A',
+        backgroundImage: isDarkMode ? spec.darkBg : spec.lightBg,
+      }}
+    />
+  );
+};
+
+/* Surface resolver keeps outer WeddingWidgetWrapper `overflow-visible` & free of legacy Bento tint overrides */
+export function getWeddingWidgetSurfaceClass(
+  _widgetId: string,
+  _size: WidgetSize,
+  _data: unknown,
+  _isDarkMode: boolean
+): string {
+  return weddingBentoStyles.weddingBentoSurface;
+}
+
+/* Curved-cornered rectangular badge (ZERO circular pills) */
+const RectBadge: React.FC<{ label: string; className: string }> = ({ label, className }) => (
+  <span
+    className={`inline-flex items-center rounded-[7px] px-2 py-[3px] text-[10px] font-semibold leading-none tabular-nums whitespace-nowrap shrink-0 ${className}`}
+  >
+    {label}
+  </span>
+);
+
+/* Flush-left title, flush-right controls (ZERO pr-7!) */
+const AuraHeader: React.FC<{
+  title: string;
+  headingCls: string;
+  right?: React.ReactNode;
+}> = ({ title, headingCls, right }) => (
+  <div className="relative z-10 min-h-[28px] flex items-center justify-between gap-2 min-w-0 shrink-0">
+    <h4 className={`text-[14px] font-semibold tracking-[-0.015em] leading-tight min-w-0 truncate ${headingCls}`}>
+      {title}
+    </h4>
+    {right && <div className="flex items-center gap-1.5 shrink-0">{right}</div>}
+  </div>
+);
+
+/* ==========================================================================
+   Distinct Cool Donut Ring (`strokeLinecap="butt"` + explicit angular gap)
+   ========================================================================== */
+type RsvpMode = 'status' | 'side' | 'geo';
+
+interface DonutSegment {
+  id: string;
+  label: string;
+  count: number;
+  pct: number;
+  accent: 'emerald' | 'blue' | 'purple';
+  lightColor?: string;
+  darkColor?: string;
+}
+
+const AuraDonutRing: React.FC<{
+  segments: DonutSegment[];
+  sizePx: number;
+  strokeWidth: number;
+  centerLabel: string;
+  centerValue: string;
+  centerSub?: string;
+  hoveredId: string | null;
+  onHover: (id: string | null) => void;
+  isDarkMode: boolean;
+  headingCls: string;
+  mutedCls: string;
+  lightTrackColor?: string;
+}> = ({
+  segments,
+  sizePx,
+  strokeWidth,
+  centerLabel,
+  centerValue,
+  centerSub,
+  hoveredId,
+  onHover,
+  isDarkMode,
+  headingCls,
+  mutedCls,
+  lightTrackColor = 'rgba(255,255,255,0.16)',
+}) => {
+    const uid = useId().replace(/:/g, '');
+    const cx = sizePx / 2;
+    const cy = sizePx / 2;
+    const r = (sizePx - strokeWidth - 4) / 2;
+    const circ = 2 * Math.PI * r;
+    const positive = segments.filter((s) => s.count > 0 && s.pct > 0);
+    const gapPx = positive.length > 1 ? Math.max(5, strokeWidth * 0.3) : 0;
+
+    let offsetCursor = 0;
+    const arcs = positive.map((seg) => {
+      const rawLen = (seg.pct / 100) * circ;
+      const drawLen = Math.max(2, rawLen - gapPx);
+      const startOffset = -(offsetCursor + gapPx / 2);
+      offsetCursor += rawLen;
+      return { ...seg, drawLen, startOffset };
+    });
+    const hovered = hoveredId ? positive.find((s) => s.id === hoveredId) || null : null;
+
+    return (
+      <div
+        className="relative inline-flex items-center justify-center shrink-0"
+        style={{ width: sizePx, height: sizePx }}
+        onMouseLeave={() => onHover(null)}
+      >
+        <svg width={sizePx} height={sizePx} viewBox={`0 0 ${sizePx} ${sizePx}`} className="overflow-visible" role="img" aria-label={`${centerLabel}: ${centerValue}`}>
+          <defs>
+            <linearGradient id={`${uid}-em`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={AURA_COOL.emerald.light} />
+              <stop offset="100%" stopColor={AURA_COOL.emerald.deep} />
+            </linearGradient>
+            <linearGradient id={`${uid}-bl`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={AURA_COOL.blue.light} />
+              <stop offset="100%" stopColor={AURA_COOL.blue.deep} />
+            </linearGradient>
+            <linearGradient id={`${uid}-pu`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={AURA_COOL.purple.light} />
+              <stop offset="100%" stopColor={AURA_COOL.purple.deep} />
+            </linearGradient>
+          </defs>
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill="none"
+            stroke={isDarkMode ? 'rgba(255,255,255,0.14)' : lightTrackColor}
+            strokeWidth={strokeWidth}
+          />
+          <g transform={`rotate(-90 ${cx} ${cy})`}>
+            {arcs.map((arc) => {
+              const dim = hoveredId !== null && hoveredId !== arc.id;
+              const strokeUrl = arc.accent === 'emerald' ? `url(#${uid}-em)` : arc.accent === 'blue' ? `url(#${uid}-bl)` : `url(#${uid}-pu)`;
+              return (
+                <circle
+                  key={arc.id}
+                  cx={cx}
+                  cy={cy}
+                  r={r}
+                  fill="none"
+                  stroke={isDarkMode ? arc.darkColor || strokeUrl : arc.lightColor || '#FFFFFF'}
+                  strokeWidth={strokeWidth}
+                  strokeLinecap="butt"
+                  strokeDasharray={`${arc.drawLen} ${circ}`}
+                  strokeDashoffset={arc.startOffset}
+                  opacity={dim ? 0.35 : 1}
+                  className="cursor-pointer transition-opacity duration-100"
+                  onMouseEnter={() => onHover(arc.id)}
+                >
+                  <title>{`${arc.label}: ${arc.count} ${plural(arc.count, 'family', 'families')} (${arc.pct}%)`}</title>
+                </circle>
+              );
+            })}
+          </g>
+        </svg>
+
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <div
+            className="flex flex-col items-center justify-center px-1 min-w-0"
+            style={{ maxWidth: Math.max(52, Math.round((sizePx - strokeWidth * 2 - 10) * 0.88)) }}
+          >
+            <span className={`max-w-full truncate text-[9px] font-semibold uppercase tracking-[0.05em] leading-tight ${mutedCls}`}>
+              {hovered ? hovered.label : centerLabel}
+            </span>
+            <span className={`font-bold tabular-nums tracking-[-0.03em] leading-none mt-0.5 ${headingCls} ${sizePx >= 170 ? 'text-[30px]' : sizePx >= 145 ? 'text-[24px]' : sizePx >= 112 ? 'text-[21px]' : 'text-[18px]'}`}>
+              {hovered ? `${hovered.pct}%` : centerValue}
+            </span>
+            {(hovered || centerSub) && (
+              <span className={`max-w-full truncate text-[9.5px] font-semibold tabular-nums mt-0.5 ${mutedCls}`}>
+                {hovered ? `${hovered.count} fam` : centerSub}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+/* ==========================================================================
+   Main Wedding AURA Widgets Renderer
+   ========================================================================== */
 
 type AnyRecord = Record<string, any>;
 
@@ -295,117 +542,52 @@ export interface WeddingBentoProps {
   isPreview?: boolean;
 }
 
-function resolveWeddingSpotlightThemeClass(theme?: string): string {
-  switch (theme) {
-    case 'rose':
-      return weddingBentoStyles.spotlightRose;
-    case 'purple':
-      return weddingBentoStyles.spotlightPurple;
-    case 'teal':
-    case 'emerald':
-      return weddingBentoStyles.spotlightTeal;
-    default:
-      return weddingBentoStyles.spotlightBlue;
-  }
-}
-
-function resolveWeddingBentoTintClass(widgetId: string): string {
-  switch (widgetId) {
-    case 'wedding_confirmed_guests':
-    case 'wedding_catering_dietary':
-    case 'wedding_whatsapp_delivery_health':
-      return weddingBentoStyles.bentoTintTeal;
-    case 'wedding_room_readiness':
-    case 'wedding_id_and_tickets_tracker':
-      return weddingBentoStyles.bentoTintBlue;
-    case 'wedding_ceremony_pulse':
-      return weddingBentoStyles.bentoTintIndigo;
-    case 'wedding_reply_triage':
-    case 'wedding_host_approvals':
-    case 'wedding_moments_and_table_qr':
-    case 'wedding_guest_issues':
-      return weddingBentoStyles.bentoTintAmber;
-    case 'wedding_pickup_batches':
-    case 'wedding_ground_crew_roster':
-      return weddingBentoStyles.bentoTintSky;
-    default:
-      return weddingBentoStyles.bentoTintNeutral;
-  }
-}
-
-/**
- * Resolves the isolated 60fps macOS 26 Tahoe Liquid Glass + Bento tonal wash surface class for Wedding OS widgets.
- */
-export function getWeddingWidgetSurfaceClass(
-  widgetId: string,
-  _size: WidgetSize,
-  data: unknown,
-  isDarkMode: boolean
-): string {
-  const d = (data && typeof data === 'object' ? data : {}) as AnyRecord;
-
-  if (widgetId === 'wedding_readiness_radar') {
-    const slides = Array.isArray(d.slides) ? d.slides : [];
-    const firstTheme = slides[0]?.theme || 'teal';
-    return `${weddingBentoStyles.weddingBentoSurface} ${resolveWeddingSpotlightThemeClass(firstTheme)}`;
-  }
-
-  return `${weddingBentoStyles.weddingBentoSurface} ${isDarkMode ? weddingBentoStyles.matteDark : weddingBentoStyles.matteLight} ${resolveWeddingBentoTintClass(widgetId)}`;
-}
-
-const DeltaChip: React.FC<{
-  text: string;
-  dotTone?: SalonChartTone;
-}> = ({ text, dotTone = 'slate' }) => {
-  const dotColor = WEDDING_TONE_GRADIENTS[dotTone].solid;
-  return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-[2px] rounded-full text-[10px] font-semibold tabular-nums whitespace-nowrap shrink-0 bg-slate-900/[0.055] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200">
-      <span className="w-[5px] h-[5px] rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
-      <span>{text}</span>
-    </span>
-  );
-};
-
-const BentoHeader: React.FC<{
-  title: string;
-  right?: React.ReactNode;
-}> = ({ title, right }) => (
-  <div className="relative z-10 flex items-center justify-between gap-2 min-w-0 shrink-0 pr-2">
-    <h4 className="text-[12.5px] sm:text-[13px] font-semibold tracking-[-0.01em] text-slate-800 dark:text-zinc-100 leading-tight truncate">
-      {title}
-    </h4>
-    {right && <div className="shrink-0 flex items-center gap-1.5">{right}</div>}
-  </div>
-);
-
 const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
   definition,
   size,
   data,
   handlers,
   isDarkMode = false,
-  isPreview = false
+  isPreview = false,
 }) => {
-  const [spotlightIdx, setSpotlightIdx] = useState<number>(0);
-  const [hoveredRsvpSlice, setHoveredRsvpSlice] = useState<DonutSliceDatum | null>(null);
+  const [spotlightIdx, setSpotlightIdx] = useState(0);
+  const [rsvpMode, setRsvpMode] = useState<RsvpMode>('status');
+  const [hoveredRsvpId, setHoveredRsvpId] = useState<string | null>(null);
+  const [hoveredRoomSeg, setHoveredRoomSeg] = useState<string | null>(null);
+  const [hoveredPickupIdx, setHoveredPickupIdx] = useState<number | null>(null);
+  const [ceremonyFilter, setCeremonyFilter] = useState<'today' | 'all'>('today');
+  const [inboxQuery, setInboxQuery] = useState('');
+  const [selectedCeremonyMealId, setSelectedCeremonyMealId] = useState<string>('all');
+  const [mealMenuOpen, setMealMenuOpen] = useState(false);
+  const [hoveredMealKey, setHoveredMealKey] = useState<string | null>(null);
+  const mealMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!mealMenuOpen) return;
+    const onOutside = (ev: MouseEvent) => {
+      if (mealMenuRef.current && !mealMenuRef.current.contains(ev.target as Node)) {
+        setMealMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [mealMenuOpen]);
 
   const d = (data && typeof data === 'object' ? data : {}) as AnyRecord;
-  const innerTile = isDarkMode ? weddingBentoStyles.innerTileDark : weddingBentoStyles.innerTileLight;
   const isSm = size === 'sm';
   const isMd = size === 'md';
-  const isLgOrXl = size === 'lg' || size === 'xl';
+  const isLg = size === 'lg' || size === 'xl';
+  const ui = makeCoolUi(isDarkMode, definition.id);
 
   const items: Array<{ name?: string; category?: string; status?: string; time?: string }> =
     Array.isArray(d.items) ? d.items : [];
 
   const jumpTo = (subTab: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (!isPreview) {
-      handlers?.onNavigateSubTab?.(subTab);
-    }
+    if (!isPreview) handlers?.onNavigateSubTab?.(subTab);
   };
 
-  // 0. GUEST ISSUES & HOSPITALITY REQUESTS (S / M / L / XL)
+  /* ── 0. GUEST ISSUES (`Widget / Large / 3` — Deep Violet & Electric Blue) ── */
   if (definition.id === 'wedding_guest_issues') {
     return (
       <WeddingGuestIssuesBentoWidget
@@ -415,883 +597,952 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
         isReadOnly={Boolean(d.isReadOnly)}
         isPreview={isPreview}
         isDarkMode={isDarkMode}
-        innerTileClass={innerTile}
+        innerTileClass={ui.tile}
       />
     );
   }
 
-  // 1. READINESS RADAR SPOTLIGHT (Hero Multi-Slide Bento Card matching Salon Operational Spotlight)
-  if (definition.id === 'wedding_readiness_radar') {
-    const blockersCount = Number(d.blockersCount ?? items.length ?? 0);
-    const defaultSlides: Array<{
-      id: string;
-      theme?: string;
-      tag: string;
-      heroValue: string;
-      headline: string;
-      detail: string;
-      chartTitle?: string;
-      chartSeries?: SpotlightChartPoint[];
-      kpis?: Array<{ label: string; value: string; targetSubTab?: string }>;
-      ctaLabel?: string;
-      targetSubTab?: string;
-    }> =
-      Array.isArray(d.slides) && d.slides.length > 0
-        ? d.slides
-        : [
-            {
-              id: 'readiness',
-              theme: blockersCount > 0 ? 'blue' : 'teal',
-              tag: 'Event Readiness',
-              heroValue: String(d.formatted || `${blockersCount} Blockers`),
-              headline:
-                blockersCount > 0
-                  ? 'Action summary across rooms, guest messages & host sign-off.'
-                  : 'All wedding hospitality items are ready across RSVPs, rooms, and transport.',
-              detail: 'Switch slides or click below to open any operational queue.',
-              chartTitle: 'Operational Queue Mix',
-              chartSeries: [
-                {
-                  label: 'Need Rooms',
-                  value: Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0),
-                  valueLabel: `${Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0)} fam`
-                },
-                {
-                  label: 'Messages',
-                  value: Number(d.pendingTriage ?? 0),
-                  valueLabel: `${Number(d.pendingTriage ?? 0)} due`
-                },
-                {
-                  label: 'No RSVP',
-                  value: Number(d.unansweredHouseholds ?? 0),
-                  valueLabel: `${Number(d.unansweredHouseholds ?? 0)} fam`
-                },
-                {
-                  label: 'Host Sign',
-                  value: Number(d.pendingApprovals ?? 0),
-                  valueLabel: `${Number(d.pendingApprovals ?? 0)} open`
-                }
-              ],
-              kpis: [
-                {
-                  label: 'Need Rooms',
-                  value: `${Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0)} (${Number(d.availableRooms ?? 0)} open)`,
-                  targetSubTab: 'rooms',
-                },
-                {
-                  label: 'WhatsApp Inbox',
-                  value: `${Number(d.pendingTriage ?? 0)} unread`,
-                  targetSubTab: 'chats',
-                },
-                {
-                  label: 'Host Sign-Off',
-                  value: Number(d.pendingApprovals ?? 0) > 0 ? `${Number(d.pendingApprovals ?? 0)} pending` : 'Clear',
-                  targetSubTab: 'theme_design',
-                },
-              ],
-              ctaLabel:
-                Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0) > 0
-                  ? 'Assign Rooms'
-                  : Number(d.pendingTriage ?? 0) > 0
-                  ? 'Open WhatsApp Chats'
-                  : Number(d.pendingApprovals ?? 0) > 0
-                  ? 'Review Approvals'
-                  : 'Open Ceremonies',
-              targetSubTab:
-                Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0) > 0
-                  ? 'rooms'
-                  : Number(d.pendingTriage ?? 0) > 0
-                  ? 'chats'
-                  : Number(d.pendingApprovals ?? 0) > 0
-                  ? 'theme_design'
-                  : 'ceremonies'
-            },
-            {
-              id: 'hospitality',
-              theme: 'purple',
-              tag: 'Hospitality Split',
-              heroValue: `${Number(d.confirmedPax ?? 0)} ${Number(d.confirmedPax ?? 0) === 1 ? 'Guest' : 'Guests'}`,
-              headline: 'Confirmed guest headcount, room allotment progress & crew shuttle dispatches.',
-              detail: 'Rooms remain Hidden from Guests until you make them Visible to Guests.',
-              chartTitle: 'Guest & Room Progress',
-              chartSeries: [
-                {
-                  label: 'Confirmed',
-                  value: Number(d.confirmedHh ?? 0),
-                  valueLabel: `${Number(d.confirmedHh ?? 0)} fam`
-                },
-                {
-                  label: 'Pending',
-                  value: Number(d.pendingHh ?? 0),
-                  valueLabel: `${Number(d.pendingHh ?? 0)} fam`
-                },
-                {
-                  label: 'Published',
-                  value: Number(d.publishedRooms ?? 0),
-                  valueLabel: `${Number(d.publishedRooms ?? 0)} rms`
-                },
-                {
-                  label: 'Shuttles',
-                  value: Number(d.pickupBatchesCount ?? 0),
-                  valueLabel: `${Number(d.pickupBatchesCount ?? 0)} runs`
-                }
-              ],
-              kpis: [
-                { label: 'Confirmed Families', value: String(d.confirmedHh ?? 0), targetSubTab: 'households' },
-                { label: 'Published Rooms', value: String(d.publishedRooms ?? 0), targetSubTab: 'rooms' }
-              ],
-              ctaLabel: 'Manage Rooms',
-              targetSubTab: 'rooms'
-            }
+  /* ── 1. RSVP OVERVIEW (`Widget / Large / 10` — Emerald-Teal & Cobalt Blue) ── */
+  if (definition.id === 'wedding_confirmed_guests') {
+    const confirmedHh = Math.max(0, Number(d.confirmedHh ?? 0));
+    const pendingHh = Math.max(0, Number(d.pendingHh ?? 0));
+    const declinedHh = Math.max(0, Number(d.declinedHh ?? 0));
+    const optOutCount = Math.max(0, Number(d.optOutCount ?? 0));
+    const confirmedPax = Math.max(0, Number(d.confirmedPax ?? (parseInt(String(d.formatted || '0'), 10) || 0)));
+    const totalHh = confirmedHh + pendingHh + declinedHh;
+    const rsvpPct = safePct(confirmedHh, totalHh);
+    const sideData = d.sideBreakdown || {};
+    const originData = d.originBreakdown || {};
+
+    const rawSegments: Array<{ id: string; label: string; count: number; accent: 'emerald' | 'blue' | 'purple' }> =
+      rsvpMode === 'side'
+        ? [
+          { id: 'bride', label: 'Bride Side', count: Math.max(0, Number(sideData?.bride?.total ?? 0)), accent: 'purple' },
+          { id: 'groom', label: 'Groom Side', count: Math.max(0, Number(sideData?.groom?.total ?? 0)), accent: 'blue' },
+          { id: 'both', label: 'Both Sides', count: Math.max(0, Number(sideData?.both?.total ?? 0)), accent: 'emerald' },
+        ]
+        : rsvpMode === 'geo'
+          ? [
+            { id: 'native', label: 'Native', count: Math.max(0, Number(originData?.native?.total ?? 0)), accent: 'emerald' },
+            { id: 'domestic', label: 'Domestic', count: Math.max(0, Number(originData?.domestic?.total ?? 0)), accent: 'blue' },
+            { id: 'nri', label: 'NRI', count: Math.max(0, Number(originData?.nri?.total ?? 0)), accent: 'purple' },
+          ]
+          : [
+            { id: 'confirmed', label: 'Confirmed', count: confirmedHh, accent: 'emerald' },
+            { id: 'pending', label: 'Pending', count: pendingHh, accent: 'blue' },
+            { id: 'declined', label: 'Declined', count: declinedHh, accent: 'purple' },
           ];
 
-    const safeIdx = spotlightIdx % defaultSlides.length;
-    const slide = defaultSlides[safeIdx];
-    const themeOverlay = resolveWeddingSpotlightThemeClass(slide.theme);
-    const series = Array.isArray(slide.chartSeries) ? slide.chartSeries : [];
+    const lightRsvpSwatches = ['#FFFFFF', '#FED7AA', '#FDBA74'];
+    const darkRsvpSwatches = ['#FFFFFF', '#A7F3D0', '#6EE7B7'];
+    const pcts = allocateMecePercentages(rawSegments.map((s) => s.count));
+    const segments: DonutSegment[] = rawSegments.map((seg, i) => ({
+      ...seg,
+      pct: pcts[i] ?? 0,
+      lightColor: lightRsvpSwatches[i] || '#FDBA74',
+      darkColor: darkRsvpSwatches[i] || '#6EE7B7',
+    }));
+    const segmentTotal = rawSegments.reduce((s, r) => s + r.count, 0);
+
+    const sideCounts = [
+      { id: 'bride', label: 'Bride', count: Math.max(0, Number(sideData?.bride?.total ?? 0)) },
+      { id: 'groom', label: 'Groom', count: Math.max(0, Number(sideData?.groom?.total ?? 0)) },
+      { id: 'both', label: 'Both', count: Math.max(0, Number(sideData?.both?.total ?? 0)) },
+    ];
+    const geoCounts = [
+      { id: 'native', label: 'Native', count: Math.max(0, Number(originData?.native?.total ?? 0)) },
+      { id: 'domestic', label: 'Domestic', count: Math.max(0, Number(originData?.domestic?.total ?? 0)) },
+      { id: 'nri', label: 'NRI', count: Math.max(0, Number(originData?.nri?.total ?? 0)) },
+    ];
+
+    const renderRsvpSwitcher = () => (
+      <div onClick={(e) => e.stopPropagation()} className={`inline-flex items-center gap-0.5 p-0.5 rounded-[8px] ${ui.tabBar}`} role="tablist" aria-label="RSVP breakdown view">
+        {(['status', 'side', 'geo'] as RsvpMode[]).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={rsvpMode === tab}
+            onClick={() => { setHoveredRsvpId(null); setRsvpMode(tab); }}
+            className={`${isSm ? 'px-1.5' : 'px-2'} py-[3px] rounded-[6px] text-[10px] font-semibold capitalize cursor-pointer ${rsvpMode === tab ? ui.tabActive : ui.tabIdle}`}
+          >
+            {tab === 'geo' ? 'Geo' : tab}
+          </button>
+        ))}
+      </div>
+    );
+
+    const renderRsvpLegendRows = () => (
+      <div className="flex-1 min-w-0 overflow-hidden flex flex-col justify-center gap-1.5">
+        {segments.map((seg) => (
+          <button
+            key={seg.id}
+            type="button"
+            onMouseEnter={() => setHoveredRsvpId(seg.id)}
+            onMouseLeave={() => setHoveredRsvpId(null)}
+            className={`w-full min-w-0 flex flex-col gap-1 ${isSm ? 'px-2 py-1' : 'px-2.5 py-2'} rounded-[9px] text-left cursor-pointer transition-opacity duration-100 ${ui.tile} ${hoveredRsvpId && hoveredRsvpId !== seg.id ? 'opacity-45' : 'opacity-100'}`}
+          >
+            <div className="flex items-center justify-between gap-1.5 min-w-0">
+              <span className="inline-flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+                <span
+                  className="w-2 h-2 rounded-[3px] shrink-0"
+                  style={{ backgroundColor: isDarkMode ? seg.darkColor || '#FFFFFF' : seg.lightColor || '#FFFFFF' }}
+                />
+                <span className={`text-[10.5px] font-semibold truncate ${ui.body}`}>{seg.label}</span>
+              </span>
+              <span className={`text-[10.5px] font-bold tabular-nums whitespace-nowrap shrink-0 ${ui.heading}`}>
+                {seg.count} {!isSm && <span className={`font-medium ${ui.muted}`}>({seg.pct}%)</span>}
+              </span>
+            </div>
+            {!isSm && (
+              <div className={`w-full h-1.5 rounded-[4px] overflow-hidden ${ui.track}`}>
+                <div
+                  className="h-full rounded-[4px]"
+                  style={{
+                    width: `${seg.pct > 0 ? Math.max(4, seg.pct) : 0}%`,
+                    backgroundColor: isDarkMode ? seg.darkColor || '#FFFFFF' : seg.lightColor || '#FFFFFF',
+                  }}
+                />
+              </div>
+            )}
+          </button>
+        ))}
+      </div>
+    );
+
+    const rsvpFooter = (
+      <div className={`shrink-0 pt-1.5 mt-auto flex items-center justify-between gap-2 min-w-0 text-[10.5px] font-medium ${ui.muted}`}>
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
+          <span className="tabular-nums inline-flex items-center gap-1 min-w-0 truncate">
+            <Users className="w-3 h-3 shrink-0 text-white/[0.85]" />
+            <span className="truncate">{confirmedHh}/{totalHh} {plural(totalHh, 'family', 'families')}</span>
+          </span>
+          {optOutCount > 0 && !isSm && <RectBadge label={`DND: ${optOutCount}`} className={ui.pill} />}
+        </div>
+        {!isPreview && handlers?.onNavigateSubTab && (
+          <button type="button" onClick={(e) => jumpTo('households', e)} className={`font-semibold inline-flex items-center gap-0.5 cursor-pointer shrink-0 hover:underline ${ui.link}`}>
+            <span>Households</span>
+            <ArrowUpRight className="w-3 h-3" />
+          </button>
+        )}
+      </div>
+    );
 
     return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between text-white min-w-0">
-        {safeIdx > 0 && (
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute inset-0 rounded-[18px] overflow-hidden z-0 ${themeOverlay}`}
-          />
-        )}
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        <AuraCardBackdrop cardKey="wedding_confirmed_guests" isDarkMode={isDarkMode} isPreview={isPreview} />
+        <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 overflow-x-hidden justify-between gap-3">
+          <AuraHeader title="RSVP Overview" headingCls={ui.heading} right={renderRsvpSwitcher()} />
 
-        <div className="relative z-10 flex items-center justify-between gap-2 pr-3">
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wide bg-white/18 border border-white/25">
-            {slide.tag}
-          </span>
-          {defaultSlides.length > 1 && !isPreview && (
-            <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setSpotlightIdx((p) => (p - 1 + defaultSlides.length) % defaultSlides.length)}
-                className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer transition-colors"
-                aria-label="Previous wedding insight"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSpotlightIdx((p) => (p + 1) % defaultSlides.length)}
-                className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer transition-colors"
-                aria-label="Next wedding insight"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+          <div className={`flex-1 min-h-0 min-w-0 flex flex-row items-center ${isSm ? 'gap-4 pl-0.5' : isMd ? 'gap-5' : 'gap-4'} overflow-hidden`}>
+            <div className={`shrink-0 flex items-center justify-center ${isLg ? 'md:w-[25%]' : isMd ? 'md:w-[36%]' : ''}`}>
+              <AuraDonutRing
+                segments={segments}
+                sizePx={isSm ? 122 : isMd ? 154 : 158}
+                strokeWidth={isSm ? 12 : 15}
+                centerLabel={rsvpMode === 'status' ? 'Guests' : rsvpMode === 'side' ? 'By Side' : 'Geography'}
+                centerValue={rsvpMode === 'status' ? `${confirmedPax}` : `${segmentTotal}`}
+                centerSub={rsvpMode === 'status' ? `${rsvpPct}% · ${confirmedHh}/${totalHh}` : `${segmentTotal} fam`}
+                hoveredId={hoveredRsvpId}
+                onHover={setHoveredRsvpId}
+                isDarkMode={isDarkMode}
+                headingCls={ui.heading}
+                mutedCls={ui.muted}
+              />
             </div>
-          )}
-        </div>
 
-        <div className="relative z-10 my-auto space-y-2.5">
-          <div className="min-w-0">
-            <div className="text-[26px] sm:text-[30px] font-bold tabular-nums tracking-[-0.03em] leading-none">
-              {slide.heroValue}
-            </div>
-            <p className="text-[11.5px] font-semibold leading-snug text-white/95 mt-1.5 line-clamp-2">
-              {slide.headline}
-            </p>
+            {renderRsvpLegendRows()}
+
+            {isLg && (
+              <div className="hidden md:flex flex-col justify-center gap-2 w-[32%] shrink-0 min-w-0 overflow-hidden border-l border-white/[0.12] pl-3.5 h-full">
+                <div className="min-w-0">
+                  <div className={`text-[10px] font-semibold uppercase tracking-[0.04em] mb-1 truncate ${ui.muted}`}>By Side</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {sideCounts.map((s) => (
+                      <div key={s.id} className={`px-2 py-1.5 rounded-[8px] text-center min-w-0 overflow-hidden ${ui.tile}`}>
+                        <div className={`text-[14px] font-bold tabular-nums leading-tight ${ui.heading}`}>{s.count}</div>
+                        <div className={`text-[9.5px] font-medium truncate ${ui.muted}`}>{s.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <div className={`text-[10px] font-semibold uppercase tracking-[0.04em] mb-1 truncate ${ui.muted}`}>Geography</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {geoCounts.map((g) => (
+                      <div key={g.id} className={`px-2 py-1.5 rounded-[8px] text-center min-w-0 overflow-hidden ${ui.tile}`}>
+                        <div className={`text-[14px] font-bold tabular-nums leading-tight ${ui.heading}`}>{g.count}</div>
+                        <div className={`text-[9.5px] font-medium truncate ${ui.muted}`}>{g.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          {!isMd && !isSm && series.length > 0 && (
-            <SpotlightInteractiveBars key={slide.id} title={slide.chartTitle || slide.tag} series={series} />
-          )}
-
-          {Array.isArray(slide.kpis) && slide.kpis.length > 0 && (
-            <div className={slide.kpis.length >= 3 ? 'grid grid-cols-3 gap-1 sm:gap-2' : 'grid grid-cols-2 gap-2'}>
-              {slide.kpis.slice(0, 3).map((kpi) => (
-                <button
-                  key={kpi.label}
-                  type="button"
-                  onClick={(e) => {
-                    if (kpi.targetSubTab) jumpTo(kpi.targetSubTab, e);
-                  }}
-                  className={`min-w-0 px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-[13px] text-left transition-colors ${
-                    kpi.targetSubTab ? 'cursor-pointer hover:bg-white/22' : ''
-                  } ${weddingBentoStyles.spotlightSubTile}`}
-                >
-                  <div className="text-[11.5px] sm:text-[13.5px] font-bold tabular-nums leading-tight truncate">{kpi.value}</div>
-                  <div className="text-[10.5px] text-white/80 truncate mt-0.5">{kpi.label}</div>
-                </button>
-              ))}
-            </div>
-          )}
+          {rsvpFooter}
         </div>
+      </div>
+    );
+  }
 
-        <div className="relative z-10 flex items-center justify-between gap-2 pt-1">
-          {!isPreview && handlers?.onNavigateSubTab && slide.targetSubTab ? (
-            <button
-              type="button"
-              onClick={(e) => jumpTo(slide.targetSubTab!, e)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-white/18 hover:bg-white/28 border border-white/25 transition-colors cursor-pointer"
-            >
-              <span>{slide.ctaLabel || 'Inspect'}</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          ) : (
-            <span className="text-[10px] text-white/75">Wedding Overview</span>
-          )}
+  /* ── 2. ROOMS & HAMPERS (`Widget / Medium / 12` — Cobalt Blue & Indigo-Violet) ── */
+  if (definition.id === 'wedding_room_readiness') {
+    const maintenance = Math.max(0, Number(d.maintenanceRooms ?? 0));
+    const totalActiveRooms =
+      typeof d.totalActiveRooms === 'number'
+        ? Math.max(0, Number(d.totalActiveRooms))
+        : Math.max(0, Number(d.totalRooms ?? 0) - maintenance);
+    const checkedInCount = Math.min(totalActiveRooms, Math.max(0, Number(d.checkedInCount ?? d.keyHandedOverCount ?? 0)));
+    const rawAssigned = Math.max(0, Number(d.assignedRooms ?? 0));
+    const assignedAwaitingKeyCount =
+      typeof d.assignedAwaitingKeyCount === 'number'
+        ? Math.min(Math.max(0, totalActiveRooms - checkedInCount), Math.max(0, Number(d.assignedAwaitingKeyCount)))
+        : Math.min(Math.max(0, totalActiveRooms - checkedInCount), Math.max(0, rawAssigned - checkedInCount));
+    const allottedActive = checkedInCount + assignedAwaitingKeyCount;
+    const availableOpenCount = Math.max(0, totalActiveRooms - allottedActive);
+    const hamperCount = Math.max(0, Number(d.hamperPlacedAssignedCount ?? d.hamperDeliveredCount ?? 0));
+    const needsRoomPending = Math.max(0, Number(d.needsRoomPendingCount ?? 0));
 
-          <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1">
-            {defaultSlides.map((sl, i) => (
-              <button
-                key={sl.id}
-                type="button"
-                onClick={() => setSpotlightIdx(i)}
-                className={`h-[3px] rounded-full transition-all cursor-pointer ${
-                  i === safeIdx ? 'w-5 bg-white' : 'w-2 bg-white/35 hover:bg-white/60'
-                }`}
-                aria-label={sl.tag}
-              />
+    const roomPcts = allocateMecePercentages([checkedInCount, assignedAwaitingKeyCount, availableOpenCount]);
+    const roomSegs = [
+      { id: 'checked_in', label: 'Checked-In', count: checkedInCount, pct: roomPcts[0] ?? 0, color: '#FFFFFF' },
+      { id: 'assigned', label: 'Assigned', count: assignedAwaitingKeyCount, pct: roomPcts[1] ?? 0, color: isDarkMode ? '#BAE6FD' : '#FECACA' },
+      { id: 'available', label: 'Open', count: availableOpenCount, pct: roomPcts[2] ?? 0, color: 'rgba(255,255,255,0.22)' },
+    ];
+    const hoveredSeg = hoveredRoomSeg ? roomSegs.find((s) => s.id === hoveredRoomSeg) || null : null;
+
+    const roomSummaryPane = (
+      <div className={`flex flex-col justify-between gap-2 min-w-0 overflow-hidden ${isSm ? 'flex-1 min-h-0' : `${isLg ? 'md:w-[40%]' : 'md:w-[48%]'} h-full md:border-r md:border-white/[0.12] md:pr-4 shrink-0`}`}>
+        <div className="shrink-0 flex flex-col gap-2 min-w-0">
+          <div className={`flex w-full items-center gap-1.5 rounded-[8px] p-[3px] h-7 ${ui.track}`} role="group" aria-label="Active rooms breakdown" onMouseLeave={() => setHoveredRoomSeg(null)}>
+            {totalActiveRooms > 0 ? roomSegs.map((seg) => {
+              if (seg.count <= 0) return null;
+              const dim = hoveredRoomSeg !== null && hoveredRoomSeg !== seg.id;
+              return (
+                <div
+                  key={seg.id}
+                  role="img"
+                  aria-label={`${seg.label}: ${seg.count} (${seg.pct}%)`}
+                  onMouseEnter={() => setHoveredRoomSeg(seg.id)}
+                  style={{ flexGrow: seg.count, backgroundColor: seg.color, opacity: dim ? 0.38 : 1 }}
+                  className="h-full rounded-[5px] transition-opacity duration-100 cursor-pointer"
+                />
+              );
+            }) : <div className={`h-full w-full rounded-[5px] ${isDarkMode ? 'bg-white/15' : 'bg-white/[0.16]'}`} />}
+          </div>
+
+          <div className={`h-[22px] px-2.5 rounded-[7px] flex items-center justify-between gap-2 text-[10px] font-semibold tabular-nums min-w-0 overflow-hidden ${ui.readout}`}>
+            {hoveredSeg ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                  <span className="w-2 h-2 rounded-[2px] shrink-0" style={{ backgroundColor: hoveredSeg.color }} />
+                  <span className="truncate">{hoveredSeg.label}</span>
+                </span>
+                <span className="shrink-0">{hoveredSeg.count}/{totalActiveRooms} ({hoveredSeg.pct}%)</span>
+              </>
+            ) : (
+              <>
+                <span className="truncate min-w-0">{checkedInCount} Checked-In · {assignedAwaitingKeyCount} Assigned · {availableOpenCount} Open</span>
+                <span className="shrink-0">{safePct(allottedActive, totalActiveRooms)}% full</span>
+              </>
+            )}
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 min-w-0">
+            {[
+              { label: 'Allotted', val: `${allottedActive}/${totalActiveRooms}`, color: '#FFFFFF' },
+              { label: 'Keys Given', val: `${checkedInCount}/${allottedActive}`, color: isDarkMode ? '#BAE6FD' : '#FECACA' },
+              { label: 'Hampers', val: `${hamperCount}/${allottedActive}`, color: isDarkMode ? '#93C5FD' : '#FDA4AF' },
+            ].map((col) => (
+              <div key={col.label} className={`px-2 py-2 rounded-[9px] min-w-0 overflow-hidden ${ui.tile}`}>
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ backgroundColor: col.color }} />
+                  <span className={`text-[9.5px] font-semibold truncate ${ui.muted}`}>{col.label}</span>
+                </div>
+                <div className={`text-[13.5px] xl:text-[15px] font-bold tabular-nums leading-tight mt-0.5 truncate ${ui.heading}`}>{col.val}</div>
+              </div>
             ))}
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={(e) => jumpTo('rooms', e)}
+          disabled={isPreview || !handlers?.onNavigateSubTab}
+          className={`shrink-0 w-full h-8 px-2 rounded-[9px] text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 min-w-0 cursor-pointer transition-colors disabled:opacity-75 ${ui.cta}`}
+        >
+          <span className="truncate">Open Rooms &amp; Keys</span>
+          {maintenance > 0 && <span className="opacity-70 text-[10px] tabular-nums shrink-0">({maintenance}m)</span>}
+        </button>
+      </div>
+    );
+
+    return (
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        <AuraCardBackdrop cardKey="wedding_room_readiness" isDarkMode={isDarkMode} isPreview={isPreview} />
+        <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 overflow-x-hidden justify-between gap-2.5">
+          <AuraHeader
+            title="Rooms & Hampers"
+            headingCls={ui.heading}
+            right={<RectBadge label={needsRoomPending > 0 ? `${needsRoomPending} need room` : `${totalActiveRooms} active`} className={needsRoomPending > 0 ? ui.pillPurple : ui.pillEmerald} />}
+          />
+
+          <div className="flex-1 min-h-0 min-w-0 flex flex-col md:flex-row gap-4 overflow-hidden">
+            {roomSummaryPane}
+            {!isSm && (
+              <div className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col gap-1.5">
+                <div className={`shrink-0 flex items-center justify-between gap-2 text-[10.5px] font-semibold min-w-0 ${ui.muted}`}>
+                  <span className="truncate">Recent Assignments</span>
+                  <span className="tabular-nums shrink-0">{items.length} rooms</span>
+                </div>
+                <div className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 [scrollbar-width:thin] ${isLg ? 'grid grid-cols-1 xl:grid-cols-2 gap-1.5 content-start' : 'space-y-1.5'}`}>
+                  {items.length > 0 ? items.map((rm, idx) => (
+                    <div key={`${rm.name}-${idx}`} className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[9px] min-w-0 ${ui.tile}`}>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className={`text-[12px] font-semibold truncate ${ui.heading}`}>{rm.name}</div>
+                        <div className={`text-[10px] truncate ${ui.muted}`}>{rm.time} · {rm.category}</div>
+                      </div>
+                      <RectBadge label={String(rm.status || 'Open')} className={ui.pillBlue} />
+                    </div>
+                  )) : (
+                    <div className={`rounded-[9px] px-3 py-4 text-center text-[11px] font-medium ${ui.tile} ${ui.muted}`}>No room assignments yet.</div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
 
-  // 2. RSVP OVERVIEW (4-Status Donut: Attending | Maybe | Pending | Declined — sum strictly <= 100%)
-  if (definition.id === 'wedding_confirmed_guests') {
-    const rsvpPct = Math.max(0, Math.min(100, Number(d.percentage ?? 0)));
-    const confirmedHh = Number(d.confirmedHh ?? 0);
-    const partialHh = Number(d.partialHh ?? 0);
-    const attendingHh = confirmedHh + partialHh;
-    const maybeHh = Number(d.maybeHh ?? 0);
-    const pendingHh = Number(d.pendingHh ?? 0);
-    const declinedHh = Number(d.declinedHh ?? 0);
-    const rawTotalHh = attendingHh + maybeHh + pendingHh + declinedHh;
+  /* ── 3. HAPPENING NOW / NEXT CEREMONY (`Widget / Medium / 16` — Royal Purple & Indigo) ── */
+  if (definition.id === 'wedding_ceremony_pulse') {
+    const venueTz = String(d.venueTimezone || 'Asia/Kolkata');
+    const ceremonyRows: Array<{
+      id: string;
+      title: string;
+      phaseKey?: string;
+      state: string;
+      isToday?: boolean;
+      startTimeIso?: string;
+      timeLabel?: string;
+      dateLabel?: string;
+      venueName?: string;
+      usingBackupVenue?: boolean;
+      activeNoticeReason?: string;
+      delayMinutes?: number;
+      confirmedCount?: number;
+      totalInvited?: number;
+      servesFood?: boolean;
+    }> = Array.isArray(d.ceremonyRows) ? d.ceremonyRows : [];
 
-    const allCohortRows: Array<{ id: string; name: string; count: number; tone: SalonChartTone }> = [
-      { id: 'attending', name: 'Attending', count: attendingHh, tone: 'teal' },
-      { id: 'maybe', name: 'Maybe', count: maybeHh, tone: 'sky' },
-      { id: 'pending', name: 'Pending', count: pendingHh, tone: 'amber' },
-      { id: 'declined', name: 'Declined', count: declinedHh, tone: 'coral' },
-    ];
-    const cohortRows = allCohortRows.filter((row) => row.count > 0);
-
-    let assignedPct = 0;
-    const slices: DonutSliceDatum[] =
-      rawTotalHh > 0
-        ? cohortRows.map((row, idx) => {
-            const rawShare = Math.round((row.count / rawTotalHh) * 100);
-            const pct =
-              idx === cohortRows.length - 1
-                ? Math.max(0, Math.min(100 - assignedPct, rawShare))
-                : Math.max(0, Math.min(100 - assignedPct, rawShare));
-            assignedPct += pct;
-            return {
-              id: row.id,
-              name: row.name,
-              pctRevenue: pct,
-              tone: row.tone,
-              valueLabel: `${row.count} ${row.count === 1 ? 'family' : 'families'}`,
-            };
-          })
-        : [];
-
-    if (isSm) {
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('households', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('households');
-            }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader title="Confirmed Guests" right={<DeltaChip text={String(d.change || `${rsvpPct}%`)} dotTone="teal" />} />
-          <div className="flex items-center justify-between gap-2 my-auto">
-            <div className="min-w-0">
-              <div className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-                {String(d.formatted || '0 Guests')}
-              </div>
-              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-1.5">
-                {rawTotalHh > 0
-                  ? `${confirmedHh + partialHh} of ${rawTotalHh} ${rawTotalHh === 1 ? 'household' : 'households'} attending`
-                  : 'No households added yet'}
-              </p>
-            </div>
-            <HeroMultiSegmentRing
-              slices={slices}
-              centerPrimary={`${rsvpPct}%`}
-              sizePx={72}
-              strokeWidth={8}
-              isDarkMode={isDarkMode}
-            />
-          </div>
-          <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">{String(d.status || 'RSVP Sync')}</span>
-        </div>
-      );
-    }
+    const filteredRows = ceremonyFilter === 'today' ? ceremonyRows.filter((r) => r.isToday || String(r.state || '').toLowerCase() === 'live') : ceremonyRows;
+    const displayRows = filteredRows.length > 0 ? filteredRows : ceremonyRows;
+    const spotlight = displayRows[0] || null;
+    const upcomingRest = displayRows.slice(1);
+    const spState = String(spotlight?.state || 'scheduled').toLowerCase();
+    const isLive = spState === 'live';
+    const isDelayed = spState === 'delayed' || Number(spotlight?.delayMinutes || 0) > 0;
+    const stateLabel = isLive ? 'Live Now' : isDelayed ? `+${Number(spotlight?.delayMinutes || 0)}m` : spState === 'completed' || spState === 'ended' ? 'Done' : 'Upcoming';
+    const statePillCls = isLive ? ui.pillEmerald : isDelayed ? ui.pillPurple : ui.pillBlue;
 
     return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
-        <BentoHeader
-          title="RSVP Overview"
-          right={<DeltaChip text={String(d.change || `${rsvpPct}% attending`)} dotTone="teal" />}
-        />
-
-        <div className={`flex ${isLgOrXl ? 'flex-col sm:flex-row' : 'flex-row'} items-center gap-2.5 sm:gap-3 flex-1 min-h-0`}>
-          <HeroMultiSegmentRing
-            slices={slices}
-            centerPrimary={hoveredRsvpSlice ? `${hoveredRsvpSlice.pctRevenue}%` : String(d.formatted || '0 Guests')}
-            centerSub={hoveredRsvpSlice ? hoveredRsvpSlice.name : `${rsvpPct}% RSVP`}
-            sizePx={isMd ? 92 : 128}
-            strokeWidth={isMd ? 10 : 12}
-            isDarkMode={isDarkMode}
-            onHoverSlice={setHoveredRsvpSlice}
-          />
-
-          <div className="flex-1 w-full min-w-0 space-y-1.5">
-            {slices.length > 0 ? (
-              slices.map((sl) => (
-                <div
-                  key={sl.id}
-                  onMouseEnter={() => setHoveredRsvpSlice(sl)}
-                  onMouseLeave={() => setHoveredRsvpSlice(null)}
-                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[11px] cursor-pointer transition-colors ${innerTile}`}
-                >
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: WEDDING_TONE_GRADIENTS[sl.tone || 'teal'].solid }}
-                    />
-                    <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-200 truncate">
-                      {sl.name}
-                    </span>
-                  </span>
-                  <span className="text-[11px] font-bold tabular-nums text-slate-950 dark:text-white shrink-0">
-                    {sl.valueLabel}
-                  </span>
-                </div>
-              ))
-            ) : (
-              <div className={`px-3 py-2 rounded-[11px] text-[11px] text-slate-500 dark:text-zinc-400 ${innerTile}`}>
-                Import or add households to start tracking live RSVPs.
-              </div>
-            )}
-
-            {isLgOrXl && items.length > 0 && (
-              <div className="pt-1 space-y-1">
-                {items.slice(0, 2).map((row, idx) => (
-                  <div
-                    key={`${row.name}-${idx}`}
-                    className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 dark:text-zinc-400 px-1"
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        <AuraCardBackdrop cardKey="wedding_ceremony_pulse" isDarkMode={isDarkMode} isPreview={isPreview} />
+        <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 overflow-x-hidden justify-between gap-2.5">
+          <AuraHeader
+            title={isLive ? 'Happening Now' : 'Next Ceremony'}
+            headingCls={ui.heading}
+            right={
+              <div onClick={(e) => e.stopPropagation()} className={`inline-flex items-center gap-0.5 p-0.5 rounded-[8px] ${ui.tabBar}`}>
+                {(['today', 'all'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setCeremonyFilter(tab)}
+                    className={`px-2 py-[3px] rounded-[6px] text-[10px] font-semibold capitalize cursor-pointer ${ceremonyFilter === tab ? ui.tabActive : ui.tabIdle}`}
                   >
-                    <span className="truncate font-medium text-slate-700 dark:text-zinc-300">{row.name}</span>
-                    <span className="tabular-nums shrink-0">{row.status}</span>
-                  </div>
+                    {tab}
+                  </button>
                 ))}
               </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span className="inline-flex items-center gap-1">
-            <Users className="w-3 h-3" />
-            <span>
-              {rawTotalHh} total invited {rawTotalHh === 1 ? 'household' : 'households'}
-            </span>
-          </span>
-          {!isPreview && handlers?.onNavigateSubTab && (
-            <button
-              type="button"
-              onClick={(e) => jumpTo('households', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-            >
-              <span>Households</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 3. ROOMS, CHECK-IN & HAMPERS (Allotted, Needs-Room, Keys Handed Over & Hampers Delivered)
-  if (definition.id === 'wedding_room_readiness') {
-    const published = Number(d.publishedRooms ?? 0);
-    const draftLocked = Number(d.draftRooms ?? 0);
-    const available = Number(d.availableRooms ?? 0);
-    const maintenance = Number(d.maintenanceRooms ?? 0);
-    const keyHandedOver = Number(d.keyHandedOverCount ?? 0);
-    const hamperDelivered = Number(d.hamperDeliveredCount ?? 0);
-    const needsRoomPending = Number(d.needsRoomPendingCount ?? 0);
-    const rawTotalRooms =
-      typeof d.totalRooms === 'number'
-        ? Number(d.totalRooms)
-        : published + draftLocked + available + maintenance;
-    const allottedCount = Number(d.assignedRooms ?? published + draftLocked);
-    const roomPct =
-      rawTotalRooms > 0
-        ? Math.max(0, Math.min(100, Number(d.percentage ?? Math.round((allottedCount / rawTotalRooms) * 100))))
-        : 0;
-
-    const rings = [
-      {
-        label: 'Allotted Rooms',
-        count: allottedCount,
-        pct: roomPct,
-        tone: 'teal' as SalonChartTone,
-      },
-      {
-        label: 'Keys Handed Over',
-        count: keyHandedOver,
-        pct: allottedCount > 0 ? Math.max(0, Math.min(100, Math.round((keyHandedOver / allottedCount) * 100))) : 0,
-        tone: 'blue' as SalonChartTone,
-      },
-      {
-        label: 'Hampers Placed',
-        count: hamperDelivered,
-        pct: allottedCount > 0 ? Math.max(0, Math.min(100, Math.round((hamperDelivered / allottedCount) * 100))) : 0,
-        tone: 'amber' as SalonChartTone,
-      },
-    ];
-
-    if (isSm) {
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('rooms', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('rooms');
             }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader title="Room Readiness" right={<DeltaChip text={`${roomPct}%`} dotTone="blue" />} />
-          <div className="my-auto flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-                {String(d.formatted || `${published + draftLocked}/${rawTotalRooms}`)}
-              </div>
-              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-1">
-                {rawTotalRooms > 0
-                  ? `${published} visible · ${draftLocked} hidden · ${available} open`
-                  : 'No hotel rooms added yet'}
-              </p>
-            </div>
-            <svg width={58} height={58} viewBox="0 0 58 58" className="shrink-0" aria-hidden="true">
-              {rings.map((ring, idx) => {
-                const r = 24 - idx * 7;
-                const circ = 2 * Math.PI * r;
-                const dash = (Math.max(0, Math.min(100, ring.pct)) / 100) * circ;
-                return (
-                  <g key={ring.label}>
-                    <circle
-                      cx={29}
-                      cy={29}
-                      r={r}
-                      fill="none"
-                      stroke={isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}
-                      strokeWidth={5}
-                    />
-                    {ring.pct > 0 && (
-                      <circle
-                        cx={29}
-                        cy={29}
-                        r={r}
-                        fill="none"
-                        stroke={WEDDING_TONE_GRADIENTS[ring.tone].solid}
-                        strokeWidth={5}
-                        strokeLinecap="round"
-                        strokeDasharray={`${dash} ${circ}`}
-                        transform="rotate(-90 29 29)"
-                      />
-                    )}
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
-          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-            {rawTotalRooms > 0
-              ? `${available} open ${available === 1 ? 'room' : 'rooms'} ready to assign`
-              : 'Add rooms in Room Matrix'}
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-        <BentoHeader
-          title="Rooms, Check-In & Hampers"
-          right={<DeltaChip text={needsRoomPending > 0 ? `${needsRoomPending} need room` : String(d.formatted || `${roomPct}% allotted`)} dotTone={needsRoomPending > 0 ? 'amber' : 'blue'} />}
-        />
-        <div className="flex-1 min-h-0 flex items-center">
-          <WeddingConcentricRings
-            rings={rings}
-            sizePx={isMd ? 88 : 124}
-            compact={isMd}
-            isDarkMode={isDarkMode}
           />
-        </div>
-        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span className="truncate tabular-nums">
-            {keyHandedOver} keys · {hamperDelivered} hampers · {available} open
-            {maintenance > 0 ? ` · ${maintenance} maintenance` : ''}
-          </span>
-          {!isPreview && handlers?.onNavigateSubTab && (
-            <button
-              type="button"
-              onClick={(e) => jumpTo('rooms', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-            >
-              <span>Rooms &amp; Keys</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
 
-  // 4. WHATSAPP INBOX (Unclipped Wedding Bar Chart — deduplicated unread count)
-  if (definition.id === 'wedding_reply_triage') {
-    const audio = Number(d.audioReplies ?? 0);
-    const text = Number(d.textReplies ?? 0);
-    const followUp = Number(d.followUps ?? 0);
-    const unlinked = Number(d.unlinkedNums ?? 0);
-    const noReply = Number(d.noReplyCount ?? 0);
-    const totalPending =
-      typeof d.totalPending === 'number'
-        ? Number(d.totalPending)
-        : audio + text + unlinked;
-
-    const bars: WeddingBarDatum[] = [
-      { label: 'Text', value: text, valueLabel: `${text}`, tone: 'amber' },
-      { label: 'Voice', value: audio, valueLabel: `${audio}`, tone: 'purple' },
-      { label: 'Follow', value: followUp, valueLabel: `${followUp}`, tone: 'blue' },
-      { label: 'Unlinked', value: unlinked, valueLabel: `${unlinked}`, tone: 'coral' },
-      { label: 'Waiting', value: noReply, valueLabel: `${noReply}`, tone: 'slate' }
-    ];
-
-    if (isSm) {
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('chats', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('chats');
-            }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader title="WhatsApp Inbox" right={<DeltaChip text="Chats" dotTone="amber" />} />
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {totalPending > 0 ? `${totalPending} Unread` : 'All Caught Up'}
-            </span>
-            <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300 tabular-nums shrink-0">
-              {audio > 0 ? `${audio} voice` : `${text} text`}
-            </span>
-          </div>
-          {items.length > 0 ? (
-            <div className="space-y-1 min-w-0">
-              {items.slice(0, 2).map((msg, idx) => (
-                <div key={`${msg.name}-${idx}`} className={`px-2 py-1 rounded-lg flex items-center justify-between gap-2 ${innerTile}`}>
-                  <span className="text-[10.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
-                    {msg.name}
-                  </span>
-                  <span className="text-[10px] text-slate-500 dark:text-zinc-400 truncate shrink-0 max-w-[96px]">
-                    {msg.status === 'Voice' ? 'Voice note' : msg.category}
-                  </span>
+          {spotlight ? (
+            <div className={`flex-1 min-h-0 min-w-0 flex ${isSm ? 'flex-col gap-2' : 'flex-col md:flex-row gap-3.5'} overflow-hidden`}>
+              <div
+                role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
+                tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
+                onClick={(e) => jumpTo('ceremonies', e)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jumpTo('ceremonies'); } }}
+                className={`rounded-[11px] p-2.5 cursor-pointer flex flex-col justify-between min-w-0 overflow-hidden ${ui.tile} ${isSm ? 'shrink-0' : `${isLg ? 'md:w-[36%]' : 'md:w-[46%]'} shrink-0`}`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-[9px] shrink-0 flex items-center justify-center bg-white/[0.16] text-white">
+                    <Calendar className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0 overflow-hidden">
+                    <div className={`text-[13px] font-bold leading-tight truncate ${ui.heading}`}>{spotlight.title}</div>
+                    <div className={`text-[11px] mt-0.5 truncate ${ui.muted}`}>
+                      {spotlight.usingBackupVenue ? `${spotlight.activeNoticeReason || 'Backup'}: ${spotlight.venueName}` : spotlight.venueName || 'Venue TBD'}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 space-y-1">
+                    <div className={`text-[12px] font-bold tabular-nums whitespace-nowrap ${ui.heading}`}>
+                      {spotlight.timeLabel || formatInTimezone(spotlight.startTimeIso, venueTz, 'time')}
+                    </div>
+                    <RectBadge label={stateLabel} className={statePillCls} />
+                  </div>
                 </div>
-              ))}
+                <div className={`flex items-center justify-between gap-2 mt-2 pt-1.5 border-t text-[10px] font-medium tabular-nums min-w-0 ${isDarkMode ? 'border-white/[0.08]' : 'border-white/[0.12]'} ${ui.muted}`}>
+                  <span className="truncate">Conf: <strong className={ui.heading}>{Number(spotlight.confirmedCount ?? 0)}</strong>{Number(spotlight.totalInvited ?? 0) > 0 ? `/${spotlight.totalInvited}` : ''}</span>
+                  <span className="truncate">{spotlight.dateLabel || formatInTimezone(spotlight.startTimeIso, venueTz, 'date')}</span>
+                  <span className="shrink-0">{spotlight.servesFood === false ? 'Ritual' : 'Meal'}</span>
+                </div>
+              </div>
+
+              <div className={`flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden pr-1 [scrollbar-width:thin] ${isLg ? 'grid grid-cols-1 xl:grid-cols-2 gap-1.5 content-start' : 'space-y-1'}`}>
+                {upcomingRest.length > 0 ? upcomingRest.map((row) => (
+                  <div key={row.id} className={`flex items-center justify-between gap-2 px-2.5 ${isSm ? 'py-1.5' : 'py-2'} rounded-[8px] min-w-0 ${ui.tile}`}>
+                    <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold min-w-0 flex-1 overflow-hidden ${ui.body}`}>
+                      <Clock className={`w-3 h-3 shrink-0 ${isDarkMode ? 'text-[#DDD6FE]' : 'text-[#F5E6D3]'}`} />
+                      <span className="truncate">{shortCeremonyTitle(row.title, row.phaseKey)}</span>
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!isSm && Number(row.confirmedCount ?? 0) > 0 && (
+                        <span className={`text-[9.5px] font-semibold tabular-nums ${ui.muted}`}>{row.confirmedCount} pax</span>
+                      )}
+                      <span className={`text-[10.5px] font-semibold tabular-nums ${ui.muted}`}>
+                        {row.timeLabel || formatInTimezone(row.startTimeIso, venueTz, 'time')}
+                      </span>
+                    </div>
+                  </div>
+                )) : (
+                  <div className={`text-[10.5px] px-1 ${ui.muted}`}>No additional ceremonies scheduled.</div>
+                )}
+              </div>
             </div>
           ) : (
-            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-              {text} text · {audio} voice{unlinked > 0 ? ` · ${unlinked} unlinked` : ''} · {noReply} awaiting RSVP
+            <div className={`flex-1 rounded-[11px] px-3 py-3 flex flex-col items-center justify-center text-center gap-1 ${ui.tile}`}>
+              <Calendar className={`w-4 h-4 ${ui.heading}`} />
+              <p className={`text-[11.5px] font-semibold ${ui.body}`}>No ceremonies scheduled yet</p>
             </div>
           )}
-        </div>
-      );
-    }
 
-    return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-        <BentoHeader
-          title="WhatsApp Inbox"
-          right={<DeltaChip text={totalPending > 0 ? `${totalPending} unread` : 'Caught up'} dotTone={totalPending > 0 ? 'amber' : 'teal'} />}
-        />
-        <WeddingCompactBarChart
-          bars={bars}
-          defaultTone="amber"
-          compact={isMd}
-          insightText={`Open Chats to review voice & text replies · ${noReply} ${noReply === 1 ? 'family' : 'families'} awaiting RSVP`}
-          isDarkMode={isDarkMode}
-        />
-        {!isPreview && handlers?.onNavigateSubTab && (
-          <div className="flex items-center justify-between gap-2 text-[10.5px]">
-            {Number(d.pendingEligibleCount ?? 0) > 0 ? (
-              <button
-                type="button"
-                onClick={(e) => jumpTo('broadcast_pending', e)}
-                className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold cursor-pointer whitespace-nowrap"
-              >
-                Nudge {Number(d.pendingEligibleCount)} Pending {Number(d.pendingEligibleCount) === 1 ? 'Family' : 'Families'}
-              </button>
-            ) : (
-              <span />
-            )}
-            <button
-              type="button"
-              onClick={(e) => jumpTo('chats', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-            >
-              <span>Open WhatsApp Chats</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // 5. CEREMONY PULSE (Unclipped Timeline + Accurate Real State Mapping)
-  if (definition.id === 'wedding_ceremony_pulse') {
-    const ceremonyBars: WeddingBarDatum[] = items.slice(0, 5).map((c: any, idx: number) => {
-      const st = String(c.status || 'scheduled').toLowerCase();
-      const isLive = st === 'live';
-      const isDelayed = st === 'delayed';
-      const isDone = st === 'completed' || st === 'ended';
-      const isPre = st === 'pre_event';
-      return {
-        label: shortCeremonyLabel(String(c.name || `Event ${idx + 1}`), c.phaseKey),
-        value: isLive ? 100 : isDelayed ? 82 : isPre ? 74 : isDone ? 45 : 62,
-        valueLabel: isLive ? 'LIVE' : isDelayed ? String(c.time || 'Delay') : String(c.time || 'Time TBD'),
-        badge: isLive ? 'LIVE' : isDelayed ? String(c.time || 'Delay') : undefined,
-        tone: isLive ? 'teal' : isDelayed ? 'amber' : isDone ? 'slate' : 'purple',
-      };
-    });
-
-    if (isSm) {
-      const nextTime = String(d.nextTime || items[0]?.time || '');
-      const isLiveNow = Boolean(d.isLiveNow);
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('ceremonies', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('ceremonies');
-            }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader
-            title="Ceremony Pulse"
-            right={
-              <DeltaChip
-                text={isLiveNow ? 'Live' : String(d.status || `${items.length} ${items.length === 1 ? 'ceremony' : 'ceremonies'}`)}
-                dotTone={isLiveNow ? 'teal' : 'purple'}
-              />
-            }
-          />
-          <div className="my-auto space-y-1 min-w-0">
-            <div className="flex items-start justify-between gap-2">
-              <span className="text-[17px] font-bold tracking-[-0.02em] text-slate-950 dark:text-white leading-snug line-clamp-2">
-                {items.length > 0 ? String(d.formatted || `${items.length} Events`) : 'No Ceremonies Yet'}
-              </span>
-              <Calendar className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
-            </div>
-            {items.length > 0 && nextTime && (
-              <div className="text-[11px] font-semibold tabular-nums text-teal-700 dark:text-teal-300">
-                {isLiveNow ? 'Happening now' : `Next · ${nextTime}`}
-              </div>
-            )}
-          </div>
-          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-            {items.length > 0
-              ? String(d.upcomingNext || items[0]?.name || 'Manage run of show')
-              : 'Add ceremonies in Ceremonies & Timetable'}
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-        <BentoHeader
-          title="Happening Now / Next Ceremony"
-          right={
-            <DeltaChip
-              text={Boolean(d.isLiveNow) ? 'Live Now' : String(d.status || `${items.length} ${items.length === 1 ? 'ceremony' : 'ceremonies'}`)}
-              dotTone={Boolean(d.isLiveNow) ? 'teal' : 'purple'}
-            />
-          }
-        />
-        {ceremonyBars.length > 0 ? (
-          <WeddingCompactBarChart
-            bars={ceremonyBars}
-            defaultTone="purple"
-            compact={isMd}
-            insightText={`Next up: ${String(d.formatted || items[0]?.name || 'All ceremonies synced')}${d.upcomingNext ? ` · ${String(d.upcomingNext)}` : ''}`}
-            isDarkMode={isDarkMode}
-          />
-        ) : (
-          <div className={`flex-1 flex flex-col items-center justify-center text-center px-3 py-3 rounded-xl gap-1.5 ${innerTile}`}>
-            <p className="text-xs font-semibold text-slate-700 dark:text-zinc-200">No ceremonies scheduled yet</p>
-            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-              Add your wedding run-of-show to track live timing &amp; backup venues.
-            </p>
+          <div className={`shrink-0 flex items-center justify-between gap-2 min-w-0 text-[10.5px] font-medium ${ui.muted}`}>
+            <span className="tabular-nums truncate min-w-0">{ceremonyRows.length} {plural(ceremonyRows.length, 'ceremony', 'ceremonies')} · {venueTz.split('/').pop()?.replace(/_/g, ' ')}</span>
             {!isPreview && handlers?.onNavigateSubTab && (
-              <button
-                type="button"
-                onClick={(e) => jumpTo('ceremonies', e)}
-                className="mt-0.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <span>Add Ceremony</span>
+              <button type="button" onClick={(e) => jumpTo('ceremonies', e)} className={`font-semibold inline-flex items-center gap-0.5 cursor-pointer shrink-0 hover:underline ${ui.link}`}>
+                <span>Ceremonies</span>
                 <ArrowUpRight className="w-3 h-3" />
               </button>
             )}
           </div>
-        )}
+        </div>
       </div>
     );
   }
 
-  // 6. CATERING & DIETARY PLATES (Dynamic Proportional Pill Track matching Salon Tender Split)
+  /* ── 4. ARRIVALS & PICKUPS (`Widget / Medium / 6` — Cool Emerald & Cyan-Teal) ── */
+  if (definition.id === 'wedding_pickup_batches') {
+    const venueTz = String(d.venueTimezone || 'Asia/Kolkata');
+    const batchesCount = Math.max(0, Number(d.batchesCount ?? 0));
+    const pickedUpFamilies = Math.max(0, Number(d.pickedUpCount ?? 0));
+    const driverAssignedFamilies = Math.max(0, Number(d.driverAssignedCount ?? 0));
+    const awaitingDriverFamilies = Math.max(0, Number(d.awaitingDriverCount ?? 0));
+    const detailsPendingFamilies = Math.max(0, Number(d.detailsPendingCount ?? 0));
+
+    const rawSlots: Array<{
+      id: string;
+      label: string;
+      direction?: string;
+      timeLabel?: string;
+      vehicleLabel?: string;
+      driverName?: string;
+      completedCount: number;
+      scheduledCount: number;
+      totalStops: number;
+    }> = Array.isArray(d.slots) ? d.slots : [];
+
+    const slots = rawSlots.slice(0, 7);
+    const axisLabels = buildUniqueBatchAxisLabels(slots);
+    const hasRealSlots = slots.length > 0;
+    const totalBatchCompleted = slots.reduce((s, x) => s + Math.max(0, Number(x.completedCount || 0)), 0);
+    const totalBatchScheduled = slots.reduce((s, x) => s + Math.max(0, Number(x.scheduledCount || 0)), 0);
+    const maxSlotTotal = Math.max(1, ...slots.map((s) => Math.max(0, Number(s.completedCount || 0)) + Math.max(0, Number(s.scheduledCount || 0))));
+    const kpiPicked = hasRealSlots ? totalBatchCompleted : pickedUpFamilies;
+    const kpiScheduled = hasRealSlots ? totalBatchScheduled : driverAssignedFamilies + awaitingDriverFamilies;
+    const unitTag = hasRealSlots ? String(d.slotUnitLabel || 'pax') : 'fam';
+
+    const hoveredSlot = hoveredPickupIdx !== null && slots[hoveredPickupIdx] ? slots[hoveredPickupIdx] : null;
+    const headerBadge = awaitingDriverFamilies > 0 ? `${awaitingDriverFamilies} awaiting` : detailsPendingFamilies > 0 ? `${detailsPendingFamilies} timing due` : `${batchesCount} ${plural(batchesCount, 'vehicle')}`;
+
+    return (
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        <AuraCardBackdrop cardKey="wedding_pickup_batches" isDarkMode={isDarkMode} isPreview={isPreview} />
+        <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 overflow-x-hidden justify-between gap-2">
+          <AuraHeader title="Arrivals & Pickups" headingCls={ui.heading} right={<RectBadge label={headerBadge} className={awaitingDriverFamilies > 0 ? ui.pillPurple : ui.pillEmerald} />} />
+
+          <div className={`flex-1 min-h-0 min-w-0 flex ${isSm ? 'flex-col gap-2' : 'flex-col md:flex-row gap-3.5'} overflow-hidden`}>
+            {/* Explicit shrink-0 KPI + fixed-height stacked vertical bar chart — bars can NEVER collapse! */}
+            <div className={`flex min-w-0 overflow-hidden ${isSm ? 'items-end gap-2.5 shrink-0' : `flex-col justify-between gap-2 ${isLg ? 'md:w-[44%]' : 'md:w-[48%]'} shrink-0 md:border-r md:border-white/[0.12] md:pr-3.5`}`}>
+              <div className={`flex ${isSm ? 'flex-col gap-1.5 shrink-0 min-w-[78px]' : 'flex-row items-center gap-5 shrink-0'}`}>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ backgroundColor: '#FFFFFF' }} />
+                    <span className={`text-[10px] font-semibold ${ui.muted}`}>Picked Up</span>
+                  </div>
+                  <div className={`text-[18px] xl:text-[20px] font-bold tabular-nums leading-tight ${ui.heading}`}>
+                    {kpiPicked}<span className={`text-[10px] font-medium ml-1 ${ui.muted}`}>{unitTag}</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ backgroundColor: isDarkMode ? '#BAE6FD' : '#FEF9C3' }} />
+                    <span className={`text-[10px] font-semibold ${ui.muted}`}>Scheduled</span>
+                  </div>
+                  <div className={`text-[18px] xl:text-[20px] font-bold tabular-nums leading-tight ${ui.heading}`}>
+                    {kpiScheduled}<span className={`text-[10px] font-medium ml-1 ${ui.muted}`}>{unitTag}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className={`${isSm ? 'flex-1 min-w-0 h-[82px]' : 'w-full min-w-0 h-[108px]'} shrink-0 flex flex-col justify-end overflow-hidden`}>
+                {hasRealSlots ? (
+                  <div className={`h-full flex items-end justify-between ${isSm ? 'gap-1' : 'gap-1.5'} min-w-0`} onMouseLeave={() => setHoveredPickupIdx(null)}>
+                    {slots.map((slot, idx) => {
+                      const comp = Math.max(0, Number(slot.completedCount || 0));
+                      const sched = Math.max(0, Number(slot.scheduledCount || 0));
+                      const barBudget = isSm ? 56 : 80;
+                      let compPx = comp > 0 ? Math.max(6, Math.round((comp / maxSlotTotal) * barBudget)) : 0;
+                      let schedPx = sched > 0 ? Math.max(6, Math.round((sched / maxSlotTotal) * barBudget)) : 0;
+                      const maxStackPx = comp > 0 && sched > 0 ? barBudget : barBudget + 2;
+                      if (compPx + schedPx > maxStackPx) {
+                        if (schedPx >= compPx) schedPx = Math.max(6, maxStackPx - compPx);
+                        else compPx = Math.max(6, maxStackPx - schedPx);
+                      }
+                      const dim = hoveredPickupIdx !== null && hoveredPickupIdx !== idx;
+                      return (
+                        <div
+                          key={slot.id}
+                          onMouseEnter={() => setHoveredPickupIdx(idx)}
+                          className={`h-full flex-1 flex flex-col items-center justify-end gap-1 min-w-0 overflow-hidden cursor-pointer transition-opacity duration-100 ${dim ? 'opacity-40' : 'opacity-100'}`}
+                          title={`${slot.vehicleLabel || slot.label} (${slot.direction === 'departure' ? 'Departure' : 'Arrival'} · ${slot.timeLabel || 'TBD'} ${venueTz}): ${comp} picked / ${sched} scheduled ${unitTag}`}
+                        >
+                          <div className={`w-full ${isSm ? 'max-w-[16px] h-[64px]' : 'max-w-[26px] h-[88px]'} rounded-[5px] p-[2px] flex flex-col justify-end gap-[2px] ${ui.track}`}>
+                            {sched > 0 && <div style={{ height: `${schedPx}px`, backgroundColor: isDarkMode ? '#BAE6FD' : '#FEF9C3' }} className="w-full rounded-[3.5px] shrink-0" />}
+                            {comp > 0 && <div style={{ height: `${compPx}px`, backgroundColor: '#FFFFFF' }} className="w-full rounded-[3.5px] shrink-0" />}
+                          </div>
+                          <span className={`w-full text-center text-[8px] xl:text-[8.5px] font-semibold tabular-nums truncate ${ui.muted}`}>{axisLabels[idx]}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className={`h-full rounded-[9px] flex items-center justify-center gap-1.5 text-[11px] font-medium ${ui.tile} ${ui.muted}`}>
+                    <Car className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">No shuttle batches yet</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Scrollable batch list — extra vehicles scroll smoothly without touching footer! */}
+            <div className={`flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden pr-1 [scrollbar-width:thin] ${isLg ? 'grid grid-cols-1 xl:grid-cols-2 gap-1.5 content-start' : 'space-y-1'}`}>
+              {slots.map((s) => (
+                <div key={`row-${s.id}`} className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] min-w-0 ${ui.tile}`}>
+                  <div className="min-w-0 flex-1 overflow-hidden">
+                    <div className={`text-[11px] font-semibold truncate ${ui.heading}`}>
+                      {s.vehicleLabel || s.label}
+                    </div>
+                    <div className={`text-[9.5px] truncate ${ui.muted}`}>
+                      {s.driverName || 'Driver unassigned'} · {s.totalStops} {plural(s.totalStops, 'stop')}
+                    </div>
+                  </div>
+                  <RectBadge label={s.timeLabel || 'TBD'} className={ui.pillBlue} />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className={`shrink-0 h-[22px] px-2 rounded-[7px] flex items-center justify-between gap-2 min-w-0 overflow-hidden text-[10px] font-semibold tabular-nums ${ui.readout}`}>
+            <span className="truncate min-w-0">
+              {hoveredSlot
+                ? `${hoveredSlot.vehicleLabel || hoveredSlot.label}: ${hoveredSlot.completedCount} picked / ${hoveredSlot.scheduledCount} sched (${hoveredSlot.timeLabel || 'TBD'})`
+                : String(d.nextArrivalLabel || `Fam: ${pickedUpFamilies} done · ${driverAssignedFamilies} assigned`)}
+            </span>
+            {!isPreview && handlers?.onNavigateSubTab && (
+              <button type="button" onClick={(e) => jumpTo('pickups', e)} className={`inline-flex items-center gap-0.5 cursor-pointer shrink-0 hover:underline ${ui.link}`}>
+                <span>Pickups</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ── 5. CATERING & PLATES (`Widget / Medium / 8` — Teal-Emerald & Sky Blue) ── */
   if (definition.id === 'wedding_catering_dietary') {
-    const dynamicEntries: Array<{ label: string; count: number }> =
-      Array.isArray(d.dietaryEntries) && d.dietaryEntries.length > 0
-        ? d.dietaryEntries
-        : [
+    const perCeremony: Array<{ ceremonyId: string; title: string; totalPlates: number; kidsCount?: number; chauviharCount?: number; foodBreakdown: Array<{ label: string; count: number }> }> =
+      Array.isArray(d.perCeremony) ? d.perCeremony : [];
+    const activeCeremony = selectedCeremonyMealId !== 'all' ? perCeremony.find((c) => c.ceremonyId === selectedCeremonyMealId) || null : null;
+
+    const rawEntries: Array<{ label: string; count: number }> = activeCeremony
+      ? activeCeremony.foodBreakdown
+      : Array.isArray(d.allEventsFoodBreakdown) && d.allEventsFoodBreakdown.length > 0
+        ? d.allEventsFoodBreakdown
+        : Array.isArray(d.dietaryEntries) && d.dietaryEntries.length > 0
+          ? d.dietaryEntries
+          : [
             { label: 'Vegetarian', count: Number(d.vegPlates ?? 0) },
             { label: 'Jain', count: Number(d.jainPlates ?? 0) },
             { label: 'Non-Vegetarian', count: Number(d.nonVegPlates ?? 0) },
-          ].filter((row) => row.count > 0);
+          ];
 
-    const rawTotalPlates = dynamicEntries.reduce((sum, e) => sum + Number(e.count || 0), 0);
-    const toneCycle: SalonChartTone[] = ['teal', 'amber', 'blue', 'purple', 'sky'];
-    const displayEntries =
-      dynamicEntries.length > 4
-        ? [
-            ...dynamicEntries.slice(0, 3),
-            {
-              label: 'Other',
-              count: dynamicEntries.slice(3).reduce((s, e) => s + Number(e.count || 0), 0),
-            },
-          ]
-        : dynamicEntries;
+    const sortedEntries = rawEntries
+      .map((e) => ({ label: String(e.label || 'Meal'), count: Math.max(0, Number(e.count || 0)) }))
+      .filter((e) => e.count > 0)
+      .sort((a, b) => b.count - a.count);
 
-    const segments =
-      rawTotalPlates > 0
-        ? displayEntries.map((entry, idx) => ({
-            label: entry.label,
-            valueLabel: `${entry.count} ${entry.count === 1 ? 'plate' : 'plates'}`,
-            count: Number(entry.count || 0),
-            tone: toneCycle[idx % toneCycle.length],
-          }))
-        : [];
-
-    const chauviharCount = Number(d.chauviharCount ?? 0);
-    const maybePax = Number(d.maybePax ?? 0);
-    const kidsCount = Number(d.kidsCount ?? 0);
-    const formattedPlates = String(
-      d.formatted || `${rawTotalPlates} ${rawTotalPlates === 1 ? 'Plate' : 'Plates'}`
-    );
-
-    if (isSm) {
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('ceremonies', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('ceremonies');
-            }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader title="Catering Counts" right={<DeltaChip text="Kitchen" dotTone="teal" />} />
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {formattedPlates}
-            </span>
-            <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-          </div>
-          <div className="space-y-1.5 min-w-0">
-            {segments.length > 0 ? (
-              <WeddingProportionalTrack segments={segments} showLegendRows={false} compact />
-            ) : (
-              <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />
-            )}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-medium text-slate-600 dark:text-zinc-300 tabular-nums">
-              {dynamicEntries.length > 0 ? (
-                dynamicEntries.slice(0, 3).map((e) => (
-                  <span key={e.label} className="whitespace-nowrap">
-                    <strong className="text-slate-900 dark:text-white">{e.count}</strong> {e.label.split(' ')[0]}
-                  </span>
-                ))
-              ) : (
-                <span className="text-slate-500 dark:text-zinc-400">Awaiting confirmed RSVPs</span>
-              )}
-              {(kidsCount > 0 || maybePax > 0) && (
-                <span className="text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                  · {kidsCount} kids{maybePax > 0 ? ` · ${maybePax} maybe` : ''}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      );
-    }
+    const totalPlates = sortedEntries.reduce((sum, e) => sum + e.count, 0);
+    const mealPcts = allocateMecePercentages(sortedEntries.map((e) => e.count));
+    const maxPlates = Math.max(1, ...sortedEntries.map((e) => e.count));
+    const kidsCount = Math.max(0, Number(activeCeremony ? activeCeremony.kidsCount ?? 0 : d.kidsCount ?? 0));
+    const elderCount = Math.max(0, Number(d.elderCount ?? 0));
+    const chauviharCount = Math.max(0, Number(activeCeremony ? activeCeremony.chauviharCount ?? 0 : d.chauviharCount ?? 0));
+    const hoveredIdx = hoveredMealKey ? sortedEntries.findIndex((r) => r.label === hoveredMealKey) : -1;
+    const hoveredRow = hoveredIdx >= 0 ? sortedEntries[hoveredIdx] : null;
 
     return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
-        <BentoHeader
-          title="Catering & Dietary Plates"
-          right={<DeltaChip text={formattedPlates} dotTone="teal" />}
-        />
-        <div className="my-auto">
-          {segments.length > 0 ? (
-            <WeddingProportionalTrack segments={segments} showLegendRows compact={isMd} />
-          ) : (
-            <div className={`px-3 py-2.5 rounded-[11px] space-y-1.5 ${innerTile}`}>
-              <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                No confirmed plates yet — dietary shares update live as guests RSVP.
-              </p>
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        <AuraCardBackdrop cardKey="wedding_catering_dietary" isDarkMode={isDarkMode} isPreview={isPreview} />
+        <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 justify-between gap-2.5">
+          <div className="relative z-40 shrink-0 min-w-0">
+            <AuraHeader
+              title="Catering & Plates"
+              headingCls={ui.heading}
+              right={
+                <div ref={mealMenuRef} className="relative" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => setMealMenuOpen((v) => !v)}
+                    aria-expanded={mealMenuOpen}
+                    aria-haspopup="listbox"
+                    className={`inline-flex items-center gap-1 rounded-[8px] px-2 py-1 text-[10px] font-semibold whitespace-nowrap cursor-pointer ${ui.pill}`}
+                  >
+                    <span>{activeCeremony ? shortCeremonyTitle(activeCeremony.title) : 'All Food Events'}</span>
+                    <ChevronDown className="w-3 h-3 shrink-0" />
+                  </button>
+                  {mealMenuOpen && (
+                    <div role="listbox" className={`absolute right-0 mt-1 w-48 max-h-44 overflow-y-auto rounded-[10px] p-1 shadow-xl z-50 ${ui.dropdown}`}>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selectedCeremonyMealId === 'all'}
+                        onClick={() => { setSelectedCeremonyMealId('all'); setMealMenuOpen(false); }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-[7px] text-[11px] font-medium cursor-pointer ${selectedCeremonyMealId === 'all'
+                          ? 'bg-white/[0.18] text-white font-semibold'
+                          : 'hover:bg-white/[0.10]'
+                          }`}
+                      >
+                        All Food Events
+                      </button>
+                      {perCeremony.map((cer) => (
+                        <button
+                          key={cer.ceremonyId}
+                          type="button"
+                          role="option"
+                          aria-selected={selectedCeremonyMealId === cer.ceremonyId}
+                          onClick={() => { setSelectedCeremonyMealId(cer.ceremonyId); setMealMenuOpen(false); }}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-[7px] text-[11px] font-medium flex items-center justify-between gap-2 cursor-pointer ${selectedCeremonyMealId === cer.ceremonyId
+                            ? 'bg-white/[0.18] text-white font-semibold'
+                            : 'hover:bg-white/[0.10]'
+                            }`}
+                        >
+                          <span>{shortCeremonyTitle(cer.title)}</span>
+                          <span className="tabular-nums opacity-70">{cer.totalPlates}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              }
+            />
+          </div>
+
+          <div className={`flex-1 min-h-0 min-w-0 flex ${isSm ? 'flex-col' : 'flex-col md:flex-row gap-4'} overflow-hidden`}>
+            {/* Scrollable stacked dietary bars — ZERO label/bar collision & zero top-clip on overflow! */}
+            <div className={`${isSm ? 'flex-1' : `${isLg ? 'md:w-[42%]' : 'md:w-[50%]'} shrink-0 md:border-r md:border-white/[0.12] md:pr-4`} min-w-0 min-h-0 overflow-y-auto overflow-x-hidden pr-1 flex flex-col [scrollbar-width:thin]`} onMouseLeave={() => setHoveredMealKey(null)}>
+              <div className="my-auto flex flex-col gap-2.5">
+                {sortedEntries.length > 0 ? sortedEntries.map((row, idx) => {
+                  const pct = mealPcts[idx] ?? safePct(row.count, totalPlates);
+                  const widthPct = Math.max(6, Math.min(100, Math.round((row.count / maxPlates) * 100)));
+                  const dim = hoveredMealKey !== null && hoveredMealKey !== row.label;
+                  const darkBarShades = [
+                    'linear-gradient(90deg, #FFFFFF, #CCFBF1)',
+                    'linear-gradient(90deg, #99F6E4, #F0FDFA)',
+                    'linear-gradient(90deg, #A7F3D0, #ECFDF5)',
+                  ];
+                  const lightBarShades = [
+                    'linear-gradient(90deg, #FFFFFF, #FFEDD5)',
+                    'linear-gradient(90deg, #FED7AA, #FFF7ED)',
+                    'linear-gradient(90deg, #FDBA74, #FFEDD5)',
+                  ];
+                  const grad = isDarkMode
+                    ? darkBarShades[Math.min(idx, darkBarShades.length - 1)]
+                    : lightBarShades[Math.min(idx, lightBarShades.length - 1)];
+                  return (
+                    <div
+                      key={row.label}
+                      onMouseEnter={() => setHoveredMealKey(row.label)}
+                      className={`flex flex-col gap-1 shrink-0 transition-opacity duration-100 cursor-pointer ${dim ? 'opacity-40' : 'opacity-100'}`}
+                      title={`${row.label}: ${row.count} (${pct}%)`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11.5px] leading-tight">
+                        <span className={`font-semibold whitespace-nowrap overflow-hidden text-ellipsis ${ui.body}`}>{row.label}</span>
+                        <span className={`font-bold tabular-nums whitespace-nowrap shrink-0 ${ui.heading}`}>
+                          {row.count} <span className={`font-medium ${ui.muted}`}>({pct}%)</span>
+                        </span>
+                      </div>
+                      <div className={`w-full h-3 rounded-[6px] p-[2px] ${ui.track}`}>
+                        <div className="h-full rounded-[4px]" style={{ width: `${widthPct}%`, background: grad }} />
+                      </div>
+                    </div>
+                  );
+                }) : (
+                  <div className={`rounded-[10px] px-3 py-4 text-center text-[11px] font-medium ${ui.tile} ${ui.muted}`}>
+                    No confirmed plates yet.
+                  </div>
+                )}
+              </div>
             </div>
-          )}
+
+            {!isSm && (
+              <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5">
+                <div className={`shrink-0 flex items-center justify-between text-[10.5px] font-semibold ${ui.muted}`}>
+                  <span>Per-Ceremony Plates</span>
+                  <span className="tabular-nums">{perCeremony.length} events</span>
+                </div>
+                <div className={`flex-1 min-h-0 overflow-y-auto pr-1 [scrollbar-width:thin] ${isLg ? 'grid grid-cols-1 xl:grid-cols-2 gap-1.5 content-start' : 'space-y-1.5'}`}>
+                  {perCeremony.length > 0 ? perCeremony.map((cer) => (
+                    <button
+                      key={cer.ceremonyId}
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setSelectedCeremonyMealId((prev) => prev === cer.ceremonyId ? 'all' : cer.ceremonyId); }}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[9px] text-left cursor-pointer ${ui.tile} ${selectedCeremonyMealId === cer.ceremonyId ? 'ring-1 ring-white/40' : ''}`}
+                    >
+                      <span className={`text-[11.5px] font-semibold whitespace-nowrap overflow-hidden text-ellipsis ${ui.heading}`}>{shortCeremonyTitle(cer.title)}</span>
+                      <RectBadge label={`${cer.totalPlates} plates`} className={ui.pill} />
+                    </button>
+                  )) : (
+                    <div className={`rounded-[9px] px-3 py-4 text-center text-[11px] font-medium ${ui.tile} ${ui.muted}`}>No meal ceremonies scheduled.</div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className={`shrink-0 h-[22px] px-2 rounded-[7px] flex items-center justify-between gap-2 text-[10px] font-semibold tabular-nums ${ui.readout}`}>
+            <span className="whitespace-nowrap overflow-hidden text-ellipsis">
+              {hoveredRow
+                ? `${hoveredRow.label}: ${hoveredRow.count} ${plural(hoveredRow.count, 'plate')} (${mealPcts[hoveredIdx] ?? safePct(hoveredRow.count, totalPlates)}%)`
+                : `${totalPlates} Plates${chauviharCount > 0 ? ` · ${chauviharCount} Chauvihar` : ''} · ${kidsCount} kids${elderCount > 0 && !activeCeremony ? ` · ${elderCount} elders` : ''}`}
+            </span>
+            {!isPreview && handlers?.onNavigateSubTab && (
+              <button type="button" onClick={(e) => jumpTo('ceremonies', e)} className={`inline-flex items-center gap-0.5 cursor-pointer shrink-0 hover:underline ${ui.link}`}>
+                <span>Meals</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         </div>
-        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span className="truncate tabular-nums">
-            {[
-              chauviharCount > 0 ? `${chauviharCount} Chauvihar` : null,
-              kidsCount > 0 ? `${kidsCount} kids` : null,
-              maybePax > 0 ? `${maybePax} maybe` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ') || 'Synced to planner dietary configuration'}
-          </span>
-          {!isPreview && handlers?.onNavigateSubTab && (
-            <button
-              type="button"
-              onClick={(e) => jumpTo('ceremonies', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-            >
-              <span>View Ceremonies</span>
-              <ArrowUpRight className="w-3 h-3" />
+      </div>
+    );
+  }
+
+  /* ── 6. WHATSAPP INBOX (`Widget / Large / 7` — Indigo-Blue & Violet) ── */
+  if (definition.id === 'wedding_reply_triage') {
+    const audioReplies = Math.max(0, Number(d.audioReplies ?? 0));
+    const textReplies = Math.max(0, Number(d.textReplies ?? 0));
+    const followUps = Math.max(0, Number(d.followUps ?? 0));
+    const unlinkedNums = Math.max(0, Number(d.unlinkedNums ?? 0));
+    const noReplyCount = Math.max(0, Number(d.noReplyCount ?? 0));
+    const pendingEligibleCount = Math.max(0, Number(d.pendingEligibleCount ?? 0));
+    const totalPending = Math.max(0, Number(d.totalPending ?? audioReplies + textReplies + unlinkedNums));
+    const threads: Array<{ id: string; name: string; snippet: string; type: 'audio' | 'text' | 'followup' | 'unlinked'; timeLabel?: string }> =
+      Array.isArray(d.threads) ? d.threads : [];
+
+    const trimmedQ = inboxQuery.trim().toLowerCase();
+    const matchedThreads = trimmedQ
+      ? threads.filter((t) => t.name.toLowerCase().includes(trimmedQ) || t.snippet.toLowerCase().includes(trimmedQ) || t.type.toLowerCase().includes(trimmedQ))
+      : [];
+
+    const iconChip = (_acc: CoolAccent, rowId?: string) =>
+      isDarkMode
+        ? rowId === 'audio'
+          ? 'bg-white/[0.16] text-white'
+          : rowId === 'text'
+            ? 'bg-[#EDE9FE]/22 text-[#EDE9FE]'
+            : rowId === 'followup'
+              ? 'bg-[#DDD6FE]/20 text-[#DDD6FE]'
+              : 'bg-[#C4B5FD]/20 text-[#EDE9FE]'
+        : rowId === 'audio'
+          ? 'bg-white/[0.16] text-white'
+          : rowId === 'text'
+            ? 'bg-[#FEF9C3]/22 text-[#FEF9C3]'
+            : rowId === 'followup'
+              ? 'bg-[#FDE68A]/22 text-[#FDE68A]'
+              : 'bg-[#FCD34D]/20 text-[#FEF9C3]';
+
+    const lightCountColor = (rowId: string) =>
+      rowId === 'audio'
+        ? 'text-white'
+        : rowId === 'text'
+          ? 'text-[#FEF9C3]'
+          : rowId === 'followup'
+            ? 'text-[#FDE68A]'
+            : 'text-[#FFFFFF]';
+
+    const categoryRows = [
+      { id: 'audio', label: 'Voice Notes', sub: String(d.latestAudioSnippet || (audioReplies > 0 ? 'Voice reply awaiting review' : 'Clear')), count: audioReplies, badge: audioReplies > 0 ? 'Review' : 'Clear', acc: 'purple' as CoolAccent, icon: <Mic className="w-3.5 h-3.5" />, target: 'chats' },
+      { id: 'text', label: 'Text Replies', sub: String(d.latestTextSnippet || (textReplies > 0 ? 'Guest message awaiting reply' : 'Clear')), count: textReplies, badge: textReplies > 0 ? 'Unread' : 'Clear', acc: 'blue' as CoolAccent, icon: <MessageSquareText className="w-3.5 h-3.5" />, target: 'chats' },
+      { id: 'followup', label: 'Follow-Up', sub: String(d.latestFollowUpSnippet || (followUps > 0 ? 'RSVP changed with reply' : unlinkedNums > 0 ? `${unlinkedNums} unlinked` : 'Clear')), count: followUps + unlinkedNums, badge: followUps + unlinkedNums > 0 ? 'Action' : 'Clear', acc: 'purple' as CoolAccent, icon: unlinkedNums > 0 && followUps === 0 ? <Link2 className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5" />, target: 'chats' },
+      { id: 'waiting', label: 'Awaiting RSVP', sub: noReplyCount > 0 ? `${pendingEligibleCount} eligible` : 'All responded', count: noReplyCount, badge: noReplyCount === 0 ? 'Done' : 'Pending', acc: 'emerald' as CoolAccent, icon: <MessageCircle className="w-3.5 h-3.5" />, target: noReplyCount > 0 && pendingEligibleCount > 0 ? 'broadcast_pending' : 'households' },
+    ];
+
+    return (
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        <AuraCardBackdrop cardKey="wedding_reply_triage" isDarkMode={isDarkMode} isPreview={isPreview} />
+        <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 overflow-x-hidden justify-between gap-2">
+          <AuraHeader title="WhatsApp Inbox" headingCls={ui.heading} right={<RectBadge label={totalPending > 0 ? `${totalPending} unread` : 'Caught up'} className={totalPending > 0 ? ui.pillPurple : ui.pillEmerald} />} />
+
+          <div className={`flex-1 min-h-0 min-w-0 flex ${isSm ? 'flex-col gap-2' : 'flex-col md:flex-row gap-3.5'} overflow-hidden`}>
+            <div className={`flex flex-col gap-2 min-w-0 overflow-hidden ${isSm ? 'flex-1 min-h-0' : `${isLg ? 'md:w-[34%]' : 'md:w-[44%]'} shrink-0 md:border-r md:border-white/[0.12] md:pr-3.5`}`}>
+              <div onClick={(e) => e.stopPropagation()} className={`shrink-0 flex items-center gap-2 rounded-[9px] px-2.5 h-8 min-w-0 ${ui.tabBar}`}>
+                <Search className={`w-3.5 h-3.5 shrink-0 ${ui.muted}`} />
+                <input
+                  type="text"
+                  value={inboxQuery}
+                  onChange={(e) => setInboxQuery(e.target.value)}
+                  placeholder="Search replies, guests"
+                  aria-label="Search WhatsApp inbox threads"
+                  className={`w-full min-w-0 bg-transparent text-[11.5px] font-medium focus:outline-none ${ui.heading} ${isDarkMode ? 'placeholder:text-[#94A3B8]/80' : 'placeholder:text-white/[0.58]'}`}
+                />
+                {inboxQuery && (
+                  <button type="button" onClick={() => setInboxQuery('')} aria-label="Clear search" className={`cursor-pointer ${ui.muted}`}>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 [scrollbar-width:thin]">
+                {trimmedQ && isSm ? (
+                  <div className="space-y-1.5 min-w-0">
+                    {matchedThreads.length > 0 ? matchedThreads.map((th) => (
+                      <button key={th.id} type="button" onClick={(e) => jumpTo('chats', e)} className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[9px] text-left min-w-0 cursor-pointer ${ui.tile}`}>
+                        <div className="min-w-0 flex-1 overflow-hidden">
+                          <div className={`text-[12px] font-bold truncate ${ui.heading}`}>{th.name}</div>
+                          <div className={`text-[10.5px] truncate ${ui.muted}`}>{th.snippet}</div>
+                        </div>
+                        {th.timeLabel && <RectBadge label={th.timeLabel} className={ui.pillBlue} />}
+                      </button>
+                    )) : (
+                      <div className={`py-6 text-center text-[11px] font-medium ${ui.muted}`}>No replies matching &ldquo;{inboxQuery}&rdquo;</div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1.5 min-w-0">
+                    {categoryRows.map((row) => (
+                      <button key={row.id} type="button" onClick={(e) => jumpTo(row.target, e)} className={`flex items-center ${isSm ? 'gap-1.5 px-2 py-1.5' : 'gap-2 px-2.5 py-2'} rounded-[9px] text-left min-w-0 overflow-hidden cursor-pointer ${ui.tile}`}>
+                        <div className={`${isSm ? 'w-7 h-7' : 'w-8 h-8'} rounded-[7px] flex items-center justify-center shrink-0 ${iconChip(row.acc, row.id)}`}>
+                          {row.icon}
+                        </div>
+                        <div className="flex-1 min-w-0 overflow-hidden">
+                          <div className={`text-[14px] xl:text-[15px] font-bold tabular-nums leading-none ${isDarkMode ? ui.heading : lightCountColor(row.id)}`}>{row.count}</div>
+                          <div className={`text-[9.5px] font-semibold leading-tight mt-0.5 truncate ${ui.muted}`}>{row.label}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {!isSm && (
+              <div className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col gap-1.5">
+                <div className={`shrink-0 flex items-center justify-between gap-2 text-[10.5px] font-semibold min-w-0 ${ui.muted}`}>
+                  <span className="truncate">{trimmedQ ? `Matches for "${inboxQuery}"` : 'Recent Guest Replies'}</span>
+                  <span className="tabular-nums shrink-0">{(trimmedQ ? matchedThreads : threads).length}</span>
+                </div>
+                <div className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 [scrollbar-width:thin] ${isLg ? 'grid grid-cols-1 xl:grid-cols-2 gap-1.5 content-start' : 'space-y-1.5'}`}>
+                  {(trimmedQ ? matchedThreads : threads).length > 0 ? (trimmedQ ? matchedThreads : threads).map((th) => (
+                    <button key={th.id} type="button" onClick={(e) => jumpTo('chats', e)} className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[9px] text-left min-w-0 cursor-pointer ${ui.tile}`}>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className={`text-[12px] font-bold truncate ${ui.heading}`}>{th.name}</div>
+                        <div className={`text-[10.5px] truncate ${ui.muted}`}>{th.snippet}</div>
+                      </div>
+                      {th.timeLabel && <RectBadge label={th.timeLabel} className={ui.pillBlue} />}
+                    </button>
+                  )) : (
+                    <div className={`py-6 text-center text-[11px] font-medium ${ui.muted}`}>No recent replies yet.</div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="shrink-0 flex items-center justify-between gap-2 min-w-0">
+            {!isPreview && handlers?.onNavigateSubTab && pendingEligibleCount > 0 ? (
+              <button type="button" onClick={(e) => jumpTo('broadcast_pending', e)} className={`h-7 px-2.5 rounded-[8px] text-[10.5px] font-semibold cursor-pointer truncate ${ui.cta}`}>
+                Nudge Pending ({pendingEligibleCount})
+              </button>
+            ) : (
+              <span className={`text-[10.5px] font-medium tabular-nums truncate min-w-0 ${ui.muted}`}>{noReplyCount} awaiting RSVP</span>
+            )}
+            {!isPreview && handlers?.onNavigateSubTab && (
+              <button type="button" onClick={(e) => jumpTo('chats', e)} className={`text-[10.5px] font-semibold inline-flex items-center gap-0.5 cursor-pointer shrink-0 hover:underline ${ui.link}`}>
+                <span>Open Chats</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ── OPTIONAL GALLERY WIDGETS (Strictly Cool Theme, Both Modes) ── */
+  if (definition.id === 'wedding_readiness_radar') {
+    const blockersCount = Math.max(0, Number(d.blockersCount ?? 0));
+    const slides = Array.isArray(d.slides) && d.slides.length > 0 ? d.slides : [{ id: 'readiness', tag: 'Event Readiness', heroValue: String(d.formatted || `${blockersCount} Blockers`), headline: 'Action summary across rooms, guest messages & host sign-off.', ctaLabel: 'Open Rooms', targetSubTab: 'rooms' }];
+    const safeIdx = spotlightIdx % slides.length;
+    const slide = slides[safeIdx];
+    return (
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        <AuraCardBackdrop cardKey="wedding_ceremony_pulse" isDarkMode={isDarkMode} isPreview={isPreview} />
+        <div className="relative z-10 flex flex-col h-full min-h-0 justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <RectBadge label={slide.tag} className={ui.pillPurple} />
+            {slides.length > 1 && !isPreview && (
+              <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                <button type="button" onClick={() => setSpotlightIdx((p) => (p - 1 + slides.length) % slides.length)} className={`w-6 h-6 rounded-[7px] flex items-center justify-center cursor-pointer ${ui.tile}`}><ChevronLeft className="w-3.5 h-3.5" /></button>
+                <button type="button" onClick={() => setSpotlightIdx((p) => (p + 1) % slides.length)} className={`w-6 h-6 rounded-[7px] flex items-center justify-center cursor-pointer ${ui.tile}`}><ChevronRight className="w-3.5 h-3.5" /></button>
+              </div>
+            )}
+          </div>
+          <div className="my-auto space-y-1.5">
+            <div className={`text-[28px] font-bold tabular-nums leading-none ${ui.heading}`}>{slide.heroValue}</div>
+            <p className={`text-[11.5px] ${ui.muted}`}>{slide.headline}</p>
+          </div>
+          {!isPreview && handlers?.onNavigateSubTab && slide.targetSubTab && (
+            <button type="button" onClick={(e) => jumpTo(slide.targetSubTab, e)} className={`self-start inline-flex items-center gap-1 px-3 py-1.5 rounded-[8px] text-[11px] font-semibold cursor-pointer ${ui.cta}`}>
+              <span>{slide.ctaLabel || 'Open'}</span><ArrowUpRight className="w-3 h-3" />
             </button>
           )}
         </div>
@@ -1299,354 +1550,171 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 7. TODAY'S ARRIVALS & PICKUPS (Mutually exclusive 4-state arrival tracker)
-  if (definition.id === 'wedding_pickup_batches') {
-    const batchesCount = Number(d.batchesCount ?? items.length ?? 0);
-    const completedBatches = Number(d.completedBatches ?? 0);
-    const pickedUpCount = Number(d.pickedUpCount ?? completedBatches);
-    const driverAssignedCount = Number(d.driverAssignedCount ?? 0);
-    const awaitingDriverCount = Number(d.awaitingDriverCount ?? 0);
-    const detailsPendingCount = Number(d.detailsPendingCount ?? 0);
-    const totalArrivals = pickedUpCount + driverAssignedCount + awaitingDriverCount + detailsPendingCount;
-    const dispatchScore =
-      totalArrivals > 0
-        ? Math.max(0, Math.min(100, Math.round((pickedUpCount / totalArrivals) * 100)))
-        : batchesCount > 0
-        ? Math.max(0, Math.min(100, Math.round((completedBatches / batchesCount) * 100)))
-        : 0;
-
-    if (isSm) {
-      const nextArrivalLabel = String(d.nextArrivalLabel || '');
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('pickups', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('pickups');
-            }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader
-            title="Arrivals & Pickups"
-            right={
-              <DeltaChip
-                text={awaitingDriverCount > 0 ? `${awaitingDriverCount} awaiting` : `${pickedUpCount} picked`}
-                dotTone={awaitingDriverCount > 0 ? 'amber' : 'teal'}
-              />
-            }
-          />
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {totalArrivals > 0 ? `${totalArrivals} Arrivals` : String(d.formatted || `${batchesCount} ${batchesCount === 1 ? 'Vehicle' : 'Vehicles'}`)}
-            </span>
-            <Car className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+  if (definition.id === 'wedding_id_and_tickets_tracker') {
+    const idUploaded = Math.max(0, Number(d.idUploaded ?? 0));
+    const idMissing = Math.max(0, Number(d.idMissing ?? 0));
+    const eligibleMembers = Math.max(0, Number(d.outstationMembers ?? 0));
+    const ticketsUploaded = Math.max(0, Number(d.ticketsUploaded ?? 0));
+    const ticketsPending = Math.max(0, Number(d.ticketsPending ?? 0));
+    const idPct = eligibleMembers > 0 ? safePct(idUploaded, eligibleMembers) : 100;
+    const totalTix = ticketsUploaded + ticketsPending;
+    const tixPct = totalTix > 0 ? safePct(ticketsUploaded, totalTix) : 100;
+    return (
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        <AuraCardBackdrop cardKey="wedding_id_and_tickets_tracker" isDarkMode={isDarkMode} isPreview={isPreview} />
+        <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 overflow-x-hidden justify-between gap-2">
+          <AuraHeader title="ID Proofs & Tickets" headingCls={ui.heading} right={<RectBadge label={`${idPct}% verified`} className={ui.pillBlue} />} />
+          <div className={`flex-1 min-h-0 min-w-0 flex ${isSm ? 'flex-col justify-center' : 'flex-col md:flex-row items-stretch gap-3.5'} overflow-hidden`}>
+            <div className={`grid grid-cols-2 gap-2 min-w-0 ${isSm ? '' : isLg ? 'md:w-[62%] shrink-0' : 'md:w-[54%] shrink-0'}`}>
+              <div className={`px-2.5 py-2.5 rounded-[10px] flex flex-col justify-between min-w-0 overflow-hidden ${ui.tile}`}>
+                <div className={`text-[10px] font-semibold truncate ${ui.muted}`}>Guest ID Proofs</div>
+                <div className={`text-[21px] xl:text-[24px] font-bold tabular-nums leading-tight mt-0.5 truncate ${ui.heading}`}>{idUploaded}/{eligibleMembers}</div>
+                <div className={`w-full h-1.5 rounded-[4px] overflow-hidden my-1.5 ${ui.track}`}>
+                  <div className="h-full rounded-[4px]" style={{ width: `${idPct}%`, backgroundColor: '#FFFFFF' }} />
+                </div>
+                <div className={`text-[9.5px] tabular-nums truncate ${ui.muted}`}>{idMissing} Domestic/NRI due</div>
+              </div>
+              <div className={`px-2.5 py-2.5 rounded-[10px] flex flex-col justify-between min-w-0 overflow-hidden ${ui.tile}`}>
+                <div className={`text-[10px] font-semibold truncate ${ui.muted}`}>Travel Tickets</div>
+                <div className={`text-[21px] xl:text-[24px] font-bold tabular-nums leading-tight mt-0.5 truncate ${ui.heading}`}>{ticketsUploaded}</div>
+                <div className={`w-full h-1.5 rounded-[4px] overflow-hidden my-1.5 ${ui.track}`}>
+                  <div className="h-full rounded-[4px]" style={{ width: `${tixPct}%`, backgroundColor: isDarkMode ? '#BAE6FD' : '#FED7AA' }} />
+                </div>
+                <div className={`text-[9.5px] tabular-nums truncate ${ui.muted}`}>{ticketsPending} {plural(ticketsPending, 'family', 'families')} due</div>
+              </div>
+            </div>
+            {!isSm && (
+              <div className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col gap-1.5 md:border-l md:border-white/[0.12] md:pl-3.5">
+                <span className={`text-[10.5px] font-semibold shrink-0 truncate ${ui.muted}`}>Vault Checklist</span>
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 space-y-1.5 [scrollbar-width:thin]">
+                  {items.map((row, idx) => (
+                    <div key={`${row.name}-${idx}`} className={`px-2.5 py-2 rounded-[9px] flex items-center justify-between gap-2 min-w-0 ${ui.tile}`}>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className={`text-[11.5px] font-semibold truncate ${ui.heading}`}>{row.name}</div>
+                        <div className={`text-[10px] truncate ${ui.muted}`}>{row.category}</div>
+                      </div>
+                      <RectBadge label={String(row.status || '0')} className={ui.pill} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-          <div className="space-y-0.5 min-w-0">
-            <div className="text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 truncate tabular-nums">
-              {nextArrivalLabel
-                ? `Next · ${nextArrivalLabel}`
-                : items[0]?.name || 'No arrivals scheduled'}
-            </div>
-            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
-              {pickedUpCount} picked · {driverAssignedCount} assigned · {detailsPendingCount} pending
-            </div>
+          <div className={`shrink-0 flex items-center justify-between gap-2 min-w-0 text-[10.5px] font-medium ${ui.muted}`}>
+            <span className="inline-flex items-center gap-1 min-w-0 truncate"><Ticket className="w-3 h-3 shrink-0" /><span className="truncate">Auto-purged after wedding</span></span>
+            {!isPreview && handlers?.onNavigateSubTab && (
+              <button type="button" onClick={(e) => jumpTo('households', e)} className={`font-semibold inline-flex items-center gap-0.5 cursor-pointer shrink-0 hover:underline ${ui.link}`}><span>Vault</span><ArrowUpRight className="w-3 h-3" /></button>
+            )}
           </div>
         </div>
-      );
-    }
+      </div>
+    );
+  }
 
+  if (definition.id === 'wedding_whatsapp_delivery_health') {
+    const sentToday = Math.max(0, Number(d.sentToday ?? 0));
+    const scheduled24h = Math.max(0, Number(d.scheduled24h ?? 0));
+    const failedCount = Math.max(0, Number(d.failedCount ?? 0));
+    const optOutCount = Math.max(0, Number(d.optOutCount ?? 0));
+    const approvedTemplates = Math.max(0, Number(d.approvedTemplatesCount ?? 0));
+    const stats = isLg
+      ? [
+        { label: 'Sent 24h', val: sentToday },
+        { label: 'Scheduled', val: scheduled24h },
+        { label: 'Failed / DND', val: failedCount + optOutCount },
+        { label: 'Templates', val: approvedTemplates },
+      ]
+      : [
+        { label: 'Sent 24h', val: sentToday },
+        { label: 'Scheduled', val: scheduled24h },
+        { label: 'Failed / DND', val: failedCount + optOutCount },
+      ];
     return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-        <BentoHeader
-          title="Today's Arrivals & Pickups"
-          right={<DeltaChip text={awaitingDriverCount > 0 ? `${awaitingDriverCount} awaiting driver` : `${batchesCount} vehicles`} dotTone={awaitingDriverCount > 0 ? 'amber' : 'sky'} />}
-        />
+      <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+        <AuraCardBackdrop cardKey="wedding_whatsapp_delivery_health" isDarkMode={isDarkMode} isPreview={isPreview} />
+        <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 overflow-x-hidden justify-between gap-2">
+          <AuraHeader title="WhatsApp Health" headingCls={ui.heading} right={<RectBadge label={failedCount > 0 ? `${failedCount} failed` : 'Healthy'} className={failedCount > 0 ? ui.pillPurple : ui.pillEmerald} />} />
+          <div className={`flex-1 min-h-0 min-w-0 flex ${isSm ? 'flex-col justify-center' : 'flex-col md:flex-row items-stretch gap-3.5'} overflow-hidden`}>
+            <div className={`grid min-w-0 ${isLg ? 'grid-cols-2 md:grid-cols-4 md:w-[66%] shrink-0 gap-2' : isMd ? 'grid-cols-3 md:w-[54%] shrink-0 gap-2' : 'grid-cols-3 gap-1.5'}`}>
+              {stats.map((stat) => (
+                <div key={stat.label} className={`${isSm ? 'px-1.5 py-2' : 'px-2.5 py-2.5'} rounded-[10px] flex flex-col items-center justify-center text-center min-w-0 overflow-hidden ${ui.tile}`}>
+                  <div className={`text-[20px] xl:text-[22px] font-bold tabular-nums leading-tight ${ui.heading}`}>{stat.val}</div>
+                  <div className={`w-full text-[9.5px] font-semibold mt-0.5 truncate ${ui.muted}`}>{stat.label}</div>
+                </div>
+              ))}
+            </div>
+            {!isSm && (
+              <div className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col gap-1.5 md:border-l md:border-white/[0.12] md:pl-3.5">
+                <span className={`text-[10.5px] font-semibold shrink-0 truncate ${ui.muted}`}>Delivery Notes</span>
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 space-y-1.5 [scrollbar-width:thin]">
+                  {items.map((row, idx) => (
+                    <div key={`${row.name}-${idx}`} className={`px-2.5 py-2 rounded-[9px] flex items-center justify-between gap-2 min-w-0 ${ui.tile}`}>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className={`text-[11.5px] font-semibold truncate ${ui.heading}`}>{row.name}</div>
+                        <div className={`text-[10px] truncate ${ui.muted}`}>{row.category}</div>
+                      </div>
+                      <RectBadge label={String(row.status || '0')} className={ui.pill} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div className={`shrink-0 flex items-center justify-between gap-2 min-w-0 text-[10.5px] font-medium ${ui.muted}`}>
+            <span className="truncate min-w-0">{optOutCount} DND protected · {approvedTemplates} templates</span>
+            {!isPreview && handlers?.onNavigateSubTab && (
+              <button type="button" onClick={(e) => jumpTo('broadcast', e)} className={`font-semibold inline-flex items-center gap-0.5 cursor-pointer shrink-0 hover:underline ${ui.link}`}><span>Broadcasts</span><ArrowUpRight className="w-3 h-3" /></button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-        <div className="flex items-center justify-between gap-2.5 sm:gap-3 flex-1 min-h-0">
-          <SegmentedSpeedometerGauge
-            score={dispatchScore}
-            label={`${totalArrivals || batchesCount} Tracked`}
-            sizePx={isMd ? 96 : 124}
-            isDarkMode={isDarkMode}
-          />
-          <div className="flex-1 min-w-0 grid grid-cols-2 gap-1.5">
-            {[
-              { label: 'Picked Up', val: pickedUpCount, cls: 'text-teal-700 dark:text-teal-300' },
-              { label: 'Driver Assigned', val: driverAssignedCount, cls: 'text-sky-700 dark:text-sky-300' },
-              { label: 'Awaiting Driver', val: awaitingDriverCount, cls: 'text-amber-700 dark:text-amber-300' },
-              { label: 'Details Pending', val: detailsPendingCount, cls: 'text-slate-600 dark:text-zinc-300' },
-            ].map((s) => (
-              <div key={s.label} className={`px-2 py-1.5 rounded-[10px] ${innerTile}`}>
-                <div className={`text-[15px] font-bold tabular-nums leading-tight ${s.cls}`}>{s.val}</div>
-                <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">{s.label}</div>
+  /* ── Host Approvals (S / M / L) ── */
+  const pendingCount = Math.max(0, Number(d.pendingCount ?? items.length ?? 0));
+  const totalGates = Math.max(1, Number(d.totalGates ?? 3));
+  const approvalPct = safePct(totalGates - pendingCount, totalGates);
+
+  return (
+    <div className="relative h-full w-full flex flex-col min-h-0 min-w-0">
+      <AuraCardBackdrop cardKey="wedding_host_approvals" isDarkMode={isDarkMode} isPreview={isPreview} />
+      <div className="relative z-10 flex flex-col h-full min-h-0 min-w-0 overflow-x-hidden justify-between gap-2">
+        <AuraHeader title="Host Approvals" headingCls={ui.heading} right={<RectBadge label={pendingCount === 0 ? 'Clear' : `${pendingCount} pending`} className={pendingCount === 0 ? ui.pillEmerald : ui.pillPurple} />} />
+        <div className={`flex-1 min-h-0 min-w-0 flex ${isSm ? 'items-center gap-2' : 'flex-col md:flex-row items-stretch gap-3.5'} overflow-hidden`}>
+          <div className={`${isSm ? 'px-2.5 py-2' : 'px-3 py-2.5'} rounded-[10px] flex flex-col items-center justify-center text-center shrink-0 ${ui.tile} ${isLg ? 'md:w-[24%]' : isMd ? 'md:w-[30%]' : ''}`}>
+            <div className={`${isSm ? 'text-[22px]' : 'text-[26px]'} font-bold tabular-nums leading-none ${ui.heading}`}>{approvalPct}%</div>
+            <div className={`text-[9.5px] font-semibold mt-1 whitespace-nowrap ${ui.muted}`}>{totalGates - pendingCount}/{totalGates} Signed</div>
+            {!isSm && (
+              <div className={`w-full h-1.5 rounded-[4px] overflow-hidden mt-2 ${ui.track}`}>
+                <div className="h-full rounded-[4px]" style={{ width: `${approvalPct}%`, backgroundColor: isDarkMode ? '#DDD6FE' : '#FEF9C3' }} />
+              </div>
+            )}
+          </div>
+          <div className={`flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden pr-1 [scrollbar-width:thin] ${isLg ? 'grid grid-cols-1 xl:grid-cols-3 gap-2 content-stretch' : 'space-y-1.5'}`}>
+            {items.slice(0, 3).map((row, idx) => (
+              <div key={`${row.name}-${idx}`} className={`px-2 ${isLg ? 'py-3 flex-col items-start justify-between' : 'py-1.5 items-center justify-between'} rounded-[9px] flex gap-1.5 min-w-0 ${ui.tile}`}>
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  <div className={`text-[11px] font-semibold truncate ${ui.heading}`}>{row.name}</div>
+                  {!isSm && <div className={`text-[10px] truncate mt-0.5 ${ui.muted}`}>{row.category}</div>}
+                </div>
+                <span className={`text-[9.5px] font-semibold inline-flex items-center gap-1 shrink-0 ${ui.body}`}>
+                  {pendingCount === 0 ? (
+                    <CheckCircle2 className="w-3 h-3 text-white shrink-0" />
+                  ) : (
+                    <ShieldCheck className={`w-3 h-3 shrink-0 ${isDarkMode ? 'text-[#DDD6FE]' : 'text-[#FEF9C3]'}`} />
+                  )}{row.status}
+                </span>
               </div>
             ))}
           </div>
         </div>
-
-        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span className="truncate">{String(d.nextArrivalLabel || 'Synced with Pickups & Vehicles')}</span>
+        <div className={`shrink-0 flex items-center justify-between gap-2 min-w-0 text-[10.5px] font-medium ${ui.muted}`}>
+          <span className="truncate min-w-0">Theme &amp; Schedule Lock</span>
           {!isPreview && handlers?.onNavigateSubTab && (
-            <button
-              type="button"
-              onClick={(e) => jumpTo('pickups', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-            >
-              <span>Open Pickups</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
+            <button type="button" onClick={(e) => jumpTo('theme_design', e)} className={`font-semibold inline-flex items-center gap-0.5 cursor-pointer shrink-0 hover:underline ${ui.link}`}><span>Design Studio</span><ArrowUpRight className="w-3 h-3" /></button>
           )}
         </div>
-      </div>
-    );
-  }
-
-  // 8. GUEST ID PROOFS & TRAVEL TICKETS TRACKER
-  if (definition.id === 'wedding_id_and_tickets_tracker') {
-    const idUploaded = Number(d.idUploaded ?? 0);
-    const idMissing = Number(d.idMissing ?? 0);
-    const outstationMembers = Number(d.outstationMembers ?? 0);
-    const ticketsUploaded = Number(d.ticketsUploaded ?? 0);
-    const ticketsPending = Number(d.ticketsPending ?? 0);
-    const idPct = outstationMembers > 0 ? Math.round((idUploaded / outstationMembers) * 100) : 100;
-
-    if (isSm) {
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('households', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('households');
-            }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader title="ID Proofs & Tickets" right={<DeltaChip text={`${idPct}%`} dotTone={idMissing > 0 ? 'amber' : 'teal'} />} />
-          <div className="my-auto flex items-baseline justify-between gap-2">
-            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {String(d.formatted || `${idUploaded} / ${outstationMembers} IDs`)}
-            </span>
-            <Ticket className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-          </div>
-          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
-            {ticketsUploaded} ticket{ticketsUploaded === 1 ? '' : 's'} uploaded · {idMissing} ID{idMissing === 1 ? '' : 's'} pending
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
-        <BentoHeader
-          title="Guest ID Proof & Ticket Vault"
-          right={<DeltaChip text={idMissing > 0 ? `${idMissing} IDs due` : 'All IDs Verified'} dotTone={idMissing > 0 ? 'amber' : 'teal'} />}
-        />
-        <div className="grid grid-cols-2 gap-2 flex-1 min-h-0 items-center">
-          <div className={`px-3 py-2.5 rounded-[11px] space-y-1 ${innerTile}`}>
-            <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">Guest ID Proofs</div>
-            <div className="text-[20px] font-bold tabular-nums text-slate-950 dark:text-white leading-tight">
-              {idUploaded} / {outstationMembers}
-            </div>
-            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
-              {idMissing} missing outstation ID{idMissing === 1 ? '' : 's'}
-            </div>
-          </div>
-          <div className={`px-3 py-2.5 rounded-[11px] space-y-1 ${innerTile}`}>
-            <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">Travel Tickets</div>
-            <div className="text-[20px] font-bold tabular-nums text-slate-950 dark:text-white leading-tight">
-              {ticketsUploaded}
-            </div>
-            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
-              {ticketsPending} shuttle famil{ticketsPending === 1 ? 'y' : 'ies'} pending
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span className="truncate">{String(d.status || 'Auto-purged after wedding')}</span>
-          {!isPreview && handlers?.onNavigateSubTab && (
-            <button
-              type="button"
-              onClick={(e) => jumpTo('households', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-            >
-              <span>Guest Vault</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 9. WHATSAPP DELIVERY HEALTH
-  if (definition.id === 'wedding_whatsapp_delivery_health') {
-    const sentToday = Number(d.sentToday ?? 0);
-    const scheduled24h = Number(d.scheduled24h ?? 0);
-    const failedCount = Number(d.failedCount ?? 0);
-    const optOutCount = Number(d.optOutCount ?? 0);
-    const approvedTemplatesCount = Number(d.approvedTemplatesCount ?? 0);
-
-    if (isSm) {
-      return (
-        <div
-          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-          onClick={(e) => jumpTo('broadcast', e)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              jumpTo('broadcast');
-            }
-          }}
-          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-        >
-          <BentoHeader title="WhatsApp Health" right={<DeltaChip text={failedCount > 0 ? `${failedCount} fail` : 'Healthy'} dotTone={failedCount > 0 ? 'amber' : 'teal'} />} />
-          <div className="my-auto flex items-baseline justify-between gap-2">
-            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {String(d.formatted || `${sentToday} Sent`)}
-            </span>
-            <MessageCircle className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-          </div>
-          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
-            {scheduled24h} queued · {optOutCount} opt-outs
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-        <BentoHeader
-          title="WhatsApp Dispatch & Delivery Health"
-          right={<DeltaChip text={failedCount > 0 ? `${failedCount} Failed` : `${approvedTemplatesCount} Templates`} dotTone={failedCount > 0 ? 'amber' : 'teal'} />}
-        />
-        <div className="grid grid-cols-3 gap-1.5 my-auto">
-          {[
-            { label: 'Sent 24h', val: sentToday, toneCls: 'text-teal-700 dark:text-teal-300' },
-            { label: 'Scheduled', val: scheduled24h, toneCls: 'text-slate-900 dark:text-white' },
-            { label: 'Failed / DND', val: failedCount + optOutCount, toneCls: 'text-amber-700 dark:text-amber-300' },
-          ].map((stat) => (
-            <div key={stat.label} className={`px-2.5 py-2 rounded-[11px] text-center ${innerTile}`}>
-              <div className={`text-[18px] font-bold tabular-nums leading-tight ${stat.toneCls}`}>{stat.val}</div>
-              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">{stat.label}</div>
-            </div>
-          ))}
-        </div>
-        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span className="truncate tabular-nums">
-            {optOutCount} opted-out famil{optOutCount === 1 ? 'y' : 'ies'} protected automatically
-          </span>
-          {!isPreview && handlers?.onNavigateSubTab && (
-            <button
-              type="button"
-              onClick={(e) => jumpTo('broadcast', e)}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-            >
-              <span>Broadcasts</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 12. HOST APPROVALS & DESIGN OVERRIDES (Real Gate Percentage Gauge)
-  const pendingCount = Number(d.pendingCount ?? items.length ?? 0);
-  const totalGates = Math.max(1, Number(d.totalGates ?? 3));
-  const approvalScore = Math.max(0, Math.min(100, Math.round(((totalGates - pendingCount) / totalGates) * 100)));
-
-  if (isSm) {
-    return (
-      <div
-        role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
-        tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
-        onClick={(e) => jumpTo('theme_design', e)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            jumpTo('theme_design');
-          }
-        }}
-        className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
-      >
-        <BentoHeader title="Host Approvals" right={<DeltaChip text={pendingCount === 0 ? 'Clear' : 'Review'} dotTone={pendingCount === 0 ? 'teal' : 'amber'} />} />
-        <div className="my-auto flex items-baseline justify-between gap-2">
-          <span className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-            {String(d.formatted || `${pendingCount} Pending`)}
-          </span>
-          {pendingCount === 0 ? (
-            <CheckCircle2 className="w-5 h-5 text-teal-600 dark:text-teal-400 shrink-0" />
-          ) : (
-            <ShieldCheck className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-          )}
-        </div>
-        <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-          {items[0]?.name || 'Host E-Sign & Design Signoff'}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-      <BentoHeader
-        title="Host Approvals & Design Signoff"
-        right={
-          <DeltaChip
-            text={String(d.formatted || `${pendingCount} pending`)}
-            dotTone={pendingCount === 0 ? 'teal' : 'amber'}
-          />
-        }
-      />
-
-      <div className="flex items-center justify-between gap-2.5 sm:gap-3 flex-1 min-h-0">
-        <SegmentedSpeedometerGauge
-          score={approvalScore}
-          label={pendingCount === 0 ? 'Signed & Clear' : `${pendingCount} ${pendingCount === 1 ? 'Action' : 'Actions'} Required`}
-          sizePx={isMd ? 104 : 136}
-          isDarkMode={isDarkMode}
-        />
-        <div className="flex-1 min-w-0 space-y-1.5">
-          {items.length > 0 ? (
-            items.map((row, idx) => (
-              <div key={`${row.name}-${idx}`} className={`px-2.5 py-1.5 rounded-[11px] ${innerTile}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">{row.name}</span>
-                  <span className="text-[10px] font-semibold tabular-nums text-amber-700 dark:text-amber-300 shrink-0">
-                    {row.status}
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">{row.category}</div>
-              </div>
-            ))
-          ) : (
-            <div className={`px-3 py-2.5 rounded-[11px] text-[11px] text-slate-500 dark:text-zinc-400 ${innerTile}`}>
-              No pending Host design requests or E-Sign blockers — stationery is locked and ready.
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-        <span>Governance &amp; Theme Lock</span>
-        {!isPreview && handlers?.onNavigateSubTab && (
-          <button
-            type="button"
-            onClick={(e) => jumpTo('theme_design', e)}
-            className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-          >
-            <span>Design Studio</span>
-            <ArrowUpRight className="w-3 h-3" />
-          </button>
-        )}
       </div>
     </div>
   );

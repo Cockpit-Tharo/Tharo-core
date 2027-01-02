@@ -27,6 +27,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WEDDING_SENDER_EVENT } from './weddingTopBarShared';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 
 interface WeddingSenderSetupPanelProps {
   wedding: any;
@@ -471,11 +472,9 @@ export function WeddingSenderSetupPanel({
               Verified Business Portfolio Sender Architecture
             </h4>
             <span
-              className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold tabular-nums ${
-                portfolioNum >= 2000
-                  ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
-                  : 'bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
-              }`}
+              className={`${getWeddingStatusClass(
+                portfolioNum >= 2000 ? 'emerald' : 'amber'
+              )} tabular-nums`}
             >
               {portfolioNum >= 2000 ? `Verified (${portfolioLimit})` : `Unverified (${portfolioLimit} / 250 cap)`}
             </span>
@@ -516,7 +515,7 @@ export function WeddingSenderSetupPanel({
                 </h5>
               </div>
               {activeSenderMode === 'agency_default' && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 dark:bg-teal-500/20 dark:text-teal-200">
+                <span className={`${getWeddingStatusClass('teal')} !text-[10px] !font-bold`}>
                   Active
                 </span>
               )}
@@ -572,7 +571,7 @@ export function WeddingSenderSetupPanel({
                 </h5>
               </div>
               {activeSenderMode === 'dedicated_cloud_api' && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 dark:bg-teal-500/20 dark:text-teal-200">
+                <span className={`${getWeddingStatusClass('teal')} !text-[10px] !font-bold`}>
                   Active
                 </span>
               )}
@@ -628,7 +627,7 @@ export function WeddingSenderSetupPanel({
                       Display Name
                     </span>
                     {senderData?.newNameStatus && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                      <span className={`${getWeddingStatusClass('amber')} !text-[10px]`}>
                         {senderData.newNameStatus}
                       </span>
                     )}
@@ -758,13 +757,13 @@ export function WeddingSenderSetupPanel({
               </div>
               {activeSenderMode === 'host_coex' && (
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  className={`${getWeddingStatusClass(
                     senderData?.coexHeartbeatLevel === 'urgent'
-                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200'
+                      ? 'rose'
                       : senderData?.coexHeartbeatLevel === 'warning'
-                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
-                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200'
-                  }`}
+                      ? 'amber'
+                      : 'emerald'
+                  )} !text-[10px] !font-bold`}
                 >
                   {senderData?.coexDaysSinceActivity ?? 0}d / 13d App Active
                 </span>
@@ -926,11 +925,7 @@ export function WeddingSenderSetupPanel({
             </p>
           </div>
           <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
-              pipoEnabled
-                ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
-                : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-300'
-            }`}
+            className={`${getWeddingStatusClass(pipoEnabled ? 'emerald' : 'neutral')} !text-[10px] shrink-0`}
           >
             {pipoEnabled ? 'Pipo 24×7 Ready' : 'Concierge Paused'}
           </span>

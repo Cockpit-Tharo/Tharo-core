@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  GripVertical,
   Layers,
   Lock,
   MoreHorizontal,
@@ -48,10 +49,10 @@ const SIZE_LABELS: Record<WidgetSize, string> = {
 };
 
 const SIZE_DISPLAY_LABEL: Record<WidgetSize, string> = {
-  sm: 'Small · 1×1',
-  md: 'Medium · 2×1',
-  lg: 'Large · 2×2',
-  xl: 'Wide · 4×2',
+  sm: 'Small · 4 cols',
+  md: 'Medium · 8 cols',
+  lg: 'Large · 12 cols',
+  xl: 'Large · 12 cols',
 };
 
 const DECK_SPRING = {
@@ -86,15 +87,22 @@ const deckSlideVariants = {
   }),
 };
 
-function getWidgetSpanClass(size: WidgetSize, phoneMode: 'compact' | 'full' = 'compact'): string {
-  if (size === 'xl') return styles.spanXl;
-  if (size === 'lg') return styles.spanLg;
-  if (size === 'md') {
-    return phoneMode === 'compact'
-      ? `${styles.spanMd} ${styles.spanMdCompactPhone}`
-      : `${styles.spanMd} ${styles.spanMdFullPhone}`;
+/* Uniform 12-column dense AURA layout — EVERY widget (S / M / L) locked to h-[268px] on desktop/tablet:
+   - S (sm): 4 cols (col-span-12 sm:col-span-6 lg:col-span-4)
+   - M (md): 8 cols (col-span-12 lg:col-span-8)
+   - L (lg/xl): 12 cols (col-span-12) */
+function getWidgetSpanClass(
+  size: WidgetSize,
+  _phoneMode: 'compact' | 'full' = 'compact',
+  _widgetId?: string
+): string {
+  if (size === 'lg' || size === 'xl') {
+    return 'col-span-12 min-h-[268px] md:h-[268px] md:min-h-[268px] md:max-h-[268px] flex flex-col';
   }
-  return styles.spanSm;
+  if (size === 'md') {
+    return 'col-span-12 lg:col-span-8 min-h-[268px] md:h-[268px] md:min-h-[268px] md:max-h-[268px] flex flex-col';
+  }
+  return 'col-span-12 sm:col-span-6 lg:col-span-4 h-[268px] min-h-[268px] max-h-[268px] flex flex-col';
 }
 
 interface WeddingWidgetWrapperProps {
@@ -108,6 +116,7 @@ interface WeddingWidgetWrapperProps {
   isSmartStackOpen?: boolean;
   menuCloseToken?: number;
   onRemoveFromStack?: () => void;
+  onEnterReshuffle?: () => void;
   onOpenLibrary?: () => void;
   onNavigateSubTab?: (subTab: string) => void;
   children: React.ReactNode;
@@ -127,6 +136,7 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
   isSmartStackOpen = false,
   menuCloseToken = 0,
   onRemoveFromStack,
+  onEnterReshuffle,
   onOpenLibrary,
   onNavigateSubTab,
   children,
@@ -175,10 +185,10 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
     const next = computeAnchoredMenuPosition(rect, measuredWidth, measuredHeight);
     setMenuCoords((prev) =>
       prev &&
-      prev.top === next.top &&
-      prev.left === next.left &&
-      prev.maxHeight === next.maxHeight &&
-      prev.openUp === next.openUp
+        prev.top === next.top &&
+        prev.left === next.left &&
+        prev.maxHeight === next.maxHeight &&
+        prev.openUp === next.openUp
         ? prev
         : next
     );
@@ -292,18 +302,13 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
   };
 
   const cardSurfaceClass = getWeddingWidgetSurfaceClass(definition.id, size, data, isDarkMode);
-  const availableSizeChoices = [
-    'sm',
-    'md',
-    'lg',
-    ...(definition.supportedSizes.includes('xl') ? ['xl'] : []),
-  ] as WidgetSize[];
+  const availableSizeChoices = (definition.supportedSizes || ['md', 'lg']) as WidgetSize[];
   const supportsSm = definition.supportedSizes.includes('sm');
   const phoneLargeTarget: WidgetSize = definition.supportedSizes.includes('lg')
     ? 'lg'
     : definition.supportedSizes.includes('xl')
-    ? 'xl'
-    : 'md';
+      ? 'xl'
+      : 'md';
   const phoneSmallTarget: WidgetSize = supportsSm ? 'sm' : definition.defaultSize;
   const isPhoneSmallActive =
     size === 'sm' || (size === 'md' && supportsSm && definition.supportedSizes.includes('lg'));
@@ -333,23 +338,20 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
       onTouchMove={handleTouchMove}
       onTouchEnd={clearLongPress}
       onTouchCancel={clearLongPress}
-      className={`@container ${styles.widgetHost} relative overflow-visible w-full h-full flex-1 rounded-[20px] sm:rounded-[22px] p-3 sm:p-4 select-none flex flex-col justify-between transition-transform duration-150 ${
-        canNavigate ? 'cursor-pointer hover:-translate-y-[1px]' : ''
-      } ${cardSurfaceClass}`}
+      className={`${styles.widgetHost} relative overflow-visible w-full h-full flex-1 rounded-[24px] p-4 select-none flex flex-col justify-between ${canNavigate ? 'cursor-pointer' : ''
+        } ${cardSurfaceClass}`}
     >
       <button
         ref={triggerRef}
         type="button"
         onClick={toggleMenu}
-        className={`tahoe-touch-target ${styles.cornerOptionBtn} ${styles.cornerHoverOnly} ${
-          isMenuOpen ? styles.cornerHoverOpen : ''
-        } w-7 h-7 sm:w-6 sm:h-6 rounded-full flex items-center justify-center cursor-pointer ${
-          isMenuOpen
+        className={`tahoe-touch-target ${styles.cornerOptionBtn} ${styles.cornerHoverOnly} ${isMenuOpen ? styles.cornerHoverOpen : ''
+          } w-7 h-7 sm:w-6 sm:h-6 rounded-full flex items-center justify-center cursor-pointer ${isMenuOpen
             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
             : isDarkMode
-            ? `${styles.pillGlassDark} text-white/80 hover:text-white`
-            : `${styles.pillGlassLight} text-slate-600 hover:text-slate-950`
-        }`}
+              ? `${styles.pillGlassDark} text-white/80 hover:text-white`
+              : `${styles.pillGlassLight} text-slate-600 hover:text-slate-950`
+          }`}
         title={isMenuOpen ? undefined : 'Widget options'}
         aria-label={`Options for ${definition.title}`}
         aria-expanded={isMenuOpen}
@@ -375,9 +377,8 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
               maxHeight: `${menuCoords.maxHeight}px`,
               zIndex: 210,
             }}
-            className={`${styles.widgetMenuSheet} w-[min(228px,calc(100vw-24px))] sm:w-[192px] overflow-y-auto overscroll-contain rounded-[16px] p-2 select-none text-slate-800 dark:text-zinc-100 ${
-              isDarkMode ? styles.popoverGlassDark : styles.popoverGlassLight
-            }`}
+            className={`${styles.widgetMenuSheet} w-[min(228px,calc(100vw-24px))] sm:w-[192px] overflow-y-auto overscroll-contain rounded-[16px] p-2 select-none text-slate-800 dark:text-zinc-100 ${isDarkMode ? styles.popoverGlassDark : styles.popoverGlassLight
+              }`}
           >
             <div className="flex items-center pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-white/10 px-1.5">
               <span className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
@@ -391,9 +392,8 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
               </div>
               {isPhoneViewport ? (
                 <div
-                  className={`grid grid-cols-2 gap-0.5 p-0.5 rounded-[10px] ${
-                    isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight
-                  }`}
+                  className={`grid grid-cols-2 gap-0.5 p-0.5 rounded-[10px] ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight
+                    }`}
                 >
                   {[
                     { key: 's', label: 'Small', target: phoneSmallTarget, active: isPhoneSmallActive, enabled: supportsSm },
@@ -407,13 +407,12 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
                         onSetSize(opt.target);
                         closeMenuAndStack();
                       }}
-                      className={`tahoe-touch-target relative ${styles.widgetTouchPill} min-h-[36px] py-1.5 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-1 ${
-                        !opt.enabled
-                          ? 'opacity-30 cursor-not-allowed text-slate-400'
-                          : opt.active
+                      className={`tahoe-touch-target relative ${styles.widgetTouchPill} min-h-[36px] py-1.5 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-1 ${!opt.enabled
+                        ? 'opacity-30 cursor-not-allowed text-slate-400'
+                        : opt.active
                           ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs cursor-pointer'
                           : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer'
-                      }`}
+                        }`}
                     >
                       <span>{opt.label}</span>
                       {opt.active && <Check className="w-2.5 h-2.5" />}
@@ -422,9 +421,8 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
                 </div>
               ) : (
                 <div
-                  className={`grid gap-0.5 p-0.5 rounded-[10px] ${
-                    availableSizeChoices.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
-                  } ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight}`}
+                  className={`grid gap-0.5 p-0.5 rounded-[10px] ${availableSizeChoices.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
+                    } ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight}`}
                 >
                   {availableSizeChoices.map((s) => {
                     const isSupported = definition.supportedSizes.includes(s);
@@ -438,13 +436,12 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
                           onSetSize(s);
                           closeMenuAndStack();
                         }}
-                        className={`tahoe-touch-target relative ${styles.widgetTouchPill} min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-0.5 ${
-                          !isSupported
-                            ? 'opacity-30 cursor-not-allowed text-slate-400'
-                            : isCurrent
+                        className={`tahoe-touch-target relative ${styles.widgetTouchPill} min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-0.5 ${!isSupported
+                          ? 'opacity-30 cursor-not-allowed text-slate-400'
+                          : isCurrent
                             ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs cursor-pointer'
                             : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer'
-                        }`}
+                          }`}
                       >
                         <span>{SIZE_LABELS[s]}</span>
                         {isCurrent && <Check className="w-2.5 h-2.5" />}
@@ -483,13 +480,12 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
                     const menuRect = snapshotDomRect(menuRef.current);
                     onAddToStack(menuRect || undefined);
                   }}
-                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} w-full flex items-center justify-between gap-1.5 px-2 py-2 sm:py-1 rounded-lg font-medium transition-colors text-left ${
-                    isInStack && isStackFull
-                      ? 'opacity-45 cursor-not-allowed text-slate-400'
-                      : isSmartStackOpen
+                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} w-full flex items-center justify-between gap-1.5 px-2 py-2 sm:py-1 rounded-lg font-medium transition-colors text-left ${isInStack && isStackFull
+                    ? 'opacity-45 cursor-not-allowed text-slate-400'
+                    : isSmartStackOpen
                       ? 'bg-slate-900/[0.08] dark:bg-white/[0.13] text-slate-950 dark:text-white cursor-pointer'
                       : 'hover:bg-slate-900/5 dark:hover:bg-white/8 cursor-pointer'
-                  }`}
+                    }`}
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <Layers className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
@@ -514,6 +510,20 @@ const WeddingWidgetWrapper: React.FC<WeddingWidgetWrapperProps> = ({
                 >
                   <Unlink className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span className="truncate">Unstack Widget</span>
+                </button>
+              )}
+
+              {onEnterReshuffle && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenuAndStack();
+                    onEnterReshuffle();
+                  }}
+                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left`}
+                >
+                  <GripVertical className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300 shrink-0" />
+                  <span className="truncate">Reshuffle Widgets</span>
                 </button>
               )}
 
@@ -567,7 +577,15 @@ const MemoizedWeddingWidgetTile = memo<{
   onCloseSmartStack: () => void;
   isSmartStackOpen: boolean;
   menuCloseToken: number;
+  onEnterReshuffle: () => void;
   onOpenLibrary: () => void;
+  isReshuffleMode: boolean;
+  isDragging: boolean;
+  isDragOver: boolean;
+  onDragStartUnit: (e: React.DragEvent, unitId: string) => void;
+  onDragOverUnit: (e: React.DragEvent, unitId: string) => void;
+  onDropUnit: (e: React.DragEvent, unitId: string) => void;
+  onDragEndUnit: () => void;
 }>(({
   widgetId,
   definition,
@@ -583,7 +601,15 @@ const MemoizedWeddingWidgetTile = memo<{
   onCloseSmartStack,
   isSmartStackOpen,
   menuCloseToken,
+  onEnterReshuffle,
   onOpenLibrary,
+  isReshuffleMode,
+  isDragging,
+  isDragOver,
+  onDragStartUnit,
+  onDragOverUnit,
+  onDropUnit,
+  onDragEndUnit,
 }) => {
   const handleSetSize = useCallback((newSize: WidgetSize) => onSetSize(widgetId, newSize), [widgetId, onSetSize]);
   const handleRemove = useCallback(() => onRemove(widgetId), [widgetId, onRemove]);
@@ -593,7 +619,32 @@ const MemoizedWeddingWidgetTile = memo<{
   );
 
   return (
-    <div className={`${spanCls} relative`}>
+    <div
+      data-reshuffle-card="true"
+      draggable={isReshuffleMode}
+      onDragStart={(e) => onDragStartUnit(e, widgetId)}
+      onDragOver={(e) => onDragOverUnit(e, widgetId)}
+      onDrop={(e) => onDropUnit(e, widgetId)}
+      onDragEnd={onDragEndUnit}
+      onClickCapture={(e) => {
+        if (isReshuffleMode) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      className={`${spanCls} relative rounded-[24px] transition-[transform,opacity,box-shadow] duration-150 ${
+        isDragging ? 'opacity-45 scale-[0.98]' : ''
+      } ${isDragOver ? 'ring-2 ring-white/60 scale-[1.01]' : ''}`}
+    >
+      {isReshuffleMode && (
+        <div
+          aria-label={`Drag ${definition.title}`}
+          title="Drag to reorder"
+          className="absolute -top-2.5 -left-2.5 z-40 h-7 w-7 rounded-full bg-[#14151a] text-white shadow-lg flex items-center justify-center cursor-grab active:cursor-grabbing"
+        >
+          <GripVertical className="w-3.5 h-3.5" />
+        </div>
+      )}
       <WeddingWidgetWrapper
         definition={definition}
         size={size}
@@ -604,6 +655,7 @@ const MemoizedWeddingWidgetTile = memo<{
         onCloseSmartStack={onCloseSmartStack}
         isSmartStackOpen={isSmartStackOpen}
         menuCloseToken={menuCloseToken}
+        onEnterReshuffle={onEnterReshuffle}
         onOpenLibrary={onOpenLibrary}
         onNavigateSubTab={handlers?.onNavigateSubTab}
         isDarkMode={isDarkMode}
@@ -633,6 +685,7 @@ const WeddingWidgetStackDeck = memo<{
   activeStackWidgetId?: string | null;
   menuCloseToken?: number;
   onRemoveFromStack: (widgetId: string) => void;
+  onEnterReshuffle?: () => void;
   onOpenLibrary?: () => void;
   compactPhoneMode?: boolean;
   isDarkMode?: boolean;
@@ -648,6 +701,7 @@ const WeddingWidgetStackDeck = memo<{
   activeStackWidgetId = null,
   menuCloseToken = 0,
   onRemoveFromStack,
+  onEnterReshuffle,
   onOpenLibrary,
   compactPhoneMode = false,
   isDarkMode = false,
@@ -727,9 +781,8 @@ const WeddingWidgetStackDeck = memo<{
         {visibleItems.length > 1 && (
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-x-4 -bottom-1.5 h-3 rounded-b-[18px] -z-10 transition-opacity duration-150 ${
-              isDarkMode ? styles.stackDeckLipDark : styles.stackDeckLipLight
-            }`}
+            className={`pointer-events-none absolute inset-x-4 -bottom-1.5 h-3 rounded-b-[18px] -z-10 transition-opacity duration-150 ${isDarkMode ? styles.stackDeckLipDark : styles.stackDeckLipLight
+              }`}
           />
         )}
 
@@ -744,13 +797,14 @@ const WeddingWidgetStackDeck = memo<{
           isSmartStackOpen={activeStackWidgetId === currentItemId}
           menuCloseToken={menuCloseToken}
           onRemoveFromStack={() => onRemoveFromStack(currentItemId)}
+          onEnterReshuffle={onEnterReshuffle}
           onOpenLibrary={onOpenLibrary}
           onNavigateSubTab={handlers?.onNavigateSubTab}
           isDarkMode={isDarkMode}
           isInStack={true}
           stackCount={visibleItems.length}
         >
-          <div className="relative flex-1 min-h-0 w-full overflow-hidden">
+          <div className="relative flex-1 min-h-0 -m-4 p-4 rounded-[24px] overflow-hidden">
             <AnimatePresence initial={false} custom={direction} mode="popLayout">
               <motion.div
                 key={currentItem.id}
@@ -777,11 +831,7 @@ const WeddingWidgetStackDeck = memo<{
         {visibleItems.length > 1 && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`absolute -bottom-3 right-3.5 z-30 flex items-center gap-1.5 px-2 py-0.5 rounded-lg select-none transition-opacity duration-150 ${
-              styles.stackPillHoverOnly
-            } ${isHovered ? styles.stackPillVisible : ''} ${
-              isDarkMode ? `${styles.pillGlassDark} text-zinc-200` : `${styles.pillGlassLight} text-slate-700`
-            }`}
+            className="absolute -bottom-3 right-3.5 z-30 flex items-center gap-1.5 px-2 py-0.5 rounded-lg select-none bg-[#14151a]/95 text-white shadow-md"
           >
             <button
               type="button"
@@ -811,11 +861,10 @@ const WeddingWidgetStackDeck = memo<{
                   aria-label={`Show ${WEDDING_WIDGET_REGISTRY[item.id]?.title || 'widget'}`}
                 >
                   <span
-                    className={`block h-1.5 rounded-full transition-all ${
-                      idx === safeIndex
-                        ? 'w-3.5 bg-[#008069] dark:bg-emerald-400'
-                        : 'w-1.5 bg-slate-300 dark:bg-zinc-600 hover:bg-slate-400'
-                    }`}
+                    className={`block h-1.5 rounded-full transition-all ${idx === safeIndex
+                      ? 'w-3.5 bg-[#008069] dark:bg-emerald-400'
+                      : 'w-1.5 bg-slate-300 dark:bg-zinc-600 hover:bg-slate-400'
+                      }`}
                   />
                 </button>
               ))}
@@ -984,9 +1033,8 @@ const WeddingStackPickerModal: React.FC<{
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, x: placement.side === 'left' ? 8 : -8, scale: 0.98 }}
             transition={SHEET_SPRING}
-            className={`pointer-events-auto rounded-[18px] p-3.5 flex flex-col overflow-hidden select-none text-slate-900 dark:text-zinc-100 ${
-              isDarkMode ? styles.gallerySheetDark : styles.gallerySheetLight
-            }`}
+            className={`pointer-events-auto rounded-[18px] p-3.5 flex flex-col overflow-hidden select-none text-slate-900 dark:text-zinc-100 ${isDarkMode ? styles.gallerySheetDark : styles.gallerySheetLight
+              }`}
           >
             <div className="flex items-center gap-2.5 pb-2.5 border-b border-slate-200/75 dark:border-white/10 shrink-0">
               <div className="w-7 h-7 rounded-[9px] bg-slate-900 dark:bg-white text-white dark:text-slate-950 flex items-center justify-center shrink-0">
@@ -1034,13 +1082,11 @@ const WeddingStackPickerModal: React.FC<{
                         onStack(sourceWidgetId, target.id);
                         onClose();
                       }}
-                      className={`w-full min-h-[40px] flex items-center justify-between gap-2.5 p-2 rounded-[12px] transition-colors text-left ${
-                        isFull ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer group'
-                      } ${
-                        isDarkMode
+                      className={`w-full min-h-[40px] flex items-center justify-between gap-2.5 p-2 rounded-[12px] transition-colors text-left ${isFull ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer group'
+                        } ${isDarkMode
                           ? `${styles.subTileDark} ${!isFull ? 'hover:bg-white/10' : ''}`
                           : `${styles.subTileLight} ${!isFull ? 'hover:bg-slate-100/90' : ''}`
-                      }`}
+                        }`}
                     >
                       <div className="min-w-0">
                         <div className="text-[12px] font-semibold text-slate-900 dark:text-white truncate">
@@ -1055,11 +1101,10 @@ const WeddingStackPickerModal: React.FC<{
                         </div>
                       </div>
                       <span
-                        className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                          isFull
-                            ? 'bg-slate-200/80 dark:bg-white/10 text-slate-400'
-                            : 'bg-slate-900/[0.07] dark:bg-white/[0.1] text-slate-700 dark:text-zinc-200 group-hover:bg-slate-900 group-hover:text-white dark:group-hover:bg-white dark:group-hover:text-slate-950'
-                        }`}
+                        className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${isFull
+                          ? 'bg-slate-200/80 dark:bg-white/10 text-slate-400'
+                          : 'bg-slate-900/[0.07] dark:bg-white/[0.1] text-slate-700 dark:text-zinc-200 group-hover:bg-slate-900 group-hover:text-white dark:group-hover:bg-white dark:group-hover:text-slate-950'
+                          }`}
                       >
                         {isFull ? <Lock className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
                       </span>
@@ -1101,6 +1146,9 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
   const [stackPickerAnchor, setStackPickerAnchor] = useState<AnchoredRectSnapshot | null>(null);
   const [stackPickerSourceId, setStackPickerSourceId] = useState<string | null>(null);
   const [menuCloseToken, setMenuCloseToken] = useState<number>(0);
+  const [isReshuffleMode, setIsReshuffleMode] = useState<boolean>(false);
+  const [draggingUnitId, setDraggingUnitId] = useState<string | null>(null);
+  const [dragOverUnitId, setDragOverUnitId] = useState<string | null>(null);
 
   useEffect(() => {
     const el = gridContainerRef.current;
@@ -1134,11 +1182,91 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
     setWidgetSize,
     addToStack,
     removeFromStack,
+    reorderRenderUnits,
   } = useWeddingWidgets({
     weddingId,
     timeScope,
     skipTelemetryFetch: Boolean(liveData),
   });
+
+  useEffect(() => {
+    if (!isReshuffleMode) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-reshuffle-card="true"]') || target?.closest('[data-reshuffle-bar="true"]')) {
+        return;
+      }
+      setIsReshuffleMode(false);
+      setDraggingUnitId(null);
+      setDragOverUnitId(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsReshuffleMode(false);
+        setDraggingUnitId(null);
+        setDragOverUnitId(null);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isReshuffleMode]);
+
+  const handleEnterReshuffle = useCallback(() => {
+    setIsReshuffleMode(true);
+    setMenuCloseToken((t) => t + 1);
+  }, []);
+
+  const handleDragStartUnit = useCallback(
+    (e: React.DragEvent, unitId: string) => {
+      if (!isReshuffleMode) return;
+      setDraggingUnitId(unitId);
+      e.dataTransfer.effectAllowed = 'move';
+      try {
+        e.dataTransfer.setData('text/plain', unitId);
+      } catch {}
+    },
+    [isReshuffleMode]
+  );
+
+  const handleDragOverUnit = useCallback(
+    (e: React.DragEvent, unitId: string) => {
+      if (!isReshuffleMode) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (draggingUnitId && draggingUnitId !== unitId && dragOverUnitId !== unitId) {
+        setDragOverUnitId(unitId);
+      }
+    },
+    [isReshuffleMode, draggingUnitId, dragOverUnitId]
+  );
+
+  const handleDropUnit = useCallback(
+    (e: React.DragEvent, targetUnitId: string) => {
+      if (!isReshuffleMode) return;
+      e.preventDefault();
+      let sourceUnitId = draggingUnitId;
+      if (!sourceUnitId) {
+        try {
+          sourceUnitId = e.dataTransfer.getData('text/plain') || null;
+        } catch {}
+      }
+      if (sourceUnitId && sourceUnitId !== targetUnitId) {
+        reorderRenderUnits(sourceUnitId, targetUnitId);
+      }
+      setDraggingUnitId(null);
+      setDragOverUnitId(null);
+    },
+    [isReshuffleMode, draggingUnitId, reorderRenderUnits]
+  );
+
+  const handleDragEndUnit = useCallback(() => {
+    setDraggingUnitId(null);
+    setDragOverUnitId(null);
+  }, []);
 
   const handleSetWidgetSizeWithScroll = useCallback(
     (widgetId: string, nextSize: WidgetSize) => {
@@ -1246,12 +1374,11 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
   }, [widgets, telemetry, liveData]);
 
   return (
-    <div ref={gridContainerRef} className={`${styles.widgetGridContainer} select-none`}>
+    <div ref={gridContainerRef} className={`@container ${styles.widgetGridContainer} select-none`}>
       {widgets.length === 0 ? (
         <div
-          className={`p-8 rounded-[22px] flex flex-col items-center justify-center text-center border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(15,23,42,0.03)] ${
-            effectiveIsDark ? styles.widgetCardDark : styles.widgetCardLight
-          }`}
+          className={`p-8 rounded-[22px] flex flex-col items-center justify-center text-center border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(15,23,42,0.03)] ${effectiveIsDark ? styles.widgetCardDark : styles.widgetCardLight
+            }`}
         >
           <p className="text-[13px] font-semibold text-slate-900 dark:text-white">No Widgets Added</p>
           <p className="text-[12px] text-slate-500 dark:text-zinc-400 mt-1 max-w-sm">
@@ -1266,7 +1393,30 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
           </button>
         </div>
       ) : (
-        <div className={`${styles.widgetBentoGrid} ${styles.salonBentoGrid}`}>
+        <>
+          {isReshuffleMode && (
+            <div
+              data-reshuffle-bar="true"
+              className="mb-3 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#14151a] text-white text-[11.5px] font-medium"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <GripVertical className="w-3.5 h-3.5 text-white/75 shrink-0" />
+                <span>Reshuffle mode — drag any 6-dot handle to reorder. Click outside or press Esc to finish.</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsReshuffleMode(false);
+                  setDraggingUnitId(null);
+                  setDragOverUnitId(null);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-white text-[#0F0F12] text-[11px] font-semibold cursor-pointer shrink-0"
+              >
+                Done
+              </button>
+            </div>
+          )}
+          <div className="grid grid-cols-12 gap-4 grid-flow-dense items-stretch">
           {renderUnits.map((unit) => {
             const visibleItems = isSuperAdmin
               ? unit.items
@@ -1279,9 +1429,38 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
               const allSupportLg = visibleItems.every((it) => WEDDING_WIDGET_REGISTRY[it.id]?.supportedSizes.includes('lg'));
               const phoneMode: 'compact' | 'full' =
                 allSupportSm && (stackSize === 'sm' || (stackSize === 'md' && allSupportLg)) ? 'compact' : 'full';
-              const spanCls = getWidgetSpanClass(stackSize, phoneMode);
+              const spanCls = getWidgetSpanClass(stackSize, phoneMode, visibleItems[0]?.id);
+              const isDragging = draggingUnitId === unit.id;
+              const isDragOver = dragOverUnitId === unit.id;
               return (
-                <div key={unit.id} data-stack-items={visibleItems.map((i) => i.id).join(' ')} className={`${spanCls} relative`}>
+                <div
+                  key={unit.id}
+                  data-reshuffle-card="true"
+                  data-stack-items={visibleItems.map((i) => i.id).join(' ')}
+                  draggable={isReshuffleMode}
+                  onDragStart={(e) => handleDragStartUnit(e, unit.id)}
+                  onDragOver={(e) => handleDragOverUnit(e, unit.id)}
+                  onDrop={(e) => handleDropUnit(e, unit.id)}
+                  onDragEnd={handleDragEndUnit}
+                  onClickCapture={(e) => {
+                    if (isReshuffleMode) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }
+                  }}
+                  className={`${spanCls} relative rounded-[24px] transition-[transform,opacity,box-shadow] duration-150 ${
+                    isDragging ? 'opacity-45 scale-[0.98]' : ''
+                  } ${isDragOver ? 'ring-2 ring-white/60 scale-[1.01]' : ''}`}
+                >
+                  {isReshuffleMode && (
+                    <div
+                      aria-label="Drag stacked widget"
+                      title="Drag to reorder"
+                      className="absolute -top-2.5 -left-2.5 z-40 h-7 w-7 rounded-full bg-[#14151a] text-white shadow-lg flex items-center justify-center cursor-grab active:cursor-grabbing"
+                    >
+                      <GripVertical className="w-3.5 h-3.5" />
+                    </div>
+                  )}
                   <WeddingWidgetStackDeck
                     items={visibleItems}
                     telemetry={telemetry}
@@ -1296,6 +1475,7 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
                     activeStackWidgetId={stackPickerSourceId}
                     menuCloseToken={menuCloseToken}
                     onRemoveFromStack={removeFromStack}
+                    onEnterReshuffle={handleEnterReshuffle}
                     onOpenLibrary={handleOpenGallery}
                     compactPhoneMode={isPhoneTwoCol && phoneMode === 'compact'}
                     isDarkMode={effectiveIsDark}
@@ -1313,9 +1493,8 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
             const supportsLg = definition.supportedSizes.includes('lg');
             const phoneMode: 'compact' | 'full' =
               supportsSm && (currentSize === 'sm' || (currentSize === 'md' && supportsLg)) ? 'compact' : 'full';
-            const spanCls = getWidgetSpanClass(currentSize, phoneMode);
-            const renderSize: WidgetSize =
-              isPhoneTwoCol && phoneMode === 'compact' && currentSize === 'md' ? 'sm' : currentSize;
+            const spanCls = getWidgetSpanClass(currentSize, phoneMode, item.id);
+            const renderSize: WidgetSize = currentSize === 'xl' ? 'lg' : currentSize;
             const mergedData = mergedDataById[item.id] || EMPTY_WIDGET_DATA;
 
             return (
@@ -1335,11 +1514,20 @@ export const WeddingWidgetGrid: React.FC<WeddingWidgetGridProps> = ({
                 onCloseSmartStack={handleCloseStackPicker}
                 isSmartStackOpen={stackPickerSourceId === item.id}
                 menuCloseToken={menuCloseToken}
+                onEnterReshuffle={handleEnterReshuffle}
                 onOpenLibrary={handleOpenGallery}
+                isReshuffleMode={isReshuffleMode}
+                isDragging={draggingUnitId === unit.id}
+                isDragOver={dragOverUnitId === unit.id}
+                onDragStartUnit={handleDragStartUnit}
+                onDragOverUnit={handleDragOverUnit}
+                onDropUnit={handleDropUnit}
+                onDragEndUnit={handleDragEndUnit}
               />
             );
           })}
-        </div>
+          </div>
+        </>
       )}
 
       {stackPickerSourceId && (

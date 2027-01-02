@@ -453,7 +453,7 @@ export function WeddingGuestIssuesPanel({
               <AlertCircle className="w-4 h-4 text-[#ff746c] shrink-0" />
               <span>Guest Issues</span>
               {weddingId && (
-                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-500/14 text-amber-900 dark:text-amber-200 tabular-nums">
+                <span className={`${getWeddingStatusClass('amber')} tabular-nums`}>
                   {openCount} Open
                 </span>
               )}

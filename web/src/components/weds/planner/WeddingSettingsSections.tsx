@@ -49,6 +49,7 @@ import {
 import { WeddingBillingCheckoutPanel } from './WeddingBillingCheckoutPanel';
 import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 
 const INDIAN_GST_STATE_OPTIONS: ReadonlyArray<{ code: string; name: string }> = [
   { code: '01', name: '01 — Jammu & Kashmir' },
@@ -81,7 +82,7 @@ const INDIAN_GST_STATE_OPTIONS: ReadonlyArray<{ code: string; name: string }> = 
  * Used strictly on unbuilt live payment gateway execution (online Cashfree checkout).
  */
 export const WeddingComingSoonBadge: React.FC<{ label?: string }> = ({ label = 'Coming Soon' }) => (
-  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-400/35 shrink-0">
+  <span className={`${getWeddingStatusClass('amber')} !text-[10px] shrink-0`}>
     {label}
   </span>
 );
@@ -473,13 +474,13 @@ export function WeddingAgencyIdentitySettingsSection() {
             </p>
           </div>
           <span
-            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+            className={`${getWeddingStatusClass(
               customDomainStatus === 'verified'
-                ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                ? 'emerald'
                 : customDomainStatus === 'pending_dns'
-                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                : 'bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-300'
-            }`}
+                ? 'amber'
+                : 'neutral'
+            )} !text-[11px]`}
           >
             {customDomainStatus === 'verified'
               ? 'DNS & SSL Verified'
@@ -1182,7 +1183,7 @@ export function WeddingBillingCreditsSettingsSection() {
               1 credit creates 1 non-demo wedding workspace. Demo sandbox weddings never consume credits.
             </p>
           </div>
-          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-teal-600/12 text-teal-800 dark:bg-teal-500/20 dark:text-teal-300 capitalize">
+          <span className={`${getWeddingStatusClass('teal')} !text-[11px] capitalize`}>
             {String(ent.planType || 'free_sandbox').replace(/_/g, ' ')}
           </span>
         </div>
@@ -1859,7 +1860,7 @@ export function WeddingWabaComplianceSettingsSection() {
             <Activity className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             <span>Number Pool, 7-Day Queue Health &amp; Endpoints</span>
           </h4>
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-200">
+          <span className={`${getWeddingStatusClass('neutral')} !text-[11px]`}>
             {waba.mode === 'agency_waba' ? 'Agency Custom WABA' : 'Platform Shared Line'} · {pool.length} Pool {pluralize(pool.length, 'Line')}
           </span>
         </div>
@@ -1906,11 +1907,9 @@ export function WeddingWabaComplianceSettingsSection() {
                   </div>
                   <div className="flex items-center gap-2 shrink-0 text-[11px]">
                     <span
-                      className={`px-2 py-0.5 rounded-full font-semibold ${
-                        wh.isActive && wh.failureCount === 0
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                      }`}
+                      className={`${getWeddingStatusClass(
+                        wh.isActive && wh.failureCount === 0 ? 'emerald' : 'amber'
+                      )} !text-[11px]`}
                     >
                       {wh.isActive ? `Healthy · ${wh.failureCount} fails` : 'Paused'}
                     </span>

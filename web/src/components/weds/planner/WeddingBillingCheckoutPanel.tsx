@@ -19,6 +19,7 @@ import {
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { openCashfreeCheckout } from '@/lib/cashfreeClient';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 
 export type PaidSkuCode =
   | 'single_wedding'
@@ -465,7 +466,7 @@ export function WeddingBillingCheckoutPanel({
             </p>
           </div>
           {freeSandboxSku && entitlements.planType === 'free_sandbox' && (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-slate-100 dark:bg-[#1c1c22] text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-white/10">
+            <span className={getWeddingStatusClass('neutral')}>
               Starter Trial · Demo (25 guests)
             </span>
           )}
@@ -491,7 +492,7 @@ export function WeddingBillingCheckoutPanel({
                       {sku.title}
                     </span>
                     {sku.badge && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 shrink-0">
+                      <span className={`${getWeddingStatusClass('amber')} !text-[10px] shrink-0`}>
                         {sku.badge}
                       </span>
                     )}
@@ -642,7 +643,7 @@ export function WeddingBillingCheckoutPanel({
                         <span>{sku.title}</span>
                       </span>
                       {unlockedWaba && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 shrink-0">
+                        <span className={`${getWeddingStatusClass('emerald')} !text-[10px] shrink-0`}>
                           Unlocked
                         </span>
                       )}
@@ -784,15 +785,15 @@ export function WeddingBillingCheckoutPanel({
                       </div>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                      className={`${getWeddingStatusClass(
                         ord.status === 'PAID'
-                          ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                          ? 'emerald'
                           : ord.status === 'REFUNDED'
-                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          ? 'amber'
                           : ord.status === 'PENDING'
-                          ? 'bg-sky-500/15 text-sky-800 dark:text-sky-300'
-                          : 'bg-rose-500/15 text-rose-800 dark:text-rose-300'
-                      }`}
+                          ? 'sky'
+                          : 'rose'
+                      )} !text-[10px] !font-bold uppercase shrink-0`}
                     >
                       {ord.status}
                     </span>
@@ -872,15 +873,15 @@ export function WeddingBillingCheckoutPanel({
                         </td>
                         <td className="px-3 py-2 text-center">
                           <span
-                            className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            className={`${getWeddingStatusClass(
                               ord.status === 'PAID'
-                                ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                                ? 'emerald'
                                 : ord.status === 'REFUNDED'
-                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                ? 'amber'
                                 : ord.status === 'PENDING'
-                                ? 'bg-sky-500/15 text-sky-800 dark:text-sky-300'
-                                : 'bg-rose-500/15 text-rose-800 dark:text-rose-300'
-                            }`}
+                                ? 'sky'
+                                : 'rose'
+                            )} !text-[10px] !font-bold uppercase`}
                           >
                             {ord.status}
                           </span>

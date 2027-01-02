@@ -2628,11 +2628,9 @@ export function PlannerHouseholdsTab({
                                 {reqItem.householdName}
                               </p>
                               <span
-                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
-                                  reqItem.requestType === 'extra_seat'
-                                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                    : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
-                                }`}
+                                className={`${getWeddingStatusClass(
+                                  reqItem.requestType === 'extra_seat' ? 'amber' : 'teal'
+                                )} !px-1.5 !text-[10px]`}
                               >
                                 {reqItem.requestType === 'extra_seat' ? 'Extra Seat (+1)' : 'New Family'}
                               </span>
@@ -2642,13 +2640,13 @@ export function PlannerHouseholdsTab({
                             </p>
                           </div>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                            className={`${getWeddingStatusClass(
                               reqItem.status === 'approved'
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                ? 'emerald'
                                 : reqItem.status === 'declined'
-                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                                : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                            }`}
+                                ? 'rose'
+                                : 'amber'
+                            )} !text-[10px] capitalize`}
                           >
                             {String(reqItem.status || '').replace('_', ' ')}
                           </span>
@@ -4465,11 +4463,9 @@ export function PlannerHouseholdsTab({
                                   className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums"
                                 >
                                   <span
-                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                                      isDep
-                                        ? 'bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200'
-                                        : 'bg-teal-500/15 text-teal-800 dark:text-teal-300'
-                                    }`}
+                                    className={`${getWeddingStatusClass(
+                                      isDep ? 'neutral' : 'teal'
+                                    )} !px-1.5 !text-[10px]`}
                                   >
                                     {isDep ? 'Departure' : 'Arrival'} · {formatTravelModeLabel(leg.mode)}
                                   </span>
@@ -4494,13 +4490,13 @@ export function PlannerHouseholdsTab({
                                   )}
                                   {leg.bookingStatus && leg.bookingStatus !== 'unknown' && (
                                     <span
-                                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                      className={`${getWeddingStatusClass(
                                         leg.bookingStatus === 'confirmed'
-                                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                          ? 'emerald'
                                           : leg.bookingStatus === 'cancelled'
-                                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                      }`}
+                                          ? 'rose'
+                                          : 'amber'
+                                      )} !px-1.5 !text-[10px]`}
                                     >
                                       {leg.bookingStatus === 'confirmed'
                                         ? leg.bookingStatusDetail || 'Confirmed'
@@ -4659,15 +4655,15 @@ export function PlannerHouseholdsTab({
                             {r.fileName}
                           </span>
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                            className={`${getWeddingStatusClass(
                               r.status === 'auto_applied'
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                ? 'emerald'
                                 : r.status === 'partial' || r.status === 'needs_review'
-                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                ? 'amber'
                                 : r.status === 'failed'
-                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                                : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
-                            }`}
+                                ? 'rose'
+                                : 'neutral'
+                            )} !px-1.5 !text-[10px] shrink-0`}
                           >
                             {r.status === 'auto_applied'
                               ? 'Auto-Applied'

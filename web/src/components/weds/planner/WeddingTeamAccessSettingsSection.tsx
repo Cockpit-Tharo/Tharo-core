@@ -20,6 +20,7 @@ import { WeddingNoticeToast } from './WeddingNoticeToast';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 
 type PerWeddingRole =
   | 'lead_planner'
@@ -353,11 +354,7 @@ export function WeddingTeamAccessSettingsSection() {
               {currentUser?.name || 'Agency Planner'}
             </span>
             <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                isSuperAdmin
-                  ? 'bg-teal-600/12 text-teal-800 dark:bg-teal-500/20 dark:text-teal-300'
-                  : 'bg-slate-200/80 text-slate-700 dark:bg-white/10 dark:text-zinc-300'
-              }`}
+              className={`${getWeddingStatusClass(isSuperAdmin ? 'teal' : 'neutral')} !text-[11px]`}
             >
               {isSuperAdmin ? 'Super Admin' : 'Admin (Event Lead)'}
             </span>
@@ -697,11 +694,9 @@ export function WeddingTeamAccessSettingsSection() {
                     <div className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5 flex-wrap">
                       <span>{admin.name}</span>
                       <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                          admin.isActive !== false
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                        }`}
+                        className={`${getWeddingStatusClass(
+                          admin.isActive !== false ? 'emerald' : 'amber'
+                        )} !px-1.5 !text-[10px]`}
                       >
                         {admin.isActive !== false ? 'Active' : 'Suspended'}
                       </span>

@@ -20,6 +20,7 @@ import {
 } from '@/weds/lib/weddingLifecycle';
 import { getWeddingParentSides } from '../shared/consumerHelpers';
 import { resolveWeddingDietaryLabels } from './WeddingDietaryMultiSelect';
+import { getWeddingStatusClass } from './WeddingStatusTheme';
 
 const COMMUNITY_LABELS: Record<string, string> = {
   hindu: 'Hindu',
@@ -149,20 +150,18 @@ export const WeddingPortfolioCard: React.FC<WeddingPortfolioCardProps> = ({
         <div className="space-y-1.5 min-w-0">
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${stageMeta.badgeClass}`}
-              >
+              <span className={stageMeta.badgeClass}>
                 {stageBucket === 'live' && (
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 )}
                 <span>{stageMeta.label}</span>
               </span>
               {isSelected && (
-                <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-800 dark:text-teal-200 text-[10px] font-semibold">
+                <span className={`${getWeddingStatusClass('teal')} !px-1.5 !text-[10px]`}>
                   Selected
                 </span>
               )}
-              <span className="px-1.5 py-0.5 rounded-md bg-slate-900/[0.05] dark:bg-white/[0.07] text-slate-600 dark:text-zinc-300 text-[10px] font-medium">
+              <span className={`${getWeddingStatusClass('neutral')} !px-1.5 !text-[10px] !font-medium`}>
                 {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
               </span>
             </div>
